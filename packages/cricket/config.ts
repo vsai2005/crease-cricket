@@ -27,11 +27,14 @@ export type Difficulty = keyof typeof RULES;
 
 export const BALL_PHYSICS = {
   gravity: 9.81,
-  pitchRestitution: 0.52,
-  outfieldRestitution: 0.37,
+  mass: 0.16,
+  airDensity: 1.225,
+  dragCoefficient: 0.24,
+  pitchRestitution: 0.55,
+  outfieldRestitution: 0.35,
   pitchBounceFriction: 0.87,
-  outfieldBounceFriction: 0.8,
-  groundDrag: 1.5,
+  outfieldBounceFriction: 0.84,
+  groundDrag: 1.2,
   minHopSpeed: 0.85,
 } as const;
 

@@ -13,11 +13,12 @@ import {
 } from './shots';
 
 export {
-  BALL_RADIUS, BATTER_Z, BOUNDARY_RADIUS, BOWLER_Z, PITCH_LENGTH, RELEASE_TIME,
-  WICKET_HEIGHT, WICKET_WIDTH, WICKET_Z,
+  BALL_PHYSICS, BALL_RADIUS, BATTER_Z, BOUNDARY_RADIUS, BOWLER_Z, PITCH_LENGTH, RELEASE_TIME,
+  STEP, WICKET_HEIGHT, WICKET_WIDTH, WICKET_Z,
 } from './config';
-export { measureLaunch } from './physics';
+export { advanceBall, ballAt, createDelivery, DELIVERY_TYPES, measureLaunch, seededRandom } from './physics';
 export { SHOTS, SHOT_PROFILES, strikeVelocity } from './shots';
+export type { Ball, Delivery, DeliveryType, Point };
 export type { Difficulty, ContactQuality, Handedness, LaunchAngles, Range, Shot, ShotProfile };
 
 type ActivePhase = 'bowling' | 'flight' | 'result';
@@ -124,7 +125,12 @@ export class CricketGame {
   start(): void {
     if (this.phase !== 'ready') return;
     this.delivery = createDelivery(this.random, this.history.length, this.difficulty);
-    this.ball = ballAt(this.delivery.origin, this.delivery.velocity);
+    this.ball = ballAt(
+      this.delivery.origin,
+      this.delivery.velocity,
+      this.delivery.swing,
+      this.delivery.pitchDeviation,
+    );
     this.previousBall = { ...this.ball.position };
     this.tick = 0;
     this.remainder = 0;

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { BATTING_CONTACT_PROGRESS, sampleBattingPose, sampleBowlingPose } from '../packages/animation';
 import {
-  BALL_RADIUS, CricketGame, createCricketGame, measureLaunch, RELEASE_TIME,
-  SHOT_PROFILES, SHOTS, WICKET_Z, type LaunchAngles, type Shot,
+  advanceBall, ballAt, BALL_RADIUS, CricketGame, createCricketGame, createDelivery, DELIVERY_TYPES,
+  measureLaunch, RELEASE_TIME, seededRandom, SHOT_PROFILES, SHOTS, STEP, WICKET_Z,
+  type LaunchAngles, type Shot,
 } from '../packages/cricket';
 
 function advanceTo(game: CricketGame, time: number, step = 1 / 60): void {
@@ -230,6 +231,99 @@ describe('assisted animation', () => {
     for (const time of [RELEASE_TIME - 0.00001, RELEASE_TIME + 0.00001]) {
       expect(sampleBowlingPose(time, RELEASE_TIME).armAngle).toBeCloseTo(sampleBowlingPose(RELEASE_TIME, RELEASE_TIME).armAngle, 5);
     }
+  });
+});
+
+/** Drop a ball from `height` and return the first rebound apex above the contact height. */
+function reboundHeight(height: number, onPitch: boolean): number {
+  const ball = ballAt({ x: 0, y: height, z: 0 }, { x: 0, y: 0, z: 0 });
+  let apex = 0;
+  for (let step = 0; step < 2000; step += 1) {
+    advanceBall(ball, STEP, onPitch);
+    if (ball.bounces === 0) continue;
+    apex = Math.max(apex, ball.position.y - BALL_RADIUS);
+    if (ball.velocity.y <= 0) break;
+  }
+  expect(ball.bounces).toBe(1);
+  return apex;
+}
+
+/** Record the ball position every fixed step of an unplayed over, plus each delivery's cues. */
+function recordOverPath(seed: number): number[][] {
+  const game = new CricketGame({ seed, difficulty: 'club' });
+  const path: number[][] = [];
+  for (let index = 0; index < 6; index += 1) {
+    game.start();
+    const { contactTime, deliverySpeed } = game.getSnapshot();
+    path.push([contactTime, deliverySpeed]);
+    for (let step = 0; step < 2000 && game.getSnapshot().phase === 'bowling'; step += 1) {
+      game.update(STEP);
+      const { ball } = game.getSnapshot();
+      path.push([ball.x, ball.y, ball.z]);
+    }
+    settle(game);
+  }
+  return path;
+}
+
+describe('ball physics realism', () => {
+  it('rebounds with restitution 0.55 on the pitch and 0.35 on the outfield', () => {
+    const pitch = reboundHeight(2, true);
+    expect(Math.abs(pitch - 0.55 ** 2 * 2)).toBeLessThanOrEqual(0.55 ** 2 * 2 * 0.1);
+    const outfield = reboundHeight(2, false);
+    expect(Math.abs(outfield - 0.35 ** 2 * 2)).toBeLessThanOrEqual(0.35 ** 2 * 2 * 0.1);
+    expect(outfield).toBeLessThan(pitch);
+  });
+
+  it('loses 3 to 12 percent of a 35 m/s delivery speed to quadratic drag over 20 m', () => {
+    const ball = ballAt({ x: 0, y: 10, z: 0 }, { x: 0, y: 0, z: 35 });
+    let steps = 0;
+    while (ball.position.z < 20 && steps < 600) {
+      advanceBall(ball, STEP, true);
+      steps += 1;
+    }
+    expect(ball.position.z).toBeGreaterThanOrEqual(20);
+    expect(ball.bounces).toBe(0);
+    const loss = 1 - ball.velocity.z / 35;
+    expect(loss).toBeGreaterThanOrEqual(0.03);
+    expect(loss).toBeLessThanOrEqual(0.12);
+  });
+
+  it('gives identical paths for two runs with the same seed', () => {
+    const first = recordOverPath(2024);
+    expect(first.length).toBeGreaterThan(6 * 100);
+    expect(recordOverPath(2024)).toEqual(first);
+  });
+
+  it('gives different paths for different seeds and ties swing direction to delivery type', () => {
+    expect(recordOverPath(2025)).not.toEqual(recordOverPath(2024));
+
+    const seen = new Set<string>();
+    const swings = new Set<number>();
+    for (let seed = 1; seed <= 60; seed += 1) {
+      const delivery = createDelivery(seededRandom(seed), 0, 'club');
+      seen.add(delivery.type);
+      swings.add(delivery.swing);
+      if (delivery.type === 'inswing') expect(delivery.swing).toBeLessThan(0);
+      if (delivery.type === 'outswing') expect(delivery.swing).toBeGreaterThan(0);
+      if (delivery.type === 'seam') expect(Math.abs(delivery.pitchDeviation)).toBeGreaterThanOrEqual(0.3);
+    }
+    expect([...seen].sort()).toEqual([...DELIVERY_TYPES].sort());
+    expect(swings.size).toBeGreaterThan(30);
+  });
+
+  it('simulates one six-ball over in under 50 ms of CPU time', () => {
+    const game = new CricketGame({ seed: 99, difficulty: 'club' });
+    const before = process.cpuUsage();
+    for (let index = 0; index < 6; index += 1) {
+      game.start();
+      advanceTo(game, game.getSnapshot().contactTime);
+      game.swing('straight', 0.8);
+      settle(game);
+    }
+    const used = process.cpuUsage(before);
+    expect(game.getSnapshot().balls).toBe(6);
+    expect((used.user + used.system) / 1000).toBeLessThan(50);
   });
 });
 
