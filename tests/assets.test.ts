@@ -71,6 +71,18 @@ const SHOT_CLIP_NAMES = [
 const MIN_CLIP_DURATION_S = 0.3;
 const MAX_CLIP_DURATION_S = 3.0;
 const ANIMATION_REPORT_PATH = path.join(REPO_ROOT, 'assets', 'processing', 'animation-report.json');
+const REQUIRED_EQUIPMENT_NODES = ['Bat', 'Ball', 'Stumps', 'Bails', 'Pads', 'Helmet'] as const;
+const MAX_EQUIPMENT_TRIANGLES = 30_000;
+const TARGET_BAT_LENGTH_M = 0.96;
+const BAT_LENGTH_TOLERANCE_M = 0.01;
+const TARGET_BAT_BLADE_WIDTH_M = 0.108;
+const BAT_BLADE_WIDTH_TOLERANCE_M = 0.005;
+const TARGET_BALL_DIAMETER_M = 0.0712;
+const BALL_DIAMETER_TOLERANCE_M = 0.002;
+const TARGET_STUMP_HEIGHT_M = 0.711;
+const STUMP_HEIGHT_TOLERANCE_M = 0.01;
+const TARGET_STUMPS_WIDTH_M = 0.2286;
+const STUMPS_WIDTH_TOLERANCE_M = 0.005;
 
 interface ManifestEntry {
   asset_id?: unknown;
@@ -542,6 +554,98 @@ function measureAnimationDuration(
   return { minTime, maxTime, duration: maxTime - minTime };
 }
 
+function measureNodeSubtreeBounds(
+  json: GltfDocument,
+  bin: Buffer,
+  nodeName: string,
+): {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  minZ: number;
+  maxZ: number;
+  spanX: number;
+  spanY: number;
+  spanZ: number;
+  vertexCount: number;
+} {
+  const nodes = json.nodes ?? [];
+  const meshes = json.meshes ?? [];
+  const accessors = json.accessors ?? [];
+  const bufferViews = json.bufferViews ?? [];
+
+  const targetIndex = nodes.findIndex(n => n.name === nodeName);
+  expect(targetIndex, `Missing node ${nodeName}`).toBeGreaterThanOrEqual(0);
+
+  const activeScene = json.scenes?.[json.scene ?? 0];
+  const rootIndices = activeScene?.nodes ?? nodes.map((_, idx) => idx);
+  const worldMatrices = buildNodeWorldMatrices(nodes, rootIndices);
+  const startWorld =
+    worldMatrices.get(targetIndex) ??
+    findNodeWorldMatrix(nodes, rootIndices, targetIndex) ??
+    IDENTITY_MAT4;
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let maxZ = -Infinity;
+  let vertexCount = 0;
+
+  const visit = (nodeIndex: number, worldMatrix: number[]) => {
+    const node = nodes[nodeIndex];
+    if (node.mesh !== undefined) {
+      for (const primitive of meshes[node.mesh].primitives) {
+        const accessor = accessors[primitive.attributes.POSITION];
+        expect(accessor.componentType).toBe(5126);
+        expect(accessor.type).toBe('VEC3');
+        expect(accessor.bufferView).toBeTypeOf('number');
+
+        const view = bufferViews[accessor.bufferView as number];
+        const baseOffset = (view.byteOffset ?? 0) + (accessor.byteOffset ?? 0);
+        const stride = view.byteStride ?? 12;
+
+        for (let i = 0; i < accessor.count; i++) {
+          const offset = baseOffset + i * stride;
+          const lx = bin.readFloatLE(offset);
+          const ly = bin.readFloatLE(offset + 4);
+          const lz = bin.readFloatLE(offset + 8);
+          const [wx, wy, wz] = transformPoint(worldMatrix, lx, ly, lz);
+          if (wx < minX) minX = wx;
+          if (wy < minY) minY = wy;
+          if (wz < minZ) minZ = wz;
+          if (wx > maxX) maxX = wx;
+          if (wy > maxY) maxY = wy;
+          if (wz > maxZ) maxZ = wz;
+          vertexCount++;
+        }
+      }
+    }
+    for (const childIdx of node.children ?? []) {
+      const childWorld = multiplyMat4(worldMatrix, nodeLocalMatrix(nodes[childIdx]));
+      visit(childIdx, childWorld);
+    }
+  };
+
+  visit(targetIndex, startWorld);
+  expect(vertexCount, `Node ${nodeName} has no vertices`).toBeGreaterThan(0);
+
+  return {
+    minX,
+    maxX,
+    minY,
+    maxY,
+    minZ,
+    maxZ,
+    spanX: maxX - minX,
+    spanY: maxY - minY,
+    spanZ: maxZ - minZ,
+    vertexCount,
+  };
+}
+
 describe('asset manifest and GLB binaries', () => {
   it('checks every assets/manifest.json entry has a path, byte length and SHA-256', () => {
     const raw = fs.readFileSync(MANIFEST_PATH, 'utf-8');
@@ -999,5 +1103,89 @@ describe('cricket animation clips acceptance criteria', () => {
       expect(range[0] as number).toBeLessThanOrEqual(shotReport?.contact_frame as number);
       expect(shotReport?.contact_frame as number).toBeLessThanOrEqual(range[1] as number);
     }
+  });
+});
+
+describe('equipment.glb procedural cricket models acceptance criteria', () => {
+  const equipmentPath = path.join(PUBLIC_ASSETS_DIR, 'equipment.glb');
+
+  it('checks the six named equipment nodes exist and triangle budget is at most 30000', () => {
+    const { json, bin } = parseGlb(equipmentPath);
+    const meshes = json.meshes ?? [];
+    const accessors = json.accessors ?? [];
+    const nodes = json.nodes ?? [];
+
+    let totalMeshTriangles = 0;
+    for (const mesh of meshes) {
+      for (const primitive of mesh.primitives) {
+        totalMeshTriangles += countPrimitiveTriangles(primitive, accessors);
+      }
+    }
+    expect(totalMeshTriangles).toBeGreaterThan(0);
+    expect(totalMeshTriangles).toBeLessThanOrEqual(MAX_EQUIPMENT_TRIANGLES);
+
+    let totalNodeTriangles = 0;
+    for (const node of nodes) {
+      if (node.mesh !== undefined) {
+        for (const primitive of meshes[node.mesh].primitives) {
+          totalNodeTriangles += countPrimitiveTriangles(primitive, accessors);
+        }
+      }
+    }
+    expect(totalNodeTriangles).toBeGreaterThan(0);
+    expect(totalNodeTriangles).toBeLessThanOrEqual(MAX_EQUIPMENT_TRIANGLES);
+
+    for (const nodeName of REQUIRED_EQUIPMENT_NODES) {
+      const bounds = measureNodeSubtreeBounds(json, bin, nodeName);
+      expect(bounds.vertexCount).toBeGreaterThan(0);
+    }
+  });
+
+  it('checks Bat, Ball, Stumps, Bails, Pads, and Helmet dimensions match acceptance criteria', () => {
+    const { json, bin } = parseGlb(equipmentPath);
+
+    const bat = measureNodeSubtreeBounds(json, bin, 'Bat');
+    const batLongAxis = Math.max(bat.spanX, bat.spanY, bat.spanZ);
+    expect(Math.abs(bat.spanY - TARGET_BAT_LENGTH_M)).toBeLessThanOrEqual(BAT_LENGTH_TOLERANCE_M);
+    expect(Math.abs(batLongAxis - TARGET_BAT_LENGTH_M)).toBeLessThanOrEqual(BAT_LENGTH_TOLERANCE_M);
+    expect(Math.abs(bat.spanX - TARGET_BAT_BLADE_WIDTH_M)).toBeLessThanOrEqual(BAT_BLADE_WIDTH_TOLERANCE_M);
+
+    const ball = measureNodeSubtreeBounds(json, bin, 'Ball');
+    expect(Math.abs(ball.spanX - TARGET_BALL_DIAMETER_M)).toBeLessThanOrEqual(BALL_DIAMETER_TOLERANCE_M);
+    expect(Math.abs(ball.spanY - TARGET_BALL_DIAMETER_M)).toBeLessThanOrEqual(BALL_DIAMETER_TOLERANCE_M);
+    expect(Math.abs(ball.spanZ - TARGET_BALL_DIAMETER_M)).toBeLessThanOrEqual(BALL_DIAMETER_TOLERANCE_M);
+    expect(Math.max(ball.spanX, ball.spanZ)).toBeGreaterThan(ball.spanY);
+
+    const stumps = measureNodeSubtreeBounds(json, bin, 'Stumps');
+    expect(Math.abs(stumps.spanY - TARGET_STUMP_HEIGHT_M)).toBeLessThanOrEqual(STUMP_HEIGHT_TOLERANCE_M);
+    expect(Math.abs(stumps.spanX - TARGET_STUMPS_WIDTH_M)).toBeLessThanOrEqual(STUMPS_WIDTH_TOLERANCE_M);
+
+    const bails = measureNodeSubtreeBounds(json, bin, 'Bails');
+    expect(bails.maxY).toBeGreaterThan(TARGET_STUMP_HEIGHT_M);
+    expect(bails.spanX).toBeGreaterThanOrEqual(0.18);
+
+    const pads = measureNodeSubtreeBounds(json, bin, 'Pads');
+    expect(pads.spanY).toBeGreaterThanOrEqual(0.45);
+    expect(pads.spanY).toBeLessThanOrEqual(0.80);
+    expect(pads.spanX).toBeGreaterThanOrEqual(0.25);
+
+    const helmet = measureNodeSubtreeBounds(json, bin, 'Helmet');
+    expect(helmet.spanY).toBeGreaterThanOrEqual(0.18);
+    expect(helmet.spanY).toBeLessThanOrEqual(0.36);
+    expect(helmet.spanZ).toBeGreaterThanOrEqual(0.20);
+  });
+
+  it('checks the equipment manifest entry matches public/assets/equipment.glb', () => {
+    const entries = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf-8')) as ManifestEntry[];
+    const equipmentEntry = entries.find(entry => entry.asset_id === 'equipment');
+    expect(equipmentEntry).toBeDefined();
+    expect(equipmentEntry?.path).toBe('public/assets/equipment.glb');
+    expect(equipmentEntry?.source_url).toBe('tools/cricket/equipment.py');
+    expect(equipmentEntry?.license).toBe('Original project procedural work');
+
+    const glbBytes = fs.readFileSync(equipmentPath);
+    const sha256 = createHash('sha256').update(glbBytes).digest('hex');
+    expect(equipmentEntry?.bytes).toBe(glbBytes.length);
+    expect(equipmentEntry?.sha256).toBe(sha256);
   });
 });
