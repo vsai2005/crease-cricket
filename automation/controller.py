@@ -20,6 +20,7 @@ QUOTA = re.compile(r"rate.limit|usage.limit|hit your usage limit|usage_limit_exc
 RESET = re.compile(r"retry.after.{0,10}?(\d{1,6})\b", re.I)
 DENIAL = re.compile(r"rejected: blocked by policy|auto-denied|permission check failed|permission was denied", re.I)
 RESUMABLE = {"interrupted", "paused", "stopped", "held", "timeout"}
+ROUTING_PREFERENCE = ("antigravity", "claude", "codex")
 REVIEW_MARKER = "automation/evidence/playable-review.md"
 
 
@@ -99,7 +100,8 @@ class Controller:
         now = time.time()
         # Prefer another provider after a hard failure. The same provider may resume an interrupted session.
         last = attempts[0] if attempts else None
-        order = spec["providers"].copy()
+        # Antigravity has the most spare subscription allowance, so it leads; Codex stays last while quota-limited.
+        order = [name for name in ROUTING_PREFERENCE if name in spec["providers"]]
         if last and last["provider"] in order and last["status"] not in RESUMABLE:
             order.remove(last["provider"])
             order.append(last["provider"])

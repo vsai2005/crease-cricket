@@ -90,6 +90,16 @@ class AutomationTests(unittest.TestCase):
         choice = self.controller.route(self.controller.specs["automation-smoke"], state.providers(), [])
         self.assertEqual(choice[0]["provider"], "antigravity")
 
+    def test_routing_prefers_antigravity_then_claude_and_skips_quota_limited_codex(self):
+        self.enqueue_smoke()
+        state = self.controller.state
+        state.save_provider(dict(provider="claude", status="ready", models=["claude-sonnet-5-5"], quota=None))
+        spec = {**self.controller.specs["automation-smoke"], "providers": ["codex", "claude", "antigravity"]}
+        self.assertEqual(self.controller.route(spec, state.providers(), [])[0]["provider"], "antigravity")
+        state.cooldown("antigravity", time.time() + 600)
+        state.cooldown("codex", time.time() + 600)
+        self.assertEqual(self.controller.route(spec, state.providers(), [])[0]["provider"], "claude")
+
     def test_cooldown_provider_reports_quota_limited_not_ready(self):
         self.record_provider("codex")
         self.controller.state.cooldown("codex", time.time() + 600)
@@ -230,7 +240,7 @@ class AutomationTests(unittest.TestCase):
 
         def fixture(record, *_):
             name, contents = (
-                ("cli-smoke.txt", "Official CLI worktree smoke completed.\n") if record["provider"] == "codex" else
+                ("cli-smoke.txt", "Official CLI worktree smoke completed.\n") if record["provider"] == "antigravity" else
                 ("playable-review.md", "## Checked\n\n## Findings\n\n## Remaining\n")
             )
             code = (
