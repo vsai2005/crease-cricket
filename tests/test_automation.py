@@ -252,6 +252,37 @@ class AutomationTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.controller.settle_candidate(build, before, ["tools/cricket/b.py"])
 
+    def test_blender_candidate_with_ignored_pycache_settles_like_the_real_failure(self):
+        # Reproduces the stadium-surfaces-textures failure: ignored .pyc files in an owned path, then generated textures.
+        (self.root / ".gitignore").write_text("automation/runs/\n__pycache__/\n*.pyc\n", encoding="utf-8")
+        (self.root / "tools" / "cricket").mkdir(parents=True)
+        (self.root / "tools" / "cricket" / "build_all.py").write_text("BUILD_STEPS = []\n", encoding="utf-8")
+        (self.root / "assets").mkdir()
+        (self.root / "assets" / "manifest.json").write_text("[]\n", encoding="utf-8")
+        self.commit_baseline()
+        base = self.controller.head()
+        tree = self.root / "wt-tree"
+        self.controller.git(self.root, "worktree", "add", "--detach", str(tree), base)
+        spec = {"paths": ["tools/cricket/", "public/assets/textures/", "public/assets/stadium.glb",
+                          "assets/manifest.json", "tests/assets.test.ts"], "checks": ["assets-build", "assets-test"]}
+        cricket = tree / "tools" / "cricket"
+        (cricket / "surfaces.py").write_text("# worker output\n", encoding="utf-8")
+        (cricket / "__pycache__").mkdir()
+        (cricket / "__pycache__" / "common.cpython-313.pyc").write_bytes(b"stale")
+        before = self.controller.initial_candidate(tree, base, spec)
+        self.assertEqual(before, ["tools/cricket/surfaces.py"])
+        (tree / "public" / "assets" / "textures").mkdir(parents=True)
+        (tree / "public" / "assets" / "textures" / "stadium_grass_color.png").write_bytes(b"png")
+        (tree / "public" / "assets" / "stadium.glb").write_bytes(b"glb")
+        (tree / "assets" / "manifest.json").write_text("[1]\n", encoding="utf-8")
+        after = self.controller.validate(tree, base, spec, include_ignored=False)
+        self.assertEqual(self.controller.settle_candidate(spec, before, after), after)
+        self.assertFalse(any(name.endswith(".pyc") for name in after))
+        # Ownership still applies to ignored files: a hidden file outside the owned paths is rejected.
+        (tree / "hidden.pyc").write_bytes(b"x")
+        with self.assertRaises(RuntimeError):
+            self.controller.initial_candidate(tree, base, spec)
+
     def test_controller_uses_one_exclusive_workspace_lock(self):
         with exclusive(self.controller.lock):
             with self.assertRaises(BusyError):

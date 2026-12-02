@@ -264,7 +264,7 @@ class Controller:
             self.fail(row, spec, attempt, status, detail, code, session)
             return 1
         try:
-            changed = self.validate(worktree, base, spec)
+            changed = self.initial_candidate(worktree, base, spec)
             with self.verification_lock:
                 passed = self.verify_checks(spec["checks"], worktree, logfile, cancellation)
             self.discard_check_side_effects(worktree, base, spec)
@@ -303,6 +303,15 @@ class Controller:
             if safe_path(name) and not name.startswith("node_modules/") and not owned \
                     and path.is_file() and not path.is_symlink():
                 path.unlink()
+
+    def initial_candidate(self, worktree, base, spec):
+        """Return the committable file set before verification.
+
+        The first scan includes ignored files, so a worker cannot hide out-of-scope output behind .gitignore.
+        Ignored files such as __pycache__ are never committed. The returned set therefore excludes them, so it can be
+        compared with the set after verification, which also excludes them."""
+        self.validate(worktree, base, spec)
+        return self.validate(worktree, base, spec, include_ignored=False)
 
     def settle_candidate(self, spec, before, after):
         """Compare the file set before and after verification.
