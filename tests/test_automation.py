@@ -160,6 +160,16 @@ class AutomationTests(unittest.TestCase):
         for model in ("gemini-4-neon-high", "gemini-4-hydrogen-low", "gemini-pro-orchestrator-neon"):
             self.assertFalse(adapters.model_allowed("antigravity", model))
 
+    def test_permission_denial_ignores_file_text_the_worker_read(self):
+        from automation.controller import DENIAL
+        read = json.dumps({"type": "user", "message": {"content": [
+            {"type": "tool_result", "content": "return 'Camera permission was denied.'"}]}})
+        denied = json.dumps({"type": "user", "message": {"content": [
+            {"type": "tool_result", "content": "Permission to use Write has been denied because of don't ask mode."}]}})
+        self.assertFalse(adapters.permission_denied(read, DENIAL))
+        self.assertTrue(adapters.permission_denied(denied, DENIAL))
+        self.assertTrue(adapters.permission_denied("ERROR rejected: blocked by policy", DENIAL))
+
     def test_controller_uses_one_exclusive_workspace_lock(self):
         with exclusive(self.controller.lock):
             with self.assertRaises(BusyError):

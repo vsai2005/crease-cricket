@@ -298,6 +298,31 @@ def invocation(record, model, effort, session, prompt, timeout, worktree, paths)
     return cli_argv(program, *command, "--print", prompt), None
 
 
+def permission_denied(output, pattern):
+    """Detect worker permission denials from structured events, not from file text the worker merely read."""
+    for line in output.splitlines():
+        if not line.startswith("{"):
+            if pattern.search(line):
+                return True
+            continue
+        row = decode_json(line, None)
+        if not isinstance(row, dict):
+            continue
+        result = row.get("result")
+        if row.get("permission_denials") or (isinstance(result, dict) and result.get("denied_actions")):
+            return True
+        step = row.get("step_update")
+        if isinstance(step, dict) and step.get("state") == "ERROR" and                 pattern.search(str(step.get("tool_info", {}).get("error", {}).get("message", ""))):
+            return True
+        message = row.get("message")
+        if row.get("type") == "user" and isinstance(message, dict) and isinstance(message.get("content"), list):
+            for block in message["content"]:
+                text = block.get("content") if isinstance(block, dict) and block.get("type") == "tool_result" else None
+                if isinstance(text, str) and text.startswith("Permission to use ") and " denied" in text[:120]:
+                    return True
+    return False
+
+
 def session_from_log(provider, logfile):
     with logfile.open(encoding="utf-8", errors="replace") as stream:
         for line in stream:

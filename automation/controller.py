@@ -231,7 +231,7 @@ class Controller:
             self.fail(row, spec, attempt, status, reason, code, session, 0)
             return 1
         output = read_tail(logfile)
-        if DENIAL.search(output):
+        if adapters.permission_denied(output, DENIAL):
             self.state.control("paused")
             self.fail(row, spec, attempt, "permission-blocked", "Official CLI denied a requested operation; queue paused",
                       code, session)
