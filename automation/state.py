@@ -34,6 +34,11 @@ CREATE TABLE IF NOT EXISTS providers(
 CREATE TABLE IF NOT EXISTS gates(
     id TEXT PRIMARY KEY, state TEXT NOT NULL, detail TEXT, log TEXT, checked REAL
 );
+CREATE TABLE IF NOT EXISTS integration_failures(
+    task TEXT NOT NULL REFERENCES tasks(id), candidate TEXT NOT NULL, attempts INTEGER NOT NULL,
+    base TEXT, preserved_ref TEXT, detail TEXT, updated REAL NOT NULL,
+    PRIMARY KEY(task, candidate)
+);
 CREATE TABLE IF NOT EXISTS events(
     id INTEGER PRIMARY KEY, time REAL NOT NULL, message TEXT NOT NULL
 );
@@ -218,6 +223,34 @@ class State:
                 (*fields.values(), task_id),
             )
             self.event(f"{task_id}: {state} · {detail}", db)
+
+    def integration_attempts(self, task_id, candidate):
+        rows = self.rows("SELECT attempts FROM integration_failures WHERE task=? AND candidate=?", (task_id, candidate))
+        return rows[0]["attempts"] if rows else 0
+
+    def integration_failed(self, task_id, candidate, base, ref, detail):
+        """Count one failed integration of this exact candidate and return the new total."""
+        with self.connect() as db:
+            db.execute(
+                """INSERT INTO integration_failures(task,candidate,attempts,base,preserved_ref,detail,updated)
+                   VALUES (?,?,1,?,?,?,?) ON CONFLICT(task,candidate) DO UPDATE SET attempts=attempts+1,
+                   base=excluded.base, preserved_ref=excluded.preserved_ref, detail=excluded.detail,
+                   updated=excluded.updated""",
+                (task_id, candidate, base, ref, detail[:500], time.time()),
+            )
+            return db.execute("SELECT attempts FROM integration_failures WHERE task=? AND candidate=?",
+                              (task_id, candidate)).fetchone()["attempts"]
+
+    def release_conflict(self, task_id, reason):
+        """Operator grant of a fresh bounded integration budget after the candidate was reconciled by hand."""
+        with self.connect() as db:
+            row = db.execute("SELECT state,candidate FROM tasks WHERE id=?", (task_id,)).fetchone()
+            if not row or row["state"] != "conflict":
+                raise ValueError("Only a conflicted candidate can be released")
+            db.execute("DELETE FROM integration_failures WHERE task=? AND candidate=?", (task_id, row["candidate"]))
+            db.execute("UPDATE tasks SET state='review',detail=?,retry_at=0,updated=? WHERE id=?",
+                       ("Released for bounded integration retry", time.time(), task_id))
+            self.event(f"{task_id}: conflict released · {reason}", db)
 
     def save_provider(self, info):
         with self.connect() as db:

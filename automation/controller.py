@@ -21,7 +21,8 @@ RESET = re.compile(r"retry.after.{0,10}?(\d{1,6})\b", re.I)
 DENIAL = re.compile(r"rejected: blocked by policy|auto-denied|permission check failed|permission was denied", re.I)
 RESUMABLE = {"interrupted", "paused", "stopped", "held", "timeout"}
 ROUTING_PREFERENCE = ("antigravity", "claude", "codex")
-REVIEW_MARKER = "automation/evidence/playable-review.md"
+MAX_INTEGRATION_ATTEMPTS = 3
+REVIEW_MARKER ="automation/evidence/playable-review.md"
 
 
 class Controller:
@@ -555,8 +556,15 @@ class Controller:
                 raise ValueError("Integration requires a clean tracked checkout; worktree retained")
             base = self.head()
             candidate = row["candidate"]
+            if self.state.integration_attempts(task_id, candidate) >= MAX_INTEGRATION_ATTEMPTS:
+                self.state.task_update(task_id, "conflict", "Integration retry limit reached; candidate preserved")
+                raise ValueError("Integration retry limit reached; resolve the conflict and release it")
             if base != row["base"]:
-                candidate = self.recheck_candidate(row, base)
+                try:
+                    candidate = self.recheck_candidate(row, base)
+                except (RuntimeError, ValueError) as error:
+                    self.integration_deferred(row, base, error)
+                    raise
             if self.head() != base or self.git(self.root, "status", "--porcelain", "-uno").stdout.strip():
                 raise ValueError("Checkout changed during integration verification; candidate retained")
             if self.state.mode() == "stopped":
@@ -574,8 +582,34 @@ class Controller:
             raise ValueError("Integration requires a committed base")
         directory = self.runs / "worktrees" / f"integration-{row['id']}-{time.time_ns()}"
         self.git(self.root, "worktree", "add", "--detach", str(directory), base)
+        try:
+            return self.rebase_and_verify(row, base, directory)
+        except BaseException:
+            # A failed attempt must not leave a conflicted checkout behind; the candidate itself is preserved by ref.
+            self.git(self.root, "worktree", "remove", "--force", str(directory), check=False)
+            raise
+
+    def integration_deferred(self, row, base, error):
+        """Keep a conflicting candidate reachable and stop retrying it once the bounded budget is spent."""
+        candidate = row["candidate"]
+        ref = f"refs/automation/preserved/{row['id']}/{candidate[:12]}"
+        self.git(self.root, "update-ref", ref, candidate)
+        count = self.state.integration_failed(row["id"], candidate, base, ref, str(error))
+        if count >= MAX_INTEGRATION_ATTEMPTS:
+            self.state.task_update(row["id"], "conflict",
+                                   f"Integration failed {count} times; candidate preserved at {ref}", retry_at=0)
+        else:
+            self.state.task_update(row["id"], "review", f"Integration attempt {count}/{MAX_INTEGRATION_ATTEMPTS} failed; "
+                                   "backing off", retry_at=time.time() + 60 * 2 ** (count - 1))
+
+    def rebase_and_verify(self, row, base, directory):
         patch = self.git(self.root, "diff", "--no-ext-diff", "--binary", row["base"], row["candidate"], binary=True).stdout
-        self.git(directory, "apply", "--whitespace=nowarn", "-", stdin=patch)
+        # Three-way application reconciles non-overlapping edits to files that moved on the base; true overlaps still fail.
+        applied = self.git(directory, "apply", "--3way", "--whitespace=nowarn", "-", stdin=patch, check=False)
+        if applied.returncode:
+            text = (applied.stderr or applied.stdout).decode("utf-8", "replace").strip()
+            raise RuntimeError(f"Candidate conflicts with the current base: {text[:300]}")
+        self.git(directory, "reset", "--quiet")
         spec = json.loads(row["spec"])
         changed = self.validate(directory, base, spec)
         logfile = self.runs / f"integration-{row['id']}-{time.time_ns()}.log"

@@ -135,7 +135,8 @@ class Dashboard:
 
     def integrate_ready(self):
         """Integrate verified candidates in order. Each one is re-verified on the current base before a fast-forward."""
-        for row in self.controller.state.rows("SELECT id FROM tasks WHERE state='review' AND candidate IS NOT NULL ORDER BY updated"):
+        due = "SELECT id FROM tasks WHERE state='review' AND candidate IS NOT NULL AND retry_at<=? ORDER BY updated"
+        for row in self.controller.state.rows(due, (time.time(),)):
             if self.controller.state.mode() != "running":
                 return
             try:

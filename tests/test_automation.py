@@ -319,6 +319,57 @@ class AutomationTests(unittest.TestCase):
         self.assertEqual(self.git("rev-parse", "HEAD"), row["candidate"])
         self.assertEqual(self.controller.state.task("automation-smoke")["state"], "complete")
 
+    def test_conflicting_candidate_is_preserved_and_retries_are_bounded(self):
+        from automation.controller import MAX_INTEGRATION_ATTEMPTS
+        evidence = self.root / "automation/evidence/cli-smoke.txt"
+        evidence.parent.mkdir(exist_ok=True)
+        evidence.write_text("a\n", encoding="utf-8")
+        self.commit_baseline()
+        old_base = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-q", "-b", "candidate")
+        evidence.write_text("candidate\n", encoding="utf-8")
+        self.git("commit", "-qam", "Candidate")
+        candidate = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-q", "-")
+        evidence.write_text("moved on\n", encoding="utf-8")
+        self.git("commit", "-qam", "Newer development work")
+        head = self.git("rev-parse", "HEAD")
+        state = self.controller.state
+        state.enqueue("automation-smoke")
+        state.control("running")
+        state.task_update("automation-smoke", "review", "Verified", candidate=candidate, base=old_base)
+        for _ in range(MAX_INTEGRATION_ATTEMPTS):
+            with self.assertRaises(RuntimeError):
+                self.controller.integrate("automation-smoke")
+        row = state.task("automation-smoke")
+        self.assertEqual(row["state"], "conflict")
+        self.assertEqual(state.integration_attempts("automation-smoke", candidate), MAX_INTEGRATION_ATTEMPTS)
+        self.assertEqual(self.git("rev-parse", f"refs/automation/preserved/automation-smoke/{candidate[:12]}"), candidate)
+        self.assertEqual(self.git("rev-parse", "HEAD"), head)
+        self.assertEqual(evidence.read_text(encoding="utf-8"), "moved on\n")
+        self.assertNotIn("integration-", self.git("worktree", "list"))
+        with self.assertRaises(ValueError):
+            self.controller.integrate("automation-smoke")
+        self.assertEqual(state.integration_attempts("automation-smoke", candidate), MAX_INTEGRATION_ATTEMPTS)
+
+    def test_non_overlapping_drift_is_reverified_and_integrated(self):
+        self.commit_baseline()
+        self.enqueue_smoke()
+        code = (
+            "from pathlib import Path\n"
+            "p = Path('automation/evidence/cli-smoke.txt'); p.parent.mkdir(exist_ok=True)\n"
+            "p.write_text('Official CLI worktree smoke completed.\\n')\n"
+        )
+        with patch.object(adapters, "invocation", return_value=([sys.executable, "-c", code], None)):
+            self.assertEqual(self.controller.run(), 1)
+        (self.root / "docs" / "other.md").write_text("unrelated\n", encoding="utf-8")
+        self.git("add", "docs/other.md")
+        self.git("commit", "-qm", "Unrelated development work")
+        self.controller.integrate("automation-smoke")
+        self.assertEqual(self.controller.state.task("automation-smoke")["state"], "complete")
+        self.assertTrue((self.root / "docs/other.md").is_file())
+        self.assertTrue((self.root / "automation/evidence/cli-smoke.txt").is_file())
+
     def test_unowned_output_pauses_queue_and_never_integrates(self):
         self.commit_baseline()
         self.enqueue_smoke()
