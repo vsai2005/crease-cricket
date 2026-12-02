@@ -54,6 +54,48 @@ function size(value) {
   return `${(value / 1024).toFixed(1)} KiB`;
 }
 
+function drawSupervision(view) {
+  const supervisor = view.supervisor;
+  const heartbeat = (stamp) => (stamp ? humanDate(stamp) : "none yet");
+  const rows = [row("Recovery supervisor", supervisor ? "ready" : "unchecked", [
+    supervisor ? `Status: ${supervisor.status}` : "Starts with the control room",
+    `Current recovery task: ${supervisor?.current ?? "none"}`,
+    `Network: ${view.network}`,
+    `Controller heartbeat: ${heartbeat(view.controller_heartbeat)} · Watchdog heartbeat: ${heartbeat(view.watchdog_heartbeat)}`,
+    `Last successful development task: ${supervisor?.last_success ? supervisor.last_success.task : "none yet"}`,
+  ])];
+  for (const [name, info] of Object.entries(view.allowance)) {
+    const windows = info.windows.map((item) =>
+      `${item.pool} · ${item.name}: ${item.remaining}%` + (item.reset ? ` · resets ${humanDate(item.reset)}` : ""));
+    rows.push(row(`${providerNames[name]} allowance: ${info.label}`,
+      info.sufficient ? "ready" : "quota-limited", [
+        ...(windows.length ? windows : ["Unknown: this provider reports no allowance. Routing stays conservative."]),
+        `Reserve ${view.reserve}% · ${info.reason}`,
+        info.cooldown && `Cooldown until ${humanDate(info.cooldown)}`,
+        info.resume_at && `Resumes after ${humanDate(info.resume_at)}`,
+      ]));
+  }
+  for (const item of view.recoveries) {
+    rows.push(row(`Recovery: ${item.task}`, item.state, [
+      `Cause: ${item.kind} (${item.category})`, `Attempts: ${item.attempts} of 3`, item.detail,
+      item.evidence && `Evidence: ${item.evidence}`,
+    ]));
+  }
+  const history = view.switches.map((item) =>
+    `${humanDate(item.time)} · ${item.task}: ${providerNames[item.source]} → ${providerNames[item.target]}` +
+    (item.reason ? ` (${item.reason})` : ""));
+  rows.push(row("Agent switching history", "info", history.length ? history : ["No switches recorded."]));
+  const restarts = view.restarts.map((item) => `${humanDate(item.time)} · ${item.reason}`);
+  rows.push(row("Controller restart history", "info", restarts.length ? restarts : ["No restarts recorded."]));
+  const blockers = [
+    ...(supervisor?.blockers ?? []).map((item) => `${item.task}: ${item.kind} · ${item.detail}`),
+    ...view.policy_blockers.map((item) => `${item.operation}: ${item.reason}`),
+  ];
+  rows.push(row("Unresolved blockers", blockers.length ? "blocked" : "ready",
+    blockers.length ? blockers : ["No unresolved blockers."]));
+  return rows;
+}
+
 function render(data) {
   byId("mode").textContent = data.mode;
   byId("game-status").textContent = data.game.status;
@@ -102,6 +144,8 @@ function render(data) {
       `Checked ${humanDate(info.checked)}`,
     ]);
   }));
+  renderIfChanged("supervision-list", data.supervision, drawSupervision);
+  byId("reserve").textContent = `Reserve ${data.supervision.reserve}% · agents at or below it get no new tasks`;
   renderIfChanged("attempt-list", data.attempts, (attempts) => attempts.length ? attempts.map((attempt) => row(
     `${attempt.task} #${attempt.number}`, attempt.status,
     [`${providerNames[attempt.provider]} · ${attempt.model} · ${attempt.effort}`, attempt.detail, humanDate(attempt.started)],

@@ -8,6 +8,8 @@ from pathlib import Path
 from . import processes
 from .controller import Controller
 from .dashboard import Dashboard
+from .recovery import Supervisor
+from .watchdog import Watchdog, checkpoint, run_regression
 from .state import BusyError, exclusive
 
 
@@ -18,6 +20,10 @@ def main():
         commands.add_parser(name)
     for name in ("enqueue", "prompt", "integrate", "stop-task", "restart-task", "reopen-task"):
         commands.add_parser(name).add_argument("task")
+    commands.add_parser("supervise", help="run one recovery supervisor pass")
+    commands.add_parser("watchdog", help="run the independent controller watchdog")
+    commands.add_parser("checkpoint", help="tag the current head as a known-good rollback point after regression tests")
+    commands.add_parser("release-conflict").add_argument("task")
     commands.add_parser("verify").add_argument("gate", choices=("0", "1", "2", "3", "4"))
     human = commands.add_parser("record-live-camera", help="record a human's real webcam observation")
     human.add_argument("evidence", type=Path)
@@ -67,6 +73,21 @@ def main():
         elif command == "run":
             count = controller.run(options.max_tasks)
             print(f"Started {count} bounded attempt(s) · queue {controller.state.mode()}")
+        elif command == "supervise":
+            print(json.dumps(Supervisor(controller).tick(), ensure_ascii=True, indent=2, default=str))
+        elif command == "watchdog":
+            with exclusive(controller.runs / "watchdog.lock"):
+                print("Watchdog running", flush=True)
+                Watchdog(controller.root, controller.runs).run()
+        elif command == "checkpoint":
+            passed, output = run_regression(controller.root)
+            if not passed:
+                print(output, file=sys.stderr)
+                return 1
+            print(checkpoint(controller))
+        elif command == "release-conflict":
+            controller.state.release_conflict(options.task, "operator reviewed the preserved candidate")
+            print(f"Released {options.task}")
         elif command == "serve":
             with exclusive(controller.runs / "dashboard.lock"):
                 Dashboard(controller, options.port).serve(options.open, options.game)

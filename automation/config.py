@@ -83,7 +83,15 @@ def load_tasks(root=ROOT):
     return tasks
 
 
-def generate_prompt(task, provider=None, model=None, effort=None, previous=None):
+def shell_rule():
+    from . import policy  # Imported here because policy needs this module's ROOT.
+    commands = policy.worker_commands()
+    if not commands:
+        return "Shell commands are not available and are denied."
+    return "Shell commands are denied except these exact read-only commands: " + "; ".join(commands) + "."
+
+
+def generate_prompt(task, provider=None, model=None, effort=None, previous=None, correction=None):
     context = task["context"]
     if previous:
         context += f"\nPrevious attempt evidence: {previous}"
@@ -94,11 +102,12 @@ def generate_prompt(task, provider=None, model=None, effort=None, previous=None)
         ("SELECTED MODEL", model or "Pending signed-in CLI catalog verification"),
         ("REASONING EFFORT", effort or task["effort"]),
         ("RELEVANT PROJECT CONTEXT", context),
+        *([("CORRECTION INSTRUCTIONS", correction)] if correction else []),
         ("DEPENDENCIES", ", ".join(task["dependencies"]) or "None"),
         ("INPUT FILES", "\n".join(f"- {path}" for path in task["inputs"])),
         ("PERMITTED FILES", "\n".join(f"- {path}" for path in task["paths"])),
         ("PROCEDURE", "Read AGENTS.md and docs/contracts.md before editing.\n" + task["procedure"]),
-        ("CONSTRAINTS", "Shell commands are not available and are denied. Use only file read, search and edit tools. "
+        ("CONSTRAINTS", shell_rule() + " Use file read, search and edit tools for all other work. "
          "The controller handles Git and tests. "
          "Work only in the assigned worktree and permitted paths. Do not spawn agents, "
          "install dependencies, use paid services, publish, modify Git history or use destructive commands. "

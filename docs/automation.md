@@ -52,3 +52,11 @@ Worker tasks require a committed baseline. The controller creates a detached Git
 - Gates 3 and 4 remain deferred. Their exit evidence includes real device play, measured performance, and an approved scope for expansion.
 
 Run `python -m unittest discover -s tests -p test_automation.py` for the focused controller suite. The suite drives real temporary Git worktrees and a loopback server with a deterministic subprocess fixture. Real model runs appear separately in the dashboard history.
+
+## Recovery supervisor, allowance routing and watchdog
+
+- `automation/recovery.py` classifies each failure (network, auth, quota, timeout, stale worktree, Git conflict, Blender, ownership, verification, permission). Infrastructure failures wait for the cause to clear. Code failures get an ASD-STE100-style correction prompt and a retry, with Claude preferred when its allowance permits. Each distinct failure gets three automatic attempts with backoff. Evidence is saved in `automation/runs/recovery/`. A permission denial is never retried automatically: the task is held for a human.
+- `automation/quota.py` routes by provider-reported allowance only. At or below the 10% reserve in any applicable window, a provider gets no new tasks until its allowance recovers. A provider that reports nothing shows **Unknown**, ranks after verified providers and has a bounded hourly budget. Antigravity runs Orchestrator Neon (or Neon/Hydrogen Medium) at medium effort.
+- `automation/watchdog.py` (`python -m automation watchdog`) is a separate process. It restarts a dead controller with backoff and an hourly limit, never while a worker is active and never after an emergency stop. `python -m automation checkpoint` tags a known-good state after the regression suite passes. `activate_repair` verifies a repair in an isolated worktree before a fast-forward.
+- `automation/permissions.json` is the project-scoped permission policy. Workers keep sandboxed write access to their task paths and a short list of exact read-only commands. Dependency installs, free asset downloads and Colab are recorded as blockers.
+- Manual pause and emergency stop stay authoritative: the supervisor resumes only pauses that the automation itself made.

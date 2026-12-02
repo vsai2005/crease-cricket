@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -441,6 +442,447 @@ class AutomationTests(unittest.TestCase):
         with urllib.request.urlopen(request, timeout=5) as response:
             self.assertTrue(json.load(response)["accepted"])
         self.assertEqual(self.controller.state.mode(), "running")
+
+
+READY = {"codex": ["gpt-6.2-sol"], "claude": ["claude-sonnet-5-5"], "antigravity": ["gemini-pro-orchestrator-neon"]}
+
+
+def window(name, remaining, reset=None):
+    return dict(pool="Gemini Models", window=name, remaining=remaining, reset=reset)
+
+
+class RecoveryTests(unittest.TestCase):
+    """Recovery supervisor, allowance-aware routing, network handling and controller restart."""
+
+    def setUp(self):
+        AutomationTests.setUp(self)
+        self.state = self.controller.state
+        self.now = [1_000_000.0]
+
+    def git(self, *args):
+        return AutomationTests.git(self, *args)
+
+    def records(self, antigravity=None, claude=None, codex=None, cooldowns=None):
+        found = {}
+        for name, rows in (("antigravity", antigravity), ("claude", claude), ("codex", codex)):
+            found[name] = dict(provider=name, status="ready", models=READY[name], quota=rows,
+                               cooldown=(cooldowns or {}).get(name, 0), executable=name)
+        return found
+
+    def spec(self, effort="medium"):
+        return {**load_tasks()["playable-review"], "effort": effort, "providers": ["codex", "claude", "antigravity"]}
+
+    def supervisor(self, network=True):
+        from automation.recovery import Supervisor
+        return Supervisor(self.controller, network_check=lambda: network, clock=lambda: self.now[0])
+
+    def fail_task(self, task="playable-review", detail="Verification failed; evidence retained at x.log", state="failed"):
+        with self.state.connect() as db:
+            db.execute("UPDATE tasks SET state='registered' WHERE id=?", (task,))
+        self.state.enqueue(task)
+        self.state.task_update(task, state, detail)
+
+    # -- allowance and routing ---------------------------------------------------------------------------------
+
+    def test_antigravity_leads_while_allowance_is_above_reserve(self):
+        records = self.records(antigravity=[window("Weekly Limit Remaining", 57), window("Five Hour Limit Remaining", 11)])
+        self.assertEqual(self.controller.route(self.spec(), records, [])[0]["provider"], "antigravity")
+
+    def test_allowance_at_or_below_ten_percent_stops_new_assignments_until_reset(self):
+        from automation.quota import assess
+        for five_hour, weekly in ((10, 90), (3, 90), (80, 10), (80, 0)):
+            records = self.records(antigravity=[window("Weekly Limit Remaining", weekly),
+                                                window("Five Hour Limit Remaining", five_hour)])
+            self.assertFalse(assess(records["antigravity"], self.now[0])["sufficient"], (five_hour, weekly))
+            self.assertNotEqual(self.controller.route(self.spec(), records, [])[0]["provider"], "antigravity")
+        recovered = self.records(antigravity=[window("Weekly Limit Remaining", 80), window("Five Hour Limit Remaining", 90)])
+        self.assertEqual(self.controller.route(self.spec(), recovered, [])[0]["provider"], "antigravity")
+
+    def test_other_pools_do_not_block_gemini_models(self):
+        rows = [window("Five Hour Limit Remaining", 60),
+                dict(pool="Claude and GPT models", window="Five Hour Limit Remaining", remaining=0, reset=None)]
+        self.assertEqual(self.controller.route(self.spec(), self.records(antigravity=rows), [])[0]["provider"],
+                         "antigravity")
+
+    def test_unavailable_quota_is_unknown_and_never_unlimited(self):
+        from automation.quota import UNKNOWN_ASSIGNMENTS_PER_HOUR, assess, label
+        records = self.records()
+        verdict = assess(records["claude"], self.now[0])
+        self.assertFalse(verdict["known"])
+        self.assertEqual(label(verdict), "Unknown")
+        self.assertIsNone(verdict["lowest"])
+        # A provider with unknown allowance still routes, but only inside a bounded hourly budget.
+        self.assertIsNotNone(self.controller.route(self.spec(), records, []))
+        now = time.time()
+        with self.state.connect() as db:
+            for provider in ("antigravity", "claude", "codex"):
+                for index in range(UNKNOWN_ASSIGNMENTS_PER_HOUR):
+                    task = f"t-{provider}-{index}"
+                    db.execute("INSERT INTO tasks(id,spec,priority,state,updated) VALUES (?,?,?,?,?)",
+                               (task, "{}", 1, "complete", now))
+                    db.execute("INSERT INTO attempts(task,number,provider,model,effort,started,status,prompt,log) "
+                               "VALUES (?,?,?,?,?,?,?,?,?)", (task, 1, provider, "m", "low", now, "verified", "p", "l"))
+        self.assertIsNone(self.controller.route(self.spec(), records, []))
+
+    def test_known_sufficient_provider_ranks_ahead_of_unknown(self):
+        known = [dict(pool="x", window="Five Hour Limit Remaining", remaining=50, reset=None)]
+        records = self.records(antigravity=None, claude=known)
+        self.assertEqual(self.controller.route(self.spec(), records, [])[0]["provider"], "claude")
+
+    def test_recovery_prefers_claude_then_falls_back_when_claude_is_cooling_down(self):
+        high = [window("Five Hour Limit Remaining", 60)]
+        self.assertEqual(self.controller.route(self.spec(), self.records(antigravity=high), [], recovery=True)[0]["provider"],
+                         "claude")
+        cooling = self.records(antigravity=high, cooldowns={"claude": time.time() + 600})
+        self.assertEqual(self.controller.route(self.spec(), cooling, [], recovery=True)[0]["provider"], "antigravity")
+        both = self.records(antigravity=[window("Five Hour Limit Remaining", 5)], cooldowns={"claude": time.time() + 600})
+        self.assertEqual(self.controller.route(self.spec(), both, [], recovery=True)[0]["provider"], "codex")
+
+    def test_antigravity_always_runs_orchestrator_neon_at_medium_effort(self):
+        self.assertEqual(adapters.effective_effort("antigravity", "high"), "medium")
+        self.assertEqual(adapters.effective_effort("claude", "high"), "high")
+        record = self.records()["antigravity"]
+        self.assertEqual(adapters.select_model(record, "medium"), "gemini-pro-orchestrator-neon")
+        argv, _ = adapters.invocation(record, "gemini-pro-orchestrator-neon", "medium", None, "p", 60, self.root, ["a.txt"])
+        self.assertNotIn("--effort", argv)
+        record["models"] = ["gemini-4-neon-medium", "gemini-4-hydrogen-medium"]
+        self.assertEqual(adapters.select_model(record, "high"), "gemini-4-neon-medium")
+        argv, _ = adapters.invocation(record, "gemini-4-neon-medium", "medium", None, "p", 60, self.root, ["a.txt"])
+        self.assertEqual(argv[argv.index("--effort") + 1], "medium")
+
+    def test_prohibited_models_are_never_routed(self):
+        records = self.records()
+        records["antigravity"]["models"] = ["gemini-pro-orchestrator", "gemini-4-carbon-medium"]
+        records["claude"]["models"] = ["claude-fable-5"]
+        records["codex"]["models"] = ["gpt-6.2-astra"]
+        self.assertIsNone(self.controller.route(self.spec(), records, []))
+
+    # -- error recovery ----------------------------------------------------------------------------------------
+
+    def test_classification_separates_infrastructure_from_code(self):
+        from automation.recovery import CATEGORY, classify
+        cases = {
+            "getaddrinfo ENOTFOUND api.anthropic.com": ("network", "infrastructure"),
+            "Not logged in. Please run login": ("auth", "infrastructure"),
+            "You have hit your usage limit": ("quota", "infrastructure"),
+            "Agent process timed out after 240s": ("timeout", "infrastructure"),
+            "fatal: '/x/integration-1' already exists": ("stale-worktree", "infrastructure"),
+            "Candidate conflicts with the current base": ("git-conflict", "code"),
+            "Blender build or asset validation failed": ("blender", "code"),
+            "Output violates task ownership: dist/index.html": ("ownership", "code"),
+            "Verification failed; queue paused": ("verification", "code"),
+            "Official CLI denied a requested operation": ("permission", "security"),
+        }
+        for text, (kind, category) in cases.items():
+            self.assertEqual(classify(text), kind, text)
+            self.assertEqual(CATEGORY[kind], category, text)
+
+    def test_code_failure_gets_a_correction_prompt_and_is_retried(self):
+        self.fail_task()
+        outcome = self.supervisor().tick()
+        self.assertEqual(outcome["actions"][0], ("playable-review", "recovering"))
+        self.assertEqual(self.state.task("playable-review")["state"], "queued")
+        correction = self.state.setting("correction:playable-review")
+        self.assertIn("Do these steps:", correction)
+        self.assertIn("Do not weaken a test", correction)
+        spec = load_tasks()["playable-review"]
+        self.assertIn("## CORRECTION INSTRUCTIONS", generate_prompt(spec, "claude", "claude-sonnet-5-5", correction=correction))
+        self.assertNotIn("## CORRECTION INSTRUCTIONS", generate_prompt(spec))
+        record = self.state.rows("SELECT * FROM recoveries")[0]
+        self.assertEqual((record["kind"], record["category"], record["attempts"]), ("verification", "code", 1))
+        self.assertTrue(Path(record["evidence"]).is_file())
+
+    def test_correction_text_uses_short_sentences(self):
+        from automation.recovery import correction_text
+        text = correction_text("verification", load_tasks()["playable-review"], "evidence").split("EVIDENCE")[0]
+        for sentence in re.split(r"(?<=[.:])\s+|\n", text):
+            self.assertLessEqual(len(sentence.split()), 25, sentence)
+
+    def test_recovery_is_bounded_to_three_attempts_with_backoff_and_keeps_evidence(self):
+        from automation.recovery import CODE_BACKOFF, MAX_RECOVERY_ATTEMPTS
+        supervisor = self.supervisor()
+        for _ in range(MAX_RECOVERY_ATTEMPTS):
+            self.fail_task()
+            self.assertEqual(supervisor.tick()["actions"][0][1], "recovering")
+            self.fail_task()
+            self.assertEqual(supervisor.tick()["actions"][0][1], "backoff")
+            self.now[0] += CODE_BACKOFF[-1] + 1
+        self.fail_task()
+        self.assertEqual(supervisor.tick()["actions"][0][1], "exhausted")
+        self.assertEqual(self.state.task("playable-review")["state"], "failed")
+        record = self.state.rows("SELECT * FROM recoveries")[0]
+        self.assertEqual((record["state"], record["attempts"]), ("exhausted", 3))
+        self.assertTrue(Path(record["evidence"]).is_file())
+        self.now[0] += 10_000
+        self.assertEqual(supervisor.tick()["actions"][0][1], "exhausted")
+        self.assertEqual(self.state.rows("SELECT attempts FROM recoveries")[0]["attempts"], 3)
+
+    def test_permission_denial_is_never_recovered_automatically(self):
+        self.fail_task(detail="Official CLI denied a requested operation; queue paused", state="retry")
+        self.assertEqual(self.supervisor().tick()["actions"][0][1], "blocked-human")
+        self.assertEqual(self.state.task("playable-review")["state"], "held")
+        self.assertFalse(self.state.setting("correction:playable-review"))
+        self.assertEqual(json.loads(self.state.setting("supervisor"))["blockers"][0]["state"], "blocked-human")
+
+    def test_conflicting_candidate_is_rebuilt_from_current_head_and_preserved(self):
+        AutomationTests.commit_baseline(self)
+        candidate = self.git("rev-parse", "HEAD")
+        self.git("update-ref", "refs/automation/preserved/playable-review/x", candidate)
+        self.fail_task(detail="Integration failed 3 times; candidate preserved at x", state="conflict")
+        with self.state.connect() as db:
+            db.execute("UPDATE tasks SET candidate=?, base=? WHERE id='playable-review'", (candidate, candidate))
+        self.assertEqual(self.supervisor().tick()["actions"][0][1], "recovering")
+        row = self.state.task("playable-review")
+        self.assertEqual((row["state"], row["candidate"], row["base"]), ("queued", None, None))
+        self.assertEqual(self.git("rev-parse", "refs/automation/preserved/playable-review/x"), candidate)
+
+    def test_infrastructure_failure_waits_without_consuming_an_attempt(self):
+        self.fail_task(detail="getaddrinfo ENOTFOUND api.anthropic.com", state="failed")
+        self.assertEqual(self.supervisor(network=False).tick()["actions"][0][1], "waiting")
+        self.assertEqual(self.state.task("playable-review")["state"], "failed")
+        self.assertEqual(self.state.rows("SELECT attempts FROM recoveries")[0]["attempts"], 0)
+
+    def test_completed_correction_resolves_the_recovery(self):
+        self.fail_task()
+        supervisor = self.supervisor()
+        supervisor.tick()
+        self.state.task_update("playable-review", "review", "Verified candidate ready for serialized integration")
+        supervisor.tick()
+        self.assertEqual(self.state.rows("SELECT state FROM recoveries")[0]["state"], "resolved")
+        self.assertFalse(self.state.setting("correction:playable-review"))
+
+    # -- manual control stays authoritative --------------------------------------------------------------------
+
+    def test_manual_pause_and_emergency_stop_are_never_overridden(self):
+        self.fail_task()
+        self.state.control("paused")
+        self.supervisor().tick()
+        self.assertEqual(self.state.mode(), "paused")
+        self.state.control("stopped")
+        outcome = self.supervisor().tick()
+        self.assertEqual(self.state.mode(), "stopped")
+        self.assertIn("emergency stop", outcome["status"])
+
+    def test_automatic_pause_is_resumed_but_resumes_are_bounded(self):
+        from automation.recovery import AUTO_RESUMES_PER_HOUR
+        supervisor = self.supervisor()
+        self.fail_task()
+        self.state.control("paused", "automatic")
+        supervisor.tick()
+        self.assertEqual(self.state.mode(), "running")
+        for _ in range(AUTO_RESUMES_PER_HOUR + 2):
+            self.state.control("paused", "automatic")
+            supervisor.tick()
+        self.assertEqual(self.state.mode(), "paused")
+
+    # -- network interruption ----------------------------------------------------------------------------------
+
+    def test_network_interruption_holds_dispatch_backs_off_and_rechecks_sign_in(self):
+        from automation.recovery import NETWORK_BACKOFF, Supervisor
+        self.state.enqueue("playable-review")
+        self.state.control("running")
+        status = {"up": False}
+        supervisor = Supervisor(self.controller, network_check=lambda: status["up"], clock=lambda: self.now[0])
+        supervisor.tick()
+        self.assertEqual(self.state.setting("network"), "down")
+        with patch.object(adapters, "invocation") as launched:
+            self.assertEqual(self.controller.run(), 0)
+            launched.assert_not_called()
+        first = float(self.state.setting("network_next_check")) - self.now[0]
+        self.assertEqual(first, NETWORK_BACKOFF[0])
+        self.now[0] += first + 1
+        supervisor.tick()
+        second = float(self.state.setting("network_next_check")) - self.now[0]
+        self.assertEqual(second, NETWORK_BACKOFF[1])
+        self.assertLessEqual(max(NETWORK_BACKOFF), 300)
+        status["up"] = True
+        self.now[0] += second + 1
+        with patch.object(self.controller, "probe", return_value={}) as probe:
+            supervisor.tick()
+            probe.assert_called_once()
+        self.assertEqual(self.state.setting("network"), "up")
+
+    def test_authentication_failure_waits_for_a_ready_provider(self):
+        self.fail_task(detail="Not logged in. Please run login", state="failed")
+        blocked = {name: dict(provider=name, status="blocked", models=[], quota=None)
+                   for name in ("codex", "claude", "antigravity")}
+        with patch.object(self.controller, "probe", return_value=blocked):
+            self.assertEqual(self.supervisor().tick()["actions"][0][1], "waiting")
+        ready = self.records()
+        self.now[0] += 10_000
+        with patch.object(self.controller, "probe", return_value=ready), patch.object(self.state, "providers", return_value=ready):
+            self.assertEqual(self.supervisor().tick()["actions"][0][1], "recovering")
+
+    # -- controller restart ------------------------------------------------------------------------------------
+
+    def watchdog(self, alive):
+        from automation.watchdog import Watchdog
+        spawned = []
+        dog = Watchdog(self.root, self.controller.runs, spawn=lambda *_: spawned.append(1) or 4242,
+                       clock=lambda: self.now[0], alive=lambda _: alive)
+        dog.spawned = spawned
+        return dog
+
+    def test_watchdog_restarts_a_dead_controller_and_records_history(self):
+        self.state.control("running")
+        dog = self.watchdog(alive=False)
+        self.assertIn("restarted", dog.check())
+        self.assertEqual(len(dog.spawned), 1)
+        self.assertEqual(self.state.rows("SELECT pid FROM controller_restarts")[0]["pid"], 4242)
+        self.assertEqual(dog.check(), "backoff")
+        self.assertEqual(len(dog.spawned), 1)
+
+    def test_watchdog_limits_restarts_per_hour(self):
+        from automation.watchdog import RESTARTS_PER_HOUR
+        self.state.control("running")
+        dog = self.watchdog(alive=False)
+        with self.state.connect() as db:
+            for index in range(RESTARTS_PER_HOUR):
+                db.execute("INSERT INTO controller_restarts(time,reason,pid) VALUES (?,?,?)",
+                           (self.now[0] - 60 * (index + 1), "test", 1))
+        self.assertEqual(dog.check(), "blocked: restart limit reached")
+        self.assertEqual(dog.spawned, [])
+
+    def test_watchdog_waits_for_an_active_worker_and_respects_emergency_stop(self):
+        self.state.control("running")
+        dog = self.watchdog(alive=False)
+        with patch("automation.watchdog.worker_active", return_value=True):
+            self.assertTrue(dog.check().startswith("deferred"))
+        self.assertEqual(dog.spawned, [])
+        self.state.control("stopped")
+        self.assertIn("emergency stop", dog.check())
+        self.assertEqual(dog.spawned, [])
+
+    def test_watchdog_leaves_a_healthy_controller_alone_and_refuses_unverified_kill(self):
+        self.state.control("running")
+        self.state.save_setting("controller_heartbeat", str(self.now[0]))
+        self.assertEqual(self.watchdog(alive=True).check(), "healthy")
+        self.now[0] += 500
+        dog = self.watchdog(alive=True)
+        self.assertTrue(dog.check().startswith("blocked"))
+        self.assertEqual(dog.spawned, [])
+
+    def test_controller_heartbeat_comes_from_its_own_thread_not_the_worker_loop(self):
+        dashboard = Dashboard(self.controller, 0)
+        self.addCleanup(dashboard.server.server_close)
+        self.assertIsNot(dashboard.watcher, dashboard.background)
+        self.assertEqual(dashboard.watcher._target.__name__, "watch")
+        dashboard.beat()
+        self.assertGreater(float(self.state.setting("controller_heartbeat")), 0)
+        self.assertEqual(int(self.state.setting("controller_pid")), os.getpid())
+
+    def test_only_one_controller_instance_can_hold_the_lock(self):
+        from automation.watchdog import controller_alive
+        lock = self.controller.runs / "dashboard.lock"
+        with exclusive(lock):
+            with self.assertRaises(BusyError):
+                with exclusive(lock):
+                    pass
+        self.assertFalse(controller_alive(self.controller.runs))
+        with exclusive(lock):
+            self.assertTrue(controller_alive(self.controller.runs))
+
+    def test_repair_is_activated_only_after_regression_tests_and_keeps_a_rollback_checkpoint(self):
+        from automation.watchdog import activate_repair, known_good_tags, rollback
+        AutomationTests.commit_baseline(self)
+        good = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-q", "-b", "repair")
+        (self.root / "automation" / "marker.txt").write_text("repair\n", encoding="utf-8")
+        self.git("add", "automation/marker.txt")
+        self.git("commit", "-qm", "Repair")
+        repair = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-q", "-")
+        self.assertEqual(activate_repair(self.controller, repair, regression=lambda _: (False, "red"))[0], "rejected")
+        self.assertEqual(self.git("rev-parse", "HEAD"), good)
+        with patch("automation.watchdog.worker_active", return_value=True):
+            self.assertEqual(activate_repair(self.controller, repair, regression=lambda _: (True, "ok"))[0], "deferred")
+        self.assertEqual(self.git("rev-parse", "HEAD"), good)
+        self.assertEqual(activate_repair(self.controller, repair, regression=lambda _: (True, "ok"))[0], "activated")
+        self.assertEqual(self.git("rev-parse", "HEAD"), repair)
+        self.assertEqual(self.git("rev-parse", known_good_tags(self.controller)[0]), good)
+        self.assertEqual(self.state.setting("restart_requested"), "1")
+        rollback(self.controller)
+        self.assertFalse((self.root / "automation" / "marker.txt").exists())
+
+    def test_snapshot_reports_supervision_without_inventing_allowance(self):
+        self.state.save_provider(dict(provider="claude", status="ready", models=["claude-sonnet-5-5"], quota=None))
+        self.supervisor().tick()
+        view = self.controller.snapshot()["supervision"]
+        self.assertEqual(view["reserve"], 10)
+        self.assertEqual(view["allowance"]["claude"]["label"], "Unknown")
+        self.assertEqual(view["supervisor"]["status"], "watching")
+
+class PolicyTests(unittest.TestCase):
+    """Project-scoped permissions: routine work needs no prompt, and nothing unsafe is pre-authorized."""
+
+    def test_shipped_policy_is_valid_and_records_blockers(self):
+        from automation import policy
+        document = policy.load()
+        blocked = " ".join(entry["operation"] for entry in document["blockers"]).lower()
+        for needle in ("dependencies", "asset", "colab"):
+            self.assertIn(needle, blocked)
+        self.assertTrue(all(entry["status"] == "blocked" for entry in document["blockers"]))
+        self.assertIn("200 compute-unit", json.dumps(document))
+
+    def test_unsafe_commands_are_never_pre_authorized(self):
+        from automation import policy
+        base = policy.load()
+        unsafe = ["git push", "git push origin main", "git reset --hard", "git clean -fd", "rm -rf node_modules",
+                  "curl https://example.invalid/x", "npm install left-pad", "npm publish", "vercel deploy --prod",
+                  "git status --short; rm -rf .", "git status --short && curl x", "cat ~/.ssh/id_rsa", "type .env",
+                  "python tools/validate_assets.py --root ..", "colab pay", "git diff --stat > ../x"]
+        for command in unsafe:
+            with self.assertRaises(ValueError, msg=command):
+                policy.validate({**base, "worker_commands": [command]})
+
+    def test_policy_cannot_drop_a_required_restriction_or_unblock_a_blocker(self):
+        from automation import policy
+        base = policy.load()
+        with self.assertRaises(ValueError):
+            policy.validate({**base, "deny": ["paths outside the project folder"]})
+        with self.assertRaises(ValueError):
+            policy.validate({**base, "blockers": [{**base["blockers"][0], "status": "authorized"}]})
+
+    def test_invalid_policy_grants_nothing(self):
+        from automation import policy
+        policy.worker_commands.cache_clear()
+        with patch.object(policy, "load", side_effect=ValueError("bad")):
+            self.assertEqual(policy.worker_commands(), ())
+        policy.worker_commands.cache_clear()
+
+    def test_each_agent_gets_native_permissions_with_no_prompts_and_no_wider_scope(self):
+        from automation import policy
+        commands = policy.worker_commands()
+        self.assertTrue(commands)
+        tree = Path(tempfile.gettempdir()) / "cricket-tree"
+        claude = adapters.invocation(dict(provider="claude", executable="claude", models=["claude-sonnet-5-5"]),
+                                     "claude-sonnet-5-5", "medium", None, "p", 60, tree, ["a.txt"])[0]
+        settings = json.loads(claude[claude.index("--settings") + 1])["permissions"]
+        self.assertEqual([r for r in settings["allow"] if r.startswith("Bash(")], policy.claude_rules(commands))
+        self.assertTrue(settings["denyInsteadOfPrompting"] and settings["blockWritesOutsideWorkingDirectories"])
+        self.assertIn("dontAsk", claude)
+        self.assertIn("--restricted", claude)
+        self.assertEqual(claude[claude.index("--tools") + 1], "Read,Glob,Grep,Edit,Write,Bash")
+        agy = adapters.invocation(dict(provider="antigravity", executable="agy", models=["gemini-pro-orchestrator-neon"]),
+                                  "gemini-pro-orchestrator-neon", "medium", None, "p", 60, tree, ["a.txt"])[0]
+        permissions = json.loads(agy[agy.index("--settings") + 1])
+        self.assertIn("--sandbox", agy)
+        self.assertFalse(permissions["allowNonWorkspaceAccess"])
+        for rule in policy.agy_rules(commands):
+            self.assertIn(rule, permissions["permissions"]["allow"])
+        for denied in ("read_url(*)", "invoke_subagent(*)", "mcp(*)"):
+            self.assertIn(denied, permissions["permissions"]["deny"])
+        codex = adapters.invocation(dict(provider="codex", executable="codex", models=["gpt-6.2-sol"]),
+                                    "gpt-6.2-sol", "medium", None, "p", 60, tree, ["a.txt"])[0]
+        self.assertEqual(codex[codex.index("-a") + 1], "never")
+        self.assertIn("network={enabled=false}", " ".join(codex))
+
+    def test_prompt_states_the_exact_shell_allowance(self):
+        from automation import policy
+        text = generate_prompt(load_tasks()["playable-review"])
+        for command in policy.worker_commands():
+            self.assertIn(command, text)
+        self.assertIn("denied except these exact read-only commands", text)
 
 
 if __name__ == "__main__":

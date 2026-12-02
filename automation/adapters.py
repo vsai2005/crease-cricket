@@ -8,6 +8,8 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 
+from . import policy
+
 FORBIDDEN = re.compile(r"astro|astra|fable|carbon", re.IGNORECASE)
 UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\Z", re.IGNORECASE)
 PREFERRED = {
@@ -212,6 +214,11 @@ def discover(provider, runs):
     return {**record, "status": status, "models": models, "detail": detail}
 
 
+def effective_effort(provider, effort):
+    """Antigravity always runs at medium: Orchestrator Neon has one tier, and the fallbacks are the Medium models."""
+    return "medium" if provider == "antigravity" else effort
+
+
 def select_model(record, effort):
     if record.get("status") != "ready":
         return None
@@ -239,17 +246,17 @@ def claude_rule_path(worktree, path):
     return "/" + absolute + ("/**" if path.endswith("/") else "")
 
 
-def claude_permissions(worktree, paths):
+def claude_permissions(worktree, paths, commands=()):
     editable = [f"Edit({claude_rule_path(worktree, path)})" for path in paths]
     return json.dumps({"permissions": {
-        "allow": editable,
+        "allow": editable + policy.claude_rules(commands),
         "blockReadsOutsideWorkingDirectories": True,
         "blockWritesOutsideWorkingDirectories": True,
         "denyInsteadOfPrompting": True,
     }})
 
 
-def agy_permissions(worktree, paths):
+def agy_permissions(worktree, paths, commands=()):
     config = Path.home() / ".gemini" / "antigravity-cli" / "settings.json"
     old = decode_json(config.read_text(encoding="utf-8"), {}) if config.is_file() else {}
     existing = old.get("permissions", {}) if isinstance(old, dict) else {}
@@ -259,7 +266,7 @@ def agy_permissions(worktree, paths):
         "agentMode": "", "toolPermission": "request-review", "allowNonWorkspaceAccess": False,
         "permissions": {
             "allow": [
-                "command(regex:^git status --short( --untracked-files=all)?$)",
+                *policy.agy_rules(commands),
                 *(f"write_file({(worktree / path).as_posix()})" for path in paths),
             ],
             "ask": existing.get("ask", []),
@@ -273,6 +280,7 @@ def invocation(record, model, effort, session, prompt, timeout, worktree, paths)
     if model not in record["models"] or not model_allowed(provider, model):
         raise ValueError("Model is outside the verified allowlist")
     program = record["executable"]
+    commands = policy.worker_commands()
     if provider == "codex":
         flags = ["--ignore-user-config", "--disable", "hooks", "--disable", "multi_agent",
                  "--disable", "multi_agent_v2", "--json", "--model", model,
@@ -286,12 +294,13 @@ def invocation(record, model, effort, session, prompt, timeout, worktree, paths)
     if provider == "claude":
         command = ["--print", "--verbose", "--output-format", "stream-json", "--safe-mode",
                    "--restricted", "--strict-mcp-config", "--permission-mode", "dontAsk",
-                   "--settings", claude_permissions(worktree, paths),
-                   "--tools", "Read,Glob,Grep,Edit,Write", "--model", model, "--effort", effort]
+                   "--settings", claude_permissions(worktree, paths, commands),
+                   "--tools", "Read,Glob,Grep,Edit,Write" + (",Bash" if commands else ""), "--model", model,
+                   "--effort", effort]
         if session:
             command += ["--resume", session]
         return cli_argv(program, *command), prompt
-    command = ["--sandbox", "--settings", agy_permissions(worktree, paths), "--print-timeout", f"{timeout}s",
+    command = ["--sandbox", "--settings", agy_permissions(worktree, paths, commands), "--print-timeout", f"{timeout}s",
                "--output-format", "stream-json", "--model", model,
                "--disable-slash-commands"]
     if "orchestrator" not in model:

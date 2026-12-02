@@ -1,6 +1,7 @@
 """Loopback dashboard and local game lifecycle."""
 
 import json
+import os
 import mimetypes
 import secrets
 import threading
@@ -11,6 +12,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from . import processes
+from .recovery import Supervisor
 from .state import BusyError, exclusive
 
 GAME_PORT = 4173
@@ -23,11 +25,13 @@ class Dashboard:
         self.key = secrets.token_urlsafe(32)
         self.shutdown = threading.Event()
         self.hardware = None
+        self.supervisor = Supervisor(controller)
         self.game = None
         self.game_build = None
         self.game_detail = "Verified game preview stopped" if controller.state.setting("verified_build") else "No verified build available"
         self.game_lock = threading.Lock()
         self.background = threading.Thread(target=self.work, daemon=True)
+        self.watcher = threading.Thread(target=self.watch, daemon=True)
         self.server = ThreadingHTTPServer(("127.0.0.1", port), self.handler())
         self.address = f"http://127.0.0.1:{self.server.server_port}"
 
@@ -130,8 +134,29 @@ class Dashboard:
                     pass
                 except (OSError, RuntimeError, ValueError) as error:
                     self.controller.state.event(f"Worker stopped: {error}")
-                    self.controller.state.control("paused")
+                    self.controller.state.control("paused", "automatic")
             self.shutdown.wait(2)
+
+    def watch(self):
+        """Heartbeat and recovery supervision run on their own thread, so a long agent run or Blender build in the
+        worker thread never looks like a hung controller."""
+        next_tick = 0
+        while not self.shutdown.is_set():
+            self.beat()
+            if time.monotonic() >= next_tick:
+                try:
+                    self.supervisor.tick()
+                except Exception as error:  # noqa: BLE001 - supervision must never stop the control room
+                    self.controller.state.event(f"Supervisor error: {str(error)[:160]}")
+                next_tick = time.monotonic() + 10
+            self.shutdown.wait(5)
+
+    def beat(self):
+        """Liveness for the independent watchdog."""
+        state = self.controller.state
+        state.save_setting("controller_heartbeat", str(time.time()))
+        state.save_setting("controller_pid", str(os.getpid()))
+        state.save_setting("controller_identity", processes.process_identity(os.getpid()) or "")
 
     def integrate_ready(self):
         """Integrate verified candidates in order. Each one is re-verified on the current base before a fast-forward."""
@@ -267,6 +292,7 @@ class Dashboard:
 
     def serve(self, open_browser=False, start_game=False):
         self.background.start()
+        self.watcher.start()
         print(f"Cricket control room: {self.address}", flush=True)
         if start_game:
             try:

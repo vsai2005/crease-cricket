@@ -12,7 +12,7 @@ from datetime import datetime
 from pathlib import Path
 from threading import Lock
 
-from . import adapters, processes
+from . import adapters, processes, quota, recovery
 from .config import GATES, PROVIDERS, ROOT, RUNS, generate_prompt, load_tasks, safe_path, within
 from .state import State, exclusive
 
@@ -44,9 +44,9 @@ class Controller:
                     reset = adapters.codex_limit_reset()
                     if reset:
                         self.state.cooldown("codex", reset)
-                for quota in record.get("quota") or []:
-                    if quota["pool"] == "Gemini Models" and quota["remaining"] == 0 and quota["reset"]:
-                        self.state.cooldown(record["provider"], quota["reset"])
+                for window in record.get("quota") or []:
+                    if window["pool"] == "Gemini Models" and window["remaining"] == 0 and window["reset"]:
+                        self.state.cooldown(record["provider"], window["reset"])
         return self.state.providers()
 
     def git(self, directory, *args, check=True, stdin=None, binary=False):
@@ -105,26 +105,41 @@ class Controller:
         choice = self.route(spec, self.state.providers(), [])
         return generate_prompt(spec, choice[0]["provider"], choice[1]) if choice else generate_prompt(spec)
 
-    def route(self, spec, records, attempts):
+    def route(self, spec, records, attempts, recovery=False):
         now = time.time()
         # Prefer another provider after a hard failure. The same provider may resume an interrupted session.
         last = attempts[0] if attempts else None
         # Antigravity has the most spare subscription allowance, so it leads; Codex stays last while quota-limited.
         order = [name for name in ROUTING_PREFERENCE if name in spec["providers"]]
-        if last and last["provider"] in order and last["status"] not in RESUMABLE:
+        if recovery and "claude" in order:
+            # Complex recovery work goes to Claude first. Allowance rules below still apply.
+            order.remove("claude")
+            order.insert(0, "claude")
+        elif last and last["provider"] in order and last["status"] not in RESUMABLE:
             order.remove(last["provider"])
             order.append(last["provider"])
         elif last and last["provider"] in order and last["session"]:
             order.remove(last["provider"])
             order.insert(0, last["provider"])
-        for provider in order:
+        recent = self.state.rows("SELECT provider,started FROM attempts WHERE started > ?", (now - quota.UNKNOWN_WINDOW_SECONDS,))
+        for provider in quota.rank(records, order, recent, now, keep_order=recovery):
             record = records.get(provider, {})
-            if record.get("cooldown", 0) > now:
-                continue
             model = adapters.select_model(record, spec["effort"])
             if model:
                 return record, model
         return None
+
+    def probe_due(self, providers):
+        """Refresh provider data when it is stale, or when an excluded provider's allowance may have reset."""
+        now = time.time()
+        for provider in PROVIDERS:
+            record = providers.get(provider, {})
+            if now - record.get("checked", 0) > 15 * 60:
+                return True
+            verdict = quota.assess(record, now)
+            if not verdict["sufficient"] and (verdict.get("resume_at") or 0) and verdict["resume_at"] <= now:
+                return True
+        return False
 
     def worktree(self, row, spec):
         attempts = row["attempts"]
@@ -156,8 +171,10 @@ class Controller:
             self.recover()
             if self.state.mode() != "running" or not self.state.eligible():
                 return 0
+            if self.state.setting("network") == "down":
+                return 0  # The recovery supervisor holds agent dispatch until connectivity and sign-in are rechecked.
             providers = self.state.providers()
-            if any(time.time() - providers.get(provider, {}).get("checked", 0) > 15 * 60 for provider in PROVIDERS):
+            if self.probe_due(providers):
                 providers = self.probe()
             limit = min(max_tasks, processes.worker_limit(processes.memory_status()))
             jobs = []
@@ -176,14 +193,16 @@ class Controller:
                 if any(within(path, active) or within(active, path) for path in spec["paths"] for active in active_paths):
                     continue
                 attempts = self.state.rows("SELECT * FROM attempts WHERE task=? ORDER BY number DESC", (row["id"],))
-                choice = self.route(spec, providers, attempts)
+                recovery = bool(self.state.setting(f"correction:{row['id']}"))
+                choice = self.route(spec, providers, attempts, recovery)
                 if not choice:
                     available = [providers.get(provider, {}).get("cooldown", 0) for provider in spec["providers"]]
                     upcoming = [until for until in available if until > time.time()]
                     self.state.task_update(row["id"], "blocked", "Awaiting a verified CLI/model or provider quota",
                                            retry_at=min([time.time() + 60, *upcoming]))
                     continue
-                choice = self.route(spec, {key: value for key, value in providers.items() if key not in busy_providers}, attempts)
+                choice = self.route(spec, {key: value for key, value in providers.items() if key not in busy_providers},
+                                    attempts, recovery)
                 if not choice:
                     continue
                 try:
@@ -210,8 +229,11 @@ class Controller:
         previous = None
         if last:
             previous = f"Attempt {last['number']}: {last['detail'] or last['status']}. Inspect existing edits before continuing."
-        prompt = generate_prompt(spec, provider, model, previous=previous)
-        attempt = self.state.start_attempt(row, provider, model, spec["effort"], prompt, logfile)
+        correction = self.state.setting(f"correction:{row['id']}") or None
+        prompt = generate_prompt(spec, provider, model, adapters.effective_effort(provider, spec["effort"]),
+                                 previous=previous, correction=correction)
+        effort = adapters.effective_effort(provider, spec["effort"])
+        attempt = self.state.start_attempt(row, provider, model, effort, prompt, logfile)
         if attempt is None:
             return 0
 
@@ -230,7 +252,7 @@ class Controller:
             else:
                 self.discard_check_side_effects(worktree, base, spec)
                 argv, stdin = adapters.invocation(
-                    record, model, spec["effort"], session, prompt, spec["timeout"], worktree, spec["paths"]
+                    record, model, effort, session, prompt, spec["timeout"], worktree, spec["paths"]
                 )
                 with processes.ManagedProcess(argv, worktree, logfile, stdin=stdin) as child:
                     self.state.process(attempt, child.pid, processes.process_identity(child.pid))
@@ -245,7 +267,7 @@ class Controller:
         output = read_tail(logfile)
         if adapters.permission_denied(output, DENIAL) and (code != 0 or not self.produced_output(worktree, base, spec)):
             # A denied probe is tolerated only when the worker still produced owned output.
-            self.state.control("paused")
+            self.state.control("paused", "automatic")
             self.fail(row, spec, attempt, "permission-blocked", "Official CLI denied a requested operation; queue paused",
                       code, session)
             return 1
@@ -275,7 +297,7 @@ class Controller:
                 self.fail(row, spec, attempt, interrupted.split()[1], interrupted, code, session, 0)
                 return 1
             if not passed:
-                self.state.control("paused")
+                self.state.control("paused", "automatic")
                 self.fail(row, spec, attempt, "verification-failed", "Verification failed; queue paused", code, session)
                 return 1
             self.git(worktree, "add", "--", *changed)
@@ -285,7 +307,7 @@ class Controller:
             self.state.task_update(row["id"], "review", "Verified candidate ready for serialized integration",
                                    candidate=candidate)
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
-            self.state.control("paused")
+            self.state.control("paused", "automatic")
             self.fail(row, spec, attempt, "verification-failed", f"{error}; queue paused", code, session)
         return 1
 
@@ -524,7 +546,7 @@ class Controller:
             }[status]
             self.state.gate(gate, status, detail, logfile)
             if not completed and self.state.mode() != "stopped":
-                self.state.control("paused")
+                self.state.control("paused", "automatic")
         return completed
 
     def record_live_gate(self, evidence):
@@ -616,7 +638,7 @@ class Controller:
         cancelled = lambda: "Emergency stop" if self.state.mode() == "stopped" else None
         if not self.verify_checks(spec["checks"], directory, logfile, cancelled):
             if not cancelled():
-                self.state.control("paused")
+                self.state.control("paused", "automatic")
             raise RuntimeError(f"Integration verification failed; evidence retained at {logfile}")
         self.discard_check_side_effects(directory, base, spec)
         if cancelled():
@@ -640,6 +662,7 @@ class Controller:
                 "FROM attempts ORDER BY id DESC LIMIT 100"
             ),
             "events": self.state.rows("SELECT time,message FROM events ORDER BY id DESC LIMIT 40"),
+            "supervision": recovery.overview(self),
         }
 
     def log(self, attempt_id):
