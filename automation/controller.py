@@ -231,7 +231,8 @@ class Controller:
             self.fail(row, spec, attempt, status, reason, code, session, 0)
             return 1
         output = read_tail(logfile)
-        if adapters.permission_denied(output, DENIAL):
+        if adapters.permission_denied(output, DENIAL) and (code != 0 or not self.produced_output(worktree, base, spec)):
+            # A denied probe is tolerated only when the worker still produced owned output.
             self.state.control("paused")
             self.fail(row, spec, attempt, "permission-blocked", "Official CLI denied a requested operation; queue paused",
                       code, session)
@@ -275,6 +276,12 @@ class Controller:
             self.state.control("paused")
             self.fail(row, spec, attempt, "verification-failed", f"{error}; queue paused", code, session)
         return 1
+
+    def produced_output(self, worktree, base, spec):
+        try:
+            return bool(self.validate(worktree, base, spec))
+        except RuntimeError:
+            return False
 
     def fail(self, row, spec, attempt, status, detail, code, session, delay=10):
         self.state.end_attempt(attempt, status, detail, code, session)

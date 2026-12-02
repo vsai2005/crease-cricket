@@ -14,7 +14,7 @@ PREFERRED = {
     "codex": {"low": ("gpt-6-luna", "gpt-6.2-sol"),
               "medium": ("gpt-6.2-sol",), "high": ("gpt-6.2-sol",)},
     "claude": {"low": ("haiku", "sonnet"), "medium": ("sonnet",), "high": ("sonnet", "opus")},
-    "antigravity": {effort: ("gemini-4-neon-medium", "gemini-4-hydrogen-medium")
+    "antigravity": {effort: ("gemini-pro-orchestrator-neon", "gemini-4-neon-medium", "gemini-4-hydrogen-medium")
                     for effort in ("low", "medium", "high")},
 }
 AUTH_ENV = {
@@ -253,7 +253,8 @@ def agy_permissions(worktree, paths):
     config = Path.home() / ".gemini" / "antigravity-cli" / "settings.json"
     old = decode_json(config.read_text(encoding="utf-8"), {}) if config.is_file() else {}
     existing = old.get("permissions", {}) if isinstance(old, dict) else {}
-    denied = ["read_url(*)", "execute_url(*)", "mcp(*)"]
+    denied = ["read_url(*)", "execute_url(*)", "mcp(*)", "invoke_subagent(*)", "define_subagent(*)",
+              "manage_subagents(*)", "browser_subagent(*)"]
     return json.dumps({
         "agentMode": "", "toolPermission": "request-review", "allowNonWorkspaceAccess": False,
         "permissions": {
@@ -291,8 +292,10 @@ def invocation(record, model, effort, session, prompt, timeout, worktree, paths)
             command += ["--resume", session]
         return cli_argv(program, *command), prompt
     command = ["--sandbox", "--settings", agy_permissions(worktree, paths), "--print-timeout", f"{timeout}s",
-               "--output-format", "stream-json", "--model", model, "--effort", effort,
+               "--output-format", "stream-json", "--model", model,
                "--disable-slash-commands"]
+    if "orchestrator" not in model:
+        command += ["--effort", effort]
     if session:
         command += ["--resume", session]
     return cli_argv(program, *command, "--print", prompt), None

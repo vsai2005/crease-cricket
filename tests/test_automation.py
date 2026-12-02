@@ -152,12 +152,16 @@ class AutomationTests(unittest.TestCase):
         row = state.task("automation-smoke")
         self.assertEqual((row["state"], json.loads(row["spec"])["max_attempts"]), ("queued", 4))
 
-    def test_antigravity_uses_only_neon_and_hydrogen_medium(self):
+    def test_antigravity_uses_orchestrator_neon_then_neon_and_hydrogen_medium(self):
         record = dict(provider="antigravity", status="ready", executable="agy",
-                      models=["gemini-4-hydrogen-medium", "gemini-4-neon-medium"])
+                      models=["gemini-4-hydrogen-medium", "gemini-4-neon-medium", "gemini-pro-orchestrator-neon"])
         for effort in ("low", "medium", "high"):
-            self.assertEqual(adapters.select_model(record, effort), "gemini-4-neon-medium")
-        for model in ("gemini-4-neon-high", "gemini-4-hydrogen-low", "gemini-pro-orchestrator-neon"):
+            self.assertEqual(adapters.select_model(record, effort), "gemini-pro-orchestrator-neon")
+        record["models"].remove("gemini-pro-orchestrator-neon")
+        self.assertEqual(adapters.select_model(record, "medium"), "gemini-4-neon-medium")
+        self.assertIn("invoke_subagent(*)", adapters.agy_permissions(self.root, ["a.txt"]))
+        for model in ("gemini-4-neon-high", "gemini-4-hydrogen-low", "gemini-pro-orchestrator", "gemini-pro-orchestrator-argon",
+                      "gemini-4-carbon-medium"):
             self.assertFalse(adapters.model_allowed("antigravity", model))
 
     def test_permission_denial_ignores_file_text_the_worker_read(self):
