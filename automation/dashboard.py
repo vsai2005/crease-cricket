@@ -123,6 +123,7 @@ class Dashboard:
                 next_hardware = time.monotonic() + 60
             if self.controller.state.mode() == "running":
                 try:
+                    self.integrate_ready()
                     self.controller.run(max_tasks=2)
                     self.integrate_ready()
                 except BusyError:
