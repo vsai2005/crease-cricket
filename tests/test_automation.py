@@ -90,6 +90,49 @@ class AutomationTests(unittest.TestCase):
         choice = self.controller.route(self.controller.specs["automation-smoke"], state.providers(), [])
         self.assertEqual(choice[0]["provider"], "antigravity")
 
+    def test_cooldown_provider_reports_quota_limited_not_ready(self):
+        self.record_provider("codex")
+        self.controller.state.cooldown("codex", time.time() + 600)
+        self.assertEqual(self.controller.state.providers()["codex"]["status"], "quota-limited")
+        self.assertIsNone(adapters.select_model(self.controller.state.providers()["codex"], "medium"))
+
+    def test_usage_limit_reset_parsing_and_codex_session_scan(self):
+        text = "try again at Dec 3rd, 2026 1:42 AM."
+        self.assertEqual(adapters.parse_limit_reset(text), time.mktime((2026, 12, 3, 1, 42, 0, 0, 0, -1)))
+        self.assertIsNone(adapters.parse_limit_reset("no date here"))
+        home = self.root / "codex-home" / "sessions" / "2026" / "12"
+        home.mkdir(parents=True)
+        line = json.dumps({"error": {"message": "You’ve hit your usage limit. " + text,
+                                     "codex_error_info": "usage_limit_exceeded"}})
+        (home / "rollout-test.jsonl").write_text(line + "\n", encoding="utf-8")
+        before = time.mktime((2026, 12, 2, 12, 0, 0, 0, 0, -1))
+        after = time.mktime((2026, 12, 3, 2, 0, 0, 0, 0, -1))
+        self.assertEqual(adapters.codex_limit_reset(before, self.root / "codex-home"),
+                         time.mktime((2026, 12, 3, 1, 42, 0, 0, 0, -1)))
+        self.assertIsNone(adapters.codex_limit_reset(after, self.root / "codex-home"))
+
+    def test_probe_retries_timeouts_only(self):
+        calls = []
+
+        def fake(*args, **kwargs):
+            calls.append(1)
+            if len(calls) == 1:
+                raise subprocess.TimeoutExpired("agy", 1)
+            return subprocess.CompletedProcess(args, 0, "1.5.22\n")
+
+        with patch("automation.adapters.subprocess.run", fake), patch("automation.adapters.cli_argv", lambda *a: list(a)):
+            self.assertEqual(adapters.probe_output("agy", "--version", attempts=2), (0, "1.5.22\n"))
+
+    def test_claude_write_rules_are_absolute_and_scoped(self):
+        tree = self.root / "tree"
+        (tree / "out").mkdir(parents=True)
+        rules = json.loads(adapters.claude_permissions(tree, ["out/a.txt", "out/dir/"]))["permissions"]["allow"]
+        self.assertEqual(len(rules), 2)
+        for rule in rules:
+            self.assertTrue(rule.startswith("Edit(//"), rule)
+        self.assertTrue(rules[0].endswith("/tree/out/a.txt)"))
+        self.assertTrue(rules[1].endswith("/tree/out/dir/**)"))
+
     def test_controller_uses_one_exclusive_workspace_lock(self):
         with exclusive(self.controller.lock):
             with self.assertRaises(BusyError):

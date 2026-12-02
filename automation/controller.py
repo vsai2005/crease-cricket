@@ -16,7 +16,7 @@ from . import adapters, processes
 from .config import GATES, PROVIDERS, ROOT, RUNS, generate_prompt, load_tasks, safe_path, within
 from .state import State, exclusive
 
-QUOTA = re.compile(r"rate.limit|usage.limit|quota.exceeded|too many requests|insufficient.quota|status.?429", re.I)
+QUOTA = re.compile(r"rate.limit|usage.limit|hit your usage limit|usage_limit_exceeded|quota.exceeded|too many requests|insufficient.quota|status.?429", re.I)
 RESET = re.compile(r"retry.after.{0,10}?(\d{1,6})\b", re.I)
 DENIAL = re.compile(r"rejected: blocked by policy|auto-denied|permission check failed|permission was denied", re.I)
 RESUMABLE = {"interrupted", "paused", "stopped", "held", "timeout"}
@@ -38,6 +38,10 @@ class Controller:
             records = pool.map(lambda provider: adapters.discover(provider, self.runs), PROVIDERS)
             for record in records:
                 self.state.save_provider(record)
+                if record["provider"] == "codex":
+                    reset = adapters.codex_limit_reset()
+                    if reset:
+                        self.state.cooldown("codex", reset)
                 for quota in record.get("quota") or []:
                     if quota["pool"] == "Gemini Models" and quota["remaining"] == 0 and quota["reset"]:
                         self.state.cooldown(record["provider"], quota["reset"])
@@ -232,12 +236,17 @@ class Controller:
             self.fail(row, spec, attempt, "permission-blocked", "Official CLI denied a requested operation; queue paused",
                       code, session)
             return 1
-        if code != 0:
-            rate_limit = QUOTA.search(output)
+        limited = QUOTA.search(output) if code != 0 or "usage_limit_exceeded" in output or "hit your usage limit" in output else None
+        if code != 0 or limited:
+            rate_limit = limited
             if rate_limit:
                 earliest = RESET.search(output)
-                delay = min(86400, max(60, int(earliest[1]))) if earliest else 15 * 60
-                self.state.cooldown(provider, time.time() + delay)
+                dated = adapters.parse_limit_reset(output)
+                if dated and dated > time.time():
+                    until = dated
+                else:
+                    until = time.time() + (min(86400, max(60, int(earliest[1]))) if earliest else 15 * 60)
+                self.state.cooldown(provider, until)
             status = "quota-limited" if rate_limit else ("timeout" if reason == "Timed out" else "failed")
             detail = reason or (f"{provider} quota/rate limit" if rate_limit else f"Agent process exited with {code}")
             self.fail(row, spec, attempt, status, detail, code, session)

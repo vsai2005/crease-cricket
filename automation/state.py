@@ -216,8 +216,16 @@ class State:
             )
 
     def providers(self):
-        return {row["id"]: {**json.loads(row["info"]), "checked": row["checked"], "cooldown": row["cooldown"]}
-                for row in self.rows("SELECT * FROM providers")}
+        now = time.time()
+        found = {}
+        for row in self.rows("SELECT * FROM providers"):
+            info = {**json.loads(row["info"]), "checked": row["checked"], "cooldown": row["cooldown"]}
+            if row["cooldown"] > now and info.get("status") == "ready":
+                # A provider inside its quota window is never reported or routed as ready.
+                info["status"] = "quota-limited"
+                info["detail"] = "Quota exhausted until " + time.strftime("%Y-%m-%d %H:%M", time.localtime(row["cooldown"]))
+            found[row["id"]] = info
+        return found
 
     def cooldown(self, provider, until):
         with self.connect() as db:

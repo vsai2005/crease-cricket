@@ -61,14 +61,61 @@ def cli_argv(program, *args):
     return [program, *args]
 
 
-def probe_output(program, *args):
+def probe_output(program, *args, timeout=20, attempts=1):
+    """Run a read-only CLI probe. Retry only timeouts: a slow CLI on a loaded laptop is not a broken CLI."""
+    outcome = (1, "")
+    for _ in range(max(1, attempts)):
+        try:
+            proc = subprocess.run(cli_argv(program, *args), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                  stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace",
+                                  env=environment(), timeout=timeout, check=False)
+            return proc.returncode, proc.stdout
+        except subprocess.TimeoutExpired as error:
+            outcome = (1, type(error).__name__)
+        except OSError as error:
+            return 1, type(error).__name__
+    return outcome
+
+
+LIMIT_RESET = re.compile(r"try again at (\w+) (\d{1,2})(?:st|nd|rd|th)?, (\d{4}) (\d{1,2}):(\d{2}) ([AP]M)", re.I)
+
+
+def parse_limit_reset(text):
+    """Return the local epoch time from a 'try again at Dec 3rd, 2026 1:42 AM' usage-limit message."""
+    match = LIMIT_RESET.search(text or "")
+    if not match:
+        return None
+    month, day, year, hour, minute, meridiem = match.groups()
     try:
-        proc = subprocess.run(cli_argv(program, *args), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                              stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace",
-                              env=environment(), timeout=20, check=False)
-        return proc.returncode, proc.stdout
-    except (OSError, subprocess.TimeoutExpired) as error:
-        return 1, type(error).__name__
+        moment = datetime.strptime(f"{month[:3]} {day} {year} {hour}:{minute} {meridiem.upper()}", "%b %d %Y %I:%M %p")
+    except ValueError:
+        return None
+    return moment.timestamp()
+
+
+def codex_limit_reset(now=None, home=None, scan=40):
+    """Find a future Codex usage-limit reset recorded by any local Codex session (CLI, app or worker)."""
+    now = now or datetime.now().timestamp()
+    root = Path(home or os.environ.get("CODEX_HOME", str(Path.home() / ".codex"))) / "sessions"
+    try:
+        files = sorted(root.rglob("rollout-*.jsonl"), key=lambda path: path.stat().st_mtime, reverse=True)[:scan]
+    except OSError:
+        return None
+    latest = None
+    for path in files:
+        try:
+            if now - path.stat().st_mtime > 8 * 86400:
+                break
+            with path.open(encoding="utf-8", errors="replace") as stream:
+                for line in stream:
+                    if "usage_limit_exceeded" not in line:
+                        continue
+                    reset = parse_limit_reset(line.replace("\u2019", "'"))
+                    if reset and reset > now and (latest is None or reset > latest):
+                        latest = reset
+        except OSError:
+            continue
+    return latest
 
 
 def decode_json(output, fallback):
@@ -129,9 +176,10 @@ def discover(provider, runs):
                   detail="Official CLI is absent")
     if not program:
         return record
-    version_code, version = probe_output(program, "--version")
+    version_code, version = probe_output(program, "--version", timeout=60, attempts=2)
     if version_code or not version.strip():
-        return {**record, "status": "blocked", "detail": "CLI version probe failed"}
+        reason = version.strip().splitlines()[-1][:60] if version.strip() else "no output"
+        return {**record, "status": "blocked", "detail": f"CLI version probe failed ({reason})"}
     record["version"] = version.strip().splitlines()[-1][:96]
     if provider == "codex":
         code, output = probe_output(program, "login", "status")
@@ -146,14 +194,14 @@ def discover(provider, runs):
         models = claude_models(runs) if signed_in else []
         evidence = "Subscription sign-in and recorded account model-picker evidence"
     else:
-        code, output = probe_output(program, "models")
+        code, output = probe_output(program, "models", timeout=90, attempts=2)
         models = []
         if not code:
             for line in output.splitlines():
                 model, separator, display = line.partition("\t")
                 if separator and model_allowed(provider, model, display):
                     models.append(model)
-        usage_code, usage = probe_output(program, "usage")
+        usage_code, usage = probe_output(program, "usage", timeout=90, attempts=2)
         record["quota"] = (antigravity_usage(usage) or None) if usage_code == 0 else None
         signed_in = not code and bool(models) and record["quota"] is not None
         evidence = "Authenticated agy models and subscription quota"
@@ -184,8 +232,16 @@ def codex_permissions(paths):
             "permissions.cricket-worker={filesystem=" + filesystem + ",network={enabled=false}}"]
 
 
-def claude_permissions(paths):
-    editable = [f'Edit(/{path}{"**" if path.endswith("/") else ""})' for path in paths]
+def claude_rule_path(worktree, path):
+    """Claude Code matches `//abs/path` against absolute paths; Windows drives become `//c/...`."""
+    absolute = (Path(worktree).resolve() / path.rstrip("/")).as_posix()
+    if len(absolute) > 2 and absolute[1] == ":":
+        absolute = "/" + absolute[0].lower() + absolute[2:]
+    return "/" + absolute + ("/**" if path.endswith("/") else "")
+
+
+def claude_permissions(worktree, paths):
+    editable = [f"Edit({claude_rule_path(worktree, path)})" for path in paths]
     return json.dumps({"permissions": {
         "allow": editable,
         "blockReadsOutsideWorkingDirectories": True,
@@ -230,7 +286,7 @@ def invocation(record, model, effort, session, prompt, timeout, worktree, paths)
     if provider == "claude":
         command = ["--print", "--verbose", "--output-format", "stream-json", "--safe-mode",
                    "--restricted", "--strict-mcp-config", "--permission-mode", "dontAsk",
-                   "--settings", claude_permissions(paths),
+                   "--settings", claude_permissions(worktree, paths),
                    "--tools", "Read,Glob,Grep,Edit,Write", "--model", model, "--effort", effort]
         if session:
             command += ["--resume", session]

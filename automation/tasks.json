@@ -18,6 +18,24 @@
     "max_attempts": 3
   },
   {
+    "id": "claude-smoke",
+    "owner": "automation",
+    "objective": "Prove that the signed-in Claude Code CLI can complete a small bounded task in an isolated worktree.",
+    "context": "This is the local development controller for the six-ball camera cricket vertical slice. The earlier automation-smoke task failed three times for controller reasons, not worker quality: a missing output directory, a headless permission denial and a Codex quota limit. This task repeats the check on Claude only.",
+    "dependencies": [],
+    "inputs": ["AGENTS.md", "docs/contracts.md"],
+    "paths": ["automation/evidence/cli-smoke.txt"],
+    "procedure": "Create automation/evidence/cli-smoke.txt containing the exact sentence 'Official CLI worktree smoke completed.' followed by one newline. Use a file editing tool. The controller handles Git and verification.",
+    "outputs": "The single permitted text file and a short handoff.",
+    "acceptance": "The permitted file contains exactly the requested text and no other file has changed.",
+    "checks": ["smoke"],
+    "providers": ["claude"],
+    "effort": "medium",
+    "priority": 100,
+    "timeout": 240,
+    "max_attempts": 2
+  },
+  {
     "id": "playable-review",
     "owner": "automation",
     "objective": "Review the playable six-ball experience against the integration contracts and milestone evidence.",
