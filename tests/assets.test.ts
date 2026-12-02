@@ -18,6 +18,18 @@ const GLB_CHUNK_BIN = 0x004e4942;
 const MAX_STADIUM_BYTES = 12 * 1024 * 1024;
 const MAX_STADIUM_TRIANGLES = 120_000;
 const MAX_STADIUM_MATERIALS = 24;
+const CHARACTER_ASSETS = [
+  { id: 'batter', file: 'batter.glb', expectedMaterials: ['Batter_KitWhite', 'Batter_Pads', 'Batter_Helmet'] },
+  { id: 'bowler', file: 'bowler.glb', expectedMaterials: ['Bowler_KitWhite', 'Bowler_NumberAccent'] },
+  { id: 'fielder', file: 'fielder.glb', expectedMaterials: ['Fielder_TeamKit', 'Fielder_TeamTrim'] },
+] as const;
+const MAX_CHARACTER_TRIANGLES = 25_000;
+const MAX_CHARACTER_MATERIALS = 8;
+const MIN_CHARACTER_JOINTS = 50;
+const TARGET_CHARACTER_HEIGHT_M = 1.8;
+const CHARACTER_HEIGHT_TOLERANCE_M = 0.05;
+const CC0_LICENSE_PATH = 'assets/licenses/cc0-1.0.txt';
+const IDENTITY_MAT4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 const REQUIRED_STADIUM_NODES = [
   'Pitch',
   'Boundary',
@@ -32,6 +44,10 @@ interface ManifestEntry {
   path?: unknown;
   bytes?: unknown;
   sha256?: unknown;
+  license?: unknown;
+  license_path?: unknown;
+  source_url?: unknown;
+  source_asset_id?: unknown;
 }
 
 interface GltfAccessor {
@@ -64,6 +80,7 @@ interface GltfMesh {
 interface GltfNode {
   name?: string;
   mesh?: number;
+  skin?: number;
   children?: number[];
   matrix?: number[];
   translation?: [number, number, number];
@@ -73,6 +90,19 @@ interface GltfNode {
 
 interface GltfMaterial {
   name?: string;
+  pbrMetallicRoughness?: {
+    baseColorFactor?: number[];
+    baseColorTexture?: { index: number };
+    metallicFactor?: number;
+    roughnessFactor?: number;
+  };
+}
+
+interface GltfSkin {
+  name?: string;
+  inverseBindMatrices?: number;
+  skeleton?: number;
+  joints: number[];
 }
 
 interface GltfScene {
@@ -86,6 +116,7 @@ interface GltfDocument {
   nodes?: GltfNode[];
   meshes?: GltfMesh[];
   materials?: GltfMaterial[];
+  skins?: GltfSkin[];
   accessors?: GltfAccessor[];
   bufferViews?: GltfBufferView[];
 }
@@ -190,7 +221,7 @@ function findNodeWorldMatrix(
   nodes: GltfNode[],
   rootIndices: number[],
   targetIndex: number,
-  parentMatrix: number[] = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+  parentMatrix: number[] = IDENTITY_MAT4,
 ): number[] | null {
   for (const idx of rootIndices) {
     const node = nodes[idx];
@@ -206,6 +237,214 @@ function findNodeWorldMatrix(
     }
   }
   return null;
+}
+
+function buildNodeWorldMatrices(nodes: GltfNode[], rootIndices: number[]): Map<number, number[]> {
+  const worldMatrices = new Map<number, number[]>();
+  const visit = (nodeIndex: number, parentMatrix: number[]) => {
+    const node = nodes[nodeIndex];
+    const world = multiplyMat4(parentMatrix, nodeLocalMatrix(node));
+    worldMatrices.set(nodeIndex, world);
+    for (const childIdx of node.children ?? []) {
+      visit(childIdx, world);
+    }
+  };
+  for (const rootIdx of rootIndices) {
+    visit(rootIdx, IDENTITY_MAT4);
+  }
+  return worldMatrices;
+}
+
+function readMat4Accessor(
+  accessor: GltfAccessor,
+  bufferViews: GltfBufferView[],
+  bin: Buffer,
+): number[][] {
+  expect(accessor.componentType).toBe(5126);
+  expect(accessor.type).toBe('MAT4');
+  expect(accessor.bufferView).toBeTypeOf('number');
+  const view = bufferViews[accessor.bufferView as number];
+  const baseOffset = (view.byteOffset ?? 0) + (accessor.byteOffset ?? 0);
+  const stride = view.byteStride ?? 64;
+  const matrices: number[][] = [];
+  for (let i = 0; i < accessor.count; i++) {
+    const offset = baseOffset + i * stride;
+    const mat: number[] = [];
+    for (let k = 0; k < 16; k++) {
+      mat.push(bin.readFloatLE(offset + k * 4));
+    }
+    matrices.push(mat);
+  }
+  return matrices;
+}
+
+function readJoints4(
+  bin: Buffer,
+  baseOffset: number,
+  stride: number,
+  index: number,
+  componentType: number,
+): [number, number, number, number] {
+  const offset = baseOffset + index * stride;
+  if (componentType === 5121) {
+    return [
+      bin.readUInt8(offset),
+      bin.readUInt8(offset + 1),
+      bin.readUInt8(offset + 2),
+      bin.readUInt8(offset + 3),
+    ];
+  }
+  if (componentType === 5123) {
+    return [
+      bin.readUInt16LE(offset),
+      bin.readUInt16LE(offset + 2),
+      bin.readUInt16LE(offset + 4),
+      bin.readUInt16LE(offset + 6),
+    ];
+  }
+  throw new Error(`Unsupported JOINTS_0 componentType: ${componentType}`);
+}
+
+function readWeights4(
+  bin: Buffer,
+  baseOffset: number,
+  stride: number,
+  index: number,
+  componentType: number,
+): [number, number, number, number] {
+  const offset = baseOffset + index * stride;
+  if (componentType === 5126) {
+    return [
+      bin.readFloatLE(offset),
+      bin.readFloatLE(offset + 4),
+      bin.readFloatLE(offset + 8),
+      bin.readFloatLE(offset + 12),
+    ];
+  }
+  if (componentType === 5121) {
+    return [
+      bin.readUInt8(offset) / 255,
+      bin.readUInt8(offset + 1) / 255,
+      bin.readUInt8(offset + 2) / 255,
+      bin.readUInt8(offset + 3) / 255,
+    ];
+  }
+  if (componentType === 5123) {
+    return [
+      bin.readUInt16LE(offset) / 65535,
+      bin.readUInt16LE(offset + 2) / 65535,
+      bin.readUInt16LE(offset + 4) / 65535,
+      bin.readUInt16LE(offset + 6) / 65535,
+    ];
+  }
+  throw new Error(`Unsupported WEIGHTS_0 componentType: ${componentType}`);
+}
+
+function measureGlbHeightBounds(
+  json: GltfDocument,
+  bin: Buffer,
+): { minY: number; maxY: number; height: number } {
+  const nodes = json.nodes ?? [];
+  const meshes = json.meshes ?? [];
+  const skins = json.skins ?? [];
+  const accessors = json.accessors ?? [];
+  const bufferViews = json.bufferViews ?? [];
+
+  const activeScene = json.scenes?.[json.scene ?? 0];
+  const rootIndices = activeScene?.nodes ?? nodes.map((_, idx) => idx);
+  const worldMatrices = buildNodeWorldMatrices(nodes, rootIndices);
+
+  let minY = Infinity;
+  let maxY = -Infinity;
+
+  for (const [nodeIdx, nodeWorld] of worldMatrices.entries()) {
+    const node = nodes[nodeIdx];
+    if (node.mesh === undefined) {
+      continue;
+    }
+
+    let jointSkinMatrices: number[][] | null = null;
+    if (node.skin !== undefined) {
+      const skin = skins[node.skin];
+      const ibms =
+        skin.inverseBindMatrices !== undefined
+          ? readMat4Accessor(accessors[skin.inverseBindMatrices], bufferViews, bin)
+          : skin.joints.map(() => IDENTITY_MAT4);
+      jointSkinMatrices = skin.joints.map((jointNodeIdx, k) => {
+        const jointWorld = worldMatrices.get(jointNodeIdx) ?? IDENTITY_MAT4;
+        return multiplyMat4(jointWorld, ibms[k] ?? IDENTITY_MAT4);
+      });
+    }
+
+    for (const primitive of meshes[node.mesh].primitives) {
+      const posAccessor = accessors[primitive.attributes.POSITION];
+      expect(posAccessor.componentType).toBe(5126);
+      expect(posAccessor.type).toBe('VEC3');
+      expect(posAccessor.bufferView).toBeTypeOf('number');
+      const posView = bufferViews[posAccessor.bufferView as number];
+      const posBase = (posView.byteOffset ?? 0) + (posAccessor.byteOffset ?? 0);
+      const posStride = posView.byteStride ?? 12;
+
+      const jointsAttr = primitive.attributes.JOINTS_0;
+      const weightsAttr = primitive.attributes.WEIGHTS_0;
+      const useSkin =
+        jointSkinMatrices !== null && jointsAttr !== undefined && weightsAttr !== undefined;
+
+      let jointsBase = 0;
+      let jointsStride = 0;
+      let jointsType = 0;
+      let weightsBase = 0;
+      let weightsStride = 0;
+      let weightsType = 0;
+
+      if (useSkin) {
+        const jAcc = accessors[jointsAttr];
+        const jView = bufferViews[jAcc.bufferView as number];
+        jointsType = jAcc.componentType;
+        jointsBase = (jView.byteOffset ?? 0) + (jAcc.byteOffset ?? 0);
+        jointsStride = jView.byteStride ?? (jointsType === 5121 ? 4 : 8);
+
+        const wAcc = accessors[weightsAttr];
+        const wView = bufferViews[wAcc.bufferView as number];
+        weightsType = wAcc.componentType;
+        weightsBase = (wView.byteOffset ?? 0) + (wAcc.byteOffset ?? 0);
+        weightsStride = wView.byteStride ?? (weightsType === 5126 ? 16 : weightsType === 5123 ? 8 : 4);
+      }
+
+      for (let i = 0; i < posAccessor.count; i++) {
+        const pOff = posBase + i * posStride;
+        const lx = bin.readFloatLE(pOff);
+        const ly = bin.readFloatLE(pOff + 4);
+        const lz = bin.readFloatLE(pOff + 8);
+
+        let wy: number;
+        if (useSkin && jointSkinMatrices) {
+          const j4 = readJoints4(bin, jointsBase, jointsStride, i, jointsType);
+          const w4 = readWeights4(bin, weightsBase, weightsStride, i, weightsType);
+          const wSum = w4[0] + w4[1] + w4[2] + w4[3];
+          if (wSum > 1e-6) {
+            let accY = 0;
+            for (let k = 0; k < 4; k++) {
+              if (w4[k] === 0) continue;
+              const jm = jointSkinMatrices[j4[k]];
+              const [, y] = transformPoint(jm, lx, ly, lz);
+              accY += (w4[k] / wSum) * y;
+            }
+            wy = accY;
+          } else {
+            [, wy] = transformPoint(nodeWorld, lx, ly, lz);
+          }
+        } else {
+          [, wy] = transformPoint(nodeWorld, lx, ly, lz);
+        }
+
+        if (wy < minY) minY = wy;
+        if (wy > maxY) maxY = wy;
+      }
+    }
+  }
+
+  return { minY, maxY, height: maxY - minY };
 }
 
 describe('asset manifest and GLB binaries', () => {
@@ -419,5 +658,122 @@ describe('stadium.glb premium geometry acceptance criteria', () => {
     const sha256 = createHash('sha256').update(glbBytes).digest('hex');
     expect(stadiumEntry?.bytes).toBe(glbBytes.length);
     expect(stadiumEntry?.sha256).toBe(sha256);
+  });
+});
+
+describe('Quaternius cricket character GLB acceptance criteria', () => {
+  it('checks triangle and material budgets for batter.glb, bowler.glb, and fielder.glb', () => {
+    for (const asset of CHARACTER_ASSETS) {
+      const filePath = path.join(PUBLIC_ASSETS_DIR, asset.file);
+      const { json } = parseGlb(filePath);
+
+      const materials = json.materials ?? [];
+      expect(materials.length, `${asset.file} must have materials`).toBeGreaterThan(0);
+      expect(materials.length, `${asset.file} exceeds material budget`).toBeLessThanOrEqual(
+        MAX_CHARACTER_MATERIALS,
+      );
+
+      const materialNames = new Set(materials.map(mat => mat.name ?? ''));
+      for (const expectedName of asset.expectedMaterials) {
+        expect(
+          materialNames.has(expectedName),
+          `${asset.file} missing variant material ${expectedName}`,
+        ).toBe(true);
+      }
+
+      const meshes = json.meshes ?? [];
+      const accessors = json.accessors ?? [];
+      const nodes = json.nodes ?? [];
+
+      let totalMeshTriangles = 0;
+      for (const mesh of meshes) {
+        for (const primitive of mesh.primitives) {
+          totalMeshTriangles += countPrimitiveTriangles(primitive, accessors);
+        }
+      }
+      expect(totalMeshTriangles).toBeGreaterThan(0);
+      expect(totalMeshTriangles, `${asset.file} exceeds mesh triangle budget`).toBeLessThanOrEqual(
+        MAX_CHARACTER_TRIANGLES,
+      );
+
+      let totalNodeTriangles = 0;
+      for (const node of nodes) {
+        if (node.mesh !== undefined) {
+          for (const primitive of meshes[node.mesh].primitives) {
+            totalNodeTriangles += countPrimitiveTriangles(primitive, accessors);
+          }
+        }
+      }
+      expect(totalNodeTriangles).toBeGreaterThan(0);
+      expect(totalNodeTriangles, `${asset.file} exceeds node triangle budget`).toBeLessThanOrEqual(
+        MAX_CHARACTER_TRIANGLES,
+      );
+    }
+  });
+
+  it('checks each character GLB preserves a skin with at least 50 joints', () => {
+    for (const asset of CHARACTER_ASSETS) {
+      const filePath = path.join(PUBLIC_ASSETS_DIR, asset.file);
+      const { json } = parseGlb(filePath);
+      const skins = json.skins ?? [];
+      expect(skins.length, `${asset.file} must contain a skin`).toBeGreaterThanOrEqual(1);
+
+      const uniqueJoints = new Set<number>();
+      let maxSkinJoints = 0;
+      for (const skin of skins) {
+        maxSkinJoints = Math.max(maxSkinJoints, skin.joints.length);
+        for (const jointIdx of skin.joints) {
+          uniqueJoints.add(jointIdx);
+        }
+      }
+      expect(maxSkinJoints, `${asset.file} skin joint count`).toBeGreaterThanOrEqual(
+        MIN_CHARACTER_JOINTS,
+      );
+      expect(uniqueJoints.size, `${asset.file} unique joint count`).toBeGreaterThanOrEqual(
+        MIN_CHARACTER_JOINTS,
+      );
+    }
+  });
+
+  it('checks each character GLB has height 1.80 m within 0.05 m and feet at zero', () => {
+    for (const asset of CHARACTER_ASSETS) {
+      const filePath = path.join(PUBLIC_ASSETS_DIR, asset.file);
+      const { json, bin } = parseGlb(filePath);
+      const bounds = measureGlbHeightBounds(json, bin);
+
+      expect(
+        Math.abs(bounds.height - TARGET_CHARACTER_HEIGHT_M),
+        `${asset.file} height ${bounds.height.toFixed(4)} m out of range`,
+      ).toBeLessThanOrEqual(CHARACTER_HEIGHT_TOLERANCE_M);
+      expect(
+        Math.abs(bounds.minY),
+        `${asset.file} feet minY ${bounds.minY.toFixed(4)} m not grounded at 0`,
+      ).toBeLessThanOrEqual(CHARACTER_HEIGHT_TOLERANCE_M);
+    }
+  });
+
+  it('checks the three character GLBs are distinct variants registered with CC0 license', () => {
+    const entries = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf-8')) as ManifestEntry[];
+    const licenseFullPath = path.join(REPO_ROOT, CC0_LICENSE_PATH);
+    expect(fs.existsSync(licenseFullPath)).toBe(true);
+
+    const hashes = new Set<string>();
+    for (const asset of CHARACTER_ASSETS) {
+      const filePath = path.join(PUBLIC_ASSETS_DIR, asset.file);
+      const glbBytes = fs.readFileSync(filePath);
+      const sha256 = createHash('sha256').update(glbBytes).digest('hex');
+      hashes.add(sha256);
+
+      const entry = entries.find(item => item.asset_id === asset.id);
+      expect(entry, `Missing manifest entry for ${asset.id}`).toBeDefined();
+      expect(entry?.path).toBe(`public/assets/${asset.file}`);
+      expect(entry?.bytes).toBe(glbBytes.length);
+      expect(entry?.sha256).toBe(sha256);
+      expect(entry?.license).toBe('CC0-1.0');
+      expect(entry?.license_path).toBe(CC0_LICENSE_PATH);
+      expect(String(entry?.source_url ?? '')).toContain('quaternius.com');
+    }
+
+    expect(hashes.size).toBe(CHARACTER_ASSETS.length);
   });
 });
