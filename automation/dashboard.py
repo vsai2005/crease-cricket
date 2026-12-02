@@ -124,12 +124,26 @@ class Dashboard:
             if self.controller.state.mode() == "running":
                 try:
                     self.controller.run(max_tasks=2)
+                    self.integrate_ready()
                 except BusyError:
                     pass
                 except (OSError, RuntimeError, ValueError) as error:
                     self.controller.state.event(f"Worker stopped: {error}")
                     self.controller.state.control("paused")
             self.shutdown.wait(2)
+
+    def integrate_ready(self):
+        """Integrate verified candidates in order. Each one is re-verified on the current base before a fast-forward."""
+        for row in self.controller.state.rows("SELECT id FROM tasks WHERE state='review' AND candidate IS NOT NULL ORDER BY updated"):
+            if self.controller.state.mode() != "running":
+                return
+            try:
+                self.controller.integrate(row["id"])
+            except BusyError:
+                return
+            except (OSError, RuntimeError, ValueError) as error:
+                self.controller.state.event(f"{row['id']}: integration deferred · {str(error)[:160]}")
+                return
 
     def start_game(self):
         with self.game_lock:

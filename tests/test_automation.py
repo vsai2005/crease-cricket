@@ -219,6 +219,25 @@ class AutomationTests(unittest.TestCase):
         self.assertTrue(all(task["providers"][0] == "antigravity" for task in tasks.values() if task["id"] in
                             ("asset-build-harness", "web-stadium-environment", "ui-match-hud-results")))
 
+    def test_dashboard_integrates_verified_candidates_in_order_and_stops_on_error(self):
+        state = self.controller.state
+        for name in ("automation-smoke", "playable-review"):
+            state.task_update(name, "review", "Verified")
+            with state.connect() as db:
+                db.execute("UPDATE tasks SET candidate='abc' WHERE id=?", (name,))
+        state.control("running")
+        seen = []
+
+        def fake(task):
+            seen.append(task)
+            if task == "automation-smoke":
+                raise ValueError("Integration requires a clean tracked checkout")
+
+        with patch.object(self.controller, "integrate", side_effect=fake):
+            dashboard = Dashboard(self.controller, 8799)
+            dashboard.integrate_ready()
+        self.assertEqual(len(seen), 1)
+
     def test_controller_uses_one_exclusive_workspace_lock(self):
         with exclusive(self.controller.lock):
             with self.assertRaises(BusyError):
