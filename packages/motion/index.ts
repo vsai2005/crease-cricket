@@ -1,11 +1,32 @@
 import { SwingDetector } from '../cricket-motion/index.ts';
-import { FrameClock, MAX_FRAME_AGE_MS, MAX_POSE_GAP_MS, readBody, StanceCalibration, StanceFilter } from '../motion-core/index.ts';
+import {
+  CALIBRATION_MAX_FRAME_MOVEMENT,
+  CALIBRATION_MIN_FRAMES,
+  CALIBRATION_MIN_VISIBILITY,
+  FrameClock,
+  MAX_FRAME_AGE_MS,
+  MAX_POSE_GAP_MS,
+  readBody,
+  StanceCalibration,
+  StanceFilter,
+  type BodyPoint,
+  type BodySample,
+} from '../motion-core/index.ts';
 import type { MotionDiagnostics, MotionOptions, MotionState, MotionStatus, SwingEvent } from '../motion-sdk/index.ts';
 import { createMainEngine, createPoseEngine, type PoseEngine } from '../pose-engine/index.ts';
 import type { PoseResult } from '../pose-engine/protocol.ts';
 
-export { SwingDetector, FrameClock, readBody, StanceCalibration, StanceFilter };
-export type { MotionDiagnostics, MotionOptions, MotionStatus, SwingEvent };
+export {
+  CALIBRATION_MAX_FRAME_MOVEMENT,
+  CALIBRATION_MIN_FRAMES,
+  CALIBRATION_MIN_VISIBILITY,
+  SwingDetector,
+  FrameClock,
+  readBody,
+  StanceCalibration,
+  StanceFilter,
+};
+export type { BodyPoint, BodySample, MotionDiagnostics, MotionOptions, MotionStatus, SwingEvent };
 
 const TRACKING_TIMEOUT_MS = 350;
 const RECOVERY_HOLD_MS = 150;
@@ -74,6 +95,10 @@ export class MotionController {
   private lastStatusTime = -Infinity;
 
   constructor(private readonly callbacks: MotionCallbacks) {}
+
+  get calibrationQuality(): number {
+    return this.session?.calibration.quality ?? 0;
+  }
 
   async start(video: HTMLVideoElement, options: MotionOptions): Promise<void> {
     this.release();

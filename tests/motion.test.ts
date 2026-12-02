@@ -1,5 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { FrameClock, MotionController, readBody, StanceCalibration, StanceFilter, SwingDetector } from '../packages/motion/index.ts';
+import {
+  CALIBRATION_MAX_FRAME_MOVEMENT,
+  CALIBRATION_MIN_FRAMES,
+  CALIBRATION_MIN_VISIBILITY,
+  FrameClock,
+  MotionController,
+  readBody,
+  StanceCalibration,
+  StanceFilter,
+  SwingDetector,
+  type BodySample,
+} from '../packages/motion/index.ts';
 import type { Handedness, MotionStatus, MovementMode, PoseFrame } from '../packages/motion-sdk/index.ts';
 import { createPoseEngine } from '../packages/pose-engine/index.ts';
 
@@ -20,10 +31,46 @@ function pose(timestamp: number, wristShiftX = 0, wristShiftY = 0, hasLowerBody 
   return { timestamp, aspectRatio: 4 / 3, capabilities: { image2D: true, estimatedDepth: true }, landmarks };
 }
 
+function scaledPose(
+  timestamp: number,
+  options: {
+    bodyScale: number;
+    distance: number;
+    bodyShiftX?: number;
+    bodyShiftY?: number;
+    wristShiftX?: number;
+    wristShiftY?: number;
+    visibility?: number;
+  },
+): PoseFrame {
+  const aspectRatio = 4 / 3;
+  const factor = options.bodyScale / options.distance;
+  const visibility = options.visibility ?? 0.9;
+  const bodyShiftX = options.bodyShiftX ?? 0;
+  const bodyShiftY = options.bodyShiftY ?? 0;
+  const wristShiftX = options.wristShiftX ?? 0;
+  const wristShiftY = options.wristShiftY ?? 0;
+  const landmarks = new Float32Array(33 * 4);
+  const put = (id: number, dx: number, dy: number, extraX = 0, extraY = 0) => {
+    landmarks.set([0.5 + dx * factor + bodyShiftX + extraX, 0.5 + dy * factor + bodyShiftY + extraY, 0, visibility], id * 4);
+  };
+  put(11, 0.12, -0.14);
+  put(12, -0.12, -0.14);
+  put(15, 0.01, 0.04, wristShiftX, wristShiftY);
+  put(16, -0.04, 0.05, wristShiftX, wristShiftY);
+  put(23, 0.095, 0.08);
+  put(24, -0.085, 0.08);
+  put(27, 0.08, 0.3);
+  put(28, -0.08, 0.3);
+  return { timestamp, aspectRatio, capabilities: { image2D: true, estimatedDepth: true }, landmarks };
+}
+
 function calibrate(mode: MovementMode) {
   const calibration = new StanceCalibration();
-  for (let time = 0; time <= 680; time += 40) calibration.push(readBody(pose(time), mode).sample);
+  for (let time = 0; time < 800; time += 40) calibration.push(readBody(pose(time), mode).sample);
   expect(calibration.progress).toBe(1);
+  expect(calibration.quality).toBeGreaterThanOrEqual(0);
+  expect(calibration.quality).toBeLessThanOrEqual(1);
   return calibration.stance!;
 }
 
@@ -31,7 +78,7 @@ function harness(hand: Handedness, mode: MovementMode) {
   const stance = calibrate(mode);
   const filter = new StanceFilter();
   const detector = new SwingDetector(hand, mode);
-  let time = 680;
+  let time = 760;
   const push = (x = 0, y = 0, dt = 40, confidence = 0.9) => {
     time += dt;
     const sample = readBody(pose(time, x * (hand === 'right' ? 1 : -1), y, true, confidence), mode).sample;
@@ -89,6 +136,98 @@ describe('pose input and calibration', () => {
     push(600);
     expect(calibration.progress).toBe(0);
     expect(calibration.stance).toBeNull();
+  });
+
+  it.each(['compact', 'full'] as const)(
+    'calibrates consistently across three body scales and two distances in %s mode',
+    (mode) => {
+      const bodyScales = [0.75, 1.0, 1.25];
+      const distances = [1.0, 2.0];
+      const stances: BodySample[] = [];
+      for (const bodyScale of bodyScales) {
+        for (const distance of distances) {
+          const calibration = new StanceCalibration();
+          for (let index = 0; index < CALIBRATION_MIN_FRAMES - 1; index++) {
+            calibration.push(readBody(scaledPose(index * 40, { bodyScale, distance }), mode).sample);
+            expect(calibration.stance).toBeNull();
+            expect(calibration.progress).toBeLessThan(1);
+            expect(calibration.quality).toBeGreaterThanOrEqual(0);
+            expect(calibration.quality).toBeLessThanOrEqual(1);
+          }
+          calibration.push(readBody(scaledPose((CALIBRATION_MIN_FRAMES - 1) * 40, { bodyScale, distance }), mode).sample);
+          expect(calibration.progress).toBe(1);
+          expect(calibration.stance).not.toBeNull();
+          expect(calibration.quality).toBeGreaterThan(0);
+          expect(calibration.quality).toBeLessThanOrEqual(1);
+          stances.push(calibration.stance!);
+        }
+      }
+      expect(stances).toHaveLength(6);
+      const baseline = stances[0];
+      for (const stance of stances) {
+        expect(stance.x).toBeCloseTo(baseline.x, 4);
+        expect(stance.y).toBeCloseTo(baseline.y, 4);
+        expect(stance.gripSpan).toBeCloseTo(baseline.gripSpan, 4);
+        expect(stance.torso).toBeCloseTo(baseline.torso, 4);
+      }
+    },
+  );
+
+  it('requires landmark visibility of at least 0.6 and reflects visibility in quality', () => {
+    const lowVisibility = new StanceCalibration();
+    for (let index = 0; index < CALIBRATION_MIN_FRAMES + 5; index++) {
+      lowVisibility.push(readBody(scaledPose(index * 40, { bodyScale: 1.0, distance: 1.0, visibility: CALIBRATION_MIN_VISIBILITY - 0.01 }), 'compact').sample);
+    }
+    expect(lowVisibility.stance).toBeNull();
+    expect(lowVisibility.progress).toBe(0);
+    expect(lowVisibility.quality).toBe(0);
+
+    const thresholdVisibility = new StanceCalibration();
+    const highVisibility = new StanceCalibration();
+    for (let index = 0; index < CALIBRATION_MIN_FRAMES; index++) {
+      thresholdVisibility.push(readBody(scaledPose(index * 40, { bodyScale: 1.0, distance: 1.0, visibility: CALIBRATION_MIN_VISIBILITY }), 'compact').sample);
+      highVisibility.push(readBody(scaledPose(index * 40, { bodyScale: 1.0, distance: 1.0, visibility: 0.95 }), 'compact').sample);
+    }
+    expect(thresholdVisibility.stance).not.toBeNull();
+    expect(highVisibility.stance).not.toBeNull();
+    expect(thresholdVisibility.quality).toBeGreaterThan(0);
+    expect(thresholdVisibility.quality).toBeLessThan(highVisibility.quality);
+    expect(highVisibility.quality).toBeLessThanOrEqual(1);
+  });
+
+  it('rejects calibration when movement exceeds 0.04 shoulder widths between frames', () => {
+    const aspectRatio = 4 / 3;
+    for (const distance of [1.0, 2.0]) {
+      const shoulderWidth = (0.24 / distance) * aspectRatio;
+      const bodyMoving = new StanceCalibration();
+      const wristMoving = new StanceCalibration();
+      for (let index = 0; index < CALIBRATION_MIN_FRAMES + 5; index++) {
+        const shiftX = index % 2 === 0 ? 0 : ((CALIBRATION_MAX_FRAME_MOVEMENT + 0.01) * shoulderWidth) / aspectRatio;
+        bodyMoving.push(readBody(scaledPose(index * 40, { bodyScale: 1.0, distance, bodyShiftX: shiftX }), 'full').sample);
+        wristMoving.push(readBody(scaledPose(index * 40, { bodyScale: 1.0, distance, wristShiftX: shiftX }), 'compact').sample);
+        expect(bodyMoving.quality).toBeGreaterThanOrEqual(0);
+        expect(bodyMoving.quality).toBeLessThanOrEqual(1);
+        expect(wristMoving.quality).toBeGreaterThanOrEqual(0);
+        expect(wristMoving.quality).toBeLessThanOrEqual(1);
+      }
+      expect(bodyMoving.stance).toBeNull();
+      expect(bodyMoving.progress).toBe(0);
+      expect(wristMoving.stance).toBeNull();
+      expect(wristMoving.progress).toBe(0);
+    }
+
+    const nearShoulderWidth = 0.24 * aspectRatio;
+    const slightJitter = new StanceCalibration();
+    const steady = new StanceCalibration();
+    for (let index = 0; index < CALIBRATION_MIN_FRAMES; index++) {
+      const jitterX = index % 2 === 0 ? 0 : ((CALIBRATION_MAX_FRAME_MOVEMENT - 0.01) * nearShoulderWidth) / aspectRatio;
+      slightJitter.push(readBody(scaledPose(index * 40, { bodyScale: 1.0, distance: 1.0, bodyShiftX: jitterX }), 'compact').sample);
+      steady.push(readBody(scaledPose(index * 40, { bodyScale: 1.0, distance: 1.0 }), 'compact').sample);
+    }
+    expect(slightJitter.stance).not.toBeNull();
+    expect(slightJitter.quality).toBeGreaterThan(0);
+    expect(slightJitter.quality).toBeLessThan(steady.quality);
+    expect(steady.quality).toBeLessThanOrEqual(1);
   });
 });
 
@@ -233,8 +372,10 @@ describe('camera lifecycle', () => {
     };
 
     await controller.start(video as unknown as HTMLVideoElement, { handedness: 'right', mode: 'compact' });
-    await feed(23);
+    await feed(25);
     expect(states.at(-1)).toBe('ready');
+    expect(controller.calibrationQuality).toBeGreaterThan(0);
+    expect(controller.calibrationQuality).toBeLessThanOrEqual(1);
     wrists = [0, 0, 0.1];
     await feed(11);
     expect(states.at(-1)).toBe('tracking-lost');
@@ -247,6 +388,7 @@ describe('camera lifecycle', () => {
     expect(swing).not.toHaveBeenCalled();
     track.dispatchEvent(new Event('ended'));
     expect(states.at(-1)).toBe('error');
+    expect(controller.calibrationQuality).toBe(0);
     expect(track.stop).toHaveBeenCalledOnce();
     expect(close).toHaveBeenCalledOnce();
     expect(video.srcObject).toBeNull();
