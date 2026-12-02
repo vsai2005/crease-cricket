@@ -417,12 +417,8 @@ def _cap_textures(limit: int = TEXTURE_LIMIT) -> None:
         image.scale(target_w, target_h)
 
 
-def build_variant(
-    variant: CharacterVariant,
-    source_gltf: Path,
-    originals: list[Path],
-) -> Path:
-    """Import Quaternius glTF, apply variant normalization/tinting, export GLB, and update manifest."""
+def prepare_variant_scene(variant: CharacterVariant, source_gltf: Path) -> None:
+    """Import Quaternius glTF into a fresh scene and apply normalization, tinting, and texture cap."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.context.scene.unit_settings.system = "METRIC"
     bpy.context.scene.unit_settings.scale_length = 1.0
@@ -436,6 +432,15 @@ def build_variant(
     _normalize_character(variant.root_name, char_meshes, bone_shapes)
     _apply_variant_tints(variant, char_meshes)
     _cap_textures(TEXTURE_LIMIT)
+
+
+def build_variant(
+    variant: CharacterVariant,
+    source_gltf: Path,
+    originals: list[Path],
+) -> Path:
+    """Import Quaternius glTF, apply variant normalization/tinting, export GLB, and update manifest."""
+    prepare_variant_scene(variant, source_gltf)
 
     output_path = PUBLIC_ASSETS_DIR / variant.filename
     exported = export_scene_glb(

@@ -26,6 +26,14 @@ const CHARACTER_ASSETS = [
 const MAX_CHARACTER_TRIANGLES = 25_000;
 const MAX_CHARACTER_MATERIALS = 8;
 const MIN_CHARACTER_JOINTS = 50;
+const ORIGINAL_CHARACTER_JOINTS = 65;
+const REQUIRED_CHARACTER_RIG_NODES = [
+  'Socket_BatGrip',
+  'Socket_BatGrip_L',
+  'Socket_Ball',
+  'Socket_Helmet',
+  'Root_Motion',
+] as const;
 const TARGET_CHARACTER_HEIGHT_M = 1.8;
 const CHARACTER_HEIGHT_TOLERANCE_M = 0.05;
 const CC0_LICENSE_PATH = 'assets/licenses/cc0-1.0.txt';
@@ -775,5 +783,36 @@ describe('Quaternius cricket character GLB acceptance criteria', () => {
     }
 
     expect(hashes.size).toBe(CHARACTER_ASSETS.length);
+  });
+
+  it('checks each character GLB contains all five cricket rig socket and root motion nodes without losing joints', () => {
+    for (const asset of CHARACTER_ASSETS) {
+      const filePath = path.join(PUBLIC_ASSETS_DIR, asset.file);
+      const { json } = parseGlb(filePath);
+      const nodes = json.nodes ?? [];
+      const nodeNames = new Set(
+        nodes.map(node => node.name).filter((name): name is string => typeof name === 'string'),
+      );
+
+      for (const requiredNode of REQUIRED_CHARACTER_RIG_NODES) {
+        expect(
+          nodeNames.has(requiredNode),
+          `${asset.file} missing rig node ${requiredNode}`,
+        ).toBe(true);
+      }
+
+      const skins = json.skins ?? [];
+      expect(skins.length, `${asset.file} must contain a skin`).toBeGreaterThanOrEqual(1);
+      const uniqueJoints = new Set<number>();
+      for (const skin of skins) {
+        for (const jointIdx of skin.joints) {
+          uniqueJoints.add(jointIdx);
+        }
+      }
+      expect(
+        uniqueJoints.size,
+        `${asset.file} joint count decreased below ${ORIGINAL_CHARACTER_JOINTS}`,
+      ).toBeGreaterThanOrEqual(ORIGINAL_CHARACTER_JOINTS);
+    }
   });
 });
