@@ -46,6 +46,31 @@ const REQUIRED_STADIUM_NODES = [
   'Scoreboard',
   'AdBoards',
 ] as const;
+const EXPECTED_CHARACTER_CLIPS = {
+  'batter.glb': [
+    'Idle_Stance',
+    'Shot_Straight',
+    'Shot_Cover',
+    'Shot_Pull',
+    'Shot_Sweep',
+    'Shot_Defend',
+    'Shot_Loft',
+    'Celebrate',
+  ],
+  'bowler.glb': ['Run_Up', 'Deliver'],
+  'fielder.glb': ['Ready', 'Throw', 'Celebrate'],
+} as const;
+const SHOT_CLIP_NAMES = [
+  'Shot_Straight',
+  'Shot_Cover',
+  'Shot_Pull',
+  'Shot_Sweep',
+  'Shot_Defend',
+  'Shot_Loft',
+] as const;
+const MIN_CLIP_DURATION_S = 0.3;
+const MAX_CLIP_DURATION_S = 3.0;
+const ANIMATION_REPORT_PATH = path.join(REPO_ROOT, 'assets', 'processing', 'animation-report.json');
 
 interface ManifestEntry {
   asset_id?: unknown;
@@ -56,6 +81,9 @@ interface ManifestEntry {
   license_path?: unknown;
   source_url?: unknown;
   source_asset_id?: unknown;
+  statistics?: {
+    animations?: unknown;
+  };
 }
 
 interface GltfAccessor {
@@ -64,6 +92,8 @@ interface GltfAccessor {
   componentType: number;
   count: number;
   type: string;
+  min?: number[];
+  max?: number[];
 }
 
 interface GltfBufferView {
@@ -117,6 +147,26 @@ interface GltfScene {
   nodes?: number[];
 }
 
+interface GltfAnimationSampler {
+  input: number;
+  output: number;
+  interpolation?: string;
+}
+
+interface GltfAnimationChannel {
+  sampler: number;
+  target: {
+    node?: number;
+    path: string;
+  };
+}
+
+interface GltfAnimation {
+  name?: string;
+  samplers: GltfAnimationSampler[];
+  channels: GltfAnimationChannel[];
+}
+
 interface GltfDocument {
   asset?: { version?: string };
   scene?: number;
@@ -125,6 +175,7 @@ interface GltfDocument {
   meshes?: GltfMesh[];
   materials?: GltfMaterial[];
   skins?: GltfSkin[];
+  animations?: GltfAnimation[];
   accessors?: GltfAccessor[];
   bufferViews?: GltfBufferView[];
 }
@@ -453,6 +504,42 @@ function measureGlbHeightBounds(
   }
 
   return { minY, maxY, height: maxY - minY };
+}
+
+function measureAnimationDuration(
+  animation: GltfAnimation,
+  accessors: GltfAccessor[],
+  bufferViews: GltfBufferView[],
+  bin: Buffer,
+): { minTime: number; maxTime: number; duration: number } {
+  expect(animation.channels.length).toBeGreaterThan(0);
+  expect(animation.samplers.length).toBeGreaterThan(0);
+
+  let minTime = Infinity;
+  let maxTime = -Infinity;
+
+  for (const sampler of animation.samplers) {
+    const inputAcc = accessors[sampler.input];
+    expect(inputAcc).toBeDefined();
+    expect(inputAcc.componentType).toBe(5126);
+    expect(inputAcc.type).toBe('SCALAR');
+    expect(inputAcc.count).toBeGreaterThanOrEqual(2);
+    expect(inputAcc.bufferView).toBeTypeOf('number');
+
+    const view = bufferViews[inputAcc.bufferView as number];
+    const baseOffset = (view.byteOffset ?? 0) + (inputAcc.byteOffset ?? 0);
+    const stride = view.byteStride ?? 4;
+
+    for (let i = 0; i < inputAcc.count; i++) {
+      const timestamp = bin.readFloatLE(baseOffset + i * stride);
+      if (timestamp < minTime) minTime = timestamp;
+      if (timestamp > maxTime) maxTime = timestamp;
+    }
+  }
+
+  expect(Number.isFinite(minTime)).toBe(true);
+  expect(Number.isFinite(maxTime)).toBe(true);
+  return { minTime, maxTime, duration: maxTime - minTime };
 }
 
 describe('asset manifest and GLB binaries', () => {
@@ -813,6 +900,104 @@ describe('Quaternius cricket character GLB acceptance criteria', () => {
         uniqueJoints.size,
         `${asset.file} joint count decreased below ${ORIGINAL_CHARACTER_JOINTS}`,
       ).toBeGreaterThanOrEqual(ORIGINAL_CHARACTER_JOINTS);
+    }
+  });
+});
+
+interface AnimationReportShot {
+  shot?: unknown;
+  asset?: unknown;
+  marker?: unknown;
+  contact_frame?: unknown;
+  contact_frame_range?: unknown;
+  contact_time?: unknown;
+  duration?: unknown;
+}
+
+interface AnimationReport {
+  fps?: unknown;
+  shots?: Record<string, AnimationReportShot>;
+}
+
+describe('cricket animation clips acceptance criteria', () => {
+  it('checks all 13 named animation clips exist in the right GLBs with durations in (0.3s, 3.0s]', () => {
+    const entries = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf-8')) as ManifestEntry[];
+
+    for (const asset of CHARACTER_ASSETS) {
+      const filePath = path.join(PUBLIC_ASSETS_DIR, asset.file);
+      const { json, bin } = parseGlb(filePath);
+      const animations = json.animations ?? [];
+      const accessors = json.accessors ?? [];
+      const bufferViews = json.bufferViews ?? [];
+
+      const expectedClips = EXPECTED_CHARACTER_CLIPS[asset.file];
+      const byName = new Map<string, GltfAnimation>();
+      for (const anim of animations) {
+        expect(typeof anim.name).toBe('string');
+        const clipName = anim.name as string;
+        expect(byName.has(clipName), `${asset.file} duplicate animation clip ${clipName}`).toBe(false);
+        byName.set(clipName, anim);
+      }
+
+      expect(animations.length, `${asset.file} clip count`).toBe(expectedClips.length);
+      for (const expectedName of expectedClips) {
+        const anim = byName.get(expectedName);
+        expect(anim, `${asset.file} missing clip ${expectedName}`).toBeDefined();
+
+        const timing = measureAnimationDuration(anim as GltfAnimation, accessors, bufferViews, bin);
+        expect(timing.minTime, `${asset.file}:${expectedName} minTime`).toBeGreaterThanOrEqual(-1e-4);
+        expect(timing.duration, `${asset.file}:${expectedName} duration > 0.3s`).toBeGreaterThan(
+          MIN_CLIP_DURATION_S,
+        );
+        expect(timing.duration, `${asset.file}:${expectedName} duration <= 3.0s`).toBeLessThanOrEqual(
+          MAX_CLIP_DURATION_S,
+        );
+      }
+
+      const manifestEntry = entries.find(item => item.asset_id === asset.id);
+      expect(manifestEntry?.statistics?.animations, `${asset.id} manifest animation count`).toBe(
+        expectedClips.length,
+      );
+    }
+  });
+
+  it('checks assets/processing/animation-report.json lists valid contact times for all six shot clips', () => {
+    if (!fs.existsSync(ANIMATION_REPORT_PATH)) {
+      return;
+    }
+
+    const report = JSON.parse(fs.readFileSync(ANIMATION_REPORT_PATH, 'utf-8')) as AnimationReport;
+    expect(report.fps).toBe(30);
+    expect(report.shots).toBeTypeOf('object');
+    expect(report.shots).not.toBeNull();
+
+    const batterPath = path.join(PUBLIC_ASSETS_DIR, 'batter.glb');
+    const { json, bin } = parseGlb(batterPath);
+    const accessors = json.accessors ?? [];
+    const bufferViews = json.bufferViews ?? [];
+    const batterClips = new Map((json.animations ?? []).map(anim => [anim.name ?? '', anim]));
+
+    for (const clipName of SHOT_CLIP_NAMES) {
+      const shotReport = report.shots?.[clipName];
+      expect(shotReport, `Missing shot report entry for ${clipName}`).toBeDefined();
+      expect(typeof shotReport?.contact_time).toBe('number');
+      const contactTime = shotReport?.contact_time as number;
+      expect(Number.isFinite(contactTime)).toBe(true);
+
+      const glbClip = batterClips.get(clipName);
+      expect(glbClip, `batter.glb missing ${clipName}`).toBeDefined();
+      const timing = measureAnimationDuration(glbClip as GltfAnimation, accessors, bufferViews, bin);
+
+      expect(contactTime, `${clipName} contact_time > 0`).toBeGreaterThan(0);
+      expect(contactTime, `${clipName} contact_time < clip duration`).toBeLessThan(timing.duration);
+
+      expect(Array.isArray(shotReport?.contact_frame_range)).toBe(true);
+      const range = shotReport?.contact_frame_range as unknown[];
+      expect(range.length).toBe(2);
+      expect(typeof range[0]).toBe('number');
+      expect(typeof range[1]).toBe('number');
+      expect(range[0] as number).toBeLessThanOrEqual(shotReport?.contact_frame as number);
+      expect(shotReport?.contact_frame as number).toBeLessThanOrEqual(range[1] as number);
     }
   });
 });
