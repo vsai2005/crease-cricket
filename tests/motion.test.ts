@@ -11,6 +11,15 @@ import {
   SwingDetector,
   type BodySample,
 } from '../packages/motion/index.ts';
+import {
+  classifyShot,
+  generateIdleTrajectory,
+  generateShotTrajectory,
+  SHOTS,
+  type Shot,
+  type SwingEvent,
+  type WristPoint,
+} from '../packages/cricket-motion/index.ts';
 import type { Handedness, MotionStatus, MovementMode, PoseFrame } from '../packages/motion-sdk/index.ts';
 import { createPoseEngine } from '../packages/pose-engine/index.ts';
 
@@ -237,7 +246,13 @@ describe('intentional swing detection', () => {
       const { push, detector } = harness(hand, mode);
       const events = [...backlift, ...downswing, ...backlift, ...downswing].map(([x, y]) => push(x, y)).filter((event) => event !== null);
       expect(events).toHaveLength(1);
-      expect(events[0]).toEqual({ timestamp: expect.any(Number), power: expect.any(Number), direction: expect.any(Number) });
+      expect(events[0]).toEqual({
+        timestamp: expect.any(Number),
+        power: expect.any(Number),
+        direction: expect.any(Number),
+        shot: expect.any(String),
+      });
+      expect(SHOTS).toContain(events[0].shot);
       expect(events[0].timestamp).toBeGreaterThan(1100);
       expect(events[0].power).toBeGreaterThan(0);
       expect(events[0].power).toBeLessThanOrEqual(1);
@@ -270,6 +285,99 @@ describe('intentional swing detection', () => {
     for (let index = 0; index < 25; index++) expect(push()).toBeNull();
     const second = [...backlift, ...downswing].map(([x, y]) => push(x, y)).find(Boolean);
     expect(second?.timestamp).toBeGreaterThan(first!.timestamp + 650);
+  });
+});
+
+function runTrajectory(points: ReadonlyArray<WristPoint>, handedness: Handedness, mode: MovementMode) {
+  const stance = calibrate(mode);
+  const filter = new StanceFilter();
+  const detector = new SwingDetector(handedness, mode);
+  let time = 760;
+  const push = (x = 0, y = 0, dt = 40) => {
+    time += dt;
+    const sample = readBody(pose(time, -x * 0.3, y * 0.4), mode).sample;
+    expect(sample).not.toBeNull();
+    return detector.push(filter.push(sample!, stance));
+  };
+  for (let index = 0; index < 6; index++) expect(push()).toBeNull();
+  expect(detector.phase).toBe('ready');
+  const events: SwingEvent[] = [];
+  for (let index = 0; index < points.length; index++) {
+    const dt = index === 0 ? 40 : points[index].timestamp - points[index - 1].timestamp;
+    const event = push(points[index].x, points[index].y, dt);
+    if (event) events.push(event);
+  }
+  return events;
+}
+
+describe('six-shot classification', () => {
+  it('classifies at least 95 percent of 480 noisy synthetic trajectories across all six shots and both hands', () => {
+    const samplesPerGroup = 40;
+    let total = 0;
+    let correct = 0;
+    for (const handedness of ['right', 'left'] as const) {
+      for (const shot of SHOTS) {
+        let groupCorrect = 0;
+        for (let sampleIndex = 0; sampleIndex < samplesPerGroup; sampleIndex++) {
+          const seed = (SHOTS.indexOf(shot) + 1) * 1000 + (handedness === 'right' ? 100 : 500) + sampleIndex;
+          const trajectory = generateShotTrajectory(shot, handedness, seed, { noise: 0.05 });
+          const events = runTrajectory(trajectory, handedness, 'compact');
+          total++;
+          if (events.length === 1 && events[0].shot === shot) {
+            correct++;
+            groupCorrect++;
+          }
+        }
+        expect(groupCorrect / samplesPerGroup).toBeGreaterThanOrEqual(0.9);
+      }
+    }
+    expect(total).toBe(480);
+    expect(correct / total).toBeGreaterThanOrEqual(0.95);
+  });
+
+  it('supports full-body mode and mirrors classification rules for left-handed players', () => {
+    for (const handedness of ['right', 'left'] as const) {
+      for (const shot of SHOTS) {
+        const trajectory = generateShotTrajectory(shot, handedness, 700 + SHOTS.indexOf(shot), { noise: 0.05 });
+        const events = runTrajectory(trajectory, handedness, 'full');
+        expect(events).toHaveLength(1);
+        expect(events[0].shot).toBe(shot);
+      }
+    }
+
+    const rightCover = generateShotTrajectory('cover', 'right', 901, { noise: 0.05 });
+    const unmirroredOnLeft = runTrajectory(rightCover, 'left', 'compact');
+    expect(unmirroredOnLeft).toHaveLength(1);
+    expect(unmirroredOnLeft[0].shot).not.toBe('cover');
+
+    const leftCover = generateShotTrajectory('cover', 'left', 901, { noise: 0.05 });
+    const mirroredOnLeft = runTrajectory(leftCover, 'left', 'compact');
+    expect(mirroredOnLeft).toHaveLength(1);
+    expect(mirroredOnLeft[0].shot).toBe('cover');
+  });
+
+  it('produces zero swings across 300 frames of idle jitter for both hands and modes', () => {
+    for (const handedness of ['right', 'left'] as const) {
+      for (const mode of ['compact', 'full'] as const) {
+        const idle = generateIdleTrajectory(300, handedness === 'right' ? 17 : 31, { noise: 0.05 });
+        const events = runTrajectory(idle, handedness, mode);
+        expect(events).toHaveLength(0);
+      }
+    }
+  });
+
+  it('maps representative wrist-path features to all six cricket shots', () => {
+    const cases: Array<{ features: Parameters<typeof classifyShot>[0]; expected: Shot }> = [
+      { features: { horizontalDirection: 0.02, verticalDirection: 0.8, peakSpeed: 6.0 }, expected: 'straight' },
+      { features: { horizontalDirection: 0.75, verticalDirection: 0.4, peakSpeed: 6.2 }, expected: 'cover' },
+      { features: { horizontalDirection: -0.75, verticalDirection: -0.25, peakSpeed: 6.4 }, expected: 'pull' },
+      { features: { horizontalDirection: -0.75, verticalDirection: 0.65, peakSpeed: 5.8 }, expected: 'sweep' },
+      { features: { horizontalDirection: 0.05, verticalDirection: 0.75, peakSpeed: 2.7 }, expected: 'defend' },
+      { features: { horizontalDirection: 0.0, verticalDirection: -0.85, peakSpeed: 7.1 }, expected: 'loft' },
+    ];
+    for (const { features, expected } of cases) {
+      expect(classifyShot(features)).toBe(expected);
+    }
   });
 });
 
