@@ -227,6 +227,7 @@ class Controller:
             if cancellation():
                 code, reason = None, cancellation()
             else:
+                self.discard_check_side_effects(worktree, base, spec)
                 argv, stdin = adapters.invocation(
                     record, model, spec["effort"], session, prompt, spec["timeout"], worktree, spec["paths"]
                 )
