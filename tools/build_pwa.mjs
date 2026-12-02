@@ -1,0 +1,92 @@
+import { createHash } from 'node:crypto';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const CACHE_PREFIX = 'crease-precache-';
+const OUTPUTS = new Set(['sw.js', 'precache.json']);
+
+const workerHandlers = `
+self.addEventListener('install', (event) => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    await cache.addAll([...ASSETS].map((path) => new Request(path, { cache: 'reload', redirect: 'error' })));
+  })());
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil((async () => {
+    const names = await caches.keys();
+    await Promise.all(names.filter((name) => name.startsWith(CACHE_PREFIX) && name !== CACHE_NAME)
+      .map((name) => caches.delete(name)));
+    await self.clients.claim();
+  })());
+});
+
+async function serve(request, asset, navigation) {
+  const cache = await caches.open(CACHE_NAME);
+  if (asset) {
+    const cached = await cache.match(asset);
+    if (cached) return cached;
+  }
+  try {
+    return await fetch(request);
+  } catch (error) {
+    if (!navigation) throw error;
+    return await cache.match('/index.html') ?? Response.error();
+  }
+}
+
+self.addEventListener('fetch', (event) => {
+  const request = event.request;
+  if (request.method !== 'GET' || request.headers.has('range')) return;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+
+  const navigation = request.mode === 'navigate';
+  const index = url.pathname.endsWith('/') ? url.pathname + 'index.html' : url.pathname + '/index.html';
+  const asset = ASSETS.has(url.pathname) ? url.pathname : navigation && ASSETS.has(index) ? index : null;
+  if (asset || navigation) event.respondWith(serve(request, asset, navigation));
+});
+`;
+
+const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+
+async function readAssets(root, parent = []) {
+  const folder = join(root, ...parent);
+  const entries = await readdir(folder, { withFileTypes: true });
+  const assets = [];
+  for (const entry of entries) {
+    if (parent.length === 0 && OUTPUTS.has(entry.name)) continue;
+    const parts = [...parent, entry.name];
+    if (entry.isDirectory()) {
+      assets.push(...await readAssets(root, parts));
+    } else if (entry.isFile()) {
+      const bytes = await readFile(join(root, ...parts));
+      assets.push({ url: '/' + parts.map(encodeURIComponent).join('/'), bytes: bytes.length, sha256: sha256(bytes) });
+    }
+  }
+  return assets;
+}
+
+export async function buildPwa(outputDirectory = 'dist') {
+  const directory = resolve(outputDirectory);
+  const assets = await readAssets(directory);
+  assets.sort((a, b) => a.url < b.url ? -1 : a.url > b.url ? 1 : 0);
+  if (!assets.some(({ url }) => url === '/index.html')) throw new Error(`No built index.html found in ${directory}. Run Vite first.`);
+
+  const version = sha256(JSON.stringify({ cachePrefix: CACHE_PREFIX, workerHandlers, assets }));
+  const cacheName = `${CACHE_PREFIX}${version}`;
+  const precache = { version, cacheName, assets };
+  const worker = `// Generated from the Vite output.\nconst CACHE_PREFIX = ${JSON.stringify(CACHE_PREFIX)};\n`
+    + `const CACHE_NAME = ${JSON.stringify(cacheName)};\nconst ASSETS = new Set(${JSON.stringify(assets.map(({ url }) => url))});\n`
+    + workerHandlers;
+  await writeFile(join(directory, 'precache.json'), `${JSON.stringify(precache, null, 2)}\n`);
+  await writeFile(join(directory, 'sw.js'), worker);
+  return precache;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const { cacheName, assets } = await buildPwa(process.argv[2]);
+  console.log(`Prepared ${assets.length} offline assets in ${cacheName}.`);
+}

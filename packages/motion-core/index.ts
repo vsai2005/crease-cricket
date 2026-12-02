@@ -62,7 +62,6 @@ export function readBody(frame: PoseFrame, mode: MovementMode): BodyReading {
   const shoulderX = (x(LEFT_SHOULDER) + x(RIGHT_SHOULDER)) / 2;
   const shoulderY = (y(LEFT_SHOULDER) + y(RIGHT_SHOULDER)) / 2;
   const shoulderWidth = Math.hypot(x(RIGHT_SHOULDER) - x(LEFT_SHOULDER), y(RIGHT_SHOULDER) - y(LEFT_SHOULDER));
-  const hipsVisible = Math.min(confidenceAt(LEFT_HIP), confidenceAt(RIGHT_HIP)) >= 0.5;
   const hipX = (x(LEFT_HIP) + x(RIGHT_HIP)) / 2;
   const hipY = (y(LEFT_HIP) + y(RIGHT_HIP)) / 2;
   const scale = mode === 'full' ? Math.max(shoulderWidth, Math.hypot(hipX - shoulderX, hipY - shoulderY)) : shoulderWidth;
@@ -75,7 +74,7 @@ export function readBody(frame: PoseFrame, mode: MovementMode): BodyReading {
       x: (x(LEFT_WRIST) + x(RIGHT_WRIST)) / 2 - shoulderX,
       y: (y(LEFT_WRIST) + y(RIGHT_WRIST)) / 2 - shoulderY,
       gripSpan: Math.hypot(x(LEFT_WRIST) - x(RIGHT_WRIST), y(LEFT_WRIST) - y(RIGHT_WRIST)),
-      torso: mode === 'full' && hipsVisible ? (shoulderX - hipX) / scale : 0,
+      torso: mode === 'full' ? (shoulderX - hipX) / scale : 0,
       scale,
       rightAxis: x(RIGHT_SHOULDER) > x(LEFT_SHOULDER) ? 1 : -1,
     },

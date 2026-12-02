@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { GameSnapshot } from '../../../packages/cricket';
 import { sampleBattingPose, sampleBowlingPose } from '../../../packages/animation';
 
@@ -23,7 +24,7 @@ export class Stadium {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'low-power' });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.25;
@@ -35,7 +36,7 @@ export class Stadium {
     this.scene.add(new THREE.HemisphereLight('#d5e7ff', '#344e2b', 2.2));
     const sun = new THREE.DirectionalLight('#ffdbab', 3.1);
     sun.position.set(-22, 38, -25); sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048); sun.shadow.camera.left = -35; sun.shadow.camera.right = 35;
+    sun.shadow.mapSize.set(1024, 1024); sun.shadow.camera.left = -35; sun.shadow.camera.right = 35;
     sun.shadow.camera.top = 35; sun.shadow.camera.bottom = -35; sun.shadow.normalBias = .04;
     this.scene.add(sun);
     const fill = new THREE.DirectionalLight('#93baff', 1.2); fill.position.set(30, 18, 20); this.scene.add(fill);
@@ -51,8 +52,17 @@ export class Stadium {
   private async load() {
     const loader = new GLTFLoader();
     const [stadium, athlete, equipment] = await Promise.all(['/assets/stadium.glb','/assets/athlete.glb','/assets/equipment.glb'].map(p=>loader.loadAsync(p)));
-    stadium.scene.traverse(o=>{ if(o instanceof THREE.Mesh){o.receiveShadow=true; o.castShadow=o.name.includes('Canopy');} });
-    this.scene.add(stadium.scene);
+    // Merge static stadium parts by material. Retain independent articulated
+    // athlete nodes below. Thousands of exported objects need only a few draws.
+    stadium.scene.updateMatrixWorld(true);
+    const batches=new Map<string,{material:THREE.Material,geometries:THREE.BufferGeometry[],canopy:boolean}>();
+    stadium.scene.traverse(o=>{if(o instanceof THREE.Mesh&&!Array.isArray(o.material)){
+      const canopy=o.name.includes('Canopy'),key=o.material.uuid+canopy;
+      let group=batches.get(key);if(!group){group={material:o.material,geometries:[],canopy};batches.set(key,group);}
+      group.geometries.push(o.geometry.clone().applyMatrix4(o.matrixWorld));
+    }});
+    batches.forEach(group=>{const geometry=mergeGeometries(group.geometries);if(geometry){const mesh=new THREE.Mesh(geometry,group.material);mesh.name='stadium_batch'+(group.canopy?'_canopy':'');mesh.receiveShadow=true;mesh.castShadow=group.canopy;this.scene.add(mesh);}group.geometries.forEach(g=>g.dispose());});
+    stadium.scene.traverse(o=>{if(o instanceof THREE.Mesh)o.geometry.dispose();});
     // Striped mowing pattern, thin chalk boundary and an inner practice circle.
     for(let i=-6;i<=6;i++){
       const stripe = new THREE.Mesh(new THREE.PlaneGeometry(7.5, 99),new THREE.MeshStandardMaterial({color:i%2?'#376a49':'#2d5d40',roughness:1}));
@@ -75,7 +85,7 @@ export class Stadium {
       f.traverse(o=>{if(o instanceof THREE.Mesh && o.material instanceof THREE.MeshStandardMaterial && o.material.name.includes('jersey')){o.material=o.material.clone();o.material.color.set('#d6ad4f');}});this.scene.add(f);
     }
     for(const z of [-10.06,10.06]) {const e=equipment.scene.clone();e.position.z=z;this.scene.add(e);}
-    this.scene.traverse(o=>{if(o instanceof THREE.Mesh && !o.name.includes('Canopy')){o.castShadow=o.name!=='Field';o.receiveShadow=true;}});
+    this.scene.traverse(o=>{if(o instanceof THREE.Mesh && !o.name.startsWith('stadium_batch')){o.castShadow=o.name!=='Field';o.receiveShadow=true;}});
     // Deterministic instanced crowd; no individual runtime character rigs.
     const geo=new THREE.SphereGeometry(.2,5,4),mat=new THREE.MeshStandardMaterial({roughness:1});
     const crowd=new THREE.InstancedMesh(geo,mat,1152);const dummy=new THREE.Object3D();let idx=0;
@@ -94,7 +104,7 @@ export class Stadium {
     this.previousBall.copy(this.ball.position);this.trail.forEach(x=>x.visible=s.phase==='flight');
     if(this.batter){
       const pose=sampleBattingPose(s.shot,s.swingProgress,'right');
-      const torso=this.batter.getObjectByName('Torso');if(torso){torso.rotation.y=pose.torsoYaw;torso.position.y=1.06-pose.hipDrop;}
+      const torso=this.batter.getObjectByName('Torso');if(torso){torso.rotation.y=pose.torsoYaw;torso.position.y=.18-pose.hipDrop;}
       const bat=this.batter.getObjectByName('Bat');if(bat){bat.rotation.set(pose.batPitch,pose.batYaw,pose.batRoll);}
       const a=this.batter.getObjectByName('RightArm');if(a)a.rotation.x=s.swingProgress>0?-Math.sin(s.swingProgress*Math.PI)*1.6:-.25;
     }

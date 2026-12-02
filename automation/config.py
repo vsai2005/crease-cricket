@@ -9,21 +9,22 @@ RUNS = ROOT / "automation" / "runs"
 ID = re.compile(r"[a-z][a-z0-9-]{0,63}\Z")
 TIERS = ("low", "medium", "high")
 OWNERSHIP = {
-    "integration": ("apps/web/", "package.json", "vite.config.ts", "tests/e2e/", "playwright.config.ts"),
-    "gameplay": ("packages/cricket/", "tests/cricket.test.ts"),
-    "motion": ("packages/motion/", "tests/motion.test.ts"),
+    "integration": ("apps/web/", "index.html", "package.json", "vite.config.ts", "tests/e2e/", "playwright.config.ts"),
+    "gameplay": ("packages/cricket/", "packages/animation/", "tests/cricket.test.ts"),
+    "motion": ("packages/motion-sdk/", "packages/pose-engine/", "packages/motion-core/", "packages/cricket-motion/",
+               "packages/motion/", "apps/motion-lab/", "tests/motion.test.ts"),
     "automation": ("automation/evidence/",),
     "assets": ("assets/", "public/assets/"),
 }
 PROVIDERS = ("codex", "claude", "antigravity")
 GATES = {
     "0": ("foundation",),
-    "1": ("build", "unit", "e2e"),
+    "1": ("lint", "unit", "build", "e2e"),
     "2": (),
     "3": (),
     "4": (),
 }
-CHECKS = {"foundation", "build", "unit", "e2e", "smoke", "review", "gameplay", "motion", "automation"}
+CHECKS = {"foundation", "lint", "build", "unit", "e2e", "smoke", "review", "gameplay", "motion", "automation"}
 
 
 def within(path, scope):
@@ -97,7 +98,8 @@ def generate_prompt(task, provider=None, model=None, effort=None, previous=None)
         ("INPUT FILES", "\n".join(f"- {path}" for path in task["inputs"])),
         ("PERMITTED FILES", "\n".join(f"- {path}" for path in task["paths"])),
         ("PROCEDURE", "Read AGENTS.md and docs/contracts.md before editing.\n" + task["procedure"]),
-        ("CONSTRAINTS", "Work only in the assigned worktree and permitted paths. Do not spawn agents, "
+        ("CONSTRAINTS", "Use file tools; the controller handles Git and tests. "
+         "Work only in the assigned worktree and permitted paths. Do not spawn agents, "
          "install dependencies, use paid services, publish, modify Git history or use destructive commands. "
          "Keep camera data on-device. Do not claim tests, camera measurements or human acceptance without evidence."),
         ("REQUIRED OUTPUTS", task["outputs"]),

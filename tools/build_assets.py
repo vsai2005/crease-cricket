@@ -13,12 +13,18 @@ def mat(name,hexcolor,metal=0,rough=.7):
  m.use_nodes=True; p=m.node_tree.nodes.get('Principled BSDF'); p.inputs['Base Color'].default_value=m.diffuse_color; p.inputs['Metallic'].default_value=metal; p.inputs['Roughness'].default_value=rough
  return m
 def box(name,loc,scale,m):
- bpy.ops.mesh.primitive_cube_add(size=1,location=loc); o=bpy.context.object; o.name=name; o.dimensions=scale; bpy.ops.object.transform_apply(location=False,rotation=False,scale=True); o.data.materials.append(m); return o
+ # Direct mesh construction avoids repeated scene-wide operator updates.
+ sx,sy,sz=[v/2 for v in scale]
+ verts=[(-sx,-sy,-sz),(-sx,-sy,sz),(-sx,sy,-sz),(-sx,sy,sz),(sx,-sy,-sz),(sx,-sy,sz),(sx,sy,-sz),(sx,sy,sz)]
+ faces=[(0,4,6,2),(1,3,7,5),(0,1,5,4),(2,6,7,3),(0,2,3,1),(4,5,7,6)]
+ mesh=bpy.data.meshes.new(name);mesh.from_pydata(verts,[],faces);mesh.materials.append(m)
+ o=bpy.data.objects.new(name,mesh);bpy.context.collection.objects.link(o);o.location=loc;return o
 def ball(name,loc,scale,m):
  bpy.ops.mesh.primitive_uv_sphere_add(segments=16,ring_count=10,location=loc); o=bpy.context.object; o.name=name; o.scale=scale; o.data.materials.append(m)
  for p in o.data.polygons:p.use_smooth=True
  return o
 def export(name):
+ print('Exporting '+name,flush=True)
  bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'assets/originals'/f'{name}.blend'))
  bpy.ops.export_scene.gltf(filepath=str(OUT/f'{name}.glb'),export_format='GLB',export_yup=True,export_animations=True)
 clear(); navy=mat('Deep navy','0B1426'); blue=mat('Royal blue','1649B8'); white=mat('Ice white','F4F7FA'); gold=mat('Gold','FFCA65'); orange=mat('Orange','FF7A18'); concrete=mat('Concrete','283342'); grass=mat('Grass','285a42'); soil=mat('Pitch clay','b6a07b')

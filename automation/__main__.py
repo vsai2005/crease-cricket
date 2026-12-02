@@ -16,7 +16,7 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("status", "probe", "pause", "resume", "stop"):
         commands.add_parser(name)
-    for name in ("enqueue", "prompt", "integrate"):
+    for name in ("enqueue", "prompt", "integrate", "stop-task", "restart-task"):
         commands.add_parser(name).add_argument("task")
     commands.add_parser("verify").add_argument("gate", choices=("0", "1", "2", "3", "4"))
     human = commands.add_parser("record-live-camera", help="record a human's real webcam observation")
@@ -43,6 +43,12 @@ def main():
         elif command == "enqueue":
             controller.state.enqueue(options.task)
             print(f"Queued {options.task}")
+        elif command == "stop-task":
+            controller.state.hold(options.task)
+            print(f"Requested stop for {options.task}")
+        elif command == "restart-task":
+            controller.state.restart(options.task)
+            print(f"Restarted {options.task}")
         elif command == "prompt":
             print(controller.prompt(options.task), end="")
         elif command == "log":

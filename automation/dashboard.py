@@ -5,13 +5,12 @@ import mimetypes
 import secrets
 import threading
 import time
-import urllib.error
-import urllib.request
 import webbrowser
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import adapters, processes
+from . import processes
 from .state import BusyError
 
 GAME_PORT = 4173
@@ -25,7 +24,8 @@ class Dashboard:
         self.shutdown = threading.Event()
         self.hardware = None
         self.game = None
-        self.game_detail = "Stopped"
+        self.game_build = None
+        self.game_detail = "Verified game preview stopped" if controller.state.setting("verified_build") else "No verified build available"
         self.game_lock = threading.Lock()
         self.background = threading.Thread(target=self.work, daemon=True)
         self.server = ThreadingHTTPServer(("127.0.0.1", port), self.handler())
@@ -118,7 +118,7 @@ class Dashboard:
                 next_hardware = time.monotonic() + 60
             if self.controller.state.mode() == "running":
                 try:
-                    self.controller.run()
+                    self.controller.run(max_tasks=2)
                 except BusyError:
                     pass
                 except (OSError, RuntimeError, ValueError) as error:
@@ -128,33 +128,64 @@ class Dashboard:
 
     def start_game(self):
         with self.game_lock:
-            if self.game and self.game.process.poll() is None:
+            saved = self.controller.state.setting("verified_build")
+            build = Path(saved).resolve() if saved else None
+            if not build or not build.is_relative_to(self.controller.runs.resolve()) or not (build / "index.html").is_file():
+                self.game_detail = "Run Gate 1 to create a verified build"
+                raise ValueError(self.game_detail)
+            if self.game and self.game_build == build:
                 return
-            vite = self.controller.root / "node_modules" / "vite" / "bin" / "vite.js"
-            node = adapters.executable("node")
-            if not vite.is_file() or not node:
-                raise ValueError("Node or Vite is missing. Install the project dependencies before launching.")
+            self.stop_game()
             logfile = self.controller.runs / "game.log"
-            production = (self.controller.root / "dist" / "index.html").is_file()
-            mode = ["preview"] if production else []
-            argv = [node, str(vite), *mode, "--host", "127.0.0.1", "--port", str(GAME_PORT), "--strictPort"]
-            self.game = processes.ManagedProcess(argv, self.controller.root, logfile)
-            self.game_detail = "Starting production preview" if production else "Starting development server"
+
+            class StaticGame(SimpleHTTPRequestHandler):
+                extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".wasm": "application/wasm"}
+
+                def __init__(self, *args):
+                    super().__init__(*args, directory=str(build))
+
+                def log_message(self, format_string, *args):
+                    with logfile.open("a", encoding="utf-8") as output:
+                        output.write(f"{self.log_date_time_string()} {format_string % args}\n")
+
+                def do_GET(self):
+                    if self.headers.get("Host") != f"127.0.0.1:{GAME_PORT}":
+                        self.send_error(403)
+                    else:
+                        super().do_GET()
+
+                def do_HEAD(self):
+                    if self.headers.get("Host") != f"127.0.0.1:{GAME_PORT}":
+                        self.send_error(403)
+                    else:
+                        super().do_HEAD()
+
+                def list_directory(self, _):
+                    self.send_error(404)
+                    return None
+
+                def end_headers(self):
+                    self.send_header("Cache-Control", "no-cache")
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    super().end_headers()
+
+            self.game = ThreadingHTTPServer(("127.0.0.1", GAME_PORT), StaticGame)
+            self.game_build = build
+            threading.Thread(target=self.game.serve_forever, daemon=True).start()
+            self.game_detail = "Serving verified build"
+
+    def stop_game(self):
+        if self.game:
+            self.game.shutdown()
+            self.game.server_close()
+            self.game = None
+            self.game_build = None
 
     def game_status(self):
         with self.game_lock:
-            if not self.game:
-                return {"status": self.game_detail, "url": GAME_URL}
-            code = self.game.process.poll()
-            if code is not None:
-                return {"status": f"Exited with code {code}", "url": GAME_URL}
-            try:
-                with urllib.request.urlopen(GAME_URL, timeout=0.5) as result:
-                    if result.status == 200:
-                        self.game_detail = "Serving locally"
-            except (TimeoutError, urllib.error.URLError):
-                pass
-            return {"status": self.game_detail, "url": GAME_URL}
+            latest = self.controller.state.setting("verified_build")
+            return {"status": self.game_detail, "url": GAME_URL, "available": bool(latest),
+                    "running": self.game is not None, "latest": latest == str(self.game_build)}
 
     def snapshot(self):
         return {**self.controller.snapshot(), "hardware": self.hardware, "game": self.game_status(),
@@ -163,9 +194,17 @@ class Dashboard:
     def assets(self):
         assets = []
         root = self.controller.root
-        for path in (root / "assets").glob("*manifest*"):
-            if path.is_file():
-                assets.append({"name": path.relative_to(root).as_posix(), "size": path.stat().st_size})
+        manifest = root / "assets" / "manifest.json"
+        if manifest.is_file():
+            assets.append({"name": manifest.relative_to(root).as_posix(), "size": manifest.stat().st_size})
+            try:
+                records = json.loads(manifest.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                records = []
+            if isinstance(records, list):
+                assets.extend({"name": record.get("path", record.get("asset_id")), "size": record.get("bytes"),
+                               "status": record.get("status"), "license": record.get("license")}
+                              for record in records if isinstance(record, dict))
         for relative in ("public/models", "public/wasm", "assets/optimized"):
             directory = root / relative
             if directory.is_dir():
@@ -179,6 +218,10 @@ class Dashboard:
             self.controller.state.control({"pause": "paused", "resume": "running", "stop": "stopped"}[action])
         elif action == "enqueue":
             self.controller.state.enqueue(body["task"])
+        elif action == "stop-task":
+            self.controller.state.hold(body["task"])
+        elif action == "restart-task":
+            self.controller.state.restart(body["task"])
         elif action == "integrate":
             self.controller.integrate(body["task"])
         elif action == "verify":
@@ -222,13 +265,11 @@ class Dashboard:
             self.server.server_close()
             self.background.join(timeout=5)
             with self.game_lock:
-                if self.game:
-                    self.game.close()
-                    self.game = None
+                self.stop_game()
 
     def open_game_when_ready(self):
         for _ in range(30):
-            if self.game_status()["status"] == "Serving locally":
+            if self.game_status()["running"]:
                 webbrowser.open(GAME_URL)
                 return
             if self.shutdown.wait(0.5):

@@ -1,0 +1,157 @@
+{
+  "statistics": {
+    "nodes": 70,
+    "meshes": 3,
+    "triangles": 14318,
+    "node_triangles": 14318,
+    "materials": 3,
+    "images": 7,
+    "skins": 1,
+    "joints": 65,
+    "uv_primitives": 3,
+    "weighted_primitives": 3,
+    "animations": 0,
+    "external_files": []
+  },
+  "images": [
+    {
+      "name": "T_Hair_1_Normal_png",
+      "size": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "name": "T_Hair_1_BaseColor",
+      "size": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "name": "T_Eye_Normal_png",
+      "size": [
+        256,
+        256
+      ]
+    },
+    {
+      "name": "T_Eye_Brown",
+      "size": [
+        256,
+        256
+      ]
+    },
+    {
+      "name": "T_Superhero_Male_Normal",
+      "size": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "name": "T_Superhero_Male_Dark",
+      "size": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "name": "T_Superhero_Male_Roughness",
+      "size": [
+        1024,
+        1024
+      ]
+    }
+  ],
+  "joint_names": [
+    "Head",
+    "ball_l",
+    "ball_leaf_l",
+    "ball_leaf_r",
+    "ball_r",
+    "calf_l",
+    "calf_r",
+    "clavicle_l",
+    "clavicle_r",
+    "foot_l",
+    "foot_r",
+    "hand_l",
+    "hand_r",
+    "index_01_l",
+    "index_01_r",
+    "index_02_l",
+    "index_02_r",
+    "index_03_l",
+    "index_03_r",
+    "index_04_leaf_l",
+    "index_04_leaf_r",
+    "lowerarm_l",
+    "lowerarm_r",
+    "middle_01_l",
+    "middle_01_r",
+    "middle_02_l",
+    "middle_02_r",
+    "middle_03_l",
+    "middle_03_r",
+    "middle_04_leaf_l",
+    "middle_04_leaf_r",
+    "neck_01",
+    "pelvis",
+    "pinky_01_l",
+    "pinky_01_r",
+    "pinky_02_l",
+    "pinky_02_r",
+    "pinky_03_l",
+    "pinky_03_r",
+    "pinky_04_leaf_l",
+    "pinky_04_leaf_r",
+    "ring_01_l",
+    "ring_01_r",
+    "ring_02_l",
+    "ring_02_r",
+    "ring_03_l",
+    "ring_03_r",
+    "ring_04_leaf_l",
+    "ring_04_leaf_r",
+    "root",
+    "spine_01",
+    "spine_02",
+    "spine_03",
+    "thigh_l",
+    "thigh_r",
+    "thumb_01_l",
+    "thumb_01_r",
+    "thumb_02_l",
+    "thumb_02_r",
+    "thumb_03_l",
+    "thumb_03_r",
+    "thumb_04_leaf_l",
+    "thumb_04_leaf_r",
+    "upperarm_l",
+    "upperarm_r"
+  ],
+  "hair_pbr": {
+    "baseColorFactor": [
+      0.42869049310684204,
+      0.5840784311294556,
+      0.9215818643569946,
+      1
+    ],
+    "baseColorTexture": {
+      "index": 1
+    },
+    "metallicFactor": 0,
+    "roughnessFactor": 0.8227272629737854
+  },
+  "bounds_min": [
+    -0.6092019081115723,
+    -0.6405518651008606,
+    0.0
+  ],
+  "bounds_max": [
+    0.6092019081115723,
+    0.6405518651008606,
+    1.7999999523162842
+  ]
+}

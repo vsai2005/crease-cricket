@@ -8,3 +8,6 @@ automation/runs/
 .research/
 __pycache__/
 *.pyc
+assets/originals/
+*.blend1
+assets/build*.log

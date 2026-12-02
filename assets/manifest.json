@@ -1,0 +1,512 @@
+[
+  {
+    "asset_id": "stadium",
+    "category": "stadium",
+    "author": "CREASE project",
+    "license": "Original project procedural work",
+    "source_url": "tools/build_assets.py",
+    "format": "GLB",
+    "modifications": "Original stadium from the pitch dimensions and Horizon palette",
+    "status": "runtime placeholder, structurally verified",
+    "path": "public/assets/stadium.glb",
+    "bytes": 1494560,
+    "sha256": "0f7e01575a2cdd8b3364f5ee4b5e50206b1c30eb91932f7b8c6437df28c6f910",
+    "acquired": "2026-12-02",
+    "attribution": "Original CREASE procedural cricket kit",
+    "originals": [
+      {
+        "path": "assets/originals/stadium.blend",
+        "bytes": 446281,
+        "sha256": "708450b8ad76771d8c42f752b66782396ad91296c95227c202bcd94a8cc4d711"
+      }
+    ],
+    "statistics": {
+      "nodes": 1217,
+      "meshes": 1217,
+      "triangles": 14604,
+      "node_triangles": 14604,
+      "materials": 7,
+      "images": 0,
+      "skins": 0,
+      "joints": 0,
+      "uv_primitives": 0,
+      "weighted_primitives": 0,
+      "animations": 0,
+      "external_files": []
+    }
+  },
+  {
+    "asset_id": "athlete",
+    "category": "athlete",
+    "author": "CREASE project",
+    "license": "Original project procedural work",
+    "source_url": "tools/build_assets.py",
+    "format": "GLB",
+    "modifications": "Original modular fictional athlete with articulated rigid nodes and provisional protective equipment",
+    "status": "runtime placeholder, structurally verified",
+    "path": "public/assets/athlete.glb",
+    "bytes": 113180,
+    "sha256": "a0b833010485aebef69381a14841a9bad5286bd4c9aa98a3c8f52a7c8f4932c2",
+    "acquired": "2026-12-02",
+    "attribution": "Original CREASE procedural cricket kit",
+    "originals": [
+      {
+        "path": "assets/originals/athlete.blend",
+        "bytes": 131731,
+        "sha256": "28b794e139431ba07df33ea70613e29f193b04e2bfe422debba40283a869ee49"
+      }
+    ],
+    "statistics": {
+      "nodes": 32,
+      "meshes": 21,
+      "triangles": 3840,
+      "node_triangles": 3840,
+      "materials": 7,
+      "images": 0,
+      "skins": 1,
+      "joints": 1,
+      "uv_primitives": 13,
+      "weighted_primitives": 0,
+      "animations": 0,
+      "external_files": []
+    }
+  },
+  {
+    "asset_id": "equipment",
+    "category": "equipment",
+    "author": "CREASE project",
+    "license": "Original project procedural work",
+    "source_url": "tools/build_assets.py",
+    "format": "GLB",
+    "modifications": "Original procedural wickets, bails and a cricket ball",
+    "status": "runtime placeholder, structurally verified",
+    "path": "public/assets/equipment.glb",
+    "bytes": 15296,
+    "sha256": "f8517bb80bd0ff234b4c4892e1cf770c77061a86c89b72ee4a19a36af4d8a78d",
+    "acquired": "2026-12-02",
+    "attribution": "Original CREASE procedural cricket kit",
+    "originals": [
+      {
+        "path": "assets/originals/equipment.blend",
+        "bytes": 117681,
+        "sha256": "b12b1cb9c0b700baf0517fef503fa488618812320cb105111009cab483fe46ab"
+      }
+    ],
+    "statistics": {
+      "nodes": 6,
+      "meshes": 6,
+      "triangles": 348,
+      "node_triangles": 348,
+      "materials": 3,
+      "images": 0,
+      "skins": 0,
+      "joints": 0,
+      "uv_primitives": 1,
+      "weighted_primitives": 0,
+      "animations": 0,
+      "external_files": []
+    }
+  },
+  {
+    "asset_id": "quaternius-original",
+    "category": "character",
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "source_url": "https://quaternius.com/packs/universalbasecharacters.html",
+    "format": "glTF",
+    "modifications": "None. Exact files verified against the pinned public mirror.",
+    "status": "source reference, structurally verified",
+    "path": "assets/originals/quaternius/Superhero_Male_FullBody.gltf",
+    "bytes": 30989,
+    "sha256": "e7fcea214ecf8855afbf910b50de6f9c7d1decfb71ca28bad8a4481452dafeb4",
+    "acquired": "2026-12-02",
+    "downloaded_from": "https://github.com/olccamy/CanvasPro/tree/e56c521f6e2d27908ec33b7175ea04215fe3a03c/assets/characters/quaternius/universal-base",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "license_path": "assets/licenses/cc0-1.0.txt",
+    "attribution": "Quaternius Universal Base Characters",
+    "originals": [
+      {
+        "path": "assets/originals/quaternius/SOURCE.md",
+        "bytes": 566,
+        "sha256": "462c8473203ddccb73e34b6b63da01f7ac5b425f1c9cf7a2f53d275cf2c9b6ac"
+      },
+      {
+        "path": "assets/originals/quaternius/Superhero_Male_FullBody.bin",
+        "bytes": 720076,
+        "sha256": "459003f9745853ae562a85506a2b94dd56515c1f37728f9fa3d2ce1a3e4cd92f"
+      },
+      {
+        "path": "assets/originals/quaternius/T_Eye_Brown.png",
+        "bytes": 35958,
+        "sha256": "d08e3356a83211bc6ca21fe3a8e39f4b5c1a3b8f85457fc2c0fb57be09935025"
+      },
+      {
+        "path": "assets/originals/quaternius/T_Eye_Normal_png.png",
+        "bytes": 15099,
+        "sha256": "9ed61f7726a54fe346a78b9e5a18905d8e2b88f86235d97f53cd207a26f3f8c7"
+      },
+      {
+        "path": "assets/originals/quaternius/T_Hair_1_BaseColor.png",
+        "bytes": 1570376,
+        "sha256": "bc7aa863bd22ab0a995cd838cceb4d3a5186ee54ee2fb0108fad85d20c057e6e"
+      },
+      {
+        "path": "assets/originals/quaternius/T_Hair_1_Normal_png.png",
+        "bytes": 4326126,
+        "sha256": "57fd0ad8c96a4d01b38769637e066cecaa285b456f6e48ce00863754a457affb"
+      },
+      {
+        "path": "assets/originals/quaternius/T_Superhero_Male_Dark.png",
+        "bytes": 1384380,
+        "sha256": "df680cbc1967a61e85998bfafb8f7bc0a36dd604bb3266486c4b06b1a184bb45"
+      },
+      {
+        "path": "assets/originals/quaternius/T_Superhero_Male_Normal.png",
+        "bytes": 4252937,
+        "sha256": "9b25cf9200216eb754b79cf4c63b5380c419780788322f3c57cdd2b3e02679a6"
+      },
+      {
+        "path": "assets/originals/quaternius/T_Superhero_Male_Roughness.png",
+        "bytes": 3152049,
+        "sha256": "c70dabf48574cda55644d556beae1ee7cf1bdcf68a50d259d20f2f2358f27991"
+      }
+    ],
+    "statistics": {
+      "nodes": 69,
+      "meshes": 3,
+      "triangles": 14318,
+      "node_triangles": 14318,
+      "materials": 3,
+      "images": 7,
+      "skins": 1,
+      "joints": 65,
+      "uv_primitives": 3,
+      "weighted_primitives": 3,
+      "animations": 0,
+      "external_files": [
+        "Superhero_Male_FullBody.bin",
+        "T_Eye_Brown.png",
+        "T_Eye_Normal_png.png",
+        "T_Hair_1_BaseColor.png",
+        "T_Hair_1_Normal_png.png",
+        "T_Superhero_Male_Dark.png",
+        "T_Superhero_Male_Normal.png",
+        "T_Superhero_Male_Roughness.png"
+      ]
+    }
+  },
+  {
+    "asset_id": "quaternius_base",
+    "category": "character",
+    "author": "Quaternius and CREASE project",
+    "license": "CC0-1.0",
+    "source_url": "https://quaternius.com/packs/universalbasecharacters.html",
+    "format": "GLB",
+    "modifications": "Blender export with one transform root, grounded and centered to 1.8 m evaluated height, textured hair tint, 1024 px image cap and embedded textures. Preserved topology, UV sets, skin and joint names.",
+    "status": "provisional browser preview and retarget base",
+    "path": "public/assets/quaternius_base.glb",
+    "bytes": 6020408,
+    "sha256": "c825362c6c90b7cf9425c3a996bf7e11c34089f6ca4aa7be9811c994430e1f53",
+    "acquired": "2026-12-02",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "license_path": "assets/licenses/cc0-1.0.txt",
+    "attribution": "Quaternius Universal Base Characters",
+    "source_asset_id": "quaternius-original",
+    "originals": [
+      {
+        "path": "assets/originals/quaternius/Superhero_Male_FullBody.gltf",
+        "bytes": 30989,
+        "sha256": "e7fcea214ecf8855afbf910b50de6f9c7d1decfb71ca28bad8a4481452dafeb4"
+      },
+      {
+        "path": "assets/originals/quaternius/SOURCE.md",
+        "bytes": 566,
+        "sha256": "462c8473203ddccb73e34b6b63da01f7ac5b425f1c9cf7a2f53d275cf2c9b6ac"
+      },
+      {
+        "path": "assets/originals/quaternius/Superhero_Male_FullBody.bin",
+        "bytes": 720076,
+        "sha256": "459003f9745853ae562a85506a2b94dd56515c1f37728f9fa3d2ce1a3e4cd92f"
+      },
+      {
+        "path": "assets/originals/quaternius/T_Eye_Brown.png",
+        "bytes": 35958,
+        "sha256": "d08e3356a83211bc6ca21fe3a8e39f4b5c1a3b8f85457fc2c0fb57be09935025"
+      },
+      {
+        "path": "assets/originals/quaternius/T_Eye_Normal_png.png",
+        "bytes": 15099,
+        "sha256": "9ed61f7726a54fe346a78b9e5a18905d8e2b88f86235d97f53cd207a26f3f8c7"
+      },
+      {
+        "path": "assets/originals/quaternius/T_Hair_1_BaseColor.png",
+        "bytes": 1570376,
+        "sha256": "bc7aa863bd22ab0a995cd838cceb4d3a5186ee54ee2fb0108fad85d20c057e6e"
+      },
+      {
+        "path": "assets/originals/quaternius/T_Hair_1_Normal_png.png",
+        "bytes": 4326126,
+        "sha256": "57fd0ad8c96a4d01b38769637e066cecaa285b456f6e48ce00863754a457affb"
+      },
+      {
+        "path": "assets/originals/quaternius/T_Superhero_Male_Dark.png",
+        "bytes": 1384380,
+        "sha256": "df680cbc1967a61e85998bfafb8f7bc0a36dd604bb3266486c4b06b1a184bb45"
+      },
+      {
+        "path": "assets/originals/quaternius/T_Superhero_Male_Normal.png",
+        "bytes": 4252937,
+        "sha256": "9b25cf9200216eb754b79cf4c63b5380c419780788322f3c57cdd2b3e02679a6"
+      },
+      {
+        "path": "assets/originals/quaternius/T_Superhero_Male_Roughness.png",
+        "bytes": 3152049,
+        "sha256": "c70dabf48574cda55644d556beae1ee7cf1bdcf68a50d259d20f2f2358f27991"
+      }
+    ],
+    "local_copies": [
+      {
+        "path": "assets/optimized/quaternius_base.glb",
+        "bytes": 6020408,
+        "sha256": "c825362c6c90b7cf9425c3a996bf7e11c34089f6ca4aa7be9811c994430e1f53"
+      }
+    ],
+    "statistics": {
+      "nodes": 70,
+      "meshes": 3,
+      "triangles": 14318,
+      "node_triangles": 14318,
+      "materials": 3,
+      "images": 7,
+      "skins": 1,
+      "joints": 65,
+      "uv_primitives": 3,
+      "weighted_primitives": 3,
+      "animations": 0,
+      "external_files": []
+    }
+  },
+  {
+    "asset_id": "innerscene-cricket-kit",
+    "category": "equipment",
+    "author": "Innerscene",
+    "license": "CC0-1.0",
+    "source_url": "https://www.innerscene.com/tools/library/3d-parts/cricket-bat-and-stumps-9f5dd29c",
+    "format": "GLB",
+    "modifications": "None. Original bat, wicket and ball GLB.",
+    "status": "source reference, structurally verified",
+    "path": "assets/originals/innerscene/cricket-bat-and-stumps.glb",
+    "bytes": 7860512,
+    "sha256": "53cc495fae32727ddd097b2fbae87b337128d3648fc420a1a0083ea5a42691e8",
+    "acquired": "2026-12-02",
+    "downloaded_from": "https://www.innerscene.com/api/library/cricket-bat-and-stumps-9f5dd29c/download",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "license_path": "assets/licenses/cc0-1.0.txt",
+    "attribution": "Innerscene 3D Parts Library",
+    "statistics": {
+      "nodes": 6,
+      "meshes": 5,
+      "triangles": 4860,
+      "node_triangles": 4860,
+      "materials": 5,
+      "images": 8,
+      "skins": 0,
+      "joints": 0,
+      "uv_primitives": 6,
+      "weighted_primitives": 0,
+      "animations": 0,
+      "external_files": []
+    }
+  },
+  {
+    "asset_id": "font-barlowcondensed-600",
+    "category": "font",
+    "author": "The Barlow Project Authors",
+    "license": "OFL-1.1",
+    "source_url": "https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&display=swap",
+    "format": "TrueType",
+    "modifications": "Unmodified TrueType bytes from Google Fonts with a local filename.",
+    "status": "local browser runtime",
+    "path": "public/fonts/font_0.woff2",
+    "bytes": 86636,
+    "sha256": "0d85af813fc3ed87db0c6265515689b2eef5cbaf7aab17922528dfc95a2cd73f",
+    "font_family": "Barlow Condensed",
+    "font_weight": 600,
+    "license_path": "assets/licenses/barlowcondensed-OFL.txt",
+    "attribution": "The Barlow Project Authors"
+  },
+  {
+    "asset_id": "font-barlowcondensed-700",
+    "category": "font",
+    "author": "The Barlow Project Authors",
+    "license": "OFL-1.1",
+    "source_url": "https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&display=swap",
+    "format": "TrueType",
+    "modifications": "Unmodified TrueType bytes from Google Fonts with a local filename.",
+    "status": "local browser runtime",
+    "path": "public/fonts/font_1.woff2",
+    "bytes": 87120,
+    "sha256": "7dde307fa887fc65ff5830cfada77a7decc5dae8d3c816c9d39ba3f1af1c4ed7",
+    "font_family": "Barlow Condensed",
+    "font_weight": 700,
+    "license_path": "assets/licenses/barlowcondensed-OFL.txt",
+    "attribution": "The Barlow Project Authors"
+  },
+  {
+    "asset_id": "font-inter-400",
+    "category": "font",
+    "author": "The Inter Project Authors",
+    "license": "OFL-1.1",
+    "source_url": "https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&display=swap",
+    "format": "TrueType",
+    "modifications": "Unmodified TrueType bytes from Google Fonts with a local filename.",
+    "status": "local browser runtime",
+    "path": "public/fonts/font_2.woff2",
+    "bytes": 324820,
+    "sha256": "1b08e7fc267a5c7e1d614100f604b83e7e8a0be241f0f288faa2b3ac93a683ba",
+    "font_family": "Inter",
+    "font_weight": 400,
+    "license_path": "assets/licenses/inter-OFL.txt",
+    "attribution": "The Inter Project Authors"
+  },
+  {
+    "asset_id": "font-inter-500",
+    "category": "font",
+    "author": "The Inter Project Authors",
+    "license": "OFL-1.1",
+    "source_url": "https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&display=swap",
+    "format": "TrueType",
+    "modifications": "Unmodified TrueType bytes from Google Fonts with a local filename.",
+    "status": "local browser runtime",
+    "path": "public/fonts/font_3.woff2",
+    "bytes": 325304,
+    "sha256": "8c883f63b2c4157d997319f2c8bc6995ed4357ef371940d31ca159004a4aae63",
+    "font_family": "Inter",
+    "font_weight": 500,
+    "license_path": "assets/licenses/inter-OFL.txt",
+    "attribution": "The Inter Project Authors"
+  },
+  {
+    "asset_id": "font-inter-600",
+    "category": "font",
+    "author": "The Inter Project Authors",
+    "license": "OFL-1.1",
+    "source_url": "https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&display=swap",
+    "format": "TrueType",
+    "modifications": "Unmodified TrueType bytes from Google Fonts with a local filename.",
+    "status": "local browser runtime",
+    "path": "public/fonts/font_4.woff2",
+    "bytes": 326048,
+    "sha256": "e7a1aaf7eda9f2fad4131725fa556265ec75ca7b2d756260173a040363e8d4f7",
+    "font_family": "Inter",
+    "font_weight": 600,
+    "license_path": "assets/licenses/inter-OFL.txt",
+    "attribution": "The Inter Project Authors"
+  },
+  {
+    "asset_id": "mediapipe-pose-landmarker-lite-float16-v1",
+    "category": "pose runtime",
+    "author": "Google",
+    "license": "Apache-2.0",
+    "source_url": "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
+    "format": "MediaPipe Task",
+    "modifications": "Unmodified Google model bundle.",
+    "status": "local browser runtime",
+    "path": "public/models/pose_landmarker_lite.task",
+    "bytes": 5777746,
+    "sha256": "59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a",
+    "model_generation": "1682624738331272",
+    "license_path": "public/wasm/LICENSE",
+    "attribution": "Google MediaPipe"
+  },
+  {
+    "asset_id": "mediapipe-vision_wasm_internal.js",
+    "category": "pose runtime",
+    "author": "Google",
+    "license": "Apache-2.0",
+    "source_url": "https://registry.npmjs.org/@mediapipe/tasks-vision/-/tasks-vision-0.10.35.tgz",
+    "format": "JavaScript",
+    "modifications": "Unmodified file copied from @mediapipe/tasks-vision 0.10.35.",
+    "status": "local browser runtime",
+    "path": "public/wasm/vision_wasm_internal.js",
+    "bytes": 322044,
+    "sha256": "e7fd9858e8e8f221d9b96eddc11f8e077f263e0b7bbd79d3cbe882b134274f8c",
+    "license_path": "public/wasm/LICENSE",
+    "attribution": "Google MediaPipe"
+  },
+  {
+    "asset_id": "mediapipe-vision_wasm_internal.wasm",
+    "category": "pose runtime",
+    "author": "Google",
+    "license": "Apache-2.0",
+    "source_url": "https://registry.npmjs.org/@mediapipe/tasks-vision/-/tasks-vision-0.10.35.tgz",
+    "format": "WebAssembly",
+    "modifications": "Unmodified file copied from @mediapipe/tasks-vision 0.10.35.",
+    "status": "local browser runtime",
+    "path": "public/wasm/vision_wasm_internal.wasm",
+    "bytes": 11153617,
+    "sha256": "6a5c64584c2ab61c763b6e204afbdbc7ce1caf7f5216187322bca8df94f646bc",
+    "license_path": "public/wasm/LICENSE",
+    "attribution": "Google MediaPipe"
+  },
+  {
+    "asset_id": "mediapipe-vision_wasm_module_internal.js",
+    "category": "pose runtime",
+    "author": "Google",
+    "license": "Apache-2.0",
+    "source_url": "https://registry.npmjs.org/@mediapipe/tasks-vision/-/tasks-vision-0.10.35.tgz",
+    "format": "JavaScript",
+    "modifications": "Unmodified file copied from @mediapipe/tasks-vision 0.10.35.",
+    "status": "local browser runtime",
+    "path": "public/wasm/vision_wasm_module_internal.js",
+    "bytes": 322082,
+    "sha256": "1f1d6215324a1fe62f6742d49a3db911170987ca18ad8c1b75f1a1c82acf2b44",
+    "license_path": "public/wasm/LICENSE",
+    "attribution": "Google MediaPipe"
+  },
+  {
+    "asset_id": "mediapipe-vision_wasm_module_internal.wasm",
+    "category": "pose runtime",
+    "author": "Google",
+    "license": "Apache-2.0",
+    "source_url": "https://registry.npmjs.org/@mediapipe/tasks-vision/-/tasks-vision-0.10.35.tgz",
+    "format": "WebAssembly",
+    "modifications": "Unmodified file copied from @mediapipe/tasks-vision 0.10.35.",
+    "status": "local browser runtime",
+    "path": "public/wasm/vision_wasm_module_internal.wasm",
+    "bytes": 11153641,
+    "sha256": "617b8e0248dbd27e9d7ece4218004eae4cefb499196d1bb4fa0e3fef21708756",
+    "license_path": "public/wasm/LICENSE",
+    "attribution": "Google MediaPipe"
+  },
+  {
+    "asset_id": "mediapipe-vision_wasm_nosimd_internal.js",
+    "category": "pose runtime",
+    "author": "Google",
+    "license": "Apache-2.0",
+    "source_url": "https://registry.npmjs.org/@mediapipe/tasks-vision/-/tasks-vision-0.10.35.tgz",
+    "format": "JavaScript",
+    "modifications": "Unmodified file copied from @mediapipe/tasks-vision 0.10.35.",
+    "status": "local browser runtime",
+    "path": "public/wasm/vision_wasm_nosimd_internal.js",
+    "bytes": 321847,
+    "sha256": "438d1fe8ff7f4d946025bc211c291543c037d8a3785ed4eee60f1f521b236296",
+    "license_path": "public/wasm/LICENSE",
+    "attribution": "Google MediaPipe"
+  },
+  {
+    "asset_id": "mediapipe-vision_wasm_nosimd_internal.wasm",
+    "category": "pose runtime",
+    "author": "Google",
+    "license": "Apache-2.0",
+    "source_url": "https://registry.npmjs.org/@mediapipe/tasks-vision/-/tasks-vision-0.10.35.tgz",
+    "format": "WebAssembly",
+    "modifications": "Unmodified file copied from @mediapipe/tasks-vision 0.10.35.",
+    "status": "local browser runtime",
+    "path": "public/wasm/vision_wasm_nosimd_internal.wasm",
+    "bytes": 10481398,
+    "sha256": "8a3092d34c79d3f57e6ba8592105e8a90f6b07c27891ffecd14cca428bfd3e31",
+    "license_path": "public/wasm/LICENSE",
+    "attribution": "Google MediaPipe"
+  }
+]

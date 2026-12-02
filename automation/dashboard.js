@@ -57,6 +57,10 @@ function size(value) {
 function render(data) {
   byId("mode").textContent = data.mode;
   byId("game-status").textContent = data.game.status;
+  byId("open-game").hidden = !data.game.running;
+  const startGame = document.querySelector('button[data-action="game"]');
+  startGame.disabled = !data.game.available || data.game.latest;
+  startGame.textContent = data.game.running ? "Serve latest build" : "Start verified build";
   const queued = data.tasks.filter((task) => ["queued", "retry", "blocked", "running"].includes(task.state));
   byId("queue-count").textContent = `${queued.length} active · ${data.tasks.length} registered`;
   for (const [action, mode] of Object.entries({ pause: "paused", resume: "running", stop: "stopped" })) {
@@ -66,12 +70,17 @@ function render(data) {
     task.id, task.state, [
       task.spec.objective,
       `Priority ${task.priority} · ${task.attempts}/${task.spec.max_attempts} attempts` +
-      (task.spec.dependencies.length ? ` · depends on ${task.spec.dependencies.join(", ")}` : ""),
+      (task.spec.dependencies.length ? ` · depends on ${task.spec.dependencies.join(", ")}` : "") +
+      (task.spec.requires_gates?.length ? ` · requires Gate ${task.spec.requires_gates.join(", ")}` : ""),
       task.detail,
     ], [
       button("Prompt", { detail: `/api/prompt?task=${encodeURIComponent(task.id)}` }),
       ...(task.state === "registered" ? [button("Queue", { action: "enqueue", task: task.id })] : []),
       ...(task.state === "review" ? [button("Integrate", { action: "integrate", task: task.id })] : []),
+      ...(["queued", "running", "retry", "blocked"].includes(task.state) ?
+        [button("Stop task", { action: "stop-task", task: task.id })] : []),
+      ...(["held", "retry", "blocked"].includes(task.state) ?
+        [button("Restart task", { action: "restart-task", task: task.id })] : []),
     ],
   )));
   renderIfChanged("gate-list", data.gates, (gates) => gates.map((gate) => row(
@@ -112,7 +121,8 @@ function render(data) {
     return Object.entries(stats).flatMap(([label, value]) => [element("dt", label), element("dd", value)]);
   });
   renderIfChanged("asset-list", data.assets, (assets) =>
-    assets.length ? assets.map((asset) => element("li", `${asset.name} · ${size(asset.size)}`)) :
+    assets.length ? assets.map((asset) =>
+      element("li", [asset.name, size(asset.size), asset.status, asset.license].filter(Boolean).join(" · "))) :
       [element("li", "No manifest or runtime assets found.")]);
   renderIfChanged("event-list", data.events, (events) =>
     events.length ? events.map((event) => element("li", `${humanDate(event.time)} · ${event.message}`)) :

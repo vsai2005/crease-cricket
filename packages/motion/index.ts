@@ -115,7 +115,7 @@ export class MotionController {
         return;
       }
       session.engine = engine;
-    } catch (error) {
+    } catch {
       this.fail(session, 'The local pose model could not load. Reload the page and check that the local model and WASM files are available.');
       return;
     }

@@ -1,0 +1,529 @@
+{
+  "source": "assets/originals/quaternius/Superhero_Male_FullBody.gltf",
+  "source_metrics": {
+    "nodes": 69,
+    "meshes": 3,
+    "triangles": 14318,
+    "node_triangles": 14318,
+    "materials": 3,
+    "images": 7,
+    "skins": 1,
+    "joints": 65,
+    "uv_primitives": 3,
+    "weighted_primitives": 3,
+    "animations": 0,
+    "external_files": [
+      "Superhero_Male_FullBody.bin",
+      "T_Eye_Brown.png",
+      "T_Eye_Normal_png.png",
+      "T_Hair_1_BaseColor.png",
+      "T_Hair_1_Normal_png.png",
+      "T_Superhero_Male_Dark.png",
+      "T_Superhero_Male_Normal.png",
+      "T_Superhero_Male_Roughness.png"
+    ]
+  },
+  "before": {
+    "blender_version": "5.3.0",
+    "local_up_axis": "Z",
+    "export_up_axis": "Y",
+    "bounds_min": [
+      -0.9510578513145447,
+      -0.9999999403953552,
+      -1.0
+    ],
+    "bounds_max": [
+      0.9510578513145447,
+      0.9999999403953552,
+      1.8100765943527222
+    ],
+    "dimensions": [
+      1.9021157026290894,
+      1.9999998807907104,
+      2.8100767135620117
+    ],
+    "meshes": [
+      {
+        "name": "Eyebrows",
+        "vertices": 646,
+        "triangles": 984,
+        "uv_layers": [
+          "UVMap",
+          "UVMap.001",
+          "UVMap.002",
+          "UVMap.003"
+        ],
+        "materials": [
+          "MI_Hair_1"
+        ],
+        "armature_modifiers": [
+          "Armature"
+        ],
+        "vertex_groups": 65,
+        "shape_keys": 0
+      },
+      {
+        "name": "Eyes",
+        "vertices": 556,
+        "triangles": 768,
+        "uv_layers": [
+          "UVMap",
+          "UVMap.001",
+          "UVMap.002",
+          "UVMap.003"
+        ],
+        "materials": [
+          "MI_Eyes"
+        ],
+        "armature_modifiers": [
+          "Armature"
+        ],
+        "vertex_groups": 65,
+        "shape_keys": 0
+      },
+      {
+        "name": "SuperHero_Male",
+        "vertices": 7281,
+        "triangles": 12566,
+        "uv_layers": [
+          "UVMap",
+          "UVMap.001"
+        ],
+        "materials": [
+          "MI_Superhero_Male"
+        ],
+        "armature_modifiers": [
+          "Armature"
+        ],
+        "vertex_groups": 65,
+        "shape_keys": 0
+      },
+      {
+        "name": "Icosphere",
+        "vertices": 42,
+        "triangles": 80,
+        "uv_layers": [
+          "UVMap"
+        ],
+        "materials": [],
+        "armature_modifiers": [],
+        "vertex_groups": 0,
+        "shape_keys": 0
+      }
+    ],
+    "armatures": [
+      {
+        "name": "Armature",
+        "bones": [
+          "root",
+          "pelvis",
+          "spine_01",
+          "spine_02",
+          "spine_03",
+          "neck_01",
+          "Head",
+          "clavicle_l",
+          "upperarm_l",
+          "lowerarm_l",
+          "hand_l",
+          "index_01_l",
+          "index_02_l",
+          "index_03_l",
+          "index_04_leaf_l",
+          "middle_01_l",
+          "middle_02_l",
+          "middle_03_l",
+          "middle_04_leaf_l",
+          "pinky_01_l",
+          "pinky_02_l",
+          "pinky_03_l",
+          "pinky_04_leaf_l",
+          "ring_01_l",
+          "ring_02_l",
+          "ring_03_l",
+          "ring_04_leaf_l",
+          "thumb_01_l",
+          "thumb_02_l",
+          "thumb_03_l",
+          "thumb_04_leaf_l",
+          "clavicle_r",
+          "upperarm_r",
+          "lowerarm_r",
+          "hand_r",
+          "index_01_r",
+          "index_02_r",
+          "index_03_r",
+          "index_04_leaf_r",
+          "middle_01_r",
+          "middle_02_r",
+          "middle_03_r",
+          "middle_04_leaf_r",
+          "pinky_01_r",
+          "pinky_02_r",
+          "pinky_03_r",
+          "pinky_04_leaf_r",
+          "ring_01_r",
+          "ring_02_r",
+          "ring_03_r",
+          "ring_04_leaf_r",
+          "thumb_01_r",
+          "thumb_02_r",
+          "thumb_03_r",
+          "thumb_04_leaf_r",
+          "thigh_l",
+          "calf_l",
+          "foot_l",
+          "ball_l",
+          "ball_leaf_l",
+          "thigh_r",
+          "calf_r",
+          "foot_r",
+          "ball_r",
+          "ball_leaf_r"
+        ]
+      }
+    ],
+    "images": [
+      {
+        "name": "T_Eye_Brown",
+        "size": [
+          256,
+          256
+        ]
+      },
+      {
+        "name": "T_Eye_Normal.png",
+        "size": [
+          256,
+          256
+        ]
+      },
+      {
+        "name": "T_Hair_1_BaseColor",
+        "size": [
+          2048,
+          2048
+        ]
+      },
+      {
+        "name": "T_Hair_1_Normal.png",
+        "size": [
+          2048,
+          2048
+        ]
+      },
+      {
+        "name": "T_Superhero_Male_Dark",
+        "size": [
+          2048,
+          2048
+        ]
+      },
+      {
+        "name": "T_Superhero_Male_Normal",
+        "size": [
+          2048,
+          2048
+        ]
+      },
+      {
+        "name": "T_Superhero_Male_Roughness",
+        "size": [
+          2048,
+          2048
+        ]
+      }
+    ],
+    "actions": []
+  },
+  "cleaned_meshes": [],
+  "unwrapped_meshes": [],
+  "resized_images": [
+    {
+      "name": "T_Hair_1_BaseColor",
+      "original": [
+        2048,
+        2048
+      ],
+      "resized": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "name": "T_Hair_1_Normal.png",
+      "original": [
+        2048,
+        2048
+      ],
+      "resized": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "name": "T_Superhero_Male_Dark",
+      "original": [
+        2048,
+        2048
+      ],
+      "resized": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "name": "T_Superhero_Male_Normal",
+      "original": [
+        2048,
+        2048
+      ],
+      "resized": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "name": "T_Superhero_Male_Roughness",
+      "original": [
+        2048,
+        2048
+      ],
+      "resized": [
+        1024,
+        1024
+      ]
+    }
+  ],
+  "tints": [
+    "MI_Hair_1=#AFC9F6"
+  ],
+  "after": {
+    "blender_version": "5.3.0",
+    "local_up_axis": "Z",
+    "export_up_axis": "Y",
+    "bounds_min": [
+      -0.6092019081115723,
+      -0.6405518651008606,
+      0.0
+    ],
+    "bounds_max": [
+      0.6092019081115723,
+      0.6405518651008606,
+      1.7999999523162842
+    ],
+    "dimensions": [
+      1.2184038162231445,
+      1.2811037302017212,
+      1.7999999523162842
+    ],
+    "meshes": [
+      {
+        "name": "Eyebrows",
+        "vertices": 646,
+        "triangles": 984,
+        "uv_layers": [
+          "UVMap",
+          "UVMap.001",
+          "UVMap.002",
+          "UVMap.003"
+        ],
+        "materials": [
+          "MI_Hair_1"
+        ],
+        "armature_modifiers": [
+          "Armature"
+        ],
+        "vertex_groups": 65,
+        "shape_keys": 0
+      },
+      {
+        "name": "Eyes",
+        "vertices": 556,
+        "triangles": 768,
+        "uv_layers": [
+          "UVMap",
+          "UVMap.001",
+          "UVMap.002",
+          "UVMap.003"
+        ],
+        "materials": [
+          "MI_Eyes"
+        ],
+        "armature_modifiers": [
+          "Armature"
+        ],
+        "vertex_groups": 65,
+        "shape_keys": 0
+      },
+      {
+        "name": "SuperHero_Male",
+        "vertices": 7281,
+        "triangles": 12566,
+        "uv_layers": [
+          "UVMap",
+          "UVMap.001"
+        ],
+        "materials": [
+          "MI_Superhero_Male"
+        ],
+        "armature_modifiers": [
+          "Armature"
+        ],
+        "vertex_groups": 65,
+        "shape_keys": 0
+      },
+      {
+        "name": "Icosphere",
+        "vertices": 42,
+        "triangles": 80,
+        "uv_layers": [
+          "UVMap"
+        ],
+        "materials": [],
+        "armature_modifiers": [],
+        "vertex_groups": 0,
+        "shape_keys": 0
+      }
+    ],
+    "armatures": [
+      {
+        "name": "Armature",
+        "bones": [
+          "root",
+          "pelvis",
+          "spine_01",
+          "spine_02",
+          "spine_03",
+          "neck_01",
+          "Head",
+          "clavicle_l",
+          "upperarm_l",
+          "lowerarm_l",
+          "hand_l",
+          "index_01_l",
+          "index_02_l",
+          "index_03_l",
+          "index_04_leaf_l",
+          "middle_01_l",
+          "middle_02_l",
+          "middle_03_l",
+          "middle_04_leaf_l",
+          "pinky_01_l",
+          "pinky_02_l",
+          "pinky_03_l",
+          "pinky_04_leaf_l",
+          "ring_01_l",
+          "ring_02_l",
+          "ring_03_l",
+          "ring_04_leaf_l",
+          "thumb_01_l",
+          "thumb_02_l",
+          "thumb_03_l",
+          "thumb_04_leaf_l",
+          "clavicle_r",
+          "upperarm_r",
+          "lowerarm_r",
+          "hand_r",
+          "index_01_r",
+          "index_02_r",
+          "index_03_r",
+          "index_04_leaf_r",
+          "middle_01_r",
+          "middle_02_r",
+          "middle_03_r",
+          "middle_04_leaf_r",
+          "pinky_01_r",
+          "pinky_02_r",
+          "pinky_03_r",
+          "pinky_04_leaf_r",
+          "ring_01_r",
+          "ring_02_r",
+          "ring_03_r",
+          "ring_04_leaf_r",
+          "thumb_01_r",
+          "thumb_02_r",
+          "thumb_03_r",
+          "thumb_04_leaf_r",
+          "thigh_l",
+          "calf_l",
+          "foot_l",
+          "ball_l",
+          "ball_leaf_l",
+          "thigh_r",
+          "calf_r",
+          "foot_r",
+          "ball_r",
+          "ball_leaf_r"
+        ]
+      }
+    ],
+    "images": [
+      {
+        "name": "T_Eye_Brown",
+        "size": [
+          256,
+          256
+        ]
+      },
+      {
+        "name": "T_Eye_Normal.png",
+        "size": [
+          256,
+          256
+        ]
+      },
+      {
+        "name": "T_Hair_1_BaseColor",
+        "size": [
+          1024,
+          1024
+        ]
+      },
+      {
+        "name": "T_Hair_1_Normal.png",
+        "size": [
+          1024,
+          1024
+        ]
+      },
+      {
+        "name": "T_Superhero_Male_Dark",
+        "size": [
+          1024,
+          1024
+        ]
+      },
+      {
+        "name": "T_Superhero_Male_Normal",
+        "size": [
+          1024,
+          1024
+        ]
+      },
+      {
+        "name": "T_Superhero_Male_Roughness",
+        "size": [
+          1024,
+          1024
+        ]
+      }
+    ],
+    "actions": []
+  },
+  "output": "assets/processing/quaternius_base_final.glb",
+  "output_metrics": {
+    "nodes": 70,
+    "meshes": 3,
+    "triangles": 14318,
+    "node_triangles": 14318,
+    "materials": 3,
+    "images": 7,
+    "skins": 1,
+    "joints": 65,
+    "uv_primitives": 3,
+    "weighted_primitives": 3,
+    "animations": 0,
+    "external_files": []
+  }
+}

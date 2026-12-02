@@ -29,6 +29,8 @@ class AutomationTests(unittest.TestCase):
         for name in ("tasks.json", "dashboard.html", "dashboard.js", "dashboard.css"):
             shutil.copyfile(ROOT / "automation" / name, self.root / "automation" / name)
         (self.root / "AGENTS.md").write_text("Test sandbox\n", encoding="utf-8")
+        (self.root / "blueprint.txt").write_text("Test objective\n", encoding="utf-8")
+        (self.root / "package.json").write_text("{}\n", encoding="utf-8")
         (self.root / "docs" / "contracts.md").write_text("Test contract\n", encoding="utf-8")
         (self.root / ".gitignore").write_text("automation/runs/\n", encoding="utf-8")
         self.controller = Controller(self.root)
@@ -93,6 +95,16 @@ class AutomationTests(unittest.TestCase):
             with self.assertRaises(BusyError):
                 self.controller.run()
 
+    def test_individual_stop_and_restart_preserve_attempt_budget(self):
+        self.enqueue_smoke()
+        state = self.controller.state
+        state.hold("automation-smoke")
+        self.assertEqual(state.task("automation-smoke")["state"], "held")
+        self.assertEqual(state.eligible(), [])
+        state.restart("automation-smoke")
+        self.assertEqual(state.eligible()[0]["id"], "automation-smoke")
+        self.assertEqual(state.task("automation-smoke")["attempts"], 0)
+
     def test_real_worktree_validation_and_fast_forward(self):
         self.commit_baseline()
         self.enqueue_smoke()
@@ -100,7 +112,7 @@ class AutomationTests(unittest.TestCase):
         code = (
             "from pathlib import Path\n"
             "p = Path('automation/evidence/cli-smoke.txt')\n"
-            "p.parent.mkdir()\n"
+            "p.parent.mkdir(exist_ok=True)\n"
             "p.write_text('Official CLI worktree smoke completed.\\n')\n"
         )
         # This fixture exercises Git, subprocess handling and the queue without an external model call.
@@ -125,6 +137,31 @@ class AutomationTests(unittest.TestCase):
         self.assertIn("violates task ownership", row["detail"])
         self.assertEqual(self.controller.state.mode(), "paused")
         self.assertFalse((self.root / "unexpected.txt").exists())
+
+    def test_independent_tasks_overlap_and_integrate_in_sequence(self):
+        self.commit_baseline()
+        self.enqueue_smoke()
+        state = self.controller.state
+        state.enqueue("playable-review")
+
+        def fixture(record, *_):
+            name, contents = (
+                ("cli-smoke.txt", "Official CLI worktree smoke completed.\n") if record["provider"] == "codex" else
+                ("playable-review.md", "## Checked\n\n## Findings\n\n## Remaining\n")
+            )
+            code = (
+                "from pathlib import Path; import time; time.sleep(1); "
+                f"p = Path('automation/evidence/{name}'); p.parent.mkdir(exist_ok=True); p.write_text({contents!r})"
+            )
+            return [sys.executable, "-c", code], None
+
+        with patch("automation.processes.worker_limit", return_value=2), patch.object(adapters, "invocation", side_effect=fixture):
+            self.assertEqual(self.controller.run(2), 2)
+        attempts = state.rows("SELECT started,finished FROM attempts ORDER BY started")
+        self.assertLess(attempts[1]["started"], attempts[0]["finished"])
+        self.controller.integrate("automation-smoke")
+        self.controller.integrate("playable-review")
+        self.assertEqual(state.task("playable-review")["state"], "complete")
 
     def test_recovery_keeps_camera_gate_human_only(self):
         self.commit_baseline()

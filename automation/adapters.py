@@ -21,6 +21,8 @@ PREFERRED = {
 AUTH_ENV = {
     "OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_ORG_ID", "OPENAI_PROJECT_ID",
     "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
+    "ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_CUSTOM_MODEL_OPTION",
     "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
     "CLAUDE_CODE_USE_CLAUDE_AI", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT",
     "GOOGLE_API_KEY", "GEMINI_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS",
@@ -175,7 +177,42 @@ def select_model(record, effort):
     return None
 
 
-def invocation(record, model, effort, session, prompt, timeout):
+def codex_permissions(paths):
+    scope = ['"."="read"', *(f'{json.dumps(path.rstrip("/"))}="write"' for path in paths)]
+    filesystem = '{":minimal"="read",":workspace_roots"={' + ",".join(scope) + "}}"
+    return ["-c", 'default_permissions="cricket-worker"', "-c",
+            "permissions.cricket-worker={filesystem=" + filesystem + ",network={enabled=false}}"]
+
+
+def claude_permissions(paths):
+    editable = [f'Edit(/{path}{"**" if path.endswith("/") else ""})' for path in paths]
+    return json.dumps({"permissions": {
+        "allow": editable,
+        "blockReadsOutsideWorkingDirectories": True,
+        "blockWritesOutsideWorkingDirectories": True,
+        "denyInsteadOfPrompting": True,
+    }})
+
+
+def agy_permissions(worktree, paths):
+    config = Path.home() / ".gemini" / "antigravity-cli" / "settings.json"
+    old = decode_json(config.read_text(encoding="utf-8"), {}) if config.is_file() else {}
+    existing = old.get("permissions", {}) if isinstance(old, dict) else {}
+    denied = ["read_url(*)", "execute_url(*)", "mcp(*)"]
+    return json.dumps({
+        "agentMode": "", "toolPermission": "request-review", "allowNonWorkspaceAccess": False,
+        "permissions": {
+            "allow": [
+                "command(regex:^git status --short( --untracked-files=all)?$)",
+                *(f"write_file({(worktree / path).as_posix()})" for path in paths),
+            ],
+            "ask": existing.get("ask", []),
+            "deny": [*existing.get("deny", []), *denied],
+        },
+    })
+
+
+def invocation(record, model, effort, session, prompt, timeout, worktree, paths):
     provider = record["provider"]
     if model not in record["models"] or not model_allowed(provider, model):
         raise ValueError("Model is outside the verified allowlist")
@@ -183,19 +220,22 @@ def invocation(record, model, effort, session, prompt, timeout):
     if provider == "codex":
         flags = ["--ignore-user-config", "--disable", "hooks", "--disable", "multi_agent",
                  "--disable", "multi_agent_v2", "--json", "--model", model,
-                 "-c", f'model_reasoning_effort="{effort}"']
+                 "-c", f'model_reasoning_effort="{effort}"', *codex_permissions(paths)]
+        if os.name == "nt":
+            flags += ["--enable", "prefer_mxc"]
         # Resume options are narrower than fresh exec options. Keep sandbox and approval policy global.
-        command = ["-a", "never", "-s", "workspace-write", "exec"]
+        command = ["-a", "never", "exec"]
         command += ["resume", *flags, session, "-"] if session else [*flags, "-"]
         return cli_argv(program, *command), prompt
     if provider == "claude":
         command = ["--print", "--verbose", "--output-format", "stream-json", "--safe-mode",
-                   "--restricted", "--strict-mcp-config", "--permission-mode", "acceptEdits",
+                   "--restricted", "--strict-mcp-config", "--permission-mode", "dontAsk",
+                   "--settings", claude_permissions(paths),
                    "--tools", "Read,Glob,Grep,Edit,Write", "--model", model, "--effort", effort]
         if session:
             command += ["--resume", session]
         return cli_argv(program, *command), prompt
-    command = ["--sandbox", "--mode", "accept-edits", "--print-timeout", f"{timeout}s",
+    command = ["--sandbox", "--settings", agy_permissions(worktree, paths), "--print-timeout", f"{timeout}s",
                "--output-format", "stream-json", "--model", model, "--effort", effort,
                "--disable-slash-commands"]
     if session:
@@ -214,6 +254,10 @@ def session_from_log(provider, logfile):
             identity = row.get("thread_id") if provider == "codex" and row.get("type") == "thread.started" else (
                 row.get("session_id") or row.get("conversation_id") if provider != "codex" else None
             )
+            if provider == "antigravity" and row.get("event") in {"step_update", "result"}:
+                event = row.get(row["event"], {})
+                if isinstance(event, dict):
+                    identity = event.get("conversation_id") or identity
             if isinstance(identity, str) and UUID.fullmatch(identity):
                 return identity
     return None

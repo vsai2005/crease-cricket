@@ -18,6 +18,9 @@ CREATE TABLE IF NOT EXISTS dependencies(
     task TEXT NOT NULL REFERENCES tasks(id), dependency TEXT NOT NULL REFERENCES tasks(id),
     PRIMARY KEY(task, dependency)
 );
+CREATE TABLE IF NOT EXISTS task_holds(
+    task TEXT PRIMARY KEY REFERENCES tasks(id), requested REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS attempts(
     id INTEGER PRIMARY KEY, task TEXT NOT NULL REFERENCES tasks(id), number INTEGER NOT NULL,
     provider TEXT NOT NULL, model TEXT NOT NULL, effort TEXT NOT NULL,
@@ -74,7 +77,7 @@ class State:
             db.execute("INSERT OR IGNORE INTO settings VALUES ('mode', 'paused')")
             db.executemany("INSERT OR IGNORE INTO gates(id, state, detail) VALUES (?, ?, ?)", [
                 ("0", "pending", "Foundation asset and camera evidence"),
-                ("1", "pending", "Build, unit tests and browser tests"),
+                ("1", "pending", "Lint, build, unit tests and browser tests"),
                 ("2", "human-required", "Live webcam six-ball over and recovery evidence"),
                 ("3", "deferred", "Gameplay footage, animation contact and real device performance"),
                 ("4", "deferred", "Expansion depends on a validated local six-ball game"),
@@ -112,6 +115,14 @@ class State:
             db.execute("UPDATE settings SET value=? WHERE key='mode'", (mode,))
             self.event(f"Queue {mode}", db)
 
+    def setting(self, key):
+        rows = self.rows("SELECT value FROM settings WHERE key=?", (key,))
+        return rows[0]["value"] if rows else None
+
+    def save_setting(self, key, value):
+        with self.connect() as db:
+            db.execute("INSERT OR REPLACE INTO settings VALUES (?,?)", (key, value))
+
     def register(self, tasks):
         with self.connect() as db:
             for task in tasks.values():
@@ -144,13 +155,41 @@ class State:
             )
             self.event(f"Queued {task_id}", db)
 
+    def hold(self, task_id):
+        with self.connect() as db:
+            row = db.execute("SELECT state FROM tasks WHERE id=?", (task_id,)).fetchone()
+            if not row or row["state"] not in {"queued", "blocked", "retry", "running"}:
+                raise ValueError("Only a queued or running task can be stopped")
+            now = time.time()
+            db.execute("INSERT OR IGNORE INTO task_holds VALUES (?,?)", (task_id, now))
+            if row["state"] != "running":
+                db.execute("UPDATE tasks SET state='held',detail='Stopped individually',updated=? WHERE id=?",
+                           (now, task_id))
+            self.event(f"{task_id}: individual stop requested", db)
+
+    def restart(self, task_id):
+        with self.connect() as db:
+            row = db.execute("SELECT state,attempts,spec FROM tasks WHERE id=?", (task_id,)).fetchone()
+            if not row or row["state"] not in {"held", "retry", "blocked"}:
+                raise ValueError("Only a stopped or waiting task can be restarted")
+            if row["attempts"] >= json.loads(row["spec"])["max_attempts"]:
+                raise ValueError("Task has used its bounded attempts")
+            db.execute("DELETE FROM task_holds WHERE task=?", (task_id,))
+            db.execute("UPDATE tasks SET state='queued',detail=NULL,retry_at=0,updated=? WHERE id=?",
+                       (time.time(), task_id))
+            self.event(f"{task_id}: restarted", db)
+
+    def held(self, task_id):
+        return bool(self.rows("SELECT 1 FROM task_holds WHERE task=?", (task_id,)))
+
     def eligible(self):
         return self.rows(
             """SELECT tasks.* FROM tasks WHERE tasks.state IN ('queued','retry','blocked')
                AND retry_at <= ? AND NOT EXISTS (
                  SELECT 1 FROM dependencies JOIN tasks AS predecessor ON predecessor.id=dependencies.dependency
                  WHERE dependencies.task=tasks.id AND predecessor.state != 'complete'
-               ) ORDER BY priority DESC, updated, id""", (time.time(),),
+               ) AND NOT EXISTS (SELECT 1 FROM task_holds WHERE task_holds.task=tasks.id)
+               ORDER BY priority DESC, updated, id""", (time.time(),),
         )
 
     def task(self, task_id):
@@ -189,6 +228,11 @@ class State:
         number = task["attempts"] + 1
         now = time.time()
         with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            held = db.execute("SELECT 1 FROM task_holds WHERE task=?", (task["id"],)).fetchone()
+            mode = db.execute("SELECT value FROM settings WHERE key='mode'").fetchone()["value"]
+            if held or mode != "running":
+                return None
             cursor = db.execute(
                 """INSERT INTO attempts(task,number,provider,model,effort,started,status,prompt,log)
                    VALUES (?,?,?,?,?,?,'running',?,?)""",

@@ -150,22 +150,31 @@ class ManagedProcess:
         self.close()
 
 
-def hardware():
-    memory = None
+def memory_status():
     if os.name == "nt":
         info = MemoryStatus()
         info.length = ctypes.sizeof(info)
         if kernel.GlobalMemoryStatusEx(ctypes.byref(info)):
-            memory = {"total": info.total, "available": info.available}
+            return {"total": info.total, "available": info.available}
     elif Path("/proc/meminfo").is_file():
         rows = Path("/proc/meminfo").read_text().splitlines()
         stats = dict(line.split(":", 1) for line in rows)
-        memory = {key: int(stats[field].split()[0]) * 1024
-                  for key, field in (("total", "MemTotal"), ("available", "MemAvailable")) if field in stats}
+        return {key: int(stats[field].split()[0]) * 1024
+                for key, field in (("total", "MemTotal"), ("available", "MemAvailable")) if field in stats}
     else:
         code, result = adapters.probe_output("sysctl", "-n", "hw.memsize")
         if not code and result.strip().isdigit():
-            memory = {"total": int(result.strip()), "available": None}
+            return {"total": int(result.strip()), "available": None}
+    return None
+
+
+def worker_limit(memory):
+    available = (memory or {}).get("available") or 0
+    return 2 if available >= 3 * (1024 ** 3) and (os.cpu_count() or 0) >= 4 else 1
+
+
+def hardware():
+    memory = memory_status()
     cpu = platform.processor() or platform.machine()
     gpu = {"adapter": None, "utilization_percent": None, "memory_mib": None, "sensor": None}
     if os.name == "nt":
@@ -190,4 +199,4 @@ def hardware():
                        "memory_mib": {"used": int(used), "total": int(total)} if used.isdigit() and total.isdigit() else None,
                        "sensor": "nvidia-smi"}
     return {"cpu": cpu, "logical_cores": os.cpu_count(), "memory_bytes": memory,
-            "gpu": gpu, "gpu_workloads": "none scheduled", "worker_limit": 1, "sampled": time.time()}
+            "gpu": gpu, "gpu_workloads": "none scheduled", "worker_limit": worker_limit(memory), "sampled": time.time()}

@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 test('stadium loads; a manual six-ball over completes and resets',async({page})=>{
+ test.setTimeout(180000);
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('/');
  await expect(page.getByRole('button',{name:'Step onto the pitch'})).toBeEnabled({timeout:60000});
@@ -22,8 +23,9 @@ test('stadium loads; a manual six-ball over completes and resets',async({page})=
    }
   },15);
  });
- await expect(page.locator('.results')).toBeVisible({timeout:65000});
+ await expect(page.locator('.results')).toBeVisible({timeout:120000});
  await expect(page.locator('.result-balls>span')).toHaveCount(6);
+ expect(Number((await page.locator('.result-score').innerText()).split('/')[0].trim())).toBeGreaterThan(0);
  await page.screenshot({path:'docs/evidence/results-desktop.png'});
  await page.getByRole('button',{name:'Play another over'}).click();
  await expect(page.locator('.score')).toHaveText('0 / 0');

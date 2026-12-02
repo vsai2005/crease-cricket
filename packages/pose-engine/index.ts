@@ -44,7 +44,7 @@ async function createWorkerEngine(signal: AbortSignal): Promise<PoseEngine> {
   };
   signal.addEventListener('abort', close, { once: true, signal: lifetime.signal });
   try {
-    const ready = await waitForWorker(worker, { type: 'init', origin: location.origin }, lifetime.signal, 15000);
+    const ready = await waitForWorker(worker, { type: 'init', origin: location.origin }, lifetime.signal, 25000);
     if (ready.type !== 'ready') throw new Error('Unexpected pose worker initialization response.');
   } catch (error) {
     close();

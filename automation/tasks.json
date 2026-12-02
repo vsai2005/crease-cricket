@@ -29,7 +29,7 @@
     "outputs": "A concise independent review report and handoff.",
     "acceptance": "The review identifies specific implementation findings or explains the source evidence for none and lists the live-camera gate as pending.",
     "checks": ["review"],
-    "providers": ["antigravity", "claude", "codex"],
+    "providers": ["claude", "antigravity", "codex"],
     "effort": "medium",
     "priority": 70,
     "timeout": 300,

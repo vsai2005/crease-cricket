@@ -1,0 +1,12 @@
+*.glb -text
+*.wasm -text
+*.task -text
+*.woff2 -text
+*.png -text
+*.blend -text
+*.py text eol=lf
+*.ts text eol=lf
+*.tsx text eol=lf
+*.mjs text eol=lf
+*.sh text eol=lf
+*.command text eol=lf

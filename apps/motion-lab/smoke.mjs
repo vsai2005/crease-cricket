@@ -10,6 +10,7 @@ const browser = await chromium.launch({
 try {
   for (const [backend, disableWorker] of [['Worker', false], ['Browser thread', true]]) {
     const page = await browser.newPage({ viewport: { width: 375, height: 900 } });
+    page.setDefaultTimeout(60000);
     if (disableWorker) {
       await page.addInitScript(() => { Object.defineProperty(window, 'Worker', { value: undefined }); });
     }

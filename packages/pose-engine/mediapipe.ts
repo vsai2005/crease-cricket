@@ -24,7 +24,11 @@ export function detectPose(landmarker: PoseLandmarker, source: HTMLVideoElement 
   const landmarks = new Float32Array(points.length * 4);
   for (let id = 0; id < points.length; id++) {
     const { x, y, z, visibility } = points[id];
-    landmarks.set([x, y, z, visibility], id * 4);
+    const offset = id * 4;
+    landmarks[offset] = x;
+    landmarks[offset + 1] = y;
+    landmarks[offset + 2] = z;
+    landmarks[offset + 3] = visibility;
   }
   return { timestamp, aspectRatio, landmarks, capabilities: { image2D: true, estimatedDepth: true } };
 }
