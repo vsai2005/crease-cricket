@@ -317,6 +317,7 @@ class Controller:
                 with logfile.open("ab") as output:
                     output.write(b"Integration contracts or asset validator are missing\n")
                 return False
+            self.provide_ignored_originals(cwd)
             argv = [sys.executable, "tools/validate_assets.py", "--manifest", "assets/manifest.json", "--root", str(cwd)]
         else:
             argv = self.verification_command(check)
@@ -327,6 +328,12 @@ class Controller:
             with logfile.open("ab") as output:
                 output.write(f"{reason}\n".encode())
         return code == 0
+
+    def provide_ignored_originals(self, cwd):
+        """Git worktrees omit ignored source files; validation needs the same originals as the main checkout."""
+        source, target = self.root / "assets" / "originals", cwd / "assets" / "originals"
+        if cwd.resolve() != self.root.resolve() and source.is_dir() and not target.exists():
+            shutil.copytree(source, target, symlinks=False)
 
     def verification_command(self, check):
         commands = {

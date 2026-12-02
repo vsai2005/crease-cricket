@@ -133,6 +133,14 @@ class AutomationTests(unittest.TestCase):
         self.assertTrue(rules[0].endswith("/tree/out/a.txt)"))
         self.assertTrue(rules[1].endswith("/tree/out/dir/**)"))
 
+    def test_foundation_check_copies_ignored_originals_into_worktree(self):
+        (self.root / "assets" / "originals").mkdir(parents=True)
+        (self.root / "assets" / "originals" / "a.blend").write_bytes(b"x")
+        tree = self.root / "tree"
+        tree.mkdir()
+        self.controller.provide_ignored_originals(tree)
+        self.assertEqual((tree / "assets" / "originals" / "a.blend").read_bytes(), b"x")
+
     def test_controller_uses_one_exclusive_workspace_lock(self):
         with exclusive(self.controller.lock):
             with self.assertRaises(BusyError):
