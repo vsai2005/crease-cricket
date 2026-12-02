@@ -417,3 +417,46 @@ describe('six shot physics profiles', () => {
     });
   });
 });
+
+describe('gameplay performance', () => {
+  it('simulates 100 full overs with seeded input in under 1500 ms', () => {
+    const rand = seededRandom(202604);
+    const difficulties = ['practice', 'club', 'pro'] as const;
+    let totalBalls = 0;
+    let totalRuns = 0;
+
+    const start = performance.now();
+    for (let over = 0; over < 100; over += 1) {
+      const game = new CricketGame({
+        seed: 10_000 + over,
+        difficulty: difficulties[over % difficulties.length],
+      });
+      for (let ball = 0; ball < 6; ball += 1) {
+        game.start();
+        if (rand() < 0.85) {
+          const { contactTime, timingWindow, lateTimingWindow } = game.getSnapshot();
+          const shot = SHOTS[Math.floor(rand() * SHOTS.length)];
+          const power = 0.55 + rand() * 0.45;
+          const timing = (rand() - 0.5) * (timingWindow! + lateTimingWindow!);
+          const swingTime = Math.max(
+            RELEASE_TIME + STEP,
+            Math.min(contactTime + lateTimingWindow! * 0.5, contactTime + timing),
+          );
+          advanceTo(game, swingTime, 1 / 60);
+          expect(game.swing(shot, power)).toBe(true);
+        }
+        settle(game);
+      }
+      const overSnapshot = game.getSnapshot();
+      expect(overSnapshot.phase).toBe('complete');
+      expect(overSnapshot.balls).toBe(6);
+      totalBalls += overSnapshot.balls;
+      totalRuns += overSnapshot.score;
+    }
+    const elapsedMs = performance.now() - start;
+
+    expect(totalBalls).toBe(600);
+    expect(totalRuns).toBeGreaterThan(0);
+    expect(elapsedMs).toBeLessThan(1500);
+  });
+});

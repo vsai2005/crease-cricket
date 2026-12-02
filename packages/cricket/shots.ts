@@ -64,13 +64,23 @@ export function strikeVelocity(
   timingError: number,
   handedness: Handedness,
   timingWindow?: number,
+  out?: Point,
 ): Point {
   const profile = SHOT_PROFILES[shot];
   const hand: 1 | -1 = handedness === 'left' ? -1 : 1;
   const clampedPower = clamp(power, 0, 1);
   if (quality === 'edge' && shot !== 'defend') {
     const direction = timingError < 0 ? -1 : 1;
-    return { x: direction * hand * (1.2 + clampedPower * 2.3), y: 2.2 + clampedPower * 2.1, z: 9 + clampedPower * 11 };
+    const x = direction * hand * (1.2 + clampedPower * 2.3);
+    const y = 2.2 + clampedPower * 2.1;
+    const z = 9 + clampedPower * 11;
+    if (out) {
+      out.x = x;
+      out.y = y;
+      out.z = z;
+      return out;
+    }
+    return { x, y, z };
   }
 
   const defaultWindow = timingError <= 0 ? RULES.club.early : RULES.club.late;
@@ -84,5 +94,5 @@ export function strikeVelocity(
   const rawSpeed = rangeCenter(profile.speed) + rangeHalfSpan(profile.speed) * (0.4 * (clampedPower - 0.5) - absSpread);
   const speed = clamp(rawSpeed, minSpeed, maxSpeed);
 
-  return launchVelocity(horizontalAngleDeg, elevationDeg, speed, hand);
+  return launchVelocity(horizontalAngleDeg, elevationDeg, speed, hand, out);
 }

@@ -39,12 +39,13 @@ export const WICKET_EXTENTS: Readonly<Point> = {
   y: WICKET_HEIGHT / 2 + BALL_RADIUS,
   z: 0.014 + BALL_RADIUS,
 };
-const AXES = ['x', 'y', 'z'] as const;
 const DEG_TO_RAD = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;
 const BALL_AREA = Math.PI * BALL_RADIUS * BALL_RADIUS;
 const SWING_FACTOR = (BALL_PHYSICS.airDensity * BALL_AREA) / (2 * BALL_PHYSICS.mass);
 const DRAG_FACTOR = SWING_FACTOR * BALL_PHYSICS.dragCoefficient;
+const STEP_ROLL_DECAY = Math.exp(-BALL_PHYSICS.groundDrag * STEP);
+const STEP_ROLL_TRAVEL = (1 - STEP_ROLL_DECAY) / BALL_PHYSICS.groundDrag;
 
 export type LaunchAngles = {
   /** Horizontal angle in degrees: 0 = toward bowler (-z), positive = off side, negative = leg side. */
@@ -54,6 +55,29 @@ export type LaunchAngles = {
   /** Launch speed in m/s. */
   speed: number;
 };
+
+export function copyPoint(out: Point, source: Point): Point {
+  out.x = source.x;
+  out.y = source.y;
+  out.z = source.z;
+  return out;
+}
+
+export function resetBall(
+  ball: Ball,
+  position: Point,
+  velocity: Point,
+  swing = 0,
+  pitchDeviation = 0,
+): Ball {
+  copyPoint(ball.position, position);
+  copyPoint(ball.velocity, velocity);
+  ball.grounded = false;
+  ball.bounces = 0;
+  ball.swing = swing;
+  ball.pitchDeviation = pitchDeviation;
+  return ball;
+}
 
 export function ballAt(
   position: Point,
@@ -71,6 +95,13 @@ export function ballAt(
   };
 }
 
+export function mixPointInto(out: Point, from: Point, to: Point, fraction: number): Point {
+  out.x = from.x + (to.x - from.x) * fraction;
+  out.y = from.y + (to.y - from.y) * fraction;
+  out.z = from.z + (to.z - from.z) * fraction;
+  return out;
+}
+
 export function mixPoint(from: Point, to: Point, fraction: number): Point {
   return {
     x: from.x + (to.x - from.x) * fraction,
@@ -85,15 +116,21 @@ export function launchVelocity(
   elevationDeg: number,
   speed: number,
   lateralSign: 1 | -1 = 1,
+  out?: Point,
 ): Point {
   const horizontalRad = horizontalAngleDeg * DEG_TO_RAD;
   const elevationRad = elevationDeg * DEG_TO_RAD;
   const horizontalSpeed = Math.cos(elevationRad) * speed;
-  return {
-    x: Math.sin(horizontalRad) * horizontalSpeed * lateralSign,
-    y: Math.sin(elevationRad) * speed,
-    z: -Math.cos(horizontalRad) * horizontalSpeed,
-  };
+  const x = Math.sin(horizontalRad) * horizontalSpeed * lateralSign;
+  const y = Math.sin(elevationRad) * speed;
+  const z = -Math.cos(horizontalRad) * horizontalSpeed;
+  if (out) {
+    out.x = x;
+    out.y = y;
+    out.z = z;
+    return out;
+  }
+  return { x, y, z };
 }
 
 /** Decompose a 3D velocity vector into horizontal angle (deg), elevation (deg), and speed (m/s). */
@@ -141,8 +178,8 @@ function moveAirborne(ball: Ball, seconds: number): void {
 
 function roll(ball: Ball, seconds: number): void {
   const { position, velocity } = ball;
-  const remainingSpeed = Math.exp(-BALL_PHYSICS.groundDrag * seconds);
-  const travel = (1 - remainingSpeed) / BALL_PHYSICS.groundDrag;
+  const remainingSpeed = seconds === STEP ? STEP_ROLL_DECAY : Math.exp(-BALL_PHYSICS.groundDrag * seconds);
+  const travel = seconds === STEP ? STEP_ROLL_TRAVEL : (1 - remainingSpeed) / BALL_PHYSICS.groundDrag;
   position.x += velocity.x * travel;
   position.z += velocity.z * travel;
   velocity.x *= remainingSpeed;
@@ -150,7 +187,7 @@ function roll(ball: Ball, seconds: number): void {
 }
 
 /** Advance a 120 Hz step or a substep split at release, impact, or bounce. */
-export function advanceBall(ball: Ball, seconds: number, onPitch: boolean): Point | null {
+export function advanceBall(ball: Ball, seconds: number, onPitch: boolean, bounceOut?: Point): Point | null {
   if (seconds <= 0) return null;
   if (ball.grounded) {
     roll(ball, seconds);
@@ -193,7 +230,9 @@ export function advanceBall(ball: Ball, seconds: number, onPitch: boolean): Poin
     moveAirborne(ball, landing);
   }
   position.y = BALL_RADIUS;
-  const bounce = { ...position };
+  const bounce = bounceOut
+    ? copyPoint(bounceOut, position)
+    : { x: position.x, y: position.y, z: position.z };
   ball.bounces += 1;
 
   const friction = onPitch ? BALL_PHYSICS.pitchBounceFriction : BALL_PHYSICS.outfieldBounceFriction;
@@ -224,20 +263,46 @@ export function advanceBall(ball: Ball, seconds: number, onPitch: boolean): Poin
 export const castAnalyticWicket: WicketCast = (from, to) => {
   let entry = 0;
   let exit = 1;
-  for (const axis of AXES) {
-    const origin = from[axis] - WICKET_CENTER[axis];
-    const displacement = to[axis] - from[axis];
-    const extent = WICKET_EXTENTS[axis];
-    if (displacement === 0) {
-      if (Math.abs(origin) > extent) return null;
-      continue;
-    }
-    const a = (-extent - origin) / displacement;
-    const b = (extent - origin) / displacement;
+
+  const ox = from.x - WICKET_CENTER.x;
+  const dx = to.x - from.x;
+  const ex = WICKET_EXTENTS.x;
+  if (dx === 0) {
+    if (Math.abs(ox) > ex) return null;
+  } else {
+    const a = (-ex - ox) / dx;
+    const b = (ex - ox) / dx;
     entry = Math.max(entry, Math.min(a, b));
     exit = Math.min(exit, Math.max(a, b));
     if (entry > exit) return null;
   }
+
+  const oy = from.y - WICKET_CENTER.y;
+  const dy = to.y - from.y;
+  const ey = WICKET_EXTENTS.y;
+  if (dy === 0) {
+    if (Math.abs(oy) > ey) return null;
+  } else {
+    const a = (-ey - oy) / dy;
+    const b = (ey - oy) / dy;
+    entry = Math.max(entry, Math.min(a, b));
+    exit = Math.min(exit, Math.max(a, b));
+    if (entry > exit) return null;
+  }
+
+  const oz = from.z - WICKET_CENTER.z;
+  const dz = to.z - from.z;
+  const ez = WICKET_EXTENTS.z;
+  if (dz === 0) {
+    if (Math.abs(oz) > ez) return null;
+  } else {
+    const a = (-ez - oz) / dz;
+    const b = (ez - oz) / dz;
+    entry = Math.max(entry, Math.min(a, b));
+    exit = Math.min(exit, Math.max(a, b));
+    if (entry > exit) return null;
+  }
+
   return entry;
 };
 
@@ -260,33 +325,34 @@ export function seededRandom(seed: number): () => number {
 // Vary line across an over so defending a straight delivery and leaving a wide one both matter.
 const DELIVERY_LINES = [0, 0.34, -0.27, -0.04, 0.42, 0.04];
 
+const MOVEMENT_SCRATCH = { swing: 0, pitchDeviation: 0 };
+const SIM_BALL: Ball = ballAt({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });
+const SIM_BOUNCE: Point = { x: 0, y: 0, z: 0 };
+const SIM_RESULT = { contactTime: 0, lastContactTime: 0, wicketX: 0 };
+
 function sampleDeliveryMovement(
   type: DeliveryType,
   random: () => number,
 ): { swing: number; pitchDeviation: number } {
   switch (type) {
     case 'inswing':
-      return {
-        swing: -(0.1 + random() * 0.14),
-        pitchDeviation: -0.25 + random() * 0.4,
-      };
+      MOVEMENT_SCRATCH.swing = -(0.1 + random() * 0.14);
+      MOVEMENT_SCRATCH.pitchDeviation = -0.25 + random() * 0.4;
+      return MOVEMENT_SCRATCH;
     case 'outswing':
-      return {
-        swing: 0.1 + random() * 0.14,
-        pitchDeviation: -0.15 + random() * 0.4,
-      };
+      MOVEMENT_SCRATCH.swing = 0.1 + random() * 0.14;
+      MOVEMENT_SCRATCH.pitchDeviation = -0.15 + random() * 0.4;
+      return MOVEMENT_SCRATCH;
     case 'seam': {
       const direction = random() < 0.5 ? -1 : 1;
-      return {
-        swing: (random() - 0.5) * 0.12,
-        pitchDeviation: direction * (0.3 + random() * 0.4),
-      };
+      MOVEMENT_SCRATCH.swing = (random() - 0.5) * 0.12;
+      MOVEMENT_SCRATCH.pitchDeviation = direction * (0.3 + random() * 0.4);
+      return MOVEMENT_SCRATCH;
     }
     case 'straight':
-      return {
-        swing: (random() - 0.5) * 0.1,
-        pitchDeviation: (random() - 0.5) * 0.36,
-      };
+      MOVEMENT_SCRATCH.swing = (random() - 0.5) * 0.1;
+      MOVEMENT_SCRATCH.pitchDeviation = (random() - 0.5) * 0.36;
+      return MOVEMENT_SCRATCH;
   }
 }
 
@@ -296,7 +362,7 @@ function simulateDelivery(
   swing: number,
   pitchDeviation: number,
 ): { contactTime: number; lastContactTime: number; wicketX: number } {
-  const prediction = ballAt(origin, velocity, swing, pitchDeviation);
+  const prediction = resetBall(SIM_BALL, origin, velocity, swing, pitchDeviation);
   let time = RELEASE_TIME;
   let contactTime = RELEASE_TIME;
   let lastContactTime = RELEASE_TIME;
@@ -307,7 +373,7 @@ function simulateDelivery(
   while (prediction.position.z < WICKET_Z && time < RELEASE_TIME + 5) {
     const fromX = prediction.position.x;
     const fromZ = prediction.position.z;
-    advanceBall(prediction, seconds, true);
+    advanceBall(prediction, seconds, true, SIM_BOUNCE);
     const toX = prediction.position.x;
     const toZ = prediction.position.z;
     if (toZ > fromZ) {
@@ -325,13 +391,27 @@ function simulateDelivery(
     seconds = STEP;
   }
 
-  return { contactTime, lastContactTime, wicketX };
+  SIM_RESULT.contactTime = contactTime;
+  SIM_RESULT.lastContactTime = lastContactTime;
+  SIM_RESULT.wicketX = wicketX;
+  return SIM_RESULT;
 }
 
-export function createDelivery(random: () => number, ballNumber: number, difficulty: Difficulty): Delivery {
+export function createDelivery(
+  random: () => number,
+  ballNumber: number,
+  difficulty: Difficulty,
+  out?: Delivery,
+): Delivery {
   const rule = RULES[difficulty];
   const speed = rule.speed[0] + random() * (rule.speed[1] - rule.speed[0]);
-  const origin = { x: -0.29 + random() * 0.18, y: RELEASE_HEIGHT, z: RELEASE_Z };
+  const originX = -0.29 + random() * 0.18;
+  const origin = out ? out.origin : { x: originX, y: RELEASE_HEIGHT, z: RELEASE_Z };
+  if (out) {
+    origin.x = originX;
+    origin.y = RELEASE_HEIGHT;
+    origin.z = RELEASE_Z;
+  }
   const line = DELIVERY_LINES[ballNumber % DELIVERY_LINES.length] + (random() - 0.5) * 0.15;
   const bounceZ = 1.45 + random() * 2.9;
   const type = DELIVERY_TYPES[Math.floor(random() * DELIVERY_TYPES.length)];
@@ -340,16 +420,31 @@ export function createDelivery(random: () => number, ballNumber: number, difficu
   const pitchTime = (bounceZ - origin.z) / speed;
   const postBounceTime = (WICKET_Z - bounceZ) / (speed * BALL_PHYSICS.pitchBounceFriction);
   const effectiveTime = pitchTime + BALL_PHYSICS.pitchBounceFriction * postBounceTime;
-  const velocity = {
-    x: (line - origin.x) / effectiveTime,
-    y: (BALL_RADIUS - origin.y) / pitchTime + BALL_PHYSICS.gravity * pitchTime / 2,
-    z: speed,
-  };
+  const vx = (line - origin.x) / effectiveTime;
+  const vy = (BALL_RADIUS - origin.y) / pitchTime + BALL_PHYSICS.gravity * pitchTime / 2;
+  const velocity = out ? out.velocity : { x: vx, y: vy, z: speed };
+  if (out) {
+    velocity.x = vx;
+    velocity.y = vy;
+    velocity.z = speed;
+  }
 
   // Probe and compensate release line for drag, swing, and seam deviation, then predict timing cues.
   const probe = simulateDelivery(origin, velocity, swing, pitchDeviation);
   velocity.x += (line - probe.wicketX) / effectiveTime;
   const { contactTime, lastContactTime } = simulateDelivery(origin, velocity, swing, pitchDeviation);
+  const lateWindow = Math.min(rule.late, lastContactTime - contactTime);
+
+  if (out) {
+    out.speed = speed;
+    out.contactTime = contactTime;
+    out.lastContactTime = lastContactTime;
+    out.lateWindow = lateWindow;
+    out.type = type;
+    out.swing = swing;
+    out.pitchDeviation = pitchDeviation;
+    return out;
+  }
 
   return {
     origin,
@@ -357,7 +452,7 @@ export function createDelivery(random: () => number, ballNumber: number, difficu
     speed,
     contactTime,
     lastContactTime,
-    lateWindow: Math.min(rule.late, lastContactTime - contactTime),
+    lateWindow,
     type,
     swing,
     pitchDeviation,

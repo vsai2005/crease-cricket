@@ -3,8 +3,8 @@ import {
   RELEASE_Z, RESULT_DELAY, RULES, STEP, type Difficulty,
 } from './config';
 import {
-  advanceBall, ballAt, castAnalyticWicket, createDelivery, measureLaunch, mixPoint, seededRandom,
-  WICKET_CENTER, WICKET_EXTENTS, wicketInRange,
+  advanceBall, ballAt, castAnalyticWicket, copyPoint, createDelivery, measureLaunch, mixPoint, mixPointInto,
+  resetBall, seededRandom, WICKET_CENTER, WICKET_EXTENTS, wicketInRange,
   type Ball, type Delivery, type LaunchAngles, type Point, type WicketCast,
 } from './physics';
 import {
@@ -79,6 +79,14 @@ const INITIAL_BALL = { x: -0.2, y: RELEASE_HEIGHT, z: RELEASE_Z };
 const STOPPED = { x: 0, y: 0, z: 0 };
 const FOLLOW_THROUGH = 0.43;
 const EPSILON = 1e-10;
+const RESULT_TICKS = (() => {
+  let ticks = Math.ceil(RESULT_DELAY / STEP);
+  while (ticks * STEP < RESULT_DELAY) ticks += 1;
+  while (ticks > 0 && (ticks - 1) * STEP >= RESULT_DELAY) ticks -= 1;
+  return ticks;
+})();
+const BOUNDARY_RADIUS_CHECK_SQ = (BOUNDARY_RADIUS - 1e-6) * (BOUNDARY_RADIUS - 1e-6);
+const PICKUP_SPEED_CHECK_SQ = (FIELDING.pickupSpeed + 1e-6) * (FIELDING.pickupSpeed + 1e-6);
 
 function active(phase: GamePhase): phase is ActivePhase {
   return phase === 'bowling' || phase === 'flight' || phase === 'result';
@@ -99,15 +107,38 @@ export class CricketGame {
   private remainder = 0;
   private resultTick = 0;
   private delivery: Delivery | null = null;
+  private readonly deliveryBuffer: Delivery = {
+    origin: { ...INITIAL_BALL },
+    velocity: { ...STOPPED },
+    speed: 0,
+    contactTime: 0,
+    lastContactTime: 0,
+    lateWindow: 0,
+    type: 'straight',
+    swing: 0,
+    pitchDeviation: 0,
+  };
+  private readonly strokeBuffer: Swing = {
+    shot: 'straight',
+    power: 0,
+    inputTime: 0,
+    timingError: 0,
+    impactTime: 0,
+    quality: 'miss',
+  };
+  private readonly stepFrom: Point = { ...INITIAL_BALL };
+  private readonly bouncePoint: Point = { x: 0, y: 0, z: 0 };
+  private readonly catchPoint: Point = { x: 0, y: 0, z: 0 };
+  private readonly launchVelocityBuffer: Point = { x: 0, y: 0, z: 0 };
   private ball: Ball = ballAt(INITIAL_BALL, STOPPED);
-  private previousBall = { ...INITIAL_BALL };
+  private readonly previousBall: Point = { ...INITIAL_BALL };
   private history: DeliveryResult[] = [];
   private score = 0;
   private wickets = 0;
   private shot: Shot = 'straight';
   private stroke: Swing | null = null;
   private contactQuality: ContactQuality | null = null;
-  private hitOrigin: Point = { ...INITIAL_BALL };
+  private readonly hitOrigin: Point = { ...INITIAL_BALL };
   private launchVelocity: Point | null = null;
 
   constructor(options: CricketOptions = {}, castWicket?: WicketCast) {
@@ -124,14 +155,15 @@ export class CricketGame {
 
   start(): void {
     if (this.phase !== 'ready') return;
-    this.delivery = createDelivery(this.random, this.history.length, this.difficulty);
-    this.ball = ballAt(
+    this.delivery = createDelivery(this.random, this.history.length, this.difficulty, this.deliveryBuffer);
+    resetBall(
+      this.ball,
       this.delivery.origin,
       this.delivery.velocity,
       this.delivery.swing,
       this.delivery.pitchDeviation,
     );
-    this.previousBall = { ...this.ball.position };
+    copyPoint(this.previousBall, this.ball.position);
     this.tick = 0;
     this.remainder = 0;
     this.stroke = null;
@@ -145,6 +177,14 @@ export class CricketGame {
     if (!Number.isFinite(dt) || dt <= 0 || !active(this.phase)) return;
     this.remainder += dt;
     while (this.remainder + EPSILON >= STEP && active(this.phase)) {
+      if (this.phase === 'result') {
+        const remainingTicks = this.resultTick + RESULT_TICKS - this.tick;
+        if (remainingTicks > 0 && this.remainder > remainingTicks * STEP + 1e-9) {
+          this.tick = this.resultTick + RESULT_TICKS;
+          this.phase = this.history.length === BALLS_PER_OVER ? 'complete' : 'ready';
+          break;
+        }
+      }
       this.remainder = Math.max(0, this.remainder - STEP);
       this.tick += 1;
       this.step();
@@ -163,14 +203,14 @@ export class CricketGame {
     const timingError = inputTime - delivery.contactTime;
     const quality = classifyTiming(timingError, RULES[this.difficulty].early, delivery.lateWindow);
     this.shot = shot;
-    this.stroke = {
-      shot,
-      power: Math.max(0, Math.min(1, power)),
-      inputTime,
-      timingError,
-      quality,
-      impactTime: quality === 'miss' ? inputTime + 0.115 : Math.max(delivery.contactTime, inputTime),
-    };
+    const stroke = this.strokeBuffer;
+    stroke.shot = shot;
+    stroke.power = Math.max(0, Math.min(1, power));
+    stroke.inputTime = inputTime;
+    stroke.timingError = timingError;
+    stroke.quality = quality;
+    stroke.impactTime = quality === 'miss' ? inputTime + 0.115 : Math.max(delivery.contactTime, inputTime);
+    this.stroke = stroke;
     if (quality === 'miss') this.contactQuality = quality;
     return true;
   }
@@ -193,9 +233,9 @@ export class CricketGame {
     this.remainder = 0;
     this.resultTick = 0;
     this.delivery = null;
-    this.ball = ballAt(INITIAL_BALL, STOPPED);
-    this.previousBall = { ...INITIAL_BALL };
-    this.history = [];
+    resetBall(this.ball, INITIAL_BALL, STOPPED);
+    copyPoint(this.previousBall, INITIAL_BALL);
+    this.history.length = 0;
     this.score = 0;
     this.wickets = 0;
     this.stroke = null;
@@ -246,16 +286,17 @@ export class CricketGame {
   private step(): void {
     const time = this.tick * STEP;
     if (this.phase === 'result') {
-      if ((this.tick - this.resultTick) * STEP >= RESULT_DELAY) {
+      if (this.tick - this.resultTick >= RESULT_TICKS) {
         this.phase = this.history.length === BALLS_PER_OVER ? 'complete' : 'ready';
       }
       return;
     }
 
-    this.previousBall = { ...this.ball.position };
     if (this.phase === 'flight') {
+      copyPoint(this.previousBall, this.ball.position);
       this.advanceFlight(STEP, time);
     } else if (time > RELEASE_TIME) {
+      copyPoint(this.previousBall, this.ball.position);
       this.advanceDelivery(Math.max(time - STEP, RELEASE_TIME), time);
     }
   }
@@ -269,18 +310,20 @@ export class CricketGame {
     }
 
     const beforeImpact = Math.max(0, stroke.impactTime - from);
-    this.advanceUnstruckBall(beforeImpact);
-    if (this.phase !== 'bowling') return;
+    if (beforeImpact > 0) {
+      this.advanceUnstruckBall(beforeImpact);
+      if (this.phase !== 'bowling') return;
+    }
 
     const remaining = Math.max(0, to - Math.max(stroke.impactTime, from));
     if (!canReachBall(stroke.shot, this.ball.position, RULES[this.difficulty].reach)) {
       stroke.quality = 'miss';
       this.contactQuality = 'miss';
-      this.advanceUnstruckBall(remaining);
+      if (remaining > 0) this.advanceUnstruckBall(remaining);
       return;
     }
 
-    this.hitOrigin = { ...this.ball.position };
+    copyPoint(this.hitOrigin, this.ball.position);
     const timingWindow = stroke.timingError <= 0 ? RULES[this.difficulty].early : delivery.lateWindow;
     const velocity = strikeVelocity(
       stroke.shot,
@@ -289,52 +332,63 @@ export class CricketGame {
       stroke.timingError,
       this.handedness,
       timingWindow,
+      this.launchVelocityBuffer,
     );
-    this.launchVelocity = { ...velocity };
-    this.ball = ballAt(this.hitOrigin, velocity);
+    this.launchVelocity = velocity;
+    resetBall(this.ball, this.hitOrigin, velocity);
     this.contactQuality = stroke.quality;
     this.phase = 'flight';
-    this.advanceFlight(remaining, to);
+    if (remaining > 0) this.advanceFlight(remaining, to);
+  }
+
+  private isStoppedOnGround(): boolean {
+    if (!this.ball.grounded) return false;
+    const vx = this.ball.velocity.x;
+    const vz = this.ball.velocity.z;
+    return vx * vx + vz * vz <= PICKUP_SPEED_CHECK_SQ && Math.hypot(vx, vz) <= FIELDING.pickupSpeed;
   }
 
   private advanceUnstruckBall(seconds: number): void {
-    const from = { ...this.ball.position };
-    advanceBall(this.ball, seconds, true);
+    const from = copyPoint(this.stepFrom, this.ball.position);
+    advanceBall(this.ball, seconds, true, this.bouncePoint);
     if (this.hitWicket(from)) return;
 
-    const speed = Math.hypot(this.ball.velocity.x, this.ball.velocity.z);
-    if (this.ball.position.z >= FIELDING.deadBallZ || (this.ball.grounded && speed <= FIELDING.pickupSpeed)) {
+    if (this.ball.position.z >= FIELDING.deadBallZ || this.isStoppedOnGround()) {
       this.resolve('dot', 0);
     }
   }
 
   private advanceFlight(seconds: number, time: number): void {
-    const from = { ...this.ball.position };
+    const from = copyPoint(this.stepFrom, this.ball.position);
     const priorBounces = this.ball.bounces;
-    const bounce = advanceBall(this.ball, seconds, false);
+    const bounce = advanceBall(this.ball, seconds, false, this.bouncePoint);
     if (this.hitWicket(from)) return;
 
     const to = this.ball.position;
     if (this.contactQuality === 'edge' && priorBounces === 0 && from.z < FIELDING.keeperZ && to.z >= FIELDING.keeperZ) {
-      const catchPoint = mixPoint(from, to, (FIELDING.keeperZ - from.z) / (to.z - from.z));
+      const catchPoint = mixPointInto(this.catchPoint, from, to, (FIELDING.keeperZ - from.z) / (to.z - from.z));
       if (Math.abs(catchPoint.x) <= FIELDING.keeperReach &&
           catchPoint.y >= FIELDING.keeperHeight[0] && catchPoint.y <= FIELDING.keeperHeight[1]) {
-        this.ball.position = catchPoint;
+        copyPoint(this.ball.position, catchPoint);
         this.resolve('caught', 0);
         return;
       }
     }
 
-    if (Math.hypot(to.x, to.z) >= BOUNDARY_RADIUS) {
+    const distSq = to.x * to.x + to.z * to.z;
+    if (distSq >= BOUNDARY_RADIUS_CHECK_SQ && Math.hypot(to.x, to.z) >= BOUNDARY_RADIUS) {
       const airborne = priorBounces === 0 && (!bounce || Math.hypot(bounce.x, bounce.z) >= BOUNDARY_RADIUS);
       this.resolve(airborne ? 'six' : 'four', airborne ? 6 : 4);
       return;
     }
 
-    const speed = Math.hypot(this.ball.velocity.x, this.ball.velocity.z);
-    if ((this.ball.grounded && speed <= FIELDING.pickupSpeed) || time - this.stroke!.impactTime >= FIELDING.maxFlightTime) {
+    if (this.isStoppedOnGround() || time - this.stroke!.impactTime >= FIELDING.maxFlightTime) {
       const distance = Math.hypot(to.x - this.hitOrigin.x, to.z - this.hitOrigin.z);
-      const runs = FIELDING.runDistances.filter(threshold => distance >= threshold).length;
+      let runs = 0;
+      const runDistances = FIELDING.runDistances;
+      for (let i = 0; i < runDistances.length; i += 1) {
+        if (distance >= runDistances[i]) runs += 1;
+      }
       this.resolve(runs === 0 ? 'dot' : 'runs', runs);
     }
   }
@@ -345,7 +399,7 @@ export class CricketGame {
     const entry = this.castWicket(from, to);
     if (entry === null) return false;
 
-    this.ball.position = mixPoint(from, to, entry);
+    mixPointInto(this.ball.position, from, to, entry);
     this.resolve('bowled', 0);
     return true;
   }
