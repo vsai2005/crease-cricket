@@ -173,6 +173,35 @@ describe('camera lifecycle', () => {
     expect(swing).not.toHaveBeenCalled();
   });
 
+  it('keeps the cause of a pose model load failure and releases the camera', async () => {
+    const track = { stop: vi.fn() };
+    const stream = { getTracks: () => [track], getVideoTracks: () => [] };
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: vi.fn(async () => stream) } });
+    vi.stubGlobal('window', new EventTarget());
+    vi.stubGlobal('document', new EventTarget());
+    const video = { srcObject: null, play: vi.fn(async () => undefined), pause: vi.fn() };
+    const failure = new Error(`WASM file missing at http://localhost/wasm/vision.wasm or C:\\models\\pose.task ${'x'.repeat(120)}`);
+    failure.name = 'LoadError';
+    vi.mocked(createPoseEngine).mockRejectedValueOnce(failure);
+    const status = vi.fn<(value: MotionStatus) => void>();
+    const controller = new MotionController({ onStatus: status, onSwing: vi.fn() });
+    await controller.start(video as unknown as HTMLVideoElement, { handedness: 'right', mode: 'compact' });
+    const last = status.mock.calls.at(-1)![0];
+    const cause = last.message.split(' Cause: ')[1] ?? '';
+    expect(last.state).toBe('error');
+    expect(last.message).toContain('The local pose model could not load. Reload the page and check that the local model and WASM files are available.');
+    expect(last.message).toContain('Cause: LoadError: WASM file missing');
+    expect(cause.length).toBeGreaterThan(0);
+    expect(cause.length).toBeLessThanOrEqual(120);
+    expect(last.message).not.toContain('http');
+    expect(last.message).not.toContain('/wasm');
+    expect(last.message).not.toContain('C:\\');
+    expect(last.message).not.toContain('pose.task');
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(video.pause).toHaveBeenCalledOnce();
+    expect(video.srcObject).toBeNull();
+  });
+
   it('requires fresh stance after prolonged tracking loss and releases the stream on disconnect', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] });
     const track = Object.assign(new EventTarget(), { stop: vi.fn() });

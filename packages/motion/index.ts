@@ -53,6 +53,21 @@ function cameraError(error: unknown): string {
   }
 }
 
+function cleanCausePart(value: string): string {
+  return value
+    .replace(/["'(\[{<]?(?:blob:)?[a-z][a-z0-9+.-]*:\/\/\S*/gi, '')
+    .replace(/\S*[\\/]\S*/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Short, player-safe cause: error name and message, no URLs or file paths, max 120 characters. */
+export function modelErrorCause(error: unknown): string {
+  const name = cleanCausePart(error instanceof Error ? error.name : '');
+  const message = cleanCausePart(error instanceof Error ? error.message : typeof error === 'string' ? error : '');
+  return [name, message].filter(Boolean).join(': ').slice(0, 120).trim();
+}
+
 export class MotionController {
   private session?: Session;
   private state: MotionState = 'stopped';
@@ -115,8 +130,9 @@ export class MotionController {
         return;
       }
       session.engine = engine;
-    } catch {
-      this.fail(session, 'The local pose model could not load. Reload the page and check that the local model and WASM files are available.');
+    } catch (error) {
+      const cause = modelErrorCause(error);
+      this.fail(session, `The local pose model could not load. Reload the page and check that the local model and WASM files are available.${cause ? ` Cause: ${cause}` : ''}`);
       return;
     }
     this.calibrate();
