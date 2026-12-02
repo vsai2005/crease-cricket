@@ -3,21 +3,22 @@ import {
   RELEASE_Z, RESULT_DELAY, RULES, STEP, type Difficulty,
 } from './config';
 import {
-  advanceBall, ballAt, castAnalyticWicket, createDelivery, mixPoint, seededRandom,
+  advanceBall, ballAt, castAnalyticWicket, createDelivery, measureLaunch, mixPoint, seededRandom,
   WICKET_CENTER, WICKET_EXTENTS, wicketInRange,
-  type Ball, type Delivery, type Point, type WicketCast,
+  type Ball, type Delivery, type LaunchAngles, type Point, type WicketCast,
 } from './physics';
 import {
-  canReachBall, classifyTiming, SHOTS, strikeVelocity,
-  type ContactQuality, type Handedness, type Shot,
+  canReachBall, classifyTiming, SHOT_PROFILES, SHOTS, strikeVelocity,
+  type ContactQuality, type Handedness, type Range, type Shot, type ShotProfile,
 } from './shots';
 
 export {
   BALL_RADIUS, BATTER_Z, BOUNDARY_RADIUS, BOWLER_Z, PITCH_LENGTH, RELEASE_TIME,
   WICKET_HEIGHT, WICKET_WIDTH, WICKET_Z,
 } from './config';
-export { SHOTS } from './shots';
-export type { Difficulty, ContactQuality, Handedness, Shot };
+export { measureLaunch } from './physics';
+export { SHOTS, SHOT_PROFILES, strikeVelocity } from './shots';
+export type { Difficulty, ContactQuality, Handedness, LaunchAngles, Range, Shot, ShotProfile };
 
 type ActivePhase = 'bowling' | 'flight' | 'result';
 type RunningPhase = 'ready' | ActivePhase | 'complete';
@@ -53,6 +54,7 @@ export type GameSnapshot = {
   contactQuality?: ContactQuality | null;
   timingError?: number;
   wicketHit?: boolean;
+  launchVelocity?: Point | null;
 };
 
 export type CricketOptions = {
@@ -105,6 +107,7 @@ export class CricketGame {
   private stroke: Swing | null = null;
   private contactQuality: ContactQuality | null = null;
   private hitOrigin: Point = { ...INITIAL_BALL };
+  private launchVelocity: Point | null = null;
 
   constructor(options: CricketOptions = {}, castWicket?: WicketCast) {
     const seed = options.seed ?? DEFAULT_SEED;
@@ -127,6 +130,7 @@ export class CricketGame {
     this.remainder = 0;
     this.stroke = null;
     this.contactQuality = null;
+    this.launchVelocity = null;
     this.shot = 'straight';
     this.phase = 'bowling';
   }
@@ -191,6 +195,7 @@ export class CricketGame {
     this.stroke = null;
     this.shot = 'straight';
     this.contactQuality = null;
+    this.launchVelocity = null;
   }
 
   getSnapshot(): GameSnapshot {
@@ -218,6 +223,7 @@ export class CricketGame {
       contactQuality: this.contactQuality,
       timingError: this.stroke?.timingError,
       wicketHit: lastResult?.outcome === 'bowled' && runningPhase === 'result',
+      launchVelocity: this.launchVelocity ? { ...this.launchVelocity } : null,
     };
   }
 
@@ -249,8 +255,9 @@ export class CricketGame {
   }
 
   private advanceDelivery(from: number, to: number): void {
+    const delivery = this.delivery;
     const stroke = this.stroke;
-    if (!stroke || stroke.quality === 'miss' || stroke.impactTime > to) {
+    if (!delivery || !stroke || stroke.quality === 'miss' || stroke.impactTime > to) {
       this.advanceUnstruckBall(to - from);
       return;
     }
@@ -268,7 +275,17 @@ export class CricketGame {
     }
 
     this.hitOrigin = { ...this.ball.position };
-    this.ball = ballAt(this.hitOrigin, strikeVelocity(stroke.shot, stroke.quality, stroke.power, stroke.timingError, this.handedness));
+    const timingWindow = stroke.timingError <= 0 ? RULES[this.difficulty].early : delivery.lateWindow;
+    const velocity = strikeVelocity(
+      stroke.shot,
+      stroke.quality,
+      stroke.power,
+      stroke.timingError,
+      this.handedness,
+      timingWindow,
+    );
+    this.launchVelocity = { ...velocity };
+    this.ball = ballAt(this.hitOrigin, velocity);
     this.contactQuality = stroke.quality;
     this.phase = 'flight';
     this.advanceFlight(remaining, to);

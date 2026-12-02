@@ -32,6 +32,17 @@ export const WICKET_EXTENTS: Readonly<Point> = {
   z: 0.014 + BALL_RADIUS,
 };
 const AXES = ['x', 'y', 'z'] as const;
+const DEG_TO_RAD = Math.PI / 180;
+const RAD_TO_DEG = 180 / Math.PI;
+
+export type LaunchAngles = {
+  /** Horizontal angle in degrees: 0 = toward bowler (-z), positive = off side, negative = leg side. */
+  horizontalAngleDeg: number;
+  /** Elevation angle in degrees above horizontal. */
+  elevationDeg: number;
+  /** Launch speed in m/s. */
+  speed: number;
+};
 
 export function ballAt(position: Point, velocity: Point): Ball {
   return { position: { ...position }, velocity: { ...velocity }, grounded: false, bounces: 0 };
@@ -42,6 +53,34 @@ export function mixPoint(from: Point, to: Point, fraction: number): Point {
     x: from.x + (to.x - from.x) * fraction,
     y: from.y + (to.y - from.y) * fraction,
     z: from.z + (to.z - from.z) * fraction,
+  };
+}
+
+/** Convert horizontal angle (deg), launch elevation (deg), and speed (m/s) into a 3D velocity vector. */
+export function launchVelocity(
+  horizontalAngleDeg: number,
+  elevationDeg: number,
+  speed: number,
+  lateralSign: 1 | -1 = 1,
+): Point {
+  const horizontalRad = horizontalAngleDeg * DEG_TO_RAD;
+  const elevationRad = elevationDeg * DEG_TO_RAD;
+  const horizontalSpeed = Math.cos(elevationRad) * speed;
+  return {
+    x: Math.sin(horizontalRad) * horizontalSpeed * lateralSign,
+    y: Math.sin(elevationRad) * speed,
+    z: -Math.cos(horizontalRad) * horizontalSpeed,
+  };
+}
+
+/** Decompose a 3D velocity vector into horizontal angle (deg), elevation (deg), and speed (m/s). */
+export function measureLaunch(velocity: Point, lateralSign: 1 | -1 = 1): LaunchAngles {
+  const horizontalSpeed = Math.hypot(velocity.x, velocity.z);
+  const speed = Math.hypot(horizontalSpeed, velocity.y);
+  return {
+    horizontalAngleDeg: Math.atan2(velocity.x * lateralSign, -velocity.z) * RAD_TO_DEG,
+    elevationDeg: Math.atan2(velocity.y, horizontalSpeed) * RAD_TO_DEG,
+    speed,
   };
 }
 
@@ -143,7 +182,7 @@ export function createDelivery(random: () => number, ballNumber: number, difficu
   const rule = RULES[difficulty];
   const speed = rule.speed[0] + random() * (rule.speed[1] - rule.speed[0]);
   const origin = { x: -0.29 + random() * 0.18, y: RELEASE_HEIGHT, z: RELEASE_Z };
-  const line = DELIVERY_LINES[ballNumber] + (random() - 0.5) * 0.15;
+  const line = DELIVERY_LINES[ballNumber % DELIVERY_LINES.length] + (random() - 0.5) * 0.15;
   const bounceZ = 1.45 + random() * 2.9;
   const pitchTime = (bounceZ - origin.z) / speed;
   const velocity = {

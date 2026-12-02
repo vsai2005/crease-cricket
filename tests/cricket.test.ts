@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { BATTING_CONTACT_PROGRESS, sampleBattingPose, sampleBowlingPose } from '../packages/animation';
 import {
-  BALL_RADIUS, CricketGame, createCricketGame, RELEASE_TIME, SHOTS, WICKET_Z,
-  type Shot,
+  BALL_RADIUS, CricketGame, createCricketGame, measureLaunch, RELEASE_TIME,
+  SHOT_PROFILES, SHOTS, WICKET_Z, type LaunchAngles, type Shot,
 } from '../packages/cricket';
 
 function advanceTo(game: CricketGame, time: number, step = 1 / 60): void {
@@ -230,5 +230,96 @@ describe('assisted animation', () => {
     for (const time of [RELEASE_TIME - 0.00001, RELEASE_TIME + 0.00001]) {
       expect(sampleBowlingPose(time, RELEASE_TIME).armAngle).toBeCloseTo(sampleBowlingPose(RELEASE_TIME, RELEASE_TIME).armAngle, 5);
     }
+  });
+});
+
+function sampleShotLaunch(shot: Shot, seed: number, timingFraction: number, power = 0.5): LaunchAngles {
+  const game = new CricketGame({ seed, difficulty: 'club' });
+  game.start();
+  const { contactTime, timingWindow, lateTimingWindow } = game.getSnapshot();
+  const offset = timingFraction === 0
+    ? 0
+    : timingFraction < 0
+      ? timingFraction * timingWindow!
+      : timingFraction * lateTimingWindow!;
+  advanceTo(game, contactTime + offset);
+  expect(game.swing(shot, power)).toBe(true);
+  advanceTo(game, Math.max(contactTime, contactTime + offset) + 1 / 120);
+  const snapshot = game.getSnapshot();
+  expect(snapshot.phase).toBe('flight');
+  expect(snapshot.launchVelocity).not.toBeNull();
+  return measureLaunch(snapshot.launchVelocity!);
+}
+
+function verifyShotOver50Deliveries(
+  shot: Shot,
+  baseSeed: number,
+  assertTarget: (launch: LaunchAngles) => void,
+): void {
+  const profile = SHOT_PROFILES[shot];
+  const centerAngle = (profile.horizontalAngleDeg[0] + profile.horizontalAngleDeg[1]) / 2;
+  const centerElev = (profile.elevationDeg[0] + profile.elevationDeg[1]) / 2;
+  const centerSpeed = (profile.speed[0] + profile.speed[1]) / 2;
+
+  for (let i = 0; i < 50; i += 1) {
+    const seed = baseSeed + i;
+    const perfect = sampleShotLaunch(shot, seed, 0, 0.5);
+    expect(perfect.horizontalAngleDeg).toBeCloseTo(centerAngle, 4);
+    expect(perfect.elevationDeg).toBeCloseTo(centerElev, 4);
+    expect(perfect.speed).toBeCloseTo(centerSpeed, 4);
+    assertTarget(perfect);
+
+    const poorFraction = (i % 2 === 0 ? -1 : 1) * (0.3 + (i % 5) * 0.075);
+    const poor = sampleShotLaunch(shot, seed, poorFraction, 0.5);
+    expect(Math.abs(poor.horizontalAngleDeg - centerAngle)).toBeGreaterThan(0.1);
+    expect(poor.speed).toBeLessThan(perfect.speed);
+    assertTarget(poor);
+
+    if (i === 0) {
+      expect(sampleShotLaunch(shot, seed, poorFraction, 0.5)).toEqual(poor);
+    }
+  }
+}
+
+describe('six shot physics profiles', () => {
+  it('straight goes within 10 degrees of the bowler line across 50 seeded deliveries', () => {
+    verifyShotOver50Deliveries('straight', 1000, launch => {
+      expect(Math.abs(launch.horizontalAngleDeg)).toBeLessThanOrEqual(10);
+    });
+  });
+
+  it('cover goes 20 to 70 degrees to the off side across 50 seeded deliveries', () => {
+    verifyShotOver50Deliveries('cover', 1100, launch => {
+      expect(launch.horizontalAngleDeg).toBeGreaterThanOrEqual(20);
+      expect(launch.horizontalAngleDeg).toBeLessThanOrEqual(70);
+    });
+  });
+
+  it('pull goes 90 to 150 degrees to the leg side across 50 seeded deliveries', () => {
+    verifyShotOver50Deliveries('pull', 1200, launch => {
+      expect(launch.horizontalAngleDeg).toBeLessThanOrEqual(-90);
+      expect(launch.horizontalAngleDeg).toBeGreaterThanOrEqual(-150);
+    });
+  });
+
+  it('sweep goes 120 to 170 degrees to the leg side at <= 5 degrees elevation across 50 seeded deliveries', () => {
+    verifyShotOver50Deliveries('sweep', 1300, launch => {
+      expect(launch.horizontalAngleDeg).toBeLessThanOrEqual(-120);
+      expect(launch.horizontalAngleDeg).toBeGreaterThanOrEqual(-170);
+      expect(launch.elevationDeg).toBeLessThanOrEqual(5);
+    });
+  });
+
+  it('defend stays at or below 4 m/s across 50 seeded deliveries', () => {
+    verifyShotOver50Deliveries('defend', 1400, launch => {
+      expect(launch.speed).toBeLessThanOrEqual(4);
+    });
+    expect(sampleShotLaunch('defend', 1400, 0, 1).speed).toBeLessThanOrEqual(4);
+  });
+
+  it('loft launches at or above 25 degrees elevation across 50 seeded deliveries', () => {
+    verifyShotOver50Deliveries('loft', 1500, launch => {
+      expect(launch.elevationDeg).toBeGreaterThanOrEqual(25);
+    });
   });
 });
