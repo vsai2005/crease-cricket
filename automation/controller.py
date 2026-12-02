@@ -268,8 +268,7 @@ class Controller:
             with self.verification_lock:
                 passed = self.verify_checks(spec["checks"], worktree, logfile, cancellation)
             self.discard_check_side_effects(worktree, base, spec)
-            if self.validate(worktree, base, spec, include_ignored=False) != changed:
-                raise RuntimeError("Verification changed the candidate file set")
+            changed = self.settle_candidate(spec, changed, self.validate(worktree, base, spec, include_ignored=False))
             interrupted = cancellation()
             if interrupted:
                 self.fail(row, spec, attempt, interrupted.split()[1], interrupted, code, session, 0)
@@ -304,6 +303,18 @@ class Controller:
             if safe_path(name) and not name.startswith("node_modules/") and not owned \
                     and path.is_file() and not path.is_symlink():
                 path.unlink()
+
+    def settle_candidate(self, spec, before, after):
+        """Compare the file set before and after verification.
+
+        Normally verification must not change it. The Blender build is the exception: it generates textures, models
+        and manifest updates inside the task's own paths. For those tasks the set may grow, never shrink, and
+        validate() has already enforced ownership on every file in `after`."""
+        if after == before:
+            return before
+        if "assets-build" in spec["checks"] and set(before) <= set(after):
+            return after
+        raise RuntimeError("Verification changed the candidate file set")
 
     def produced_output(self, worktree, base, spec):
         try:
@@ -565,8 +576,9 @@ class Controller:
                 self.state.control("paused")
             raise RuntimeError(f"Integration verification failed; evidence retained at {logfile}")
         self.discard_check_side_effects(directory, base, spec)
-        if self.validate(directory, base, spec, include_ignored=False) != changed or cancelled():
-            raise RuntimeError("Integration verification changed the file set or was interrupted")
+        if cancelled():
+            raise RuntimeError("Integration verification was interrupted")
+        changed = self.settle_candidate(spec, changed, self.validate(directory, base, spec, include_ignored=False))
         self.git(directory, "add", "--", *changed)
         self.git(directory, "commit", "-m", f"Automation: {row['id']}")
         return self.head(directory)

@@ -238,6 +238,20 @@ class AutomationTests(unittest.TestCase):
             dashboard.integrate_ready()
         self.assertEqual(len(seen), 1)
 
+    def test_candidate_set_may_grow_only_for_blender_build_tasks(self):
+        build = {"checks": ["assets-build", "assets-test"]}
+        plain = {"checks": ["build", "e2e"]}
+        before = ["tools/cricket/a.py"]
+        grown = ["public/assets/textures/g.png", "tools/cricket/a.py"]
+        self.assertEqual(self.controller.settle_candidate(build, before, grown), grown)
+        self.assertEqual(self.controller.settle_candidate(plain, before, before), before)
+        with self.assertRaises(RuntimeError):
+            self.controller.settle_candidate(plain, before, grown)
+        with self.assertRaises(RuntimeError):
+            self.controller.settle_candidate(build, grown, before)
+        with self.assertRaises(RuntimeError):
+            self.controller.settle_candidate(build, before, ["tools/cricket/b.py"])
+
     def test_controller_uses_one_exclusive_workspace_lock(self):
         with exclusive(self.controller.lock):
             with self.assertRaises(BusyError):
