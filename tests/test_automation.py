@@ -141,6 +141,17 @@ class AutomationTests(unittest.TestCase):
         self.controller.provide_ignored_originals(tree)
         self.assertEqual((tree / "assets" / "originals" / "a.blend").read_bytes(), b"x")
 
+    def test_reopen_grants_one_attempt_only_to_failed_tasks(self):
+        state = self.controller.state
+        with self.assertRaises(ValueError):
+            state.reopen("automation-smoke", "test")
+        state.task_update("automation-smoke", "failed", "x")
+        with state.connect() as db:
+            db.execute("UPDATE tasks SET attempts=3 WHERE id='automation-smoke'")
+        state.reopen("automation-smoke", "test")
+        row = state.task("automation-smoke")
+        self.assertEqual((row["state"], json.loads(row["spec"])["max_attempts"]), ("queued", 4))
+
     def test_controller_uses_one_exclusive_workspace_lock(self):
         with exclusive(self.controller.lock):
             with self.assertRaises(BusyError):

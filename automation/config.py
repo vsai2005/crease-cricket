@@ -98,7 +98,8 @@ def generate_prompt(task, provider=None, model=None, effort=None, previous=None)
         ("INPUT FILES", "\n".join(f"- {path}" for path in task["inputs"])),
         ("PERMITTED FILES", "\n".join(f"- {path}" for path in task["paths"])),
         ("PROCEDURE", "Read AGENTS.md and docs/contracts.md before editing.\n" + task["procedure"]),
-        ("CONSTRAINTS", "Use file tools; the controller handles Git and tests. "
+        ("CONSTRAINTS", "Shell commands are not available and are denied. Use only file read, search and edit tools. "
+         "The controller handles Git and tests. "
          "Work only in the assigned worktree and permitted paths. Do not spawn agents, "
          "install dependencies, use paid services, publish, modify Git history or use destructive commands. "
          "Keep camera data on-device. Do not claim tests, camera measurements or human acceptance without evidence."),

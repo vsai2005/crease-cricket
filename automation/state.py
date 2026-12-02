@@ -179,6 +179,18 @@ class State:
                        (time.time(), task_id))
             self.event(f"{task_id}: restarted", db)
 
+    def reopen(self, task_id, reason):
+        """Operator grant of one more attempt after attempts were consumed by infrastructure faults."""
+        with self.connect() as db:
+            row = db.execute("SELECT state,attempts,spec FROM tasks WHERE id=?", (task_id,)).fetchone()
+            if not row or row["state"] != "failed":
+                raise ValueError("Only a failed task can be reopened")
+            spec = json.loads(row["spec"])
+            spec["max_attempts"] = row["attempts"] + 1
+            db.execute("UPDATE tasks SET state='queued',detail=NULL,retry_at=0,spec=?,updated=? WHERE id=?",
+                       (json.dumps(spec), time.time(), task_id))
+            self.event(f"{task_id}: reopened with one extra attempt · {reason}", db)
+
     def held(self, task_id):
         return bool(self.rows("SELECT 1 FROM task_holds WHERE task=?", (task_id,)))
 
