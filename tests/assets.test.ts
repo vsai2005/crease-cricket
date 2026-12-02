@@ -2,12 +2,14 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 
 const TEST_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(TEST_DIR, '..');
 const MANIFEST_PATH = path.join(REPO_ROOT, 'assets', 'manifest.json');
 const PUBLIC_ASSETS_DIR = path.join(REPO_ROOT, 'public', 'assets');
+const PUBLIC_TEXTURES_DIR = path.join(PUBLIC_ASSETS_DIR, 'textures');
 
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 const GLB_HEADER_BYTES = 12;
@@ -18,6 +20,19 @@ const GLB_CHUNK_BIN = 0x004e4942;
 const MAX_STADIUM_BYTES = 12 * 1024 * 1024;
 const MAX_STADIUM_TRIANGLES = 120_000;
 const MAX_STADIUM_MATERIALS = 24;
+const MIN_TEXTURE_COUNT = 6;
+const MAX_TEXTURE_EDGE = 2048;
+const MAX_TOTAL_TEXTURE_BYTES = 16 * 1024 * 1024;
+const MIN_GRASS_STRIPES = 8;
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const REQUIRED_SURFACE_TEXTURES = [
+  'stadium_grass_color.png',
+  'stadium_grass_normal.png',
+  'stadium_pitch_color.png',
+  'stadium_pitch_normal.png',
+  'stadium_concrete_color.png',
+  'stadium_concrete_normal.png',
+] as const;
 const CHARACTER_ASSETS = [
   { id: 'batter', file: 'batter.glb', expectedMaterials: ['Batter_KitWhite', 'Batter_Pads', 'Batter_Helmet'] },
   { id: 'bowler', file: 'bowler.glb', expectedMaterials: ['Bowler_KitWhite', 'Bowler_NumberAccent'] },
@@ -87,8 +102,12 @@ const STUMPS_WIDTH_TOLERANCE_M = 0.005;
 interface ManifestEntry {
   asset_id?: unknown;
   path?: unknown;
+  format?: unknown;
   bytes?: unknown;
   sha256?: unknown;
+  seed?: unknown;
+  width?: unknown;
+  height?: unknown;
   license?: unknown;
   license_path?: unknown;
   source_url?: unknown;
@@ -146,6 +165,7 @@ interface GltfMaterial {
     metallicFactor?: number;
     roughnessFactor?: number;
   };
+  normalTexture?: { index: number };
 }
 
 interface GltfSkin {
@@ -186,6 +206,8 @@ interface GltfDocument {
   nodes?: GltfNode[];
   meshes?: GltfMesh[];
   materials?: GltfMaterial[];
+  images?: unknown[];
+  textures?: unknown[];
   skins?: GltfSkin[];
   animations?: GltfAnimation[];
   accessors?: GltfAccessor[];
@@ -857,6 +879,359 @@ describe('stadium.glb premium geometry acceptance criteria', () => {
     const sha256 = createHash('sha256').update(glbBytes).digest('hex');
     expect(stadiumEntry?.bytes).toBe(glbBytes.length);
     expect(stadiumEntry?.sha256).toBe(sha256);
+  });
+});
+
+interface DecodedPng {
+  width: number;
+  height: number;
+  channels: 3 | 4;
+  data: Uint8Array;
+}
+
+function paethPredictor(a: number, b: number, c: number): number {
+  const p = a + b - c;
+  const pa = Math.abs(p - a);
+  const pb = Math.abs(p - b);
+  const pc = Math.abs(p - c);
+  if (pa <= pb && pa <= pc) return a;
+  if (pb <= pc) return b;
+  return c;
+}
+
+function decodePng(filePath: string): DecodedPng {
+  const buffer = fs.readFileSync(filePath);
+  expect(buffer.length, `${filePath} is too short for a PNG`).toBeGreaterThanOrEqual(33);
+  expect(buffer.subarray(0, 8).equals(PNG_SIGNATURE), `${filePath} missing PNG signature`).toBe(true);
+
+  let offset = 8;
+  let width = 0;
+  let height = 0;
+  let bitDepth = 0;
+  let colorType = 0;
+  const idatChunks: Buffer[] = [];
+  let seenIhdr = false;
+  let seenIend = false;
+
+  while (offset + 12 <= buffer.length) {
+    const length = buffer.readUInt32BE(offset);
+    const type = buffer.subarray(offset + 4, offset + 8).toString('ascii');
+    const dataStart = offset + 8;
+    const dataEnd = dataStart + length;
+    expect(dataEnd + 4, `${filePath} truncated chunk ${type}`).toBeLessThanOrEqual(buffer.length);
+
+    if (type === 'IHDR') {
+      expect(length).toBe(13);
+      width = buffer.readUInt32BE(dataStart);
+      height = buffer.readUInt32BE(dataStart + 4);
+      bitDepth = buffer.readUInt8(dataStart + 8);
+      colorType = buffer.readUInt8(dataStart + 9);
+      const compression = buffer.readUInt8(dataStart + 10);
+      const filter = buffer.readUInt8(dataStart + 11);
+      const interlace = buffer.readUInt8(dataStart + 12);
+      expect(compression).toBe(0);
+      expect(filter).toBe(0);
+      expect(interlace).toBe(0);
+      seenIhdr = true;
+    } else if (type === 'IDAT') {
+      idatChunks.push(buffer.subarray(dataStart, dataEnd));
+    } else if (type === 'IEND') {
+      seenIend = true;
+      break;
+    }
+    offset = dataEnd + 4;
+  }
+
+  expect(seenIhdr, `${filePath} missing IHDR`).toBe(true);
+  expect(seenIend, `${filePath} missing IEND`).toBe(true);
+  expect(bitDepth, `${filePath} expected 8-bit PNG`).toBe(8);
+  expect(colorType === 2 || colorType === 6, `${filePath} expected RGB or RGBA PNG`).toBe(true);
+
+  const channels: 3 | 4 = colorType === 6 ? 4 : 3;
+  const stride = width * channels;
+  const raw = inflateSync(Buffer.concat(idatChunks));
+  expect(raw.length, `${filePath} inflated byte length mismatch`).toBe(height * (1 + stride));
+
+  const data = new Uint8Array(height * stride);
+  for (let y = 0; y < height; y++) {
+    const rowStart = y * (1 + stride);
+    const filterType = raw[rowStart];
+    const dstRow = y * stride;
+
+    for (let x = 0; x < stride; x++) {
+      const val = raw[rowStart + 1 + x];
+      const a = x >= channels ? data[dstRow + x - channels] : 0;
+      const b = y > 0 ? data[dstRow - stride + x] : 0;
+      const c = y > 0 && x >= channels ? data[dstRow - stride + x - channels] : 0;
+
+      if (filterType === 0) {
+        data[dstRow + x] = val;
+      } else if (filterType === 1) {
+        data[dstRow + x] = (val + a) & 0xff;
+      } else if (filterType === 2) {
+        data[dstRow + x] = (val + b) & 0xff;
+      } else if (filterType === 3) {
+        data[dstRow + x] = (val + ((a + b) >> 1)) & 0xff;
+      } else if (filterType === 4) {
+        data[dstRow + x] = (val + paethPredictor(a, b, c)) & 0xff;
+      } else {
+        throw new Error(`Unsupported PNG filter ${filterType} in ${filePath}`);
+      }
+    }
+  }
+
+  return { width, height, channels, data };
+}
+
+function channelStats(
+  png: DecodedPng,
+  yStart = 0,
+  yEnd = png.height,
+  xStart = 0,
+  xEnd = png.width,
+): {
+  meanR: number;
+  meanG: number;
+  meanB: number;
+  meanLum: number;
+  stdR: number;
+  stdG: number;
+  stdLum: number;
+  minLum: number;
+} {
+  let sumR = 0;
+  let sumG = 0;
+  let sumB = 0;
+  let sumLum = 0;
+  let sumR2 = 0;
+  let sumG2 = 0;
+  let sumLum2 = 0;
+  let minLum = Infinity;
+  let count = 0;
+
+  for (let y = yStart; y < yEnd; y++) {
+    for (let x = xStart; x < xEnd; x++) {
+      const idx = (y * png.width + x) * png.channels;
+      const r = png.data[idx];
+      const g = png.data[idx + 1];
+      const b = png.data[idx + 2];
+      const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      sumR += r;
+      sumG += g;
+      sumB += b;
+      sumLum += lum;
+      sumR2 += r * r;
+      sumG2 += g * g;
+      sumLum2 += lum * lum;
+      if (lum < minLum) minLum = lum;
+      count++;
+    }
+  }
+
+  const meanR = sumR / count;
+  const meanG = sumG / count;
+  const meanB = sumB / count;
+  const meanLum = sumLum / count;
+  return {
+    meanR,
+    meanG,
+    meanB,
+    meanLum,
+    stdR: Math.sqrt(Math.max(0, sumR2 / count - meanR * meanR)),
+    stdG: Math.sqrt(Math.max(0, sumG2 / count - meanG * meanG)),
+    stdLum: Math.sqrt(Math.max(0, sumLum2 / count - meanLum * meanLum)),
+    minLum,
+  };
+}
+
+describe('stadium procedural surface textures acceptance criteria', () => {
+  it('checks at least 6 PNG textures exist, each <= 2048 px on longest edge, and total <= 16 MiB', () => {
+    expect(fs.existsSync(PUBLIC_TEXTURES_DIR)).toBe(true);
+    const pngFiles = fs
+      .readdirSync(PUBLIC_TEXTURES_DIR, { withFileTypes: true })
+      .filter(entry => entry.isFile() && entry.name.toLowerCase().endsWith('.png'))
+      .map(entry => entry.name)
+      .sort();
+
+    expect(pngFiles.length).toBeGreaterThanOrEqual(MIN_TEXTURE_COUNT);
+    for (const required of REQUIRED_SURFACE_TEXTURES) {
+      expect(pngFiles, `Missing required texture ${required}`).toContain(required);
+    }
+
+    let totalBytes = 0;
+    for (const fileName of pngFiles) {
+      const filePath = path.join(PUBLIC_TEXTURES_DIR, fileName);
+      const size = fs.statSync(filePath).size;
+      expect(size).toBeGreaterThan(0);
+      totalBytes += size;
+
+      const decoded = decodePng(filePath);
+      expect(decoded.width).toBeGreaterThan(0);
+      expect(decoded.height).toBeGreaterThan(0);
+      expect(
+        Math.max(decoded.width, decoded.height),
+        `${fileName} exceeds ${MAX_TEXTURE_EDGE} px limit`,
+      ).toBeLessThanOrEqual(MAX_TEXTURE_EDGE);
+    }
+
+    expect(
+      totalBytes,
+      `Combined PNG bytes ${totalBytes} exceeds ${MAX_TOTAL_TEXTURE_BYTES}`,
+    ).toBeLessThanOrEqual(MAX_TOTAL_TEXTURE_BYTES);
+  });
+
+  it('checks every PNG texture in public/assets/textures is registered in assets/manifest.json', () => {
+    const entries = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf-8')) as ManifestEntry[];
+    const pngFiles = fs
+      .readdirSync(PUBLIC_TEXTURES_DIR, { withFileTypes: true })
+      .filter(entry => entry.isFile() && entry.name.toLowerCase().endsWith('.png'))
+      .map(entry => entry.name)
+      .sort();
+
+    expect(pngFiles.length).toBeGreaterThanOrEqual(MIN_TEXTURE_COUNT);
+
+    for (const fileName of pngFiles) {
+      const relPath = `public/assets/textures/${fileName}`;
+      const fullPath = path.join(PUBLIC_TEXTURES_DIR, fileName);
+      const bytes = fs.readFileSync(fullPath);
+      const sha256 = createHash('sha256').update(bytes).digest('hex');
+      const decoded = decodePng(fullPath);
+
+      const entry = entries.find(item => item.path === relPath);
+      expect(entry, `Missing manifest entry for ${relPath}`).toBeDefined();
+      expect(entry?.format).toBe('PNG');
+      expect(entry?.bytes).toBe(bytes.length);
+      expect(entry?.sha256).toBe(sha256);
+      expect(Number.isInteger(entry?.seed), `Missing integer seed on ${relPath}`).toBe(true);
+      expect(entry?.width).toBe(decoded.width);
+      expect(entry?.height).toBe(decoded.height);
+    }
+  });
+
+  it('checks stadium_grass_color.png has at least 8 visible alternating mowing stripes', () => {
+    const grass = decodePng(path.join(PUBLIC_TEXTURES_DIR, 'stadium_grass_color.png'));
+    const stats = channelStats(grass);
+    expect(stats.meanG).toBeGreaterThan(stats.meanR);
+    expect(stats.meanG).toBeGreaterThan(stats.meanB);
+
+    const yStart = Math.floor(grass.height * 0.2);
+    const yEnd = Math.floor(grass.height * 0.8);
+    const rows = yEnd - yStart;
+    const colGreen = new Float64Array(grass.width);
+
+    let minColG = Infinity;
+    let maxColG = -Infinity;
+    for (let x = 0; x < grass.width; x++) {
+      let sumG = 0;
+      for (let y = yStart; y < yEnd; y++) {
+        sumG += grass.data[(y * grass.width + x) * grass.channels + 1];
+      }
+      const avgG = sumG / rows;
+      colGreen[x] = avgG;
+      if (avgG < minColG) minColG = avgG;
+      if (avgG > maxColG) maxColG = avgG;
+    }
+
+    expect(maxColG - minColG, 'Grass mowing stripe contrast too low').toBeGreaterThanOrEqual(15);
+
+    const threshold = (minColG + maxColG) * 0.5;
+    const minRunWidth = Math.max(4, Math.floor(grass.width / 40));
+    const bands: Array<{ light: boolean; width: number }> = [];
+
+    let curLight = colGreen[0] >= threshold;
+    let runStart = 0;
+    for (let x = 1; x <= grass.width; x++) {
+      const nextLight = x < grass.width ? colGreen[x] >= threshold : !curLight;
+      if (nextLight !== curLight) {
+        const width = x - runStart;
+        if (width >= minRunWidth) {
+          if (bands.length > 0 && bands[bands.length - 1].light === curLight) {
+            bands[bands.length - 1].width += width;
+          } else {
+            bands.push({ light: curLight, width });
+          }
+        }
+        curLight = nextLight;
+        runStart = x;
+      }
+    }
+
+    expect(bands.length, `Expected >= ${MIN_GRASS_STRIPES} mowing stripes, got ${bands.length}`).toBeGreaterThanOrEqual(
+      MIN_GRASS_STRIPES,
+    );
+    for (let i = 1; i < bands.length; i++) {
+      expect(bands[i].light).toBe(!bands[i - 1].light);
+    }
+  });
+
+  it('checks normal, pitch wear/crack, and stand concrete textures contain procedural detail', () => {
+    for (const normalName of [
+      'stadium_grass_normal.png',
+      'stadium_pitch_normal.png',
+      'stadium_concrete_normal.png',
+    ]) {
+      const normalPng = decodePng(path.join(PUBLIC_TEXTURES_DIR, normalName));
+      const stats = channelStats(normalPng);
+      expect(stats.meanB, `${normalName} must point outward (+Z)`).toBeGreaterThanOrEqual(200);
+      expect(stats.meanR, `${normalName} red centered near 128`).toBeGreaterThanOrEqual(110);
+      expect(stats.meanR, `${normalName} red centered near 128`).toBeLessThanOrEqual(146);
+      expect(stats.meanG, `${normalName} green centered near 128`).toBeGreaterThanOrEqual(110);
+      expect(stats.meanG, `${normalName} green centered near 128`).toBeLessThanOrEqual(146);
+      expect(stats.stdR, `${normalName} lacks X normal relief`).toBeGreaterThan(1.5);
+      expect(stats.stdG, `${normalName} lacks Y normal relief`).toBeGreaterThan(1.5);
+    }
+
+    const pitch = decodePng(path.join(PUBLIC_TEXTURES_DIR, 'stadium_pitch_color.png'));
+    const pitchStats = channelStats(pitch);
+    expect(pitchStats.meanR).toBeGreaterThan(pitchStats.meanB);
+    expect(pitchStats.minLum, 'Pitch missing dark crack/scuff pixels').toBeLessThan(pitchStats.meanLum - 25);
+
+    const x0 = Math.floor(pitch.width * 0.25);
+    const x1 = Math.floor(pitch.width * 0.75);
+    const endAStats = channelStats(pitch, Math.floor(pitch.height * 0.06), Math.floor(pitch.height * 0.18), x0, x1);
+    const endBStats = channelStats(pitch, Math.floor(pitch.height * 0.82), Math.floor(pitch.height * 0.94), x0, x1);
+    const midStats = channelStats(pitch, Math.floor(pitch.height * 0.42), Math.floor(pitch.height * 0.58), x0, x1);
+    expect(midStats.meanLum - endAStats.meanLum, 'Pitch missing south crease wear').toBeGreaterThanOrEqual(6);
+    expect(midStats.meanLum - endBStats.meanLum, 'Pitch missing north crease wear').toBeGreaterThanOrEqual(6);
+
+    const concrete = decodePng(path.join(PUBLIC_TEXTURES_DIR, 'stadium_concrete_color.png'));
+    const concreteStats = channelStats(concrete);
+    expect(concreteStats.stdLum, 'Concrete texture lacks variation').toBeGreaterThan(3.0);
+    expect(concreteStats.minLum, 'Concrete missing formwork joint/aggregate contrast').toBeLessThan(
+      concreteStats.meanLum - 15,
+    );
+  });
+
+  it('checks public/assets/stadium.glb embeds textures and wires them onto stadium materials', () => {
+    const stadiumPath = path.join(PUBLIC_ASSETS_DIR, 'stadium.glb');
+    const { json } = parseGlb(stadiumPath);
+
+    expect((json.images ?? []).length).toBeGreaterThanOrEqual(MIN_TEXTURE_COUNT);
+    expect((json.textures ?? []).length).toBeGreaterThanOrEqual(MIN_TEXTURE_COUNT);
+
+    const materials = new Map<string, GltfMaterial>();
+    for (const mat of json.materials ?? []) {
+      if (mat.name) {
+        materials.set(mat.name, mat);
+      }
+    }
+
+    for (const matName of ['Stadium_Grass', 'Stadium_Pitch', 'Stadium_Concrete']) {
+      const mat = materials.get(matName);
+      expect(mat, `Missing ${matName} in stadium.glb`).toBeDefined();
+      expect(mat?.pbrMetallicRoughness?.baseColorTexture?.index, `${matName} missing baseColorTexture`).toBeTypeOf(
+        'number',
+      );
+      expect(mat?.normalTexture?.index, `${matName} missing normalTexture`).toBeTypeOf('number');
+    }
+
+    for (const matName of ['Stadium_OutfieldApron', 'Stadium_BoundaryRope']) {
+      const mat = materials.get(matName);
+      expect(mat, `Missing ${matName} in stadium.glb`).toBeDefined();
+      expect(mat?.pbrMetallicRoughness?.baseColorTexture?.index, `${matName} missing baseColorTexture`).toBeTypeOf(
+        'number',
+      );
+    }
   });
 });
 

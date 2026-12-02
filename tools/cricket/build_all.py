@@ -7,13 +7,15 @@ import sys
 import traceback
 from pathlib import Path
 
+sys.dont_write_bytecode = True
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TOOLS_DIR = REPO_ROOT / "tools"
 CRICKET_DIR = Path(__file__).resolve().parent
 
 # Later asset tasks append module names here in build order (e.g. "stadium", "surfaces").
 # Each listed module must define a callable build(), run(), or main() entry point.
-BUILD_STEPS: list[str] = ["stadium", "characters", "rig", "animations", "equipment"]
+BUILD_STEPS: list[str] = ["stadium", "surfaces", "characters", "rig", "animations", "equipment"]
 
 
 def _ensure_import_paths() -> None:
