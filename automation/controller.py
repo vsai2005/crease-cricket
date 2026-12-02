@@ -48,11 +48,19 @@ class Controller:
                         self.state.cooldown(record["provider"], quota["reset"])
         return self.state.providers()
 
-    def git(self, directory, *args, check=True, stdin=None):
+    def git(self, directory, *args, check=True, stdin=None, binary=False):
         program = adapters.executable("git")
         if not program:
             raise RuntimeError("Git is missing")
         command = [program, "-c", f"core.hooksPath={self.runs / 'absent-hooks'}", "-C", str(directory), *args]
+        if binary or isinstance(stdin, bytes):
+            # Patches must cross the pipe byte-for-byte; Windows text mode would rewrite line endings.
+            result = subprocess.run(command, capture_output=True, timeout=30, env=adapters.environment(),
+                                    input=stdin, check=False)
+            if check and result.returncode:
+                text = (result.stderr or result.stdout).decode("utf-8", "replace").strip()
+                raise RuntimeError(text or f"Git failed ({result.returncode})")
+            return result
         result = subprocess.run(command, capture_output=True, timeout=30, env=adapters.environment(),
                                 encoding="utf-8", errors="replace", input=stdin, check=False)
         if check and result.returncode:
@@ -258,6 +266,7 @@ class Controller:
             changed = self.validate(worktree, base, spec)
             with self.verification_lock:
                 passed = self.verify_checks(spec["checks"], worktree, logfile, cancellation)
+            self.discard_check_side_effects(worktree, base, spec)
             if self.validate(worktree, base, spec, include_ignored=False) != changed:
                 raise RuntimeError("Verification changed the candidate file set")
             interrupted = cancellation()
@@ -278,6 +287,20 @@ class Controller:
             self.state.control("paused")
             self.fail(row, spec, attempt, "verification-failed", f"{error}; queue paused", code, session)
         return 1
+
+    def discard_check_side_effects(self, worktree, base, spec):
+        """Revert files that verification tools rewrote outside the task's paths, such as e2e screenshots.
+
+        The worker's own output was validated before the checks ran, so only check side effects remain here."""
+        tracked = self.git(worktree, "diff", "--no-ext-diff", "--name-only", "-z", "--no-renames", base).stdout
+        untracked = self.git(worktree, "ls-files", "--others", "--exclude-standard", "-z").stdout
+        for name in filter(None, tracked.split("\0")):
+            if safe_path(name) and not any(within(name, scope) for scope in spec["paths"]):
+                self.git(worktree, "checkout", base, "--", name)
+        for name in filter(None, untracked.split("\0")):
+            path = worktree / name
+            if safe_path(name) and not any(within(name, scope) for scope in spec["paths"])                     and path.is_file() and not path.is_symlink():
+                path.unlink()
 
     def produced_output(self, worktree, base, spec):
         try:
@@ -493,7 +516,7 @@ class Controller:
             raise ValueError("Integration requires a committed base")
         directory = self.runs / "worktrees" / f"integration-{row['id']}-{time.time_ns()}"
         self.git(self.root, "worktree", "add", "--detach", str(directory), base)
-        patch = self.git(self.root, "diff", "--no-ext-diff", "--binary", row["base"], row["candidate"]).stdout
+        patch = self.git(self.root, "diff", "--no-ext-diff", "--binary", row["base"], row["candidate"], binary=True).stdout
         self.git(directory, "apply", "--whitespace=nowarn", "-", stdin=patch)
         spec = json.loads(row["spec"])
         changed = self.validate(directory, base, spec)
@@ -503,6 +526,7 @@ class Controller:
             if not cancelled():
                 self.state.control("paused")
             raise RuntimeError(f"Integration verification failed; evidence retained at {logfile}")
+        self.discard_check_side_effects(directory, base, spec)
         if self.validate(directory, base, spec, include_ignored=False) != changed or cancelled():
             raise RuntimeError("Integration verification changed the file set or was interrupted")
         self.git(directory, "add", "--", *changed)

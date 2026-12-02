@@ -184,6 +184,26 @@ class AutomationTests(unittest.TestCase):
         self.assertTrue(adapters.permission_denied(denied, DENIAL))
         self.assertTrue(adapters.permission_denied("ERROR rejected: blocked by policy", DENIAL))
 
+    def test_git_pipes_bytes_without_newline_translation(self):
+        import hashlib
+        self.commit_baseline()
+        data = b"one\ntwo\r\nthree\n"
+        result = self.controller.git(self.root, "hash-object", "--stdin", stdin=data)
+        self.assertEqual(result.stdout.decode().strip(), hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest())
+
+    def test_check_side_effects_outside_task_paths_are_discarded(self):
+        (self.root / "docs" / "evidence").mkdir()
+        (self.root / "docs" / "evidence" / "shot.png").write_text("old", encoding="utf-8")
+        self.commit_baseline()
+        base = self.controller.head()
+        (self.root / "docs" / "evidence" / "shot.png").write_text("new", encoding="utf-8")
+        (self.root / "stray.txt").write_text("x", encoding="utf-8")
+        (self.root / "owned.txt").write_text("keep", encoding="utf-8")
+        self.controller.discard_check_side_effects(self.root, base, {"paths": ["owned.txt"]})
+        self.assertEqual((self.root / "docs" / "evidence" / "shot.png").read_text(encoding="utf-8"), "old")
+        self.assertFalse((self.root / "stray.txt").exists())
+        self.assertTrue((self.root / "owned.txt").exists())
+
     def test_controller_uses_one_exclusive_workspace_lock(self):
         with exclusive(self.controller.lock):
             with self.assertRaises(BusyError):
