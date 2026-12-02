@@ -36,6 +36,24 @@
     "max_attempts": 2
   },
   {
+    "id": "antigravity-smoke",
+    "owner": "automation",
+    "objective": "Prove that the signed-in Antigravity CLI can complete a small bounded task in an isolated worktree.",
+    "context": "This is the local development controller for the six-ball camera cricket vertical slice. Antigravity detection was repaired after a probe timeout. This task repeats the check on Antigravity only.",
+    "dependencies": [],
+    "inputs": ["AGENTS.md", "docs/contracts.md"],
+    "paths": ["automation/evidence/agy-smoke.txt"],
+    "procedure": "Create automation/evidence/agy-smoke.txt containing the exact sentence 'Official CLI worktree smoke completed.' followed by one newline. Use a file editing tool. The controller handles Git and verification.",
+    "outputs": "The single permitted text file and a short handoff.",
+    "acceptance": "The permitted file contains exactly the requested text and no other file has changed.",
+    "checks": ["smoke-agy"],
+    "providers": ["antigravity"],
+    "effort": "medium",
+    "priority": 100,
+    "timeout": 240,
+    "max_attempts": 2
+  },
+  {
     "id": "playable-review",
     "owner": "automation",
     "objective": "Review the playable six-ball experience against the integration contracts and milestone evidence.",

@@ -24,7 +24,7 @@ GATES = {
     "3": (),
     "4": (),
 }
-CHECKS = {"foundation", "lint", "build", "unit", "e2e", "smoke", "review", "gameplay", "motion", "automation"}
+CHECKS = {"foundation", "lint", "build", "unit", "e2e", "smoke", "smoke-agy", "review", "gameplay", "motion", "automation"}
 
 
 def within(path, scope):

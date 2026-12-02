@@ -310,7 +310,7 @@ class Controller:
         return adapters.cli_argv(program, *args)
 
     def check(self, check, cwd, logfile, cancelled):
-        if check in {"smoke", "review"}:
+        if check in {"smoke", "smoke-agy", "review"}:
             return self.local_check(check, cwd, logfile)
         if check == "foundation":
             if not (cwd / "docs" / "contracts.md").is_file() or not (cwd / "tools" / "validate_assets.py").is_file():
@@ -337,8 +337,8 @@ class Controller:
             if check == "automation" else self.npm(*commands[check])
 
     def local_check(self, check, cwd, logfile):
-        if check == "smoke":
-            path = cwd / "automation" / "evidence" / "cli-smoke.txt"
+        if check in {"smoke", "smoke-agy"}:
+            path = cwd / "automation" / "evidence" / ("cli-smoke.txt" if check == "smoke" else "agy-smoke.txt")
             passing = path.is_file() and path.read_text(encoding="utf-8") == "Official CLI worktree smoke completed.\n"
             note = "Exact CLI smoke output matched" if passing else "CLI smoke output is missing or incorrect"
         elif check == "review":
