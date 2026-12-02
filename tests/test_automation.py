@@ -138,7 +138,7 @@ class AutomationTests(unittest.TestCase):
         (self.root / "assets" / "originals" / "a.blend").write_bytes(b"x")
         tree = self.root / "tree"
         tree.mkdir()
-        self.controller.provide_ignored_originals(tree)
+        copied = self.controller.provide_ignored_originals(tree)
         self.assertEqual((tree / "assets" / "originals" / "a.blend").read_bytes(), b"x")
 
     def test_reopen_grants_one_attempt_only_to_failed_tasks(self):

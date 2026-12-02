@@ -317,13 +317,18 @@ class Controller:
                 with logfile.open("ab") as output:
                     output.write(b"Integration contracts or asset validator are missing\n")
                 return False
-            self.provide_ignored_originals(cwd)
+            provided = self.provide_ignored_originals(cwd)
             argv = [sys.executable, "tools/validate_assets.py", "--manifest", "assets/manifest.json", "--root", str(cwd)]
         else:
+            provided = None
             argv = self.verification_command(check)
         environment = {"CRICKET_E2E_MANAGED": "1"} if check == "e2e" else None
-        with processes.ManagedProcess(argv, cwd, logfile, extra_env=environment) as child:
-            code, reason = child.wait(180, cancelled)
+        try:
+            with processes.ManagedProcess(argv, cwd, logfile, extra_env=environment) as child:
+                code, reason = child.wait(180, cancelled)
+        finally:
+            if provided:
+                shutil.rmtree(provided, ignore_errors=True)
         if reason:
             with logfile.open("ab") as output:
                 output.write(f"{reason}\n".encode())
@@ -334,6 +339,8 @@ class Controller:
         source, target = self.root / "assets" / "originals", cwd / "assets" / "originals"
         if cwd.resolve() != self.root.resolve() and source.is_dir() and not target.exists():
             shutil.copytree(source, target, symlinks=False)
+            return target
+        return None
 
     def verification_command(self, check):
         commands = {
