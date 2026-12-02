@@ -210,5 +210,730 @@
     "effort": "medium",
     "priority": 60,
     "max_attempts": 2
+  },
+  {
+    "id": "asset-build-harness",
+    "owner": "assets",
+    "priority": 90,
+    "timeout": 900,
+    "effort": "medium",
+    "objective": "Create the headless Blender build harness that every later asset task extends.",
+    "context": "The cricket game loads GLB files from public/assets. The controller runs Blender 5 in background mode on tools/cricket/build_all.py. Then it checks every entry in assets/manifest.json against the files. Workers have no shell. The harness must therefore build and register assets by itself.",
+    "dependencies": [
+      "playable-review"
+    ],
+    "inputs": [
+      "AGENTS.md",
+      "docs/contracts.md",
+      "docs/BLUEPRINT.md",
+      "assets/manifest.json",
+      "tools/validate_assets.py",
+      "tools/asset_pipeline.py"
+    ],
+    "paths": [
+      "tools/cricket/",
+      "tests/assets.test.ts",
+      "assets/manifest.json"
+    ],
+    "procedure": "Read tools/validate_assets.py and the existing manifest entries. Create tools/cricket/common.py. It must hold three helpers. First, a helper that exports the current Blender scene to a GLB file. Second, a helper that computes byte length and SHA-256 for a file. Third, a helper that adds or updates one manifest entry with the same fields as the existing entries. Create tools/cricket/build_all.py. It must import each module listed in a BUILD_STEPS list and run them in order. At this stage BUILD_STEPS is empty. The script must exit with a non-zero code on any exception. Create tests/assets.test.ts. It must read assets/manifest.json and check that every entry has a path, a byte length and a SHA-256. It must also check that every GLB in public/assets starts with the glTF magic number. Do not change existing asset files.",
+    "outputs": "tools/cricket/common.py, tools/cricket/build_all.py, tests/assets.test.ts and a short handoff.",
+    "acceptance": "Blender runs build_all.py with exit code 0. The validator accepts the manifest. tests/assets.test.ts passes. No existing public/assets file changes.",
+    "checks": [
+      "assets-build",
+      "assets-test"
+    ],
+    "providers": [
+      "antigravity",
+      "claude",
+      "codex"
+    ],
+    "max_attempts": 3
+  },
+  {
+    "id": "stadium-premium-geometry",
+    "owner": "assets",
+    "priority": 80,
+    "timeout": 1200,
+    "effort": "high",
+    "objective": "Build a premium cricket stadium model with original procedural geometry.",
+    "context": "The current stadium is a simple procedural placeholder. The pitch is 20.12 m long. The batter stands at z=9 and the bowler at z=-11 in Three.js coordinates. Use original geometry only. No external model is accepted until its license is reviewed.",
+    "dependencies": [
+      "asset-build-harness"
+    ],
+    "inputs": [
+      "AGENTS.md",
+      "docs/contracts.md",
+      "docs/BLUEPRINT.md",
+      "tools/cricket/common.py",
+      "tools/cricket/build_all.py",
+      "assets/manifest.json"
+    ],
+    "paths": [
+      "tools/cricket/",
+      "public/assets/stadium.glb",
+      "assets/manifest.json",
+      "tests/assets.test.ts"
+    ],
+    "procedure": "Create tools/cricket/stadium.py and add it to BUILD_STEPS. Build an oval field with a boundary rope at 70 m radius. Build a pitch strip with creases and four stump positions. Build three tiers of stands with steps and aisles. Build four floodlight towers, a sight screen, a scoreboard frame and an advertising board ring. Name the main nodes Pitch, Boundary, Stands, Floodlights, Scoreboard and AdBoards. Give each node a material name that starts with Stadium. Export public/assets/stadium.glb and register it in the manifest. Extend tests/assets.test.ts to read the GLB and check the numbers in the acceptance criteria.",
+    "outputs": "tools/cricket/stadium.py, the new stadium.glb, a manifest entry and an extended test.",
+    "acceptance": "The GLB has at most 120000 triangles, at most 24 materials and at most 12 MiB. The six named nodes exist. The pitch node spans 20.12 m on its long axis within 0.05 m. The Blender build and the asset test pass.",
+    "checks": [
+      "assets-build",
+      "assets-test"
+    ],
+    "providers": [
+      "antigravity",
+      "claude",
+      "codex"
+    ],
+    "max_attempts": 3
+  },
+  {
+    "id": "stadium-surfaces-textures",
+    "owner": "assets",
+    "priority": 75,
+    "timeout": 1200,
+    "effort": "high",
+    "objective": "Add realistic grass, pitch and stand textures that Blender generates by itself.",
+    "context": "The stadium needs mowing stripes, a worn pitch, textured stands and a visible boundary. Textures must be original and procedural. The laptop has 8 GB of memory. Keep texture sizes small.",
+    "dependencies": [
+      "stadium-premium-geometry"
+    ],
+    "inputs": [
+      "AGENTS.md",
+      "docs/contracts.md",
+      "tools/cricket/common.py",
+      "tools/cricket/build_all.py",
+      "tools/cricket/stadium.py",
+      "assets/manifest.json"
+    ],
+    "paths": [
+      "tools/cricket/",
+      "public/assets/stadium.glb",
+      "public/assets/textures/",
+      "assets/manifest.json",
+      "tests/assets.test.ts"
+    ],
+    "procedure": "Create tools/cricket/surfaces.py and add it to BUILD_STEPS after the stadium step. Generate a seeded grass base color map with alternating mowing stripes. Generate a matching normal map with fine blade noise. Generate a pitch color map with cracks and wear near the creases. Generate one concrete texture for the stands. Write each map as a PNG of at most 2048 by 2048 pixels into public/assets/textures. Apply the maps to the stadium materials and export public/assets/stadium.glb again. Register every PNG in the manifest. Extend tests/assets.test.ts to check the texture limits.",
+    "outputs": "tools/cricket/surfaces.py, PNG textures, an updated stadium.glb and an extended test.",
+    "acceptance": "At least 6 PNG textures exist. Each texture is at most 2048 pixels on its longest edge. All textures together are at most 16 MiB. The grass map has at least 8 visible stripes. The same seed gives the same texture bytes. The Blender build and the asset test pass.",
+    "checks": [
+      "assets-build",
+      "assets-test"
+    ],
+    "providers": [
+      "antigravity",
+      "claude",
+      "codex"
+    ],
+    "max_attempts": 3
+  },
+  {
+    "id": "quaternius-character-import",
+    "owner": "assets",
+    "priority": 80,
+    "timeout": 1200,
+    "effort": "high",
+    "objective": "Turn the licensed Quaternius humanoid into three game-ready cricket player models.",
+    "context": "The folder assets/originals/quaternius holds a CC0 humanoid glTF with its source note. The game has a disconnected placeholder athlete. The new models must replace it. The project forbids real player likenesses.",
+    "dependencies": [
+      "asset-build-harness"
+    ],
+    "inputs": [
+      "AGENTS.md",
+      "docs/contracts.md",
+      "docs/BLUEPRINT.md",
+      "tools/cricket/common.py",
+      "tools/cricket/build_all.py",
+      "tools/asset_pipeline.py",
+      "assets/manifest.json"
+    ],
+    "paths": [
+      "tools/cricket/",
+      "public/assets/batter.glb",
+      "public/assets/bowler.glb",
+      "public/assets/fielder.glb",
+      "assets/manifest.json",
+      "tests/assets.test.ts"
+    ],
+    "procedure": "Create tools/cricket/characters.py and add it to BUILD_STEPS. Import the Quaternius glTF from assets/originals/quaternius. Scale it to a height of 1.80 m with the feet at zero. Keep the full skeleton and skin weights. Create three variants. The batter wears white kit, pads and a helmet colour. The bowler wears white kit with a different shirt number colour. The fielder wears a coloured team kit. Use material tinting only. Do not edit the mesh topology. Export public/assets/batter.glb, bowler.glb and fielder.glb. Register each file with the Quaternius source and the CC0 license text path. Extend tests/assets.test.ts to check the numbers in the acceptance criteria.",
+    "outputs": "tools/cricket/characters.py, three GLB files, manifest entries and an extended test.",
+    "acceptance": "Each GLB has at most 25000 triangles and at most 8 materials. Each GLB has a skin with at least 50 joints. The model height is 1.80 m within 0.05 m. Each manifest entry names the CC0 license file. The Blender build and the asset test pass.",
+    "checks": [
+      "assets-build",
+      "assets-test"
+    ],
+    "providers": [
+      "antigravity",
+      "claude",
+      "codex"
+    ],
+    "max_attempts": 3
+  },
+  {
+    "id": "cricket-rig-sockets",
+    "owner": "assets",
+    "priority": 75,
+    "timeout": 1200,
+    "effort": "high",
+    "objective": "Add cricket sockets and helper bones to the character rig in Blender.",
+    "context": "The characters must hold a bat and a ball. The animation clips need stable bone names. The rig comes from the Quaternius skeleton.",
+    "dependencies": [
+      "quaternius-character-import"
+    ],
+    "inputs": [
+      "AGENTS.md",
+      "docs/contracts.md",
+      "tools/cricket/common.py",
+      "tools/cricket/build_all.py",
+      "tools/cricket/characters.py",
+      "assets/manifest.json"
+    ],
+    "paths": [
+      "tools/cricket/",
+      "public/assets/batter.glb",
+      "public/assets/bowler.glb",
+      "public/assets/fielder.glb",
+      "assets/manifest.json",
+      "tests/assets.test.ts"
+    ],
+    "procedure": "Create tools/cricket/rig.py and add it to BUILD_STEPS after the characters step. Add a socket bone named Socket_BatGrip to the right hand and one named Socket_BatGrip_L to the left hand. Add Socket_Ball to the bowling hand. Add Socket_Helmet to the head. Add a root motion bone named Root_Motion. Keep the original bone names unchanged. Re-export the three character GLB files and update the manifest. Extend tests/assets.test.ts to check that the five new node names exist in each GLB.",
+    "outputs": "tools/cricket/rig.py, updated character GLB files and an extended test.",
+    "acceptance": "All five new node names exist in batter.glb, bowler.glb and fielder.glb. The original joint count does not decrease. The Blender build and the asset test pass.",
+    "checks": [
+      "assets-build",
+      "assets-test"
+    ],
+    "providers": [
+      "antigravity",
+      "claude",
+      "codex"
+    ],
+    "max_attempts": 3
+  },
+  {
+    "id": "cricket-animation-clips",
+    "owner": "assets",
+    "priority": 75,
+    "timeout": 1500,
+    "effort": "high",
+    "objective": "Author the cricket animation clips in Blender and export them with the characters.",
+    "context": "The game plays one clip for each shot. It also plays bowling and fielding clips. Animation uses pose keyframes on the rig. Clips run at 30 frames per second.",
+    "dependencies": [
+      "cricket-rig-sockets"
+    ],
+    "inputs": [
+      "AGENTS.md",
+      "docs/contracts.md",
+      "docs/BLUEPRINT.md",
+      "tools/cricket/common.py",
+      "tools/cricket/build_all.py",
+      "tools/cricket/rig.py",
+      "assets/manifest.json"
+    ],
+    "paths": [
+      "tools/cricket/",
+      "public/assets/batter.glb",
+      "public/assets/bowler.glb",
+      "public/assets/fielder.glb",
+      "assets/manifest.json",
+      "tests/assets.test.ts"
+    ],
+    "procedure": "Create tools/cricket/animations.py and add it to BUILD_STEPS after the rig step. Key the poses with explicit bone rotations in code. Put these clips in batter.glb: Idle_Stance, Shot_Straight, Shot_Cover, Shot_Pull, Shot_Sweep, Shot_Defend, Shot_Loft and Celebrate. Put these clips in bowler.glb: Run_Up and Deliver. Put these clips in fielder.glb: Ready, Throw and Celebrate. Each clip is at most 3 seconds long. Each shot clip has a named marker or a frame range for the bat contact moment. Write the contact time of each shot clip to assets/processing/animation-report.json. Re-export the three GLB files and update the manifest. Extend tests/assets.test.ts to check clip names and durations.",
+    "outputs": "tools/cricket/animations.py, GLB files with clips, an animation report and an extended test.",
+    "acceptance": "The 13 named clips exist in the right files. Each clip lasts more than 0.3 s and at most 3.0 s. The report lists a contact time for the six shot clips. Each contact time lies inside its clip. The Blender build and the asset test pass.",
+    "checks": [
+      "assets-build",
+      "assets-test"
+    ],
+    "providers": [
+      "antigravity",
+      "claude",
+      "codex"
+    ],
+    "max_attempts": 3
+  },
+  {
+    "id": "cricket-equipment-models",
+    "owner": "assets",
+    "priority": 75,
+    "timeout": 1200,
+    "effort": "medium",
+    "objective": "Build original cricket equipment models with correct sizes.",
+    "context": "The game needs a bat, a ball, stumps with bails, pads and a helmet. Use original procedural geometry only. The innerscene kit license is not confirmed, so do not use it.",
+    "dependencies": [
+      "asset-build-harness"
+    ],
+    "inputs": [
+      "AGENTS.md",
+      "docs/contracts.md",
+      "tools/cricket/common.py",
+      "tools/cricket/build_all.py",
+      "assets/manifest.json"
+    ],
+    "paths": [
+      "tools/cricket/",
+      "public/assets/equipment.glb",
+      "assets/manifest.json",
+      "tests/assets.test.ts"
+    ],
+    "procedure": "Create tools/cricket/equipment.py and add it to BUILD_STEPS. Build a bat that is 0.96 m long with a blade width of 0.108 m and a rounded handle. Build a ball with a radius of 0.0356 m and a raised seam. Build three stumps that are 0.711 m high with a 0.2286 m total width. Build two bails. Build batting pads and a helmet with a grille. Name the nodes Bat, Ball, Stumps, Bails, Pads and Helmet. Export public/assets/equipment.glb and update the manifest. Extend tests/assets.test.ts to check the sizes in the acceptance criteria.",
+    "outputs": "tools/cricket/equipment.py, a new equipment.glb and an extended test.",
+    "acceptance": "The six named nodes exist. The bat length is 0.96 m within 0.01 m. The ball diameter is 0.0712 m within 0.002 m. The stump height is 0.711 m within 0.01 m. The GLB has at most 30000 triangles. The Blender build and the asset test pass.",
+    "checks": [
+      "assets-build",
+      "assets-test"
+    ],
+    "providers": [
+      "antigravity",
+      "claude",
+      "codex"
+    ],
+    "max_attempts": 3
+  },
+  {
+    "id": "web-character-integration",
+    "owner": "integration",
+    "priority": 70,
+    "timeout": 1500,
+    "effort": "high",
+    "objective": "Replace the placeholder athlete with the animated Quaternius characters and the new equipment.",
+    "context": "The web game in apps/web/src loads a rigid-node placeholder athlete. The new GLB files have skeletons, clips and sockets. The cricket engine reports a shot and a contact time. The scene must play the matching clip.",
+    "dependencies": [
+      "cricket-animation-clips",
+      "cricket-equipment-models",
+      "hud-pause-on-calibrating"
+    ],
+    "inputs": [
+      "AGENTS.md",
+      "docs/contracts.md",
+      "docs/BLUEPRINT.md",
+      "apps/web/src/main.tsx",
+      "apps/web/src/stadium.ts",
+      "packages/animation/index.ts",
+      "tests/e2e/game.spec.ts"
+    ],
+    "paths": [
+      "apps/web/",
+      "tests/e2e/"
+    ],
+    "procedure": "Read apps/web/src/main.tsx and packages/animation/index.ts. Do not edit the animation package. Load public/assets/batter.glb, bowler.glb, fielder.glb and equipment.glb. Place the batter at z=9 and the bowler at z=-11. Place nine fielders on the field with the fielder model. Attach the bat to Socket_BatGrip and the ball to Socket_Ball. Play Idle_Stance for the batter before the ball. Play the clip that matches the shot name when the engine accepts a swing. Play Run_Up and Deliver for each ball. Remove the old placeholder athlete code. Add data attributes on the scene root. Use data-character-source set to quaternius and data-character-clip set to the current clip name. Add an e2e case that plays a keyboard over and checks both attributes. Check that the page has no console errors.",
+    "outputs": "Edited web source, an e2e case and a short handoff.",
+    "acceptance": "No placeholder athlete code remains. data-character-source equals quaternius. data-character-clip changes to a Shot_ clip name after a swing. The e2e run has zero console errors. The build and e2e checks pass.",
+    "checks": [
+      "build",
+      "e2e"
+    ],
+    "providers": [
+      "antigravity",
+      "claude",
+      "codex"
+    ],
+    "max_attempts": 3
+  },
+  {
+    "id": "web-stadium-environment",
+    "owner": "integration",
+    "priority": 70,
+    "timeout": 1500,
+    "effort": "high",
+    "objective": "Show the premium stadium with crowds and lighting in the web game.",
+    "context": "The new stadium model and textures are ready. The scene needs a crowd, floodlights, shadows and a sky. The laptop has weak graphics. Use instancing for the crowd.",
+    "dependencies": [
+      "stadium-surfaces-textures",
+      "hud-pause-on-calibrating"
+    ],
+    "inputs": [
+      "AGENTS.md",
+      "docs/contracts.md",
+      "docs/BLUEPRINT.md",
+      "apps/web/src/main.tsx",
+      "apps/web/src/stadium.ts",
+      "tests/e2e/game.spec.ts"
+    ],
+    "paths": [
+      "apps/web/",
+      "tests/e2e/"
+    ],
+    "procedure": "Read apps/web/src/stadium.ts. Load public/assets/stadium.glb in place of the old procedural stadium. Create a crowd module in apps/web/src/crowd.ts. It must draw at least 2000 spectators with one instanced mesh and a seeded random generator. Place the spectators on the stand steps only. Add four floodlight spot lights that match the floodlight towers. Add one directional light with a shadow map of at most 2048 pixels. Add a hemisphere light and a simple gradient sky. Expose data-draw-calls and data-triangles on the scene root. Add an e2e case that reads both values after the first frame.",
+    "outputs": "A crowd module, scene changes, an e2e case and a short handoff.",
+    "acceptance": "The crowd has at least 2000 instances in one draw call. data-draw-calls is at most 300. data-triangles is at most 600000. The old procedural stadium code is gone. The build and e2e checks pass.",
+    "checks": [
+      "build",
+      "e2e"
+    ],
+    "providers": [
+      "antigravity",
+      "claude",
+      "codex"
+    ],
+    "max_attempts": 3
+  },
+  {
+    "id": "six-shots-physics",
+    "owner": "gameplay",
+    "priority": 80,
+    "timeout": 900,
+    "effort": "high",
+    "objective": "Make the six cricket shots produce six clearly different ball outcomes.",
+    "context": "The engine in packages/cricket has six shot names: straight, cover, pull, sweep, defend and loft. The shot table in packages/cricket/shots.ts must give each shot its own direction and power. Cricket units are seconds and metres.",
+    "dependencies": [
+      "playable-review"
+    ],
+    "inputs": [
+      "AGENTS.md",
+      "docs/contracts.md",
+      "packages/cricket/index.ts",
+      "packages/cricket/shots.ts",
+      "packages/cricket/physics.ts",
+      "packages/cricket/config.ts",
+      "tests/cricket.test.ts"
+    ],
+    "paths": [
+      "packages/cricket/",
+      "tests/cricket.test.ts"
+    ],
+    "procedure": "Read packages/cricket/shots.ts and physics.ts. Define for each shot a horizontal angle range, a launch elevation range and a speed range. Use these targets. Straight goes within 10 degrees of the line to the bowler. Cover goes 20 to 70 degrees to the off side. Pull goes 90 to 150 degrees to the leg side. Sweep goes 120 to 170 degrees to the leg side with an elevation of at most 5 degrees. Defend has a speed of at most 4 m/s. Loft has an elevation of at least 25 degrees. A perfect timing gives the centre of each range. Poor timing widens the angle and cuts the speed. Write one test for each shot that runs 50 seeded deliveries and checks the targets.",
+    "outputs": "Updated shot tables, physics changes and six new tests.",
+    "acceptance": "Six new tests pass. Each test covers 50 seeded deliveries. Existing gameplay tests still pass. The engine stays deterministic for the same seed.",
+    "checks": [
+      "gameplay"
+    ],
+    "providers": [
+      "antigravity",
+      "claude",
+      "codex"
+    ],
+    "max_attempts": 3
+  },
+  {
+    "id": "ball-physics-realism",
+    "owner": "gameplay",
+    "priority": 70,
+    "timeout": 900,
+    "effort": "high",
+    "objective": "Add realistic bounce, drag and swing to the ball physics.",
+    "context": "Cricket balls bounce on the pitch with energy loss. Air drag slows the ball. Seam and swing bend the path. The engine must stay deterministic for a given seed.",
+    "dependencies": [
+      "six-shots-physics"
+    ],
+    "inputs": [
+      "AGENTS.md",
+      "docs/contracts.md",
+      "packages/cricket/index.ts",
+      "packages/cricket/physics.ts",
+      "packages/cricket/config.ts",
+      "tests/cricket.test.ts"
+    ],
+    "paths": [
+      "packages/cricket/",
+      "tests/cricket.test.ts"
+    ],
+    "procedure": "Read packages/cricket/physics.ts. Add a bounce with a restitution of 0.55 on the pitch and 0.35 on the outfield. Add quadratic air drag with a ball mass of 0.16 kg. Add a lateral swing term that depends on the delivery type and the seed. Add a sideways pitch deviation at the bounce. Keep the fixed time step. Write tests for these facts. A ball dropped from 2 m rebounds to 0.55 squared times 2 m within 10 percent on the pitch. A ball at 35 m/s loses between 3 and 12 percent of its speed over 20 m. Two runs with one seed give identical paths. Two seeds give different paths.",
+    "outputs": "Updated physics and four new tests.",
+    "acceptance": "The four new tests pass. Existing gameplay tests pass. One six-ball over simulates in less than 50 ms of CPU time in the test.",
+    "checks": [
+      "gameplay"
+    ],
+    "providers": [
+      "antigravity",
+      "claude",
+      "codex"
+    ],
+    "max_attempts": 3
+  },
+  {
+    "id": "motion-calibration-quality",
+    "owner": "motion",
+    "priority": 80,
+    "timeout": 900,
+    "effort": "high",
+    "objective": "Make MediaPipe stance calibration stable for different body sizes and distances.",
+    "context": "The camera path reads pose landmarks. A person holds a stance for calibration. Camera footage stays on the device. A real webcam test is a human gate. This task uses synthetic landmark data only.",
+    "dependencies": [
+      "motion-model-error-cause"
+    ],
+    "inputs": [
+      "AGENTS.md",
+      "docs/contracts.md",
+      "docs/motion.md",
+      "packages/motion-core/index.ts",
+      "packages/motion/index.ts",
+      "tests/motion.test.ts"
+    ],
+    "paths": [
+      "packages/motion-core/",
+      "packages/motion/",
+      "tests/motion.test.ts"
+    ],
+    "procedure": "Read packages/motion-core/index.ts. Scale all positions by shoulder width so the result does not depend on distance. Require 20 stable frames with a landmark visibility of at least 0.6 before calibration succeeds. Reject calibration when the person moves more than 0.04 shoulder widths between frames. Report a calibration quality value from 0 to 1. Add tests with synthetic landmark sequences. Use three body scales and two distances.",
+    "outputs": "Updated calibration code and new tests.",
+    "acceptance": "Calibration succeeds for all six synthetic scale and distance cases. Calibration fails for a moving person. The quality value is between 0 and 1 in every case. Existing motion tests pass.",
+    "checks": [
+      "motion"
+    ],
+    "providers": [
+      "antigravity",
+      "claude",
+      "codex"
+    ],
+    "max_attempts": 3
+  },
+  {
+    "id": "motion-shot-classifier",
+    "owner": "motion",
+    "priority": 75,
+    "timeout": 1200,
+    "effort": "high",
+    "objective": "Recognise the six cricket shots from landmark motion.",
+    "context": "The swing detector currently maps direction to only three shots. The game needs all six shots. Handedness can be left or right. This task uses synthetic landmark trajectories. A human camera test follows later.",
+    "dependencies": [
+      "motion-calibration-quality"
+    ],
+    "inputs": [
+      "AGENTS.md",
+      "docs/contracts.md",
+      "docs/motion.md",
+      "packages/cricket-motion/index.ts",
+      "packages/motion-core/index.ts",
+      "packages/motion/index.ts",
+      "tests/motion.test.ts"
+    ],
+    "paths": [
+      "packages/cricket-motion/",
+      "packages/motion-core/",
+      "tests/motion.test.ts"
+    ],
+    "procedure": "Read packages/cricket-motion/index.ts. Extend the swing event with a shot field that holds one of straight, cover, pull, sweep, defend or loft. Classify from the wrist path. Use the horizontal direction, the vertical direction and the peak speed. Mirror the rules for left-handed players. Write a generator of synthetic wrist trajectories for each shot with seeded noise of 5 percent. Write tests with 40 samples for each shot and each handedness.",
+    "outputs": "Updated classifier and new tests.",
+    "acceptance": "The classifier is correct for at least 95 percent of the 480 synthetic samples. Idle jitter over 300 frames gives zero swings. Existing motion tests pass.",
+    "checks": [
+      "motion"
+    ],
+    "providers": [
+      "antigravity",
+      "claude",
+      "codex"
+    ],
+    "max_attempts": 3
+  },
+  {
+    "id": "camera-six-shot-wiring",
+    "owner": "integration",
+    "priority": 70,
+    "timeout": 1200,
+    "effort": "medium",
+    "objective": "Connect the six-shot classifier and the six-shot engine in the web game.",
+    "context": "The web game maps camera swings to only cover, pull or straight. The engine and the classifier now support six shots. The swing event carries a shot name. Playable review finding 2 says the swing time is ignored.",
+    "dependencies": [
+      "motion-shot-classifier",
+      "six-shots-physics",
+      "hud-pause-on-calibrating"
+    ],
+    "inputs": [
+      "AGENTS.md",
+      "docs/contracts.md",
+      "automation/evidence/playable-review.md",
+      "apps/web/src/main.tsx",
+      "tests/e2e/game.spec.ts"
+    ],
+    "paths": [
+      "apps/web/",
+      "tests/e2e/"
+    ],
+    "procedure": "Read apps/web/src/main.tsx and find the onSwing handler. Pass the shot name from the swing event to the engine. Keep the keyboard shot keys unchanged. Record the age of each swing as the current time minus the event timestamp. Show the last shot name and the swing age in a small status line that has the id last-shot. Add an e2e case that injects a synthetic swing event for each of the six shots through a test hook and checks the last-shot text.",
+    "outputs": "Edited web source, an e2e case and a short handoff.",
+    "acceptance": "All six shot names reach the engine and appear in the last-shot element. Keyboard play still works. The build and e2e checks pass.",
+    "checks": [
+      "build",
+      "e2e"
+    ],
+    "providers": [
+      "antigravity",
+      "claude",
+      "codex"
+    ],
+    "max_attempts": 3
+  },
+  {
+    "id": "gameplay-performance",
+    "owner": "gameplay",
+    "priority": 60,
+    "timeout": 900,
+    "effort": "medium",
+    "objective": "Cut the CPU cost of the gameplay engine and prove it with a test.",
+    "context": "The laptop has 8 GB of memory and weak graphics. The engine runs a fixed step of 1/120 s. Allocations in the update loop cause pauses.",
+    "dependencies": [
+      "ball-physics-realism"
+    ],
+    "inputs": [
+      "AGENTS.md",
+      "docs/contracts.md",
+      "packages/cricket/index.ts",
+      "packages/cricket/physics.ts",
+      "tests/cricket.test.ts"
+    ],
+    "paths": [
+      "packages/cricket/",
+      "tests/cricket.test.ts"
+    ],
+    "procedure": "Read the update loop in packages/cricket/index.ts. Remove object allocation from the per-step path. Reuse vectors. Skip physics work when no ball is in flight. Add a benchmark test that simulates 100 full overs with seeded input. Measure the time with performance.now().",
+    "outputs": "Optimised engine code and one benchmark test.",
+    "acceptance": "100 overs simulate in less than 1500 ms in the test. The snapshot of a seeded over stays identical to the snapshot before the change. All gameplay tests pass.",
+    "checks": [
+      "gameplay"
+    ],
+    "providers": [
+      "antigravity",
+      "claude",
+      "codex"
+    ],
+    "max_attempts": 3
+  },
+  {
+    "id": "web-performance-budget",
+    "owner": "integration",
+    "priority": 60,
+    "timeout": 1500,
+    "effort": "high",
+    "objective": "Keep the rendered game inside a fixed performance budget on weak hardware.",
+    "context": "The game must run on an 8 GB laptop with integrated graphics. The scene now has a stadium, a crowd and characters. Measured budgets prevent slow frames.",
+    "dependencies": [
+      "web-character-integration",
+      "web-stadium-environment"
+    ],
+    "inputs": [
+      "AGENTS.md",
+      "docs/contracts.md",
+      "apps/web/src/main.tsx",
+      "apps/web/src/stadium.ts",
+      "tests/e2e/game.spec.ts"
+    ],
+    "paths": [
+      "apps/web/",
+      "tests/e2e/"
+    ],
+    "procedure": "Read the scene setup in apps/web/src/main.tsx. Add a quality setting with three levels named low, medium and high. Low uses a shadow map of 1024 pixels, a crowd of 800 instances and a device pixel ratio of at most 1. Medium and high raise these values. Pick the level from a query parameter and from the saved settings. Cap the device pixel ratio. Stop rendering while the page is hidden. Add an e2e case that loads each level and reads data-draw-calls and data-triangles.",
+    "outputs": "Quality levels, render controls, an e2e case and a short handoff.",
+    "acceptance": "The low level has at most 150 draw calls and at most 250000 triangles. The high level has at most 300 draw calls and at most 600000 triangles. Rendering stops when the page is hidden. The build and e2e checks pass.",
+    "checks": [
+      "build",
+      "e2e"
+    ],
+    "providers": [
+      "antigravity",
+      "claude",
+      "codex"
+    ],
+    "max_attempts": 3
+  },
+  {
+    "id": "ui-start-and-setup-flow",
+    "owner": "integration",
+    "priority": 65,
+    "timeout": 1200,
+    "effort": "high",
+    "objective": "Build a clear start screen and camera setup flow.",
+    "context": "Players choose a mode, a difficulty and a hand. The camera path asks for permission and then calibrates. Camera footage stays on the device. The keyboard path must remain a full alternative.",
+    "dependencies": [
+      "hud-pause-on-calibrating"
+    ],
+    "inputs": [
+      "AGENTS.md",
+      "docs/contracts.md",
+      "apps/web/src/main.tsx",
+      "apps/web/src/style.css",
+      "tests/e2e/game.spec.ts"
+    ],
+    "paths": [
+      "apps/web/",
+      "tests/e2e/"
+    ],
+    "procedure": "Read apps/web/src/main.tsx and style.css. Build a start screen with a title, a Play with keyboard button and a Play with camera button. Add a difficulty choice with practice, club and pro. Add a hand choice with right and left. Before the camera permission request, show one short text that says the video stays on this device. Show a setup step list with permission, model load, stance and ready. Mark the active step. Add a Back button on each step. Add e2e cases for the keyboard path and for the permission denied path.",
+    "outputs": "Start and setup screens, styles, e2e cases and a short handoff.",
+    "acceptance": "Both start buttons exist with accessible names. The privacy text shows before the permission request. The permission denied case shows a recovery message and a working keyboard button. The build and e2e checks pass.",
+    "checks": [
+      "build",
+      "e2e"
+    ],
+    "providers": [
+      "antigravity",
+      "claude",
+      "codex"
+    ],
+    "max_attempts": 3
+  },
+  {
+    "id": "ui-match-hud-results",
+    "owner": "integration",
+    "priority": 60,
+    "timeout": 1200,
+    "effort": "high",
+    "objective": "Build a clear match heads-up display and a results screen.",
+    "context": "The match is six balls. Players need the score, wickets, balls left, the last shot and a timing cue. A results screen shows a summary and offers a restart.",
+    "dependencies": [
+      "ui-start-and-setup-flow",
+      "camera-six-shot-wiring"
+    ],
+    "inputs": [
+      "AGENTS.md",
+      "docs/contracts.md",
+      "apps/web/src/main.tsx",
+      "apps/web/src/style.css",
+      "tests/e2e/game.spec.ts"
+    ],
+    "paths": [
+      "apps/web/",
+      "tests/e2e/"
+    ],
+    "procedure": "Read apps/web/src/main.tsx. Build a scoreboard with runs, wickets and balls left. Build an over tracker with six dots that show each ball result. Build a timing cue that shows early, good or late after each swing. Build a results screen with total runs, best shot, shot counts and a Play again button. Add a pause overlay with Resume and Quit. Keep all text readable at a width of 390 pixels. Add e2e cases for a full keyboard over and for the results screen.",
+    "outputs": "HUD and results components, styles, e2e cases and a short handoff.",
+    "acceptance": "The over tracker has six dots. The results screen shows total runs equal to the score. Play again starts a new over with zero runs. Nothing overflows at a width of 390 pixels. The build and e2e checks pass.",
+    "checks": [
+      "build",
+      "e2e"
+    ],
+    "providers": [
+      "antigravity",
+      "claude",
+      "codex"
+    ],
+    "max_attempts": 3
+  },
+  {
+    "id": "ui-accessibility-pass",
+    "owner": "integration",
+    "priority": 55,
+    "timeout": 1200,
+    "effort": "medium",
+    "objective": "Make the whole interface keyboard, screen reader and reduced motion friendly.",
+    "context": "All controls must work from the keyboard. Score changes must reach screen readers. Motion effects must respect the reduced motion setting. Text needs enough contrast.",
+    "dependencies": [
+      "ui-match-hud-results"
+    ],
+    "inputs": [
+      "AGENTS.md",
+      "docs/contracts.md",
+      "apps/web/src/main.tsx",
+      "apps/web/src/style.css",
+      "tests/e2e/game.spec.ts"
+    ],
+    "paths": [
+      "apps/web/",
+      "tests/e2e/"
+    ],
+    "procedure": "Read apps/web/src/style.css and main.tsx. Give every button and input an accessible name. Add a visible focus ring to every control. Add one polite live region that announces each ball result. Disable non-essential animation when prefers-reduced-motion is set. Raise any text with a contrast ratio below 4.5 to 1. Add e2e cases that tab through the start screen, check the live region text after a ball and emulate reduced motion.",
+    "outputs": "Style and markup changes, e2e cases and a short handoff.",
+    "acceptance": "Every button has a non-empty accessible name in the e2e check. The live region text changes after each ball. Animations are off under reduced motion. The build and e2e checks pass.",
+    "checks": [
+      "build",
+      "e2e"
+    ],
+    "providers": [
+      "antigravity",
+      "claude",
+      "codex"
+    ],
+    "max_attempts": 3
   }
 ]

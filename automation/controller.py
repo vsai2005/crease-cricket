@@ -294,13 +294,15 @@ class Controller:
 
         The worker's own output was validated before the checks ran, so only check side effects remain here."""
         tracked = self.git(worktree, "diff", "--no-ext-diff", "--name-only", "-z", "--no-renames", base).stdout
-        untracked = self.git(worktree, "ls-files", "--others", "--exclude-standard", "-z").stdout
+        untracked = self.git(worktree, "ls-files", "--others", "-z").stdout
         for name in filter(None, tracked.split("\0")):
             if safe_path(name) and not any(within(name, scope) for scope in spec["paths"]):
                 self.git(worktree, "checkout", base, "--", name)
         for name in filter(None, untracked.split("\0")):
             path = worktree / name
-            if safe_path(name) and not any(within(name, scope) for scope in spec["paths"])                     and path.is_file() and not path.is_symlink():
+            owned = any(within(name, scope) for scope in spec["paths"])
+            if safe_path(name) and not name.startswith("node_modules/") and not owned \
+                    and path.is_file() and not path.is_symlink():
                 path.unlink()
 
     def produced_output(self, worktree, base, spec):
@@ -345,6 +347,8 @@ class Controller:
     def check(self, check, cwd, logfile, cancelled):
         if check in {"smoke", "smoke-agy", "review"}:
             return self.local_check(check, cwd, logfile)
+        if check == "assets-build":
+            return self.assets_build(cwd, logfile, cancelled)
         if check == "foundation":
             if not (cwd / "docs" / "contracts.md").is_file() or not (cwd / "tools" / "validate_assets.py").is_file():
                 with logfile.open("ab") as output:
@@ -367,6 +371,39 @@ class Controller:
                 output.write(f"{reason}\n".encode())
         return code == 0
 
+    def blender(self):
+        configured = os.environ.get("CRICKET_BLENDER")
+        found = [configured] if configured else sorted(Path("C:/Program Files/Blender Foundation").glob("Blender */blender.exe"))
+        return next((str(path) for path in map(Path, found) if path.is_file()), None) or shutil.which("blender")
+
+    def assets_build(self, cwd, logfile, cancelled):
+        """Run the task-owned Blender entrypoint headless, then validate every manifest entry byte-for-byte."""
+        entry = cwd / "tools" / "cricket" / "build_all.py"
+        program = self.blender()
+        note = None if program and entry.is_file() else "Blender or tools/cricket/build_all.py is missing"
+        provided = None
+        passing = False
+        if not note:
+            provided = self.provide_ignored_originals(cwd)
+            try:
+                argv = [program, "--background", "--factory-startup", "--python", str(entry)]
+                with processes.ManagedProcess(argv, cwd, logfile) as child:
+                    code, reason = child.wait(900, cancelled)
+                passing = code == 0 and not reason
+                if passing:
+                    argv = [sys.executable, "tools/validate_assets.py", "--manifest", "assets/manifest.json", "--root", str(cwd)]
+                    with processes.ManagedProcess(argv, cwd, logfile) as child:
+                        code, reason = child.wait(180, cancelled)
+                    passing = code == 0 and not reason
+                note = None if passing else (reason or "Blender build or asset validation failed")
+            finally:
+                if provided:
+                    shutil.rmtree(provided, ignore_errors=True)
+        if note:
+            with logfile.open("ab") as output:
+                output.write((note + "\n").encode())
+        return passing
+
     def provide_ignored_originals(self, cwd):
         """Git worktrees omit ignored source files; validation needs the same originals as the main checkout."""
         source, target = self.root / "assets" / "originals", cwd / "assets" / "originals"
@@ -378,7 +415,7 @@ class Controller:
     def verification_command(self, check):
         commands = {
             "lint": ("run", "lint"), "build": ("run", "build"), "unit": ("test",), "e2e": ("run", "test:e2e"),
-            "gameplay": ("test", "--", "tests/cricket.test.ts"), "motion": ("test", "--", "tests/motion.test.ts"),
+            "gameplay": ("test", "--", "tests/cricket.test.ts"), "assets-test": ("test", "--", "tests/assets.test.ts"), "motion": ("test", "--", "tests/motion.test.ts"),
         }
         return [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_automation.py"] \
             if check == "automation" else self.npm(*commands[check])
@@ -398,7 +435,7 @@ class Controller:
         return passing
 
     def verify_checks(self, checks, cwd, logfile, cancelled):
-        needs_node = any(check in {"lint", "build", "unit", "e2e", "gameplay", "motion"} for check in checks)
+        needs_node = any(check in {"lint", "build", "unit", "e2e", "gameplay", "motion", "assets-test"} for check in checks)
         modules = cwd / "node_modules"
         linked = False
         if needs_node and not modules.is_dir() and (self.root / "node_modules").is_dir():

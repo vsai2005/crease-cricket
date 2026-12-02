@@ -14,7 +14,7 @@ OWNERSHIP = {
     "motion": ("packages/motion-sdk/", "packages/pose-engine/", "packages/motion-core/", "packages/cricket-motion/",
                "packages/motion/", "apps/motion-lab/", "tests/motion.test.ts"),
     "automation": ("automation/evidence/",),
-    "assets": ("assets/", "public/assets/"),
+    "assets": ("assets/", "public/assets/", "tools/cricket/", "tests/assets.test.ts"),
 }
 PROVIDERS = ("codex", "claude", "antigravity")
 GATES = {
@@ -24,7 +24,7 @@ GATES = {
     "3": (),
     "4": (),
 }
-CHECKS = {"foundation", "lint", "build", "unit", "e2e", "smoke", "smoke-agy", "review", "gameplay", "motion", "automation"}
+CHECKS = {"foundation", "lint", "build", "unit", "e2e", "smoke", "smoke-agy", "review", "gameplay", "motion", "automation", "assets-build", "assets-test"}
 
 
 def within(path, scope):

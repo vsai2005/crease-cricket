@@ -204,6 +204,21 @@ class AutomationTests(unittest.TestCase):
         self.assertFalse((self.root / "stray.txt").exists())
         self.assertTrue((self.root / "owned.txt").exists())
 
+    def test_assets_build_check_fails_closed_without_entrypoint(self):
+        logfile = self.root / "check.log"
+        tree = self.root / "tree"
+        tree.mkdir()
+        self.assertFalse(self.controller.assets_build(tree, logfile, lambda: None))
+        self.assertIn("missing", logfile.read_text(encoding="utf-8"))
+
+    def test_blueprint_queue_is_acyclic_owned_and_antigravity_led(self):
+        tasks = load_tasks()
+        for needed in ("asset-build-harness", "cricket-animation-clips", "six-shots-physics", "motion-shot-classifier",
+                       "web-character-integration", "ui-accessibility-pass"):
+            self.assertIn(needed, tasks)
+        self.assertTrue(all(task["providers"][0] == "antigravity" for task in tasks.values() if task["id"] in
+                            ("asset-build-harness", "web-stadium-environment", "ui-match-hud-results")))
+
     def test_controller_uses_one_exclusive_workspace_lock(self):
         with exclusive(self.controller.lock):
             with self.assertRaises(BusyError):
