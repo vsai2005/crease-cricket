@@ -1,0 +1,46 @@
+export const PITCH_LENGTH = 20.12;
+export const BATTER_Z = 9;
+export const BOWLER_Z = -11;
+export const WICKET_Z = PITCH_LENGTH / 2;
+export const WICKET_HEIGHT = 0.711;
+export const WICKET_WIDTH = 0.2286;
+export const BALL_RADIUS = 0.036;
+export const BOUNDARY_RADIUS = 43;
+
+export const STEP = 1 / 120;
+export const RELEASE_TIME = 0.72;
+export const RELEASE_Z = -9.9;
+export const RELEASE_HEIGHT = 1.95;
+export const CONTACT_Z = 8.4;
+export const LAST_CONTACT_Z = 9.65;
+export const BALLS_PER_OVER = 6;
+export const RESULT_DELAY = 1.1;
+export const BATTING_CONTACT_PROGRESS = 0.42;
+
+export const RULES = {
+  practice: { speed: [13, 16], early: 0.24, late: 0.12, reach: 0.77, target: 12 },
+  club: { speed: [18, 23], early: 0.15, late: 0.09, reach: 0.65, target: 18 },
+  pro: { speed: [24, 29], early: 0.105, late: 0.07, reach: 0.54, target: 22 },
+} as const;
+
+export type Difficulty = keyof typeof RULES;
+
+export const BALL_PHYSICS = {
+  gravity: 9.81,
+  pitchRestitution: 0.52,
+  outfieldRestitution: 0.37,
+  pitchBounceFriction: 0.87,
+  outfieldBounceFriction: 0.8,
+  groundDrag: 1.5,
+  minHopSpeed: 0.85,
+} as const;
+
+export const FIELDING = {
+  maxFlightTime: 4.2,
+  pickupSpeed: 2,
+  runDistances: [3.5, 12, 23],
+  keeperZ: 12,
+  keeperReach: 1.15,
+  keeperHeight: [0.45, 2.1],
+  deadBallZ: 14,
+} as const;

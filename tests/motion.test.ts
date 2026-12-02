@@ -1,0 +1,225 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { FrameClock, MotionController, readBody, StanceCalibration, StanceFilter, SwingDetector } from '../packages/motion/index.ts';
+import type { Handedness, MotionStatus, MovementMode, PoseFrame } from '../packages/motion-sdk/index.ts';
+import { createPoseEngine } from '../packages/pose-engine/index.ts';
+
+vi.mock('../packages/pose-engine/index.ts', () => ({ createPoseEngine: vi.fn(), createMainEngine: vi.fn() }));
+
+function pose(timestamp: number, wristShiftX = 0, wristShiftY = 0, hasLowerBody = true, wristConfidence = 0.9): PoseFrame {
+  const landmarks = new Float32Array(33 * 4);
+  landmarks.set([0.65, 0.32, 0, 0.95], 11 * 4);
+  landmarks.set([0.35, 0.32, 0, 0.95], 12 * 4);
+  landmarks.set([0.51 + wristShiftX, 0.53 + wristShiftY, 0, wristConfidence], 15 * 4);
+  landmarks.set([0.45 + wristShiftX, 0.54 + wristShiftY, 0, wristConfidence], 16 * 4);
+  if (hasLowerBody) {
+    landmarks.set([0.62, 0.61, 0, 0.94], 23 * 4);
+    landmarks.set([0.38, 0.61, 0, 0.94], 24 * 4);
+    landmarks.set([0.61, 0.9, 0, 0.93], 27 * 4);
+    landmarks.set([0.37, 0.9, 0, 0.93], 28 * 4);
+  }
+  return { timestamp, aspectRatio: 4 / 3, capabilities: { image2D: true, estimatedDepth: true }, landmarks };
+}
+
+function calibrate(mode: MovementMode) {
+  const calibration = new StanceCalibration();
+  for (let time = 0; time <= 680; time += 40) calibration.push(readBody(pose(time), mode).sample);
+  expect(calibration.progress).toBe(1);
+  return calibration.stance!;
+}
+
+function harness(hand: Handedness, mode: MovementMode) {
+  const stance = calibrate(mode);
+  const filter = new StanceFilter();
+  const detector = new SwingDetector(hand, mode);
+  let time = 680;
+  const push = (x = 0, y = 0, dt = 40, confidence = 0.9) => {
+    time += dt;
+    const sample = readBody(pose(time, x * (hand === 'right' ? 1 : -1), y, true, confidence), mode).sample;
+    if (!sample) {
+      filter.reset();
+      detector.interrupt();
+      return null;
+    }
+    return detector.push(filter.push(sample, stance));
+  };
+  for (let index = 0; index < 6; index++) expect(push()).toBeNull();
+  expect(detector.phase).toBe('ready');
+  return { push, detector };
+}
+
+const backlift = [[-0.025, -0.05], [-0.055, -0.11], [-0.1, -0.17], [-0.12, -0.24], [-0.12, -0.24]];
+const downswing = [[-0.09, -0.17], [-0.04, -0.12], [0.03, -0.01], [0.15, 0.09], [0.18, 0.1]];
+
+describe('pose input and calibration', () => {
+  it('rejects stale, future, duplicate and out-of-order timestamps', () => {
+    const clock = new FrameClock();
+    expect(clock.accept(100, 105)).toBe(true);
+    expect(clock.accept(100, 110)).toBe(false);
+    expect(clock.accept(99, 111)).toBe(false);
+    expect(clock.accept(110, 311)).toBe(false);
+    expect(clock.accept(460, 420)).toBe(false);
+    expect(clock.accept(Number.NaN, 420)).toBe(false);
+    expect(clock.accept(400, 421)).toBe(true);
+  });
+
+  it('calibrates compact and full settings and requires the lower body for full movement', () => {
+    expect(readBody(pose(10, 0, 0, false), 'compact').sample).not.toBeNull();
+    expect(readBody(pose(10, 0, 0, false), 'full').sample).toBeNull();
+    expect(readBody(pose(10, 0, 0, true, 0.3), 'compact').sample).toBeNull();
+    expect(readBody(pose(10, 0.7), 'compact').sample).toBeNull();
+    expect(calibrate('compact').scale).toBeGreaterThan(0);
+    expect(calibrate('full').scale).toBeGreaterThan(0);
+  });
+
+  it('restarts the stable stance window after movement, confidence loss or a capture gap', () => {
+    const calibration = new StanceCalibration();
+    const push = (t: number, y = 0) => calibration.push(readBody(pose(t, 0, y), 'compact').sample);
+    push(0);
+    push(40);
+    expect(calibration.progress).toBeGreaterThan(0);
+    push(80, -0.18);
+    expect(calibration.progress).toBe(0);
+    push(120);
+    push(160);
+    expect(calibration.progress).toBeGreaterThan(0);
+    calibration.push(null);
+    expect(calibration.progress).toBe(0);
+    push(200);
+    push(240);
+    push(600);
+    expect(calibration.progress).toBe(0);
+    expect(calibration.stance).toBeNull();
+  });
+});
+
+describe('intentional swing detection', () => {
+  it.each([['right', 'compact'], ['left', 'compact'], ['right', 'full'], ['left', 'full']] as const)(
+    'emits one swing from a %s-handed %s fixture and suppresses follow-through', (hand, mode) => {
+      const { push, detector } = harness(hand, mode);
+      const events = [...backlift, ...downswing, ...backlift, ...downswing].map(([x, y]) => push(x, y)).filter((event) => event !== null);
+      expect(events).toHaveLength(1);
+      expect(events[0]).toEqual({ timestamp: expect.any(Number), power: expect.any(Number), direction: expect.any(Number) });
+      expect(events[0].timestamp).toBeGreaterThan(1100);
+      expect(events[0].power).toBeGreaterThan(0);
+      expect(events[0].power).toBeLessThanOrEqual(1);
+      expect(events[0].direction).toBeLessThan(0);
+      expect(detector.phase).toBe('follow-through');
+    },
+  );
+
+  it('ignores jitter, downward-only motion and a slow return', () => {
+    const { push } = harness('right', 'compact');
+    const jitterAndDip = [[0.01, -0.01], [-0.015, 0.015], [0.02, -0.01], [0.03, 0.13], [0.02, 0.2], [0, 0]];
+    for (const [x, y] of [...jitterAndDip, ...backlift]) expect(push(x, y)).toBeNull();
+    for (let index = 1; index <= 12; index++) expect(push(-0.12 + 0.01 * index, -0.24 + 0.02 * index, 70)).toBeNull();
+  });
+
+  it.each(['low confidence', 'capture gap'] as const)('discards an incomplete swing across %s', (interruption) => {
+    const { push, detector } = harness('right', 'compact');
+    for (const [x, y] of backlift) expect(push(x, y)).toBeNull();
+    expect(detector.phase).toBe('backlift');
+    if (interruption === 'low confidence') expect(push(-0.12, -0.24, 40, 0.1)).toBeNull();
+    else expect(push(-0.12, -0.24, 300)).toBeNull();
+    for (const [x, y] of downswing) expect(push(x, y)).toBeNull();
+  });
+
+  it('ignores repeated detector timestamps and rearms after returning to the calibrated stance', () => {
+    const { push } = harness('right', 'compact');
+    const first = [...backlift, ...downswing].map(([x, y]) => push(x, y)).find(Boolean);
+    expect(first).toBeDefined();
+    expect(push(-0.25, -0.4, 0)).toBeNull();
+    for (let index = 0; index < 25; index++) expect(push()).toBeNull();
+    const second = [...backlift, ...downswing].map(([x, y]) => push(x, y)).find(Boolean);
+    expect(second?.timestamp).toBeGreaterThan(first!.timestamp + 650);
+  });
+});
+
+describe('camera lifecycle', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('waits for explicit start and releases every track if permission resolves after stop', async () => {
+    let grant: (stream: MediaStream) => void = () => undefined;
+    const getUserMedia = vi.fn(() => new Promise<MediaStream>((resolve) => { grant = resolve; }));
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } });
+    vi.stubGlobal('window', new EventTarget());
+    vi.stubGlobal('document', new EventTarget());
+    const status = vi.fn<(value: MotionStatus) => void>();
+    const controller = new MotionController({ onStatus: status, onSwing: vi.fn() });
+    expect(getUserMedia).not.toHaveBeenCalled();
+    const start = controller.start({} as HTMLVideoElement, { mode: 'compact', handedness: 'right' });
+    expect(getUserMedia).toHaveBeenCalledOnce();
+    controller.stop();
+    const tracks = [{ stop: vi.fn() }, { stop: vi.fn() }];
+    grant({ getTracks: () => tracks } as unknown as MediaStream);
+    await start;
+    expect(tracks.every((track) => track.stop.mock.calls.length === 1)).toBe(true);
+    expect(status.mock.calls.map(([value]) => value.state)).toEqual(['requesting', 'stopped']);
+  });
+
+  it('reports permission denial without emitting a swing', async () => {
+    const getUserMedia = vi.fn(async () => { throw new DOMException('blocked', 'NotAllowedError'); });
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } });
+    vi.stubGlobal('window', new EventTarget());
+    vi.stubGlobal('document', new EventTarget());
+    const status = vi.fn();
+    const swing = vi.fn();
+    const controller = new MotionController({ onStatus: status, onSwing: swing });
+    await controller.start({} as HTMLVideoElement, { mode: 'compact', handedness: 'right', deviceId: 'camera' });
+    expect(getUserMedia).toHaveBeenCalledWith(expect.objectContaining({ audio: false, video: expect.objectContaining({ deviceId: { exact: 'camera' } }) }));
+    expect(status).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'error', message: expect.stringContaining('denied') }));
+    expect(swing).not.toHaveBeenCalled();
+  });
+
+  it('requires fresh stance after prolonged tracking loss and releases the stream on disconnect', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] });
+    const track = Object.assign(new EventTarget(), { stop: vi.fn() });
+    const stream = { getTracks: () => [track], getVideoTracks: () => [track] };
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: vi.fn(async () => stream) } });
+    vi.stubGlobal('window', new EventTarget());
+    vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }));
+    let nextFrame: VideoFrameRequestCallback | undefined;
+    const video = {
+      srcObject: null, play: vi.fn(async () => undefined), pause: vi.fn(), readyState: 2,
+      requestVideoFrameCallback: (callback: VideoFrameRequestCallback) => { nextFrame = callback; return 1; },
+      cancelVideoFrameCallback: vi.fn(),
+    };
+    let wrists: [number, number, number] = [0, 0, 0.9];
+    const close = vi.fn();
+    vi.mocked(createPoseEngine).mockResolvedValue({ backend: 'worker', close,
+      infer: async (_, time) => ({ frame: pose(time, wrists[0], wrists[1], true, wrists[2]), inferenceMs: 1 }),
+    });
+    const states: MotionStatus['state'][] = [];
+    const swing = vi.fn();
+    const controller = new MotionController({ onSwing: swing, onStatus: (status) => states.push(status.state) });
+    let mediaTime = 0;
+    const feed = async (frames: number) => {
+      for (let index = 0; index < frames; index++) {
+        await vi.advanceTimersByTimeAsync(40);
+        nextFrame!(performance.now(), { mediaTime: ++mediaTime } as VideoFrameCallbackMetadata);
+        await vi.advanceTimersByTimeAsync(0);
+      }
+    };
+
+    await controller.start(video as unknown as HTMLVideoElement, { handedness: 'right', mode: 'compact' });
+    await feed(23);
+    expect(states.at(-1)).toBe('ready');
+    wrists = [0, 0, 0.1];
+    await feed(11);
+    expect(states.at(-1)).toBe('tracking-lost');
+    wrists = [-0.12, -0.24, 0.9];
+    await feed(10);
+    expect(states.at(-1)).toBe('tracking-lost');
+    wrists = [0, 0, 0.9];
+    await feed(10);
+    expect(states.at(-1)).toBe('ready');
+    expect(swing).not.toHaveBeenCalled();
+    track.dispatchEvent(new Event('ended'));
+    expect(states.at(-1)).toBe('error');
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+    expect(video.srcObject).toBeNull();
+  });
+});

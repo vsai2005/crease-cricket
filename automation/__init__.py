@@ -1,0 +1,1 @@
+"""Local cricket development controller."""

@@ -1,0 +1,234 @@
+import { describe, expect, it } from 'vitest';
+import { BATTING_CONTACT_PROGRESS, sampleBattingPose, sampleBowlingPose } from '../packages/animation';
+import {
+  BALL_RADIUS, CricketGame, createCricketGame, RELEASE_TIME, SHOTS, WICKET_Z,
+  type Shot,
+} from '../packages/cricket';
+
+function advanceTo(game: CricketGame, time: number, step = 1 / 60): void {
+  let remaining = time - game.getSnapshot().time;
+  while (remaining > 1e-9) {
+    const dt = Math.min(step, remaining);
+    game.update(dt);
+    remaining -= dt;
+  }
+}
+
+function settle(game: CricketGame): void {
+  game.update(15);
+}
+
+function playMixedOver(game: CricketGame, step: number) {
+  const inputs = [
+    { shot: 'loft', power: 1, timing: 0 },
+    { shot: 'cover', power: 0.76, timing: -0.12 },
+    { shot: 'pull', power: 0.66, timing: -0.06 },
+    null,
+    { shot: 'defend', power: 0.8, timing: 0 },
+    { shot: 'sweep', power: 0.93, timing: -0.01 },
+  ] as const;
+  for (const input of inputs) {
+    game.start();
+    if (input) {
+      const { contactTime } = game.getSnapshot();
+      advanceTo(game, contactTime + input.timing, step);
+      expect(game.swing(input.shot, input.power)).toBe(true);
+    }
+    settle(game);
+  }
+  return game.getSnapshot();
+}
+
+describe('six-ball cricket over', () => {
+  it('commits exactly six legal deliveries and preserves the target', () => {
+    const game = new CricketGame({ seed: 41, difficulty: 'club', target: 17 });
+    for (let completed = 0; completed < 6; completed += 1) {
+      game.start();
+      const started = game.getSnapshot();
+      game.start();
+      expect(game.getSnapshot()).toEqual(started);
+      expect(started.phase).toBe('bowling');
+      expect(started.balls).toBe(completed);
+      expect(started.target).toBe(17);
+      settle(game);
+      expect(game.getSnapshot().balls).toBe(completed + 1);
+    }
+    const over = game.getSnapshot();
+    expect(over.phase).toBe('complete');
+    expect(over.history.map(result => result.outcome)).toEqual(['bowled', 'dot', 'dot', 'bowled', 'dot', 'bowled']);
+    expect(over.wickets).toBe(3);
+    expect(over.score).toBe(0);
+    game.start();
+    game.pause();
+    expect(game.swing()).toBe(false);
+    settle(game);
+    expect(game.getSnapshot()).toEqual(over);
+  });
+
+  it('reproduces scores and outcomes across frame schedules and reset', () => {
+    const options = { seed: 7685, difficulty: 'club', target: 12 } as const;
+    const game = new CricketGame(options);
+    const first = playMixedOver(game, 1 / 144);
+    const slower = playMixedOver(new CricketGame(options), 1 / 24);
+    expect(first.history).toEqual(slower.history);
+    expect(first.score).toBe(first.history.reduce((score, result) => score + result.runs, 0));
+    expect(first.wickets).toBe(first.history.filter(result => result.wicket).length);
+    expect(first.balls).toBe(6);
+    expect(first.lastResult).toEqual(first.history[5]);
+    expect(first.history.map(result => result.quality)).toEqual(['perfect', 'edge', 'good', 'miss', 'perfect', 'perfect']);
+    for (const axis of ['x', 'y', 'z'] as const) expect(first.ball[axis]).toBeCloseTo(slower.ball[axis], 9);
+    expect(first.timingError).toBeCloseTo(slower.timingError!, 9);
+
+    // Callers can keep or mutate a snapshot without changing the next one.
+    const immutable = game.getSnapshot();
+    first.history[0].runs = 99;
+    first.ball.y = 99;
+    expect(game.getSnapshot()).toEqual(immutable);
+    game.reset();
+    expect(game.getSnapshot()).toMatchObject({ phase: 'ready', balls: 0, score: 0, wickets: 0, history: [], lastResult: null });
+    expect(playMixedOver(game, 1 / 24)).toEqual(slower);
+  });
+
+  it('uses Rapier for the swept wicket path with the same scoring as the headless path', async () => {
+    const options = { seed: 41 };
+    const browserGame = await createCricketGame(options);
+    const headlessGame = new CricketGame(options);
+    expect(browserGame.physicsBackend).toBe('rapier');
+    expect(headlessGame.physicsBackend).toBe('analytic');
+    for (let index = 0; index < 6; index += 1) {
+      browserGame.start();
+      headlessGame.start();
+      settle(browserGame);
+      settle(headlessGame);
+      expect(browserGame.getSnapshot().lastResult).toEqual(headlessGame.getSnapshot().lastResult);
+      expect(browserGame.getSnapshot().ball.z).toBeCloseTo(headlessGame.getSnapshot().ball.z, 5);
+      if (index === 0) expect(browserGame.getSnapshot().ball.z).toBeCloseTo(WICKET_Z - 0.05, 5);
+    }
+  });
+});
+
+describe('delivery physics and timing', () => {
+  it('keeps the ball at the release marker during run-up and bounces without going underground', () => {
+    const game = new CricketGame({ seed: 63, difficulty: 'practice' });
+    game.start();
+    const initial = game.getSnapshot();
+    game.update(RELEASE_TIME - 0.02);
+    expect(game.getSnapshot().ball).toEqual(initial.ball);
+
+    let nearPitch = false;
+    let risenAfterPitch = false;
+    while (game.getSnapshot().time < initial.contactTime) {
+      game.update(1 / 120);
+      const { ball } = game.getSnapshot();
+      expect(ball.y).toBeGreaterThanOrEqual(BALL_RADIUS - 1e-8);
+      if (ball.y < 0.08) nearPitch = true;
+      if (nearPitch && ball.y > 0.25) risenAfterPitch = true;
+    }
+    expect(nearPitch).toBe(true);
+    expect(risenAfterPitch).toBe(true);
+    expect(game.getSnapshot().ball.z).toBeCloseTo(8.4, 0);
+
+    const pro = new CricketGame({ seed: 63, difficulty: 'pro' });
+    pro.start();
+    expect(pro.getSnapshot().deliverySpeed).toBeGreaterThan(initial.deliverySpeed);
+    expect(pro.getSnapshot().contactTime).toBeLessThan(initial.contactTime);
+    expect(pro.getSnapshot().timingWindow).toBeLessThan(initial.timingWindow!);
+  });
+
+  it('rejects duplicate, invalid and stale strokes and ignores invalid time steps', () => {
+    const game = new CricketGame({ seed: 41 });
+    game.start();
+    const start = game.getSnapshot();
+    expect(game.swing()).toBe(false);
+    for (const dt of [NaN, Infinity, -1, 0]) game.update(dt);
+    expect(game.getSnapshot()).toEqual(start);
+
+    advanceTo(game, start.contactTime);
+    expect(game.swing('cover', NaN)).toBe(false);
+    expect(game.swing('invalid' as Shot, 0.9)).toBe(false);
+    expect(game.swing('loft', 1)).toBe(true);
+    expect(game.swing('defend', 0.5)).toBe(false);
+    expect(game.getSnapshot().balls).toBe(0);
+    settle(game);
+    expect(game.getSnapshot().lastResult).toMatchObject({ shot: 'loft', runs: 6, wicket: false, quality: 'perfect' });
+
+    game.start();
+    const delivery = game.getSnapshot();
+    advanceTo(game, delivery.contactTime + delivery.lateTimingWindow! + 0.03);
+    expect(game.getSnapshot().phase).toBe('bowling');
+    expect(game.swing()).toBe(false);
+    settle(game);
+    expect(game.getSnapshot().lastResult).toMatchObject({ outcome: 'dot', quality: 'miss' });
+  });
+
+  it('freezes a partially advanced delivery with a buffered stroke and resumes without charging a ball', () => {
+    const game = new CricketGame({ seed: 124 });
+    const uninterrupted = new CricketGame({ seed: 124 });
+    for (const session of [game, uninterrupted]) {
+      session.start();
+      advanceTo(session, session.getSnapshot().contactTime - 0.078);
+      expect(session.swing('straight', 0.93)).toBe(true);
+      session.update(0.019);
+    }
+
+    const beforePause = game.getSnapshot();
+    expect(beforePause.swingProgress).toBeGreaterThan(0);
+    game.pause();
+    game.pause();
+    game.update(50);
+    game.start();
+    expect(game.swing()).toBe(false);
+    expect(game.getSnapshot()).toEqual({ ...beforePause, phase: 'paused' });
+    game.resume();
+    expect(game.getSnapshot()).toEqual(beforePause);
+    settle(game);
+    settle(uninterrupted);
+    expect(game.getSnapshot()).toEqual(uninterrupted.getSnapshot());
+  });
+
+  it('distinguishes contact quality, shot placement, and airborne boundaries', () => {
+    const outcomes = new Map<Shot, {
+      path: ReturnType<CricketGame['getSnapshot']>['ball'];
+      result: NonNullable<ReturnType<CricketGame['getSnapshot']>['lastResult']>;
+    }>();
+    for (const shot of SHOTS) {
+      const game = new CricketGame({ seed: 41, difficulty: 'practice' });
+      game.start();
+      advanceTo(game, game.getSnapshot().contactTime);
+      expect(game.swing(shot, 1)).toBe(true);
+      expect(game.getSnapshot().swingProgress).toBeCloseTo(BATTING_CONTACT_PROGRESS, 5);
+      game.update(0.16);
+      expect(game.getSnapshot().phase).toBe('flight');
+      expect(game.getSnapshot().contactQuality).toBe('perfect');
+      const path = game.getSnapshot().ball;
+      settle(game);
+      outcomes.set(shot, { path, result: game.getSnapshot().lastResult! });
+    }
+    expect(outcomes.get('loft')?.result).toMatchObject({ outcome: 'six', runs: 6 });
+    expect(outcomes.get('straight')?.result).toMatchObject({ outcome: 'four', runs: 4 });
+    expect(outcomes.get('defend')?.result.runs).toBeLessThan(4);
+    expect(outcomes.get('cover')?.path.x).toBeGreaterThan(outcomes.get('straight')!.path.x);
+    expect(outcomes.get('sweep')?.path.z).toBeGreaterThan(outcomes.get('pull')!.path.z);
+
+    const mishit = new CricketGame({ seed: 41 });
+    mishit.start();
+    advanceTo(mishit, mishit.getSnapshot().contactTime - 0.128);
+    expect(mishit.swing('cover', 0.73)).toBe(true);
+    settle(mishit);
+    expect(mishit.getSnapshot().lastResult).toMatchObject({ quality: 'edge', outcome: 'caught', wicket: true });
+  });
+});
+
+describe('assisted animation', () => {
+  it('has six contact poses, mirrored lateral offsets and continuous pose samples', () => {
+    const contact = SHOTS.map(shot => sampleBattingPose(shot, BATTING_CONTACT_PROGRESS));
+    expect(new Set(contact.map(pose => JSON.stringify(pose))).size).toBe(6);
+    const right = sampleBattingPose('cover', BATTING_CONTACT_PROGRESS);
+    const left = sampleBattingPose('cover', BATTING_CONTACT_PROGRESS, 'left');
+    expect(left).toEqual({ ...right, batYaw: -right.batYaw, batRoll: -right.batRoll, torsoYaw: -right.torsoYaw });
+    expect(sampleBattingPose('cover', 0)).toEqual(sampleBattingPose('cover', 1));
+    for (const time of [RELEASE_TIME - 0.00001, RELEASE_TIME + 0.00001]) {
+      expect(sampleBowlingPose(time, RELEASE_TIME).armAngle).toBeCloseTo(sampleBowlingPose(RELEASE_TIME, RELEASE_TIME).armAngle, 5);
+    }
+  });
+});

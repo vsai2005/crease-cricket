@@ -1,0 +1,2 @@
+# Shared instructions
+Read AGENTS.md. Read docs/BLUEPRINT.md and only task-relevant contracts. Use docs/HANDOFF.md for saved state. Use the generated task's permitted paths. Do not load the complete studio workflow. No subagent recursion, paid APIs, permission bypasses, deployment, destructive Git operations or prohibited models. Use subscription authentication. Run required tests. Leave actual evidence. Never mark a human camera gate complete from synthetic data.

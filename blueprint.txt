@@ -1,0 +1,531 @@
+MOTION SPORTS  /  MASTER BLUEPRINT 4.2
+Camera-controlled
+cricket gamePremium 3D. Real movement. One playable over first.
+Generated concept art - not a rendered or playable build.
+PRODUCT
+Browser-first batting
+STRATEGY
+Reuse, adapt, validate
+FIRST GATE
+Six-ball prototype
+1 December 2026  |  Consolidated working plan  |  Game name undecided
+Supersedes v4.1 planning assumptions; proposed decisions require validation.
+01 / EXECUTIVE SUMMARY
+What changes in v4.2
+Keep the motion architecture. Reduce art-production overhead. Make a fun, reliable batting loop
+the proof of progress.
+Pillar Revised direction
+Architecture & AI Retain generic motion core, deterministic batting rules and local inference; move
+generic calibration/confidence into core.
+Visual identity Proposed navy/blue/orange/gold palette replaces lime direction. Review one coherent
+reference set before texture work.
+Assets Reuse high-quality licensed models; do not equate raw images with unique accepted
+assets. Pause new reference art.
+Animation Dedicated cricket motion-capture and cleanup pipeline. General locomotion can be
+reused.
+Experience Hands-free, distance-readable HUD; no touch shot buttons during camera play.
+Roadmap Milestone gates instead of an eight-week deadline. Pairing only after a working
+single-device loop.
+Risk discipline No performance, gameplay or legal claims until actual downloads, tests and license
+audits.
+Contents
+Pages Topic
+3-5 Product scope, art direction and HUD
+6-9 Asset sources, graphics pipeline and animation
+10-14 Architecture, motion, gameplay, ML, networking/privacy
+15-18 Repository, milestones, testing, costs and risks
+19-21 Reference inventory, asset governance, execution checklist
+MOTION SPORTS  /  CRICKET BLUEPRINT  /  v4.2 02
+02 / PRODUCT
+Product vision and boundaries
+Build an original, accessible arcade cricket experience in which the player physically swings to hit
+the virtual ball.
+Dimension Initial release Deferred
+Platform Landscape web/PWA, single device Native mobile/desktop; phone + second
+screen
+Gameplay Solo batting; six-ball over; practice Full matches, bowling as player, multiplayer
+Controls Air batting default; optional physical bat;
+compact or full-body; seated trial
+Additional sports and control modes
+Camera Third-person first; first-person after core loop Replay/broadcast angles
+World One fictional stadium, one team identity Gully cricket, nets, other stadiums
+Business Free core play; local inference, offline cached
+gameplay
+Cosmetics, optional online services, no
+pay-to-win
+Core experience
+Open the game → grant permission → choose handedness and movement mode → calibrate → face a virtual
+delivery → swing → see immediate contact quality and score → repeat until six legal deliveries → results and
+retry.
+First playable vertical slice
+One stadium, rigged batter, scripted bowler, bat, ball, stumps, basic keeper/fielder placeholders and a clear
+scoreboard.
+One robust intentional swing and one assisted shot animation before six separate shot types; deterministic
+seeded deliveries.
+Manual/debug input first for physics isolation; early webcam spike in parallel, not after all graphics are
+finished.
+Success is a repeatable six-ball over with understandable misses, tracking recovery and enjoyable feedback.
+Non-goals for this milestone: AAA asset volume, full cricket laws, perfect biomechanical measurement,
+custom neural training, online competition, and a complete sports ecosystem.
+MOTION SPORTS  /  CRICKET BLUEPRINT  /  v4.2 03
+03 / ART DIRECTION
+A unified premium visual style
+Realistic-stylized athletic graphics: believable materials, coherent proportions and dramatic but
+readable stadium lighting.
+Existing stadium and kit concepts. Use selectively; generated geometry and branding are not authoritative.
+Deep navy
+#0B1426
+Royal blue
+#1649B8
+Orange
+#FF7A18
+Gold
+#FFCA65
+Ice white
+#F4F7FA
+Graphite
+#182129
+Art bible - proposed lock
+Navy backgrounds; blue team kit; orange primary actions; gold rewards and accents; ice-white readable
+labels. Semantic success/error colors remain separate.
+Use common physically based materials: linear roughness/metalness conventions, consistent fabric and skin,
+restrained shine, shared exposure and color management.
+Fictional athlete faces and logos; no famous player likeness or existing club branding without permission.
+Standardize humanoid scale, pad/helmet proportions, bat length, pitch geometry, grass, shadow softness and
+kit texture density.
+Typography candidates: Barlow Condensed / Barlow, Inter, Rajdhani. Verify font licenses and test readability
+at distance.
+Select 6-8 approved reference images only: stadium, character turnaround, kit, equipment, pitch, lighting,
+HUD and menu. Keep the rest as variants, not requirements.
+MOTION SPORTS  /  CRICKET BLUEPRINT  /  v4.2 04
+04 / UI & EXPERIENCE
+Hands-free gameplay HUD
+The gameplay display must be readable from several feet away. Menus are conventional; batting
+itself is not touch-button driven.
+SCORE / OVER
+24 / 0  ·  0.4
+TARGET
+36 RUNS
+CAMERA
+READY
+TIMING
+GOOD CONTACT
+Illustrative wireframe; score and timing are example values, not gameplay output.
+Screen Function
+Launch / lobby Play, practice, settings, offline status; keyboard accessible.
+Match setup Difficulty, view, handedness, compact/full-body, air bat default.
+Camera setup Permission, safe space, framing guide, calibration confidence and retry.
+Gameplay Score, target, timing, tracking state, optional radar; brief text/audio contact feedback.
+Recovery / results Pause when tracking lost, resume only when ready, retry or exit; score summary.
+Use high contrast, text plus icons (not color alone), reduced motion, adjustable font scale, stable camera and
+sound cues. Offer menu navigation via keyboard/touch; optional hands-free menu gestures later.
+MOTION SPORTS  /  CRICKET BLUEPRINT  /  v4.2 05
+05 / ASSET SOURCING
+Cricket models: reuse first
+These are previously identified candidate listings, not newly verified downloads. Confirm exact
+license, file integrity and export rights before shipping.
+Candidate (click) License claim Use / caveat
+LP Cricket Model Pack CC0 listed Lightweight glTF starter / fallback.
+Innerscene cricket set CC0 listed Bat, ball and wickets; reported GLB.
+3DAssets.dev cricket pack CC0 listed Reported 51 GLBs; AI meshes, selective import.
+Cricket Stadium (Blender) CC BY listed Reported 81.7k triangles; assess scale.
+Alternative stadium CC BY listed Compare visual fit and field layout.
+Detailed helmet CC BY listed Reported 490.5k tris; bake detail.
+PBR cricket ball CC BY listed Leather, seam and material reference.
+Cricket set alternative CC BY listed Compare bat/ball/stumps.
+Modular stadium (Fab) Free listing; verify Architecture adaptation only if permitted.
+Acquisition priority
+Download one stadium, one equipment set, one helmet and one rigged base. Test in the same lighting scene.
+Only acquire extra modules if the first choices fail. Check regulation pitch length (22 yards / 20.12 m), stump
+dimensions, bat proportions and units; a practice pitch may differ.
+Free to download is not automatically free to distribute. CC0 and CC BY are preferable; attribution and
+third-party rights remain relevant. No model files were downloaded or evaluated for this document.
+MOTION SPORTS  /  CRICKET BLUEPRINT  /  v4.2 06
+06 / ASSET SOURCING
+Characters, materials and tooling
+Choose one shared humanoid skeleton and material style. The best-looking master asset may be
+too heavy or incompatible for direct use.
+Source (click) Purpose / license caveat
+Quaternius base characters CC0 listed; rigged prototype base.
+MPFB / MakeHuman Realistic character generation; CC0 core graphical assets; verify add-ons.
+CharacterCreator GLB/Three.js pipeline candidate; verify code and output rights.
+3D-Gen Experimental candidate; validate license, rig and exporter.
+Cricketers pack CC BY listed; supporting players.
+MetaHuman Conditional free proprietary terms; optional ultra-quality evaluation.
+Renderpeople Free scanned samples; confirm game redistribution rights.
+Universal Animation Library CC0 listed; general motion, not cricket shots.
+Poly Haven stadium HDRI CC0 listed; lighting source.
+ambientCG grass CC0 listed; grass/soil/materials.
+Mixamo General rigging and animation; verify current usage terms.
+Asset integration rule
+Use MPFB or Quaternius for the initial shared rig, not a mix of unrelated skeletons. Customize original jerseys,
+face, gloves and pads. Retarget locomotion clips; adapt fit, grip and pose. Preserve source mesh only for
+reference and texture baking.
+MOTION SPORTS  /  CRICKET BLUEPRINT  /  v4.2 07
+07 / GRAPHICS ENGINEERING
+From downloaded model to GLB
+The art target is premium presentation; the runtime budget is determined by measurements, not
+by source asset polygon count.
+Acquire original + license record
+Inspect scale, topology, normals, UV, rig, textures
+Unify materials, proportions and fictional kit
+Retopology / LODs / bake normals and AO
+GLB export, compressed geometry and KTX2 textures
+Render in R3F, profile camera + scene together
+Adaptive runtime targets (proposed)
+Feature Low / prototype Medium / high Ultra optional
+Resolution 720p / 65-80% scale 80-100% dynamic Native if viable
+Frame rate 30 FPS target 60 FPS target Measure first
+Hero mesh 15-25k tris 15-30k + LODs Bake higher detail
+Textures 512px-1K 1K-2K select 4K rare
+Crowd / grass Billboards / texture Instanced / near-field More detail close
+Lights Baked shadows Limited dynamic Enhanced effects
+8 GB RAM is known; CPU, GPU and VRAM remain unknown. Use focused Blender edits, small scenes, culling
+and progressive loading. Avoid heavy local AI/UE5 workflows initially; optional cloud GPU only if justified. Test
+before upgrading.
+MOTION SPORTS  /  CRICKET BLUEPRINT  /  v4.2 08
+08 / ANIMATION
+Cricket animation is its own workstream
+Generic clips can accelerate locomotion, but accurate batting, bowling and equipment
+interactions require custom authoring.
+Existing turnaround and batting action references; use for appearance, not precise joint or ball trajectories.
+Motion Method / acceptance
+Ready, idle, walking, running Reuse permitted general clips; match shared rig and stance.
+Backlift, downswing, contact,
+follow-through
+Record real movements; crop and align time; define virtual impact marker.
+Straight, cover, pull, sweep,
+defensive, lofted
+Author six distinct clips; one robust shot first. Validate grip and handedness.
+Bowler / keeper / fielder Script bowler delivery, release marker and return; adapt or capture keeper
+crouch and catch.
+Celebrate / dismissal / reset Reuse or adapt; ensure transitions never interrupt ball outcome.
+Capture and cleanup
+Use PoseCap / three-mediapipe-rig as a candidate: capture consented reference movement, retarget to shared
+skeleton, clean curves in Blender, fix foot sliding, root motion, wrist twists and bat constraints with IK. Author
+contact markers and export GLB clips. Test left/right mirroring and blend transitions.
+Generated Higgsfield clips are visual references only. Do not treat them as biomechanical ground truth or
+ready-to-import skeletal animation.
+MOTION SPORTS  /  CRICKET BLUEPRINT  /  v4.2 09
+09 / ARCHITECTURE
+A reusable motion platform
+Keep the generic pose and movement engine independent of cricket. Rendering and scoring
+consume typed events; they do not infer body motion.
+Camera capture / frame timestamps
+Pose engine adapter / one active pretrained model
+Motion core / calibration, filtering, confidence, kinematics
+Cricket motion / rules, shot and swing state
+Motion SDK / typed, timestamped events
+Game physics, scoring, animation and rendering
+Layer Candidate technology / boundary
+Capture & inference getUserMedia, requestVideoFrameCallback, worker where supported; MediaPipe
+Lite, MoveNet Lightning alternative, Full benchmark.
+Frontend React 19, TypeScript, Vite, Tailwind, Zustand, Three.js, R3F/Drei; Viber3D starter
+candidate.
+Physics / persistence Rapier + custom cricket physics, IndexedDB, PWA cache, optional Supabase,
+Cloudflare Pages.
+Networking / engineering Trystero/WebRTC later, Vitest, Playwright, GitHub Actions, Claude Code and Codex.
+Use Float32Array buffers and a latest-frame queue; drop stale frames, reuse memory, and do not block
+rendering on inference. Respect camera timestamps, monotonic clocks and model capability flags. Keep
+browser/GPU fallback paths.
+MOTION SPORTS  /  CRICKET BLUEPRINT  /  v4.2 10
+10 / MOTION ENGINE
+Deterministic swing recognition
+Prioritize responsive, repeatable arcade input over exact physical reconstruction. A single RGB
+camera cannot establish actual bat-face orientation or true bat speed.
+State Transition and checks
+Idle Await reliable pose and calibration; no gameplay event.
+Ready Stable calibrated stance, wrists within region, valid tracking confidence.
+Backlift Intentional wrist/shoulder motion away from stance; reject incidental motion.
+Downswing Directional velocity and torso change exceed adaptive thresholds; track timestamp and
+shot evidence.
+Impact Emit virtual contact event from swing path and timing; game decides collision, never
+pose alone.
+Follow-through Finish motion, cooldown, reset; suppress duplicates and stale events.
+Candidate feature set
+Normalize by body scale and camera orientation; shoulder and hip angles, wrist path, velocity, relative joint
+positions, foot movement and timing. Adapt thresholds using calibration, handedness, compact mode and
+confidence. Bounded extrapolation only for short gaps; pause on prolonged low confidence.
+Shot Arcade classification evidence
+Straight drive Forward controlled path
+Cover drive Off-side path relative to handedness
+Pull Horizontal cross-body swing
+Sweep Low path and posture change
+Defensive Short controlled swing
+Lofted Higher follow-through and directional intent
+Model adapters: MediaPipe 33 landmarks including inferred 3D; MoveNet 17 2D keypoints. Common
+representation must carry capability flags and validity, not pretend equivalence. Tune thresholds on real data,
+not generated art.
+MOTION SPORTS  /  CRICKET BLUEPRINT  /  v4.2 11
+11 / GAMEPLAY
+Six-ball physics and scoring
+Camera motion is input, not the physics engine. Use an explicit virtual timing window so results
+are fair and comprehensible.
+Match loop
+Ready → scripted delivery → bounce → swing event → virtual contact decision → ball travel → outcome →
+score update → feedback → next legal delivery or end of over.
+System Prototype design
+Bowler Seeded speed, line and length; release marker in animation; predictable difficulty bands.
+Ball Fixed timestep, gravity, bounce restitution and friction; swept collision / CCD where
+needed; visual interpolation.
+Contact Compare time and virtual bat region; miss, edge, good, perfect. Confidence gates input;
+calibrated swing power/direction are arcade estimates.
+Outcome Simplified boundaries, runs, wickets and target; document any departure from full
+cricket rules. One score mutation per delivery.
+Animation Assisted clip with live adjustments; retime around contact; attach bat to hand
+constraints, avoid teleporting ball.
+Cameras Stable third-person view; first-person later. No aggressive camera movement during
+timing-sensitive contact.
+Feedback Distinct audio/text and short impact VFX; trajectory readable, optional radar, no forced
+visual clutter.
+Testable contracts
+Use the same seeded delivery and swing timestamp to reproduce results within defined numeric tolerances.
+Reject duplicate, expired or invalid motion events; keep render interpolation out of authoritative scoring.
+Pause safely on tracking loss: cancel/reset an unresolved delivery or restore a documented checkpoint
+without charging a ball unfairly.
+Offer practice with slow deliveries and clear timing feedback before increasing speed.
+First milestone: prove one satisfying, repeatable swing and a full six-ball over. Add shot diversity only when
+that feels reliable.
+MOTION SPORTS  /  CRICKET BLUEPRINT  /  v4.2 12
+12 / AI STRATEGY
+Rules first, learning only if needed
+Pretrained pose inference has no per-inference service fee when run locally; the custom training
+phase is optional and evidence-driven.
+Stage A - pretrained + deterministic
+Compare MediaPipe Lite, Full and MoveNet Lightning on representative devices one at a time. Measure tracking
+robustness, processing time, memory, shot false triggers, camera-to-display latency. Prefer the simplest model
+that meets user experience goals.
+Stage B - quantify failures
+Use consented Motion Lab fixtures: calibrated swings, partial swings, ordinary non-swing movements,
+left/right-handed players, varied camera placement, compact and full-body modes, devices and occlusions.
+Capture event timestamps and labels; preserve participant separation across splits.
+Candidate When to consider
+Causal TCN Small temporal landmark sequences; sensible first learned baseline.
+GRU / LSTM Compare temporal state and latency against TCN and rules.
+ST-GCN Only if skeleton topology adds measurable benefit.
+Temporal transformer / hand or object
+detector
+Defer until simpler solutions fail; physical bat detection optional.
+Training and deployment
+PyTorch, exported ONNX, ONNX Runtime Web with WASM/WebGPU where supported. Compare
+participant-held-out F1, confusion matrix, false triggers, inference and total latency. Run a rules fallback and
+monitor failures. Approx. 300 swings for feasibility; illustrative later data plan 30 people × 25 repeats × 6 shots =
+4,500 positives plus representative negatives (not guaranteed sufficient).
+Never train on promotional Higgsfield motion as ground truth. Confirm dataset rights and consent;
+research-only or unclear footage is excluded from commercial training. No training, model or accuracy claim
+yet.
+MOTION SPORTS  /  CRICKET BLUEPRINT  /  v4.2 13
+13 / DELIVERY & PRIVACY
+Single device first; network later
+Local camera inference and single-player offline gameplay are the default. Dual-device mode
+must not block the core prototype.
+Mode Design
+Laptop / phone only Camera and display on the same device, local inference and physics. PWA caches
+versioned game assets for subsequent offline sessions.
+Phone + second screen
+(later)
+QR pairing with short-lived session token, phone local inference, display authoritative
+physics, encrypted WebRTC transport.
+Packet design Unreliable latest pose updates; reliable or acknowledged critical swing/control
+messages with sequence IDs, timestamps, expiry and deduplication.
+Connection recovery Clock offset estimation, latency monitoring, stale-event rejection, disconnect pause
+and safe re-pair; test NAT and TURN relay fallback.
+Services Supabase optional authentication/storage/signaling; no mandatory account for local
+play. TURN/hosting fees may apply.
+Privacy, safety and accessibility
+Camera request only when needed, clear consent and active-camera indication; stop tracks on exit,
+pause/recover on background tab or permission revocation.
+Raw footage stays local by default; send only required motion data for pairing. No training recording without
+specific informed consent, retention limits and deletion controls.
+Explain safe play space, optional air batting, compact/seated alternatives and handedness. Avoid requiring
+hard physical swings or real bats indoors.
+Accessible keyboard navigation, text/icon plus color status, adjustable text, reduced motion, optional audio
+feedback; no essential UI reliant on tiny labels.
+Gate dual-device/WebRTC/TURN strictly behind a working single-device six-ball over and reliable camera
+recovery.
+MOTION SPORTS  /  CRICKET BLUEPRINT  /  v4.2 14
+14 / REPOSITORY
+Monorepo and coding-agent workflow
+Enforce dependency boundaries and keep large original assets out of ordinary Git history.
+Path Responsibility
+apps/web PWA and playable experience, rendering and menus.
+apps/motion-lab Calibration and motion traces, recorded fixtures, timing diagnostics.
+apps/camera-controller Deferred phone controller for pairing.
+packages/motion-sdk Versioned event types, capabilities, timestamps, typed buffer interfaces.
+packages/pose-engine Model adapters, worker and frame capture interfaces.
+packages/motion-core calibration/, confidence/, filtering/, kinematics/, tracking/; no cricket
+dependencies.
+packages/cricket-motion swing-detector/, state-machine/, shot-classifier/, shot-rules/;
+sport-specific confidence.
+packages/animation, cricket Shared rig/retargeting and gameplay physics, scoring, bowling.
+packages/networking, telemetry, ui Pairing later, local diagnostics, accessible UI primitives.
+assets/optimized, assets/licenses Versioned runtime assets and license manifests. Originals in external
+storage or LFS if justified.
+tests/, docs/ Fixtures, integration, e2e, performance; architecture records,
+AGENTS.md, CLAUDE.md.
+Agent instructions
+Before coding: read contracts and test plan, identify package boundaries, make a small change, run focused
+tests, review diffs and log assumptions. Require evidence for claims. Use typed validation at untrusted
+boundaries, not redundant hot-loop validation. Defer ml/ until learned approach is justified.
+MOTION SPORTS  /  CRICKET BLUEPRINT  /  v4.2 15
+15 / MILESTONES
+Replace dates with exit gates
+An eight-week plan was illustrative, not a promise. Advance only after measurable acceptance.
+Parallelize the early motion spike with the foundation.
+Gate Deliverable Exit evidence
+0 - foundation Repo, asset manifest, art lock, one imported
+stadium and hero, early camera spike.
+Legal source records, actual GLB load,
+pose/camera feasibility trace.
+1 - playable over Manual/debug input, one shot, scripted
+bowler, ball physics, simple score and reset.
+Repeatable seeded six-ball session,
+automated scoring tests.
+2 - motion play Calibration, one intentional swing, assisted
+animation, safe recovery.
+Live camera six-ball over, timestamps and
+failure-mode tests.
+3 - premium polish Six shot clips, refined HUD, audio, lights,
+camera options, optimization.
+Shot evaluation, distance-readable UI,
+device tests, verified animation contact.
+4 - expansion Phone pairing, customization, additional
+grounds, ML evaluation only if needed.
+Core experience stable; privacy, networking
+and cost review before enabling.
+Priority order
+Start with a small greybox scene and reference kit; do not wait for the perfect stadium.
+Use existing downloaded models if they pass quality, rights and budget checks; if not, use a simple lawful
+placeholder.
+Allocate a separate workstream for cricket animation capture and cleanup.
+No new art generation for its own sake. Only request a missing reference when a specific implementation
+blocker warrants it.
+First development target is a real, enjoyable six-ball over, not the number of concepts, assets or videos
+produced.
+MOTION SPORTS  /  CRICKET BLUEPRINT  /  v4.2 16
+16 / VALIDATION
+Define success before measuring
+These are proposed targets, not measured results. Set baselines on actual devices and adjust
+based on evidence.
+Metric Target / method
+Swing detection F1 ≥ 95% target, participant-held-out positives and ordinary movement negatives.
+Shot recognition Macro F1 ≥ 90% target for six shots; direction accuracy ≥ 95% target; confusion
+matrix.
+Latency Pose processing ≤ 35 ms; true camera-to-display ≤ 115 ms at 30 FPS, aspirational ≤
+75 ms at 60 FPS. External high-speed camera measurement; RVFC-to-draw only
+partial.
+False triggers Fewer than one per five minutes of ordinary movement; report per-device and
+per-mode.
+Rendering 30 FPS minimum target; 60 on capable devices. p95 frame time, memory, loading and
+thermal behavior.
+Recovery Calibration < 15 s target; permission denial, occlusion, stale frames, disconnect,
+background tab.
+Coverage 30-minute thermal tests; later target 20+ devices / 50+ players, representative
+handedness and modes.
+Test stack
+Vitest: state transitions, calibration features, event ordering, collision/scoring and deterministic seeded
+replay.
+Playwright: menu, permission, mock camera, pause/recovery, offline cache and accessibility flows.
+Motion Lab: replay labelled fixtures with model version, frame timestamps, expected outcomes and
+confidence.
+Manual tests: physical camera latency, actual grip/animation feel, readable HUD at distance, safe space,
+low-end devices.
+MOTION SPORTS  /  CRICKET BLUEPRINT  /  v4.2 17
+17 / FEASIBILITY
+Cost, licensing and risk register
+Aim for zero initial software and model licensing cost using verified CC0 and CC BY sources. Free
+tiers and proprietary services remain conditional.
+Risk Mitigation
+Mixed visual styles Common material presets, lighting, proportions, shared kit; compare imports in a
+single scene.
+Cricket motion clips missing Capture real movements, retarget, IK, contact markers, cleanup and review.
+General clips are not cricket shots.
+Pose ambiguity Adaptive calibration, confidence checks, assisted input, bounded predictions and
+safe recovery.
+Licenses and rights Manifest per source, CC BY credit, no unclear research data, logos or real-player
+likeness without permission.
+Performance / 8 GB laptop Unknown CPU/GPU; small scenes, compressed textures, culling, incremental loads;
+benchmark before upgrade.
+Scope and asset bloat One over first; defer pairing and extra arenas; pause concept production.
+Hosting / networking costs Local offline first; track hosting, domains, TURN, storage and optional cloud GPU
+usage.
+AI-agent regressions Small PRs, contract tests, recorded fixtures, CI, human review and no fabricated
+benchmarks.
+Business model
+Free core single-player experience, optional cosmetic kits, stadium themes and progression after retention is
+proven. No pay-to-win; optional online features should not be needed for local play. Measure replay rate,
+completed overs, calibration success and voluntary feedback before monetization.
+Initial cost target is zero licensing spend, not zero total development cost. No local 3D generation or heavy
+MetaHuman dependency in the first build. Verify each exact license and service tier before commercial release.
+MOTION SPORTS  /  CRICKET BLUEPRINT  /  v4.2 18
+18 / REFERENCE INVENTORY
+Keep the original inventory as backlog
+The 62 image requirements and 12 video references are not a prerequisite for a playable
+prototype. Archive what exists; do not count collages and variants as accepted requirements.
+Category Original image requirements
+Stadium (12) Wide; aerial; pitch/crease; boundary/rope; grandstand; floodlights; tunnel; scoreboard;
+dugout; crowd billboard; nets; mowing pattern.
+Characters (12) Batsman turnaround, face, helmet, alternate jersey; bowler turnaround, face; keeper
+turnaround, gloves pose; umpire, fielder, female player, proportions lineup.
+Equipment (8) Overview, bat orthographic, ball seam, helmet orthographic, gloves, pads orthographic,
+stumps/bails, kit bag/shoes.
+UI (16) Launch, main menu, modes, stadium selection, match setup, permission, calibration, QR
+pairing, practice, pause, results, replay, customization, progression, settings, tracking
+recovery.
+Gameplay (8) Third-person, first-person; straight drive, cover drive, pull, sweep, defensive, lofted.
+Lighting/materials (6) Day, sunset, night, overcast, pitch material, grass/stadium material.
+Original video inventory (12)
+Stadium flyover, tunnel entrance, menu ambient loop, third-person and first-person batting, straight drive, cover
+drive, pull, sweep, defensive, lofted, cinematic teaser.
+Proposed v4.2 change: finish/inspect the two reported submitted video jobs, then pause additional
+reference production unless implementation requires it. This PDF does not change the automation; existing
+user-authorized video-only schedule remains separate.
+MOTION SPORTS  /  CRICKET BLUEPRINT  /  v4.2 19
+19 / ASSET GOVERNANCE
+Archives, manifests and acceptance
+Separate concept references from real runtime assets. Maintain traceable provenance and do not
+discard useful variations.
+Equipment and menu concepts from the archive. Actual meshes and accessible React controls are separate deliverables.
+Local archive check: 52 PNGs; ZIP CRC verification passed. Contains variants. Earlier Notion updates reported
+18 generated Higgsfield images, whose original files are not in that archive. Latest conversation reported two
+video jobs submitted, still waiting; not freshly checked for this revision. No verified completed videos or 3D
+model bundle claimed.
+Manifest schema
+asset_id, category, intended requirement, source_url, creator, license/version, attribution, original path/hash,
+optimized path/hash, format, triangle count, texture sizes, rig, generation/job ID (if applicable), review status,
+reviewer, date, revision.
+Acceptance checklist
+Visual: coherent palette, scale, cricket geometry, anatomy, silhouette and materials; no unwanted branding.
+Technical: importable GLB, correct pivot/units, no missing textures, usable rig, expected animation/contact,
+measured cost.
+Legal: exact license and third-party rights verified; attribution included.
+Status: submitted → generated/acquired → review → accepted or revise; preserve accepted ticks and
+rejected variants.
+Keep Cricket_Game_Assets.zip for original concepts and a separate future Cricket_Game_3D_Assets.zip for
+validated meshes, textures and license records. Actual file bytes, checksums and archive verification required;
+links alone are not files.
+MOTION SPORTS  /  CRICKET BLUEPRINT  /  v4.2 20
+20 / EXECUTION
+Immediate next actions
+Deliver a small working vertical slice rather than more reference collections.
+Order Action / evidence
+01 Approve a unified navy, blue, orange and gold art bible and small reference set.
+02 Acquire and audit one stadium, one equipment kit, one shared rig and materials; log original files and
+licenses.
+03 Initialize repo, import GLBs, create lighting scene; capture actual frame/pose timing on laptop.
+04 Run early camera spike; build manual-input six-ball physics and scoring with deterministic tests.
+05 Capture and clean one batting animation; implement virtual impact and live swing state machine.
+06 Connect hands-free HUD, calibration, safe pause and results; playtest a full six-ball over.
+07 Expand to six shots, additional polish, first-person camera and stronger validation only after core
+success.
+Technical reference links
+Notion tracker · Viber3D · Three.js · Rapier · MediaPipe Pose · MoveNet · PoseCap · Trystero · glTF Transform ·
+Blender requirements · ONNX Runtime Web
+Document status
+Consolidated from the v4.1 local PDF, existing image archive, project discussion and supplied critique. This v4.2
+proposes revisions; no external model licenses or listings have been freshly re-audited, no 3D import or
+benchmark was performed, and no Notion or automation changes were made. The game name, exact hardware
+configuration, final model selections and acceptance thresholds remain open.
+Definition of success: a stable, responsive, camera-controlled cricket over that feels good to play and can be
+reproduced and tested by the development team.
+MOTION SPORTS  /  CRICKET BLUEPRINT  /  v4.2 21

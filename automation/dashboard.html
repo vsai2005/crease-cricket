@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="cricket-control-key" content="__CONTROL_KEY__">
+  <title>Cricket development control room</title>
+  <link rel="stylesheet" href="/dashboard.css">
+  <script src="/dashboard.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="wordmark" href="/">CRICKET<span> / </span>CONTROL ROOM</a>
+    <nav aria-label="Dashboard sections">
+      <a href="#queue">Queue</a>
+      <a href="#gates">Gates</a>
+      <a href="#attempts">Runs</a>
+      <a href="#equipment">Resources</a>
+    </nav>
+  </header>
+  <main>
+    <section class="intro" aria-labelledby="title">
+      <div>
+        <p class="eyebrow"><span class="status-light"></span> LOCAL WORKSPACE</p>
+        <h1 id="title">Development<br>control room</h1>
+        <div id="game">
+          <span id="game-status">Checking game server</span>
+          <button type="button" data-action="game" class="quiet">Start game</button>
+          <a href="http://127.0.0.1:4173/" target="_blank" rel="noopener">Open game ↗</a>
+          <button type="button" data-detail="/api/game-log" class="quiet">Game log</button>
+        </div>
+      </div>
+      <div class="controls">
+        <p class="eyebrow">QUEUE STATUS</p>
+        <p class="mode" id="mode">Connecting</p>
+        <div class="actions">
+          <button type="button" data-action="resume" class="primary">Resume</button>
+          <button type="button" data-action="pause">Pause</button>
+          <button type="button" data-action="stop" class="danger">Emergency stop</button>
+        </div>
+        <p id="feedback" class="feedback" role="status"></p>
+      </div>
+    </section>
+
+    <section class="panel" id="queue" aria-labelledby="queue-title">
+      <div class="section-title"><h2 id="queue-title">Task queue</h2><p id="queue-count"></p></div>
+      <div id="task-list" class="rows"></div>
+    </section>
+
+    <div class="split">
+      <section class="panel" id="gates" aria-labelledby="gates-title">
+        <div class="section-title"><h2 id="gates-title">Quality gates</h2></div>
+        <div id="gate-list" class="rows"></div>
+      </section>
+      <section class="panel" id="providers" aria-labelledby="providers-title">
+        <div class="section-title"><h2 id="providers-title">CLI access</h2><button type="button" data-action="probe">Check access</button></div>
+        <div id="provider-list" class="rows"></div>
+      </section>
+    </div>
+
+    <div class="split">
+      <section class="panel" id="attempts" aria-labelledby="attempts-title">
+        <div class="section-title"><h2 id="attempts-title">Run history</h2></div>
+        <div id="attempt-list" class="rows"></div>
+      </section>
+      <section class="panel" id="equipment" aria-labelledby="equipment-title">
+        <div class="section-title"><h2 id="equipment-title">Machine and assets</h2></div>
+        <dl id="hardware"></dl>
+        <h3>Local files</h3>
+        <ul id="asset-list" class="plain-list"></ul>
+      </section>
+    </div>
+    <section class="panel" aria-labelledby="events-title">
+      <div class="section-title"><h2 id="events-title">Activity</h2></div>
+      <ul id="event-list" class="plain-list"></ul>
+    </section>
+  </main>
+  <dialog id="details" aria-labelledby="detail-title">
+    <div class="dialog-head">
+      <h2 id="detail-title">Evidence</h2>
+      <button type="button" id="close-details">Close</button>
+    </div>
+    <pre id="detail-text"></pre>
+  </dialog>
+</body>
+</html>

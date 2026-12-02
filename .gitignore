@@ -1,0 +1,10 @@
+node_modules/
+dist/
+test-results/
+playwright-report/
+automation/runs/
+.env*
+!.env.example
+.research/
+__pycache__/
+*.pyc

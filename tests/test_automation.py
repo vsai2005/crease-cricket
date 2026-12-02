@@ -1,0 +1,166 @@
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+from unittest.mock import patch
+
+from automation import adapters
+from automation.config import ROOT, generate_prompt, load_tasks
+from automation.controller import Controller
+from automation.dashboard import Dashboard
+from automation.state import BusyError, exclusive
+
+
+class AutomationTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        (self.root / "automation").mkdir()
+        (self.root / "docs").mkdir()
+        for name in ("tasks.json", "dashboard.html", "dashboard.js", "dashboard.css"):
+            shutil.copyfile(ROOT / "automation" / name, self.root / "automation" / name)
+        (self.root / "AGENTS.md").write_text("Test sandbox\n", encoding="utf-8")
+        (self.root / "docs" / "contracts.md").write_text("Test contract\n", encoding="utf-8")
+        (self.root / ".gitignore").write_text("automation/runs/\n", encoding="utf-8")
+        self.controller = Controller(self.root)
+
+    def git(self, *args):
+        result = subprocess.run(["git", "-C", str(self.root), *args], check=True, capture_output=True, text=True)
+        return result.stdout.strip()
+
+    def commit_baseline(self):
+        self.git("init", "-q")
+        self.git("config", "user.name", "Controller test")
+        self.git("config", "user.email", "test@example.invalid")
+        self.git("add", ".")
+        self.git("commit", "-qm", "Test baseline")
+
+    def record_provider(self, provider):
+        model = {"codex": "gpt-6.2-sol", "antigravity": "gemini-4-hydrogen-medium"}[provider]
+        self.controller.state.save_provider(dict(provider=provider, status="ready", models=[model], quota=None))
+
+    def enqueue_smoke(self):
+        self.controller.state.enqueue("automation-smoke")
+        self.controller.state.control("running")
+        self.record_provider("codex")
+        self.record_provider("antigravity")
+        self.controller.state.save_provider(dict(provider="claude", status="blocked", models=[], quota=None))
+
+    def test_prompt_exact_headings_and_model_allowlist(self):
+        spec = load_tasks()["automation-smoke"]
+        prompt = generate_prompt(spec, "codex", "gpt-6.2-sol")
+        self.assertEqual(re.findall(r"^## (.+)$", prompt, re.M), [
+            "TASK ID", "OBJECTIVE", "ASSIGNED AGENT", "SELECTED MODEL", "REASONING EFFORT",
+            "RELEVANT PROJECT CONTEXT", "DEPENDENCIES", "INPUT FILES", "PERMITTED FILES", "PROCEDURE",
+            "CONSTRAINTS", "REQUIRED OUTPUTS", "ACCEPTANCE CRITERIA", "REQUIRED TESTS", "HANDOFF INSTRUCTIONS",
+        ])
+        self.assertTrue(adapters.model_allowed("codex", "gpt-6.2-sol"))
+        self.assertFalse(adapters.model_allowed("codex", "gpt-6.2-astra"))
+        self.assertFalse(adapters.model_allowed("claude", "claude-fable-5"))
+        self.assertFalse(adapters.model_allowed("antigravity", "gemini-4-hydrogen-medium", "Carbon"))
+        self.assertFalse(adapters.model_allowed("antigravity", "gemini-pro-orchestrator"))
+        self.assertFalse(adapters.model_allowed("claude", "sonnet"))
+
+    def test_dependencies_priorities_and_retry_limit(self):
+        state = self.controller.state
+        for task in ("motion-recovery-audit", "playable-review", "automation-smoke"):
+            state.enqueue(task)
+        self.assertEqual([row["id"] for row in state.eligible()], ["automation-smoke", "playable-review"])
+        state.task_update("playable-review", "complete", "Test predecessor")
+        self.assertEqual([row["id"] for row in state.eligible()], ["automation-smoke", "motion-recovery-audit"])
+        self.assertEqual(Controller(self.root).state.task("playable-review")["state"], "complete")
+        self.assertTrue(all(spec["max_attempts"] <= 3 for spec in self.controller.specs.values()))
+
+    def test_provider_cooldown_survives_reprobe(self):
+        self.enqueue_smoke()
+        state = self.controller.state
+        state.cooldown("codex", time.time() + 60)
+        self.record_provider("codex")
+        choice = self.controller.route(self.controller.specs["automation-smoke"], state.providers(), [])
+        self.assertEqual(choice[0]["provider"], "antigravity")
+
+    def test_controller_uses_one_exclusive_workspace_lock(self):
+        with exclusive(self.controller.lock):
+            with self.assertRaises(BusyError):
+                self.controller.run()
+
+    def test_real_worktree_validation_and_fast_forward(self):
+        self.commit_baseline()
+        self.enqueue_smoke()
+        initial = self.git("rev-parse", "HEAD")
+        code = (
+            "from pathlib import Path\n"
+            "p = Path('automation/evidence/cli-smoke.txt')\n"
+            "p.parent.mkdir()\n"
+            "p.write_text('Official CLI worktree smoke completed.\\n')\n"
+        )
+        # This fixture exercises Git, subprocess handling and the queue without an external model call.
+        with patch.object(adapters, "invocation", return_value=([sys.executable, "-c", code], None)):
+            self.assertEqual(self.controller.run(), 1)
+        row = self.controller.state.task("automation-smoke")
+        self.assertEqual(row["state"], "review", row["detail"])
+        self.assertEqual(self.git("rev-parse", "HEAD"), initial)
+        self.assertFalse((self.root / "automation/evidence/cli-smoke.txt").exists())
+        self.controller.integrate("automation-smoke")
+        self.assertEqual(self.git("rev-parse", "HEAD"), row["candidate"])
+        self.assertEqual(self.controller.state.task("automation-smoke")["state"], "complete")
+
+    def test_unowned_output_pauses_queue_and_never_integrates(self):
+        self.commit_baseline()
+        self.enqueue_smoke()
+        code = "from pathlib import Path; Path('unexpected.txt').write_text('out of scope')"
+        with patch.object(adapters, "invocation", return_value=([sys.executable, "-c", code], None)):
+            self.assertEqual(self.controller.run(), 1)
+        row = self.controller.state.task("automation-smoke")
+        self.assertEqual(row["state"], "retry")
+        self.assertIn("violates task ownership", row["detail"])
+        self.assertEqual(self.controller.state.mode(), "paused")
+        self.assertFalse((self.root / "unexpected.txt").exists())
+
+    def test_recovery_keeps_camera_gate_human_only(self):
+        self.commit_baseline()
+        self.enqueue_smoke()
+        state = self.controller.state
+        task = state.task("automation-smoke")
+        state.start_attempt(task, "codex", "gpt-6.2-sol", "medium", "fixture", state.directory / "missing.log")
+        self.controller.recover()
+        self.assertEqual(state.task("automation-smoke")["state"], "retry")
+        self.assertEqual(state.rows("SELECT status FROM attempts")[0]["status"], "interrupted")
+        with self.assertRaises(ValueError):
+            self.controller.verify_gate("2")
+        self.assertEqual(state.rows("SELECT state FROM gates WHERE id='2'")[0]["state"], "human-required")
+
+    def test_dashboard_loopback_control(self):
+        dashboard = Dashboard(self.controller, 0)
+        thread = threading.Thread(target=dashboard.server.serve_forever)
+        thread.start()
+        self.addCleanup(thread.join, 3)
+        self.addCleanup(dashboard.server.server_close)
+        self.addCleanup(dashboard.server.shutdown)
+        address = dashboard.address
+        with urllib.request.urlopen(f"{address}/api/status", timeout=5) as response:
+            self.assertEqual(json.load(response)["mode"], "paused")
+        request = urllib.request.Request(
+            f"{address}/api/action", b'{"action":"resume"}', headers={"Content-Type": "application/json"},
+        )
+        with self.assertRaises(urllib.error.HTTPError) as denied:
+            urllib.request.urlopen(request, timeout=5)
+        self.assertEqual(denied.exception.code, 403)
+        request.add_header("Origin", address)
+        request.add_header("X-Control-Key", dashboard.key)
+        with urllib.request.urlopen(request, timeout=5) as response:
+            self.assertTrue(json.load(response)["accepted"])
+        self.assertEqual(self.controller.state.mode(), "running")
+
+
+if __name__ == "__main__":
+    unittest.main()

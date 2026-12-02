@@ -1,0 +1,298 @@
+import { SwingDetector } from '../cricket-motion/index.ts';
+import { FrameClock, MAX_FRAME_AGE_MS, MAX_POSE_GAP_MS, readBody, StanceCalibration, StanceFilter } from '../motion-core/index.ts';
+import type { MotionDiagnostics, MotionOptions, MotionState, MotionStatus, SwingEvent } from '../motion-sdk/index.ts';
+import { createMainEngine, createPoseEngine, type PoseEngine } from '../pose-engine/index.ts';
+import type { PoseResult } from '../pose-engine/protocol.ts';
+
+export { SwingDetector, FrameClock, readBody, StanceCalibration, StanceFilter };
+export type { MotionDiagnostics, MotionOptions, MotionStatus, SwingEvent };
+
+const TRACKING_TIMEOUT_MS = 350;
+const RECOVERY_HOLD_MS = 150;
+
+interface MotionCallbacks {
+  onSwing(event: SwingEvent): void;
+  onStatus(status: MotionStatus): void;
+  onDiagnostic?(diagnostic: MotionDiagnostics): void;
+}
+
+interface Session {
+  video: HTMLVideoElement;
+  options: MotionOptions;
+  abort: AbortController;
+  stream?: MediaStream;
+  engine?: PoseEngine;
+  cancelFrame?: () => void;
+  watchdog?: ReturnType<typeof setInterval>;
+  clock: FrameClock;
+  calibration: StanceCalibration;
+  filter: StanceFilter;
+  detector: SwingDetector;
+  lastGood: number;
+  lastMediaTime: number;
+  lastTrackingCheck: number;
+  recoverySince: number | null;
+  recovered: boolean;
+  confidence: number;
+  droppedFrames: number;
+}
+
+export async function listCameraDevices(): Promise<MediaDeviceInfo[]> {
+  const devices = await navigator.mediaDevices?.enumerateDevices() ?? [];
+  return devices.filter((device) => device.kind === 'videoinput');
+}
+
+function cameraError(error: unknown): string {
+  const name = error instanceof Error ? error.name : '';
+  switch (name) {
+    case 'NotAllowedError': return 'Camera permission was denied. Allow access in your browser and try again.';
+    case 'NotFoundError': return 'No camera was found. Connect a camera or choose a different device.';
+    case 'OverconstrainedError': return 'The selected camera is unavailable. Choose another camera and try again.';
+    case 'NotReadableError': return 'The camera could not be opened. Close other apps using it and try again.';
+    default: return `Camera setup failed: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
+
+export class MotionController {
+  private session?: Session;
+  private state: MotionState = 'stopped';
+  private lastStatusTime = -Infinity;
+
+  constructor(private readonly callbacks: MotionCallbacks) {}
+
+  async start(video: HTMLVideoElement, options: MotionOptions): Promise<void> {
+    this.release();
+    const session: Session = {
+      video, options: { ...options }, abort: new AbortController(), clock: new FrameClock(),
+      calibration: new StanceCalibration(), filter: new StanceFilter(), detector: new SwingDetector(options.handedness, options.mode),
+      lastGood: -Infinity, lastMediaTime: -Infinity, lastTrackingCheck: -Infinity, recoverySince: null,
+      recovered: false, confidence: 0, droppedFrames: 0,
+    };
+    this.session = session;
+    this.report('requesting', 'Waiting for camera permission.', true);
+    if (!navigator.mediaDevices?.getUserMedia) {
+      this.fail(session, 'Camera access requires a secure browser page such as HTTPS or localhost.');
+      return;
+    }
+    const signal = session.abort.signal;
+    window.addEventListener('pagehide', () => this.stop(), { signal });
+    document.addEventListener('visibilitychange', () => {
+      if (!session.engine || document.visibilityState !== 'hidden') return;
+      this.loseTracking(session, 'Camera tracking paused while this page was hidden.');
+    }, { signal });
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: {
+          width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 },
+          ...(options.deviceId ? { deviceId: { exact: options.deviceId } } : { facingMode: { ideal: 'user' } }),
+        },
+      });
+      if (signal.aborted) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      session.stream = stream;
+      for (const track of stream.getVideoTracks()) {
+        track.addEventListener('ended', () => this.fail(session, 'The camera disconnected. Reconnect it and start again.'), { signal });
+      }
+      video.muted = true;
+      video.playsInline = true;
+      video.srcObject = stream;
+      await video.play();
+    } catch (error) {
+      this.fail(session, cameraError(error));
+      return;
+    }
+    if (signal.aborted) return;
+
+    this.report('loading', 'Loading the local pose model.', true);
+    try {
+      const engine = await createPoseEngine(signal);
+      if (signal.aborted) {
+        engine.close();
+        return;
+      }
+      session.engine = engine;
+    } catch (error) {
+      this.fail(session, 'The local pose model could not load. Reload the page and check that the local model and WASM files are available.');
+      return;
+    }
+    this.calibrate();
+    session.watchdog = setInterval(() => this.watchTracking(session), 100);
+    this.scheduleFrame(session);
+  }
+
+  calibrate(): void {
+    const session = this.session;
+    if (!session?.engine) return;
+    session.calibration.reset();
+    session.filter.reset();
+    session.detector.interrupt();
+    session.recovered = false;
+    session.recoverySince = null;
+    session.lastTrackingCheck = performance.now();
+    session.lastGood = -Infinity;
+    this.report('calibrating', this.calibrationMessage(session), true);
+  }
+
+  stop(): void {
+    this.release();
+    this.report('stopped', 'Camera off.', true);
+  }
+
+  private release(): void {
+    const session = this.session;
+    this.session = undefined;
+    if (!session) return;
+    session.abort.abort();
+    session.cancelFrame?.();
+    clearInterval(session.watchdog);
+    session.stream?.getTracks().forEach((track) => track.stop());
+    if (session.stream && session.video.srcObject === session.stream) {
+      session.video.pause();
+      session.video.srcObject = null;
+    }
+    session.engine?.close();
+  }
+
+  private fail(session: Session, message: string): void {
+    if (this.session !== session) return;
+    this.release();
+    this.report('error', message, true);
+  }
+
+  private report(state: MotionState, message: string, force = false): void {
+    const now = performance.now();
+    if (!force && state === this.state && now - this.lastStatusTime < 125) return;
+    this.state = state;
+    this.lastStatusTime = now;
+    const session = this.session;
+    this.callbacks.onStatus({ state, message, confidence: session?.confidence ?? 0,
+      calibration: session?.calibration.progress ?? 0, backend: session?.engine?.backend, swingPhase: session?.detector.phase });
+  }
+
+  private calibrationMessage(session: Session): string {
+    return session.options.mode === 'full'
+      ? 'Keep your shoulders, hands, hips and ankles in frame. Hold both hands together in your batting stance.'
+      : 'Keep your shoulders and hands in frame. Hold both hands together in your batting stance.';
+  }
+
+  private scheduleFrame(session: Session): void {
+    if (session.abort.signal.aborted) return;
+    const { video } = session;
+    const processFrame = (time: number, mediaTime: number) => {
+      session.cancelFrame = undefined;
+      void this.processFrame(session, time, mediaTime).finally(() => this.scheduleFrame(session));
+    };
+    if (typeof video.requestVideoFrameCallback === 'function') {
+      const id = video.requestVideoFrameCallback((now, metadata) => {
+        const time = metadata.captureTime;
+        processFrame(time !== undefined && time > 0 && time <= now ? time : now, metadata.mediaTime);
+      });
+      session.cancelFrame = () => video.cancelVideoFrameCallback(id);
+    } else {
+      const id = requestAnimationFrame((now) => processFrame(now, video.currentTime));
+      session.cancelFrame = () => cancelAnimationFrame(id);
+    }
+  }
+
+  private async processFrame(session: Session, time: number, mediaTime: number): Promise<void> {
+    const { video, engine, abort } = session;
+    if (!engine || abort.signal.aborted || document.visibilityState === 'hidden' || video.readyState < 2
+      || !Number.isFinite(mediaTime) || mediaTime <= session.lastMediaTime) return;
+    session.lastMediaTime = mediaTime;
+    if (!session.clock.accept(time, performance.now())) {
+      session.droppedFrames++;
+      return;
+    }
+    let result: PoseResult;
+    try {
+      result = await engine.infer(video, time);
+    } catch {
+      if (abort.signal.aborted) return;
+      if (engine.backend === 'main-thread') {
+        this.fail(session, 'Camera pose inference stopped. Restart camera tracking to try again.');
+        return;
+      }
+      engine.close();
+      session.engine = undefined;
+      this.loseTracking(session, 'Camera tracking interrupted. Switching to browser-thread inference.');
+      try {
+        const fallback = await createMainEngine(abort.signal);
+        if (abort.signal.aborted) fallback.close();
+        else session.engine = fallback;
+      } catch {
+        this.fail(session, 'Camera pose inference stopped. Restart camera tracking to try again.');
+      }
+      return;
+    }
+    if (abort.signal.aborted || document.visibilityState !== 'visible') return;
+    const frameAgeMs = performance.now() - result.frame.timestamp;
+    if (frameAgeMs > MAX_FRAME_AGE_MS || result.frame.timestamp !== time) {
+      session.droppedFrames++;
+      return;
+    }
+    this.consumePose(session, result, frameAgeMs);
+  }
+
+  private consumePose(session: Session, result: PoseResult, frameAgeMs: number): void {
+    const { frame } = result;
+    const { confidence, sample } = readBody(frame, session.options.mode);
+    const { calibration, detector, filter } = session;
+    session.confidence = confidence;
+    this.callbacks.onDiagnostic?.({ frame, inferenceMs: result.inferenceMs, frameAgeMs, droppedFrames: session.droppedFrames });
+    if (this.session !== session) return;
+
+    if (!sample || frame.timestamp - session.lastGood > MAX_POSE_GAP_MS) {
+      filter.reset();
+      detector.interrupt();
+      session.recoverySince = null;
+      if (!calibration.stance) calibration.reset();
+    }
+    if (!sample) {
+      this.watchTracking(session);
+      return;
+    }
+    session.lastGood = frame.timestamp;
+    session.lastTrackingCheck = frame.timestamp;
+    if (!calibration.stance) {
+      calibration.push(sample);
+      if (!calibration.stance) {
+        this.report('calibrating', this.calibrationMessage(session));
+        return;
+      }
+    }
+    const motionSample = filter.push(sample, calibration.stance);
+    const swing = detector.push(motionSample);
+    if (!session.recovered) {
+      const nearStance = Math.hypot(motionSample.x, motionSample.y) < 0.21 && motionSample.gripSpan < 0.75;
+      session.recoverySince = nearStance ? (session.recoverySince ?? frame.timestamp) : null;
+      if (session.recoverySince === null || frame.timestamp - session.recoverySince < RECOVERY_HOLD_MS) {
+        this.report(this.state, 'Return both hands to your calibrated batting stance.');
+        return;
+      }
+      session.recovered = true;
+    }
+    this.report('ready', 'Tracking ready. Lift both hands, then swing down.');
+    if (swing && this.session === session) this.callbacks.onSwing(swing);
+  }
+
+  private watchTracking(session: Session): void {
+    if (!session.engine || session.abort.signal.aborted) return;
+    if (performance.now() - session.lastTrackingCheck < TRACKING_TIMEOUT_MS) return;
+    this.loseTracking(session, 'Tracking lost. Move back into frame and return to your batting stance.');
+  }
+
+  private loseTracking(session: Session, message: string): void {
+    session.recovered = false;
+    session.recoverySince = null;
+    session.lastGood = -Infinity;
+    session.confidence = 0;
+    session.filter.reset();
+    session.detector.interrupt();
+    if (!session.calibration.stance) session.calibration.reset();
+    this.report('tracking-lost', message);
+  }
+}

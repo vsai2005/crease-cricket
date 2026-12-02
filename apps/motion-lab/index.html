@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0b1426" />
+    <title>Motion Lab · Cricket</title>
+  </head>
+  <body>
+    <main class="lab">
+      <header>
+        <a href="/" class="back">← Back to cricket</a>
+        <h1>Motion Lab</h1>
+        <p>Check your framing, calibrate your stance and inspect the swing events sent to the game.</p>
+      </header>
+      <div class="layout">
+        <section class="preview" aria-label="Camera preview">
+          <div class="view" id="view" data-active="false">
+            <video id="camera" muted playsinline aria-label="Mirrored camera feed"></video>
+            <canvas id="pose" width="640" height="480" aria-hidden="true"></canvas>
+            <span class="camera-indicator" id="camera-light">Camera off</span>
+            <p class="off-label">Start the camera to see your pose</p>
+          </div>
+          <div class="status">
+            <div>
+              <strong id="state" role="status">Camera off</strong>
+              <p id="message">Camera frames are processed on this device.</p>
+            </div>
+            <div class="calibration">
+              <label for="calibration">Calibration <span id="calibration-text">0%</span></label>
+              <progress id="calibration" max="1" value="0"></progress>
+            </div>
+          </div>
+        </section>
+        <aside aria-label="Camera controls and diagnostics">
+          <section class="panel">
+            <h2>Camera setup</h2>
+            <label for="device">Camera</label>
+            <select id="device"><option value="">System default</option></select>
+            <div class="pair">
+              <div>
+                <label for="hand">Handedness</label>
+                <select id="hand"><option value="right">Right</option><option value="left">Left</option></select>
+              </div>
+              <div>
+                <label for="mode">Movement</label>
+                <select id="mode"><option value="compact">Compact</option><option value="full">Full body</option></select>
+              </div>
+            </div>
+            <div class="actions">
+              <button id="start" type="button">Start camera</button>
+              <button id="calibrate" type="button" disabled>Recalibrate</button>
+              <button id="stop" type="button" disabled>Stop</button>
+            </div>
+          </section>
+          <section class="panel">
+            <h2>Tracking diagnostics</h2>
+            <dl>
+              <div><dt>Backend</dt><dd id="backend">—</dd></div>
+              <div><dt>Confidence</dt><dd id="confidence">—</dd></div>
+              <div><dt>Inference</dt><dd id="inference">—</dd></div>
+              <div><dt>Frame age</dt><dd id="frame-age">—</dd></div>
+              <div><dt>Rejected frames</dt><dd id="dropped">—</dd></div>
+              <div><dt>Swing phase</dt><dd id="phase">—</dd></div>
+            </dl>
+          </section>
+          <section class="panel">
+            <h2>Last swing</h2>
+            <dl>
+              <div><dt>Timestamp</dt><dd id="timestamp">—</dd></div>
+              <div><dt>Arcade power</dt><dd id="power">—</dd></div>
+              <div><dt>Direction</dt><dd id="direction">—</dd></div>
+            </dl>
+          </section>
+        </aside>
+      </div>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

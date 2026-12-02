@@ -1,0 +1,14 @@
+# Integration contracts v1
+
+Coordinates: Three scene x horizontal, y up, z pitch; batter at z=9, bowler at z=-11; 20.12m pitch. Gameplay units seconds, motion timestamps milliseconds from performance.now(). Rendering adapts engine output.
+
+## Gameplay — packages/cricket/index.ts
+Export type Shot = 'straight'|'cover'|'pull'|'sweep'|'defend'|'loft'; type Difficulty = 'practice'|'club'|'pro'.
+Export class CricketGame constructed with {seed?:number,difficulty?:Difficulty,target?:number}. Methods start():void; update(dt:number):void; swing(shot?:Shot,power?:number): boolean; pause():void; resume():void; reset():void; getSnapshot():GameSnapshot.
+Snapshot must contain phase ('ready'|'bowling'|'flight'|'result'|'complete'|'paused'), time:number (seconds in delivery), contactTime:number, ball:{x,y,z}, score:number,wickets:number,balls:number,target:number, history:Array<{runs:number,wicket:boolean,quality:string,shot:Shot}>, lastResult:null|{runs:number,wicket:boolean,quality:string,shot:Shot}, shot:Shot, swingProgress:number (0 idle,0..1 anim), deliverySpeed:number. start begins the next ball, no automatic next delivery needed; update advances flight/result to ready or complete after brief result delay. Six balls total. Pause freezes unresolved ball; resume restores it. Deterministic replay, exactly one score write per ball. swing rejects duplicates and paused state. Add additional fields only optional.
+
+## Motion — packages/motion/index.ts
+Export class MotionController constructed with {onSwing:(event:{timestamp:number,power:number,direction:number})=>void,onStatus:(status:{state:string,message:string,confidence:number,calibration:number})=>void}. Methods async start(video:HTMLVideoElement, options:{handedness:'right'|'left',mode:'compact'|'full'}):Promise<void>; calibrate():void; stop():void. Camera permission only on start. Load local MediaPipe WASM/model from /models and /wasm (root installs @mediapipe/tasks-vision; copy dependencies if necessary and coordinate). Permission/model errors reported usefully; resource cleanup. Emit tracking-lost when confidence fails; UI pauses and explicitly resumes. Export pure detector/calibration helpers for tests. No UI ownership. Never claim real speed from RGB inference.
+
+## Automation
+Node supervisor CLI: status, run, verify, pause, resume; task DAG, logs and persistent state, subprocess Codex adapter, workspace-scoped bounded runs, allowlisted verify commands, retry limits, exclusive lock, cancellation/pause and acceptance gates. Actual agents via Codex CLI if authenticated, dry run clearly labelled. Root runs tests and builds after integration. Avoid executing simultaneous changes to same files. Build gates 0/1 automatable; gate2 needs real webcam acceptance; gate3/4 deferred until evidence. Provide machine-readable tasks and reports. Never mark a human gate passed automatically.
