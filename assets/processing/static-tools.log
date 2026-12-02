@@ -1,0 +1,43 @@
+21:45:24 | INFO: Data are loaded, start creating Blender stuff
+21:45:24 | INFO: Blender create Mesh node Bail
+21:45:24 | INFO: Blender create Mesh node Bail.001
+21:45:24 | INFO: Blender create Mesh node Sphere.013
+21:45:24 | INFO: Blender create Mesh node Stump
+21:45:24 | INFO: Blender create Mesh node Stump.001
+21:45:24 | INFO: Blender create Mesh node Stump.002
+21:45:24 | INFO: glTF import finished in 0.05s
+INFO Draco is available, use library at C:\Program Files\Blender Foundation\Blender 5.3\blender.shared\bf_intern_draco_bridge.dll
+INFO MeshOptimizer is available, use library at C:\Program Files\Blender Foundation\Blender 5.3\blender.shared\bf_intern_meshopt_bridge.dll
+21:45:25 | INFO: Starting glTF 2.0 export
+21:45:25 | INFO: Extracting primitive: Bail
+21:45:26 | INFO: Primitives created: 1
+21:45:26 | INFO: Extracting primitive: Bail.001
+21:45:26 | INFO: Primitives created: 1
+21:45:26 | INFO: Extracting primitive: Sphere.013
+21:45:26 | INFO: Primitives created: 1
+21:45:26 | INFO: Extracting primitive: Stump
+21:45:26 | INFO: Primitives created: 1
+21:45:26 | INFO: Extracting primitive: Stump.001
+21:45:26 | INFO: Primitives created: 1
+21:45:26 | INFO: Extracting primitive: Stump.002
+21:45:26 | INFO: Primitives created: 1
+21:45:26 | INFO: Finished glTF 2.0 export in 0.5525758266448975 s
+
+21:45:26 | INFO: Starting glTF 2.0 export
+21:45:26 | INFO: Extracting primitive: Bail
+21:45:26 | INFO: Primitives created: 1
+21:45:26 | INFO: Extracting primitive: Bail.001
+21:45:26 | INFO: Primitives created: 1
+21:45:26 | INFO: Extracting primitive: Sphere.013
+21:45:26 | INFO: Primitives created: 1
+21:45:26 | INFO: Extracting primitive: Stump
+21:45:26 | INFO: Primitives created: 1
+21:45:26 | INFO: Extracting primitive: Stump.001
+21:45:26 | INFO: Primitives created: 1
+21:45:26 | INFO: Extracting primitive: Stump.002
+21:45:26 | INFO: Primitives created: 1
+21:45:26 | INFO: Finished glTF 2.0 export in 0.09745407104492188 s
+
+Blender 5.3.0 (hash 02f0899d78e3 built 2026-11-10 01:33:43)
+
+Blender quit

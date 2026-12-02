@@ -89,7 +89,8 @@ function render(data) {
       ...(gate.log ? [button("Log", { detail: `/api/gate-log?gate=${gate.id}` })] : []),
     ],
   )));
-  renderIfChanged("provider-list", data.providers, (providers) => Object.entries(providerNames).map(([id, name]) => {
+  const cooling = Object.values(data.providers).filter((info) => info.cooldown > Date.now() / 1000).map((info) => info.provider);
+  renderIfChanged("provider-list", [data.providers, cooling], ([providers]) => Object.entries(providerNames).map(([id, name]) => {
     const info = providers[id];
     if (!info) return row(name, "unchecked", ["Run Check access to inspect the official CLI."]);
     const quota = info.quota?.length ? info.quota.map((item) =>
@@ -162,12 +163,12 @@ document.addEventListener("click", async (event) => {
         body: JSON.stringify({ action, task, gate }),
       });
       byId("feedback").textContent = action === "probe" || action === "verify" ? "Check started." : "Action accepted.";
-      await refresh();
     }
   } catch (error) {
     byId("feedback").textContent = error.message;
   } finally {
     trigger.disabled = false;
+    if (action) await refresh();
   }
 });
 

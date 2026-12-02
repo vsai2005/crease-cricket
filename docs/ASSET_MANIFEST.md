@@ -1,0 +1,53 @@
+# Asset provenance and preparation
+
+The machine-readable manifest records local paths, byte lengths, SHA-256 hashes, provenance, licenses, and review status. It covers the 3D models, local typefaces, and pinned MediaPipe assets. The originals and optimized exports are stored separately. [Asset manifest](../assets/manifest.json)
+
+| Asset | Triangles | Materials | Images | Skin joints | Role |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Procedural stadium | 14,604 | 7 | 0 | 0 | Runtime placeholder |
+| Procedural athlete | 3,840 | 7 | 0 | 1 | Runtime rigid-node rig with an unused one-joint skin |
+| Procedural equipment | 348 | 3 | 0 | 0 | Runtime wickets and ball |
+| Quaternius Superhero Male original | 14,318 | 3 | 7 | 65 | Source glTF, binary buffer and seven textures |
+| Quaternius prepared base | 14,318 | 3 | 7 | 65 | Preview and retarget candidate |
+| Innerscene cricket kit | 4,860 | 5 | 8 | 0 | Original bat, wicket and ball reference |
+
+Triangle counts come from the stored primitive indices. All runtime GLBs and the Innerscene GLB are self-contained. The three procedural Blender files remain in `assets/originals` alongside the source kits. [Byte hashes and GLB metrics](../assets/manifest.json)
+
+The retained Quaternius asset is `Superhero_Male_FullBody.gltf` from the free Universal Base Characters Standard pack. The author dedicates the pack to CC0. All nine retained files, including the mirror's source note, matched the public mirror at commit `e56c521f6e2d27908ec33b7175ea04215fe3a03c`. The retained bundle includes the male asset and its dependencies. The official archive checksum was outside this acquisition. [Author’s pack page](https://quaternius.com/packs/universalbasecharacters.html) · [Pinned acquisition mirror](https://github.com/olccamy/CanvasPro/tree/e56c521f6e2d27908ec33b7175ea04215fe3a03c/assets/characters/quaternius/universal-base) · [CC0 1.0 legal text](../assets/licenses/cc0-1.0.txt)
+
+The Blender 5.3 export places the character inside a transform node, centers its evaluated bounds horizontally, and scales the bounds to 1.8 metres above the ground. It tints the hair material while preserving the color texture, embeds seven images capped at 1,024 pixels, and retains all 65 original skin joint names and three weighted UV primitives. The optimized and browser copies match SHA-256 `c825362c6c90b7cf9425c3a996bf7e11c34089f6ca4aa7be9811c994430e1f53`. Cricket kit design, skeletal retargeting, deformation review, and animation contact validation remain open. [Browser GLB](../public/assets/quaternius_base.glb) · [Blender export report](../assets/processing/quaternius-final-export.json) · [Texture, material and joint checks](../assets/processing/quaternius-validation.json)
+
+Innerscene's exact file listing identifies the cricket kit as its original model and releases it under CC0 1.0. The 7,860,512-byte GLB is preserved under `assets/originals/innerscene`. The runtime uses the project's procedural equipment. Fit and visual review are pending for the Innerscene candidate. [Original listing](https://www.innerscene.com/tools/library/3d-parts/cricket-bat-and-stumps-9f5dd29c) · [Library terms](https://www.innerscene.com/tools/library/terms)
+
+The local Barlow Condensed and Inter font files contain TrueType binaries, as declared by the CSS `format('truetype')`. The downloaded filenames use `.woff2`. The pose model and WASM provenance, including the pinned npm package version, are recorded with the motion implementation. [Barlow Condensed license](../assets/licenses/barlowcondensed-OFL.txt) · [Inter license](../assets/licenses/inter-OFL.txt) · [MediaPipe artifacts](motion.md#model-and-wasm-provenance)
+
+## Local tools
+
+Run the structural checks and tests from the repository root with Python 3.12.
+
+```powershell
+python tools/validate_assets.py --manifest assets/manifest.json
+python tools/validate_assets.py --allow-external assets/originals/quaternius/Superhero_Male_FullBody.gltf
+python -m unittest discover -s tests -p test_assets.py -v
+```
+
+The parser checks GLB 2 headers and chunk lengths, buffer and accessor bounds, uncompressed primitive indices and triangle counts, texture references, local dependencies, and manifest hashes. It reports both unique mesh triangles and triangles referenced by the file's nodes. Compressed geometry and sparse primitive indices require another validator. Rendered appearance, deformation and runtime performance require separate review. [Khronos glTF 2.0 specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html)
+
+Use Blender's headless pipeline for local glTF and GLB files. Inspection reports evaluated bounds, UV layers, material slots, armatures, bone names and image sizes. Export supports uniform height adjustment, center and ground alignment, yaw, material tint and texture size caps. Optional mesh validation repairs invalid data. Smart UV projection applies to static meshes missing UVs. Static decimation writes a separate `_lod1.glb` file. Skinned and morphed geometry require an authored LOD.
+
+```powershell
+$blender = 'C:/Program Files/Blender Foundation/Blender 5.3/blender.exe'
+& $blender --background --factory-startup --disable-autoexec --threads 2 --python-exit-code 1 --python tools/asset_pipeline.py -- inspect public/assets/quaternius_base.glb
+& $blender --background --factory-startup --disable-autoexec --threads 2 --python-exit-code 1 --python tools/asset_pipeline.py -- export assets/originals/quaternius/Superhero_Male_FullBody.gltf assets/processing/quaternius_base_review.glb --label CreaseCharacterBase --target-height 1.8 --center-ground --tint 'MI_Hair_1=#AFC9F6' --texture-limit 1024 --report assets/processing/quaternius-review.json
+```
+
+## Colab queue and budget
+
+The SQLite queue reserves estimated CU per UTC month under the 50/50/30/30/20/20 ceilings. It serializes claims and blocks dispatch when the official account balance or active assignment count is unknown. Dry runs are local estimates. The installed Google Colab CLI 0.8.0 documents Linux and macOS support. The Windows host supports the queue and dry-run workflow, and live dispatch is blocked on this host. Account balance remains unknown. This project has used zero Colab CU. [Colab CLI](https://github.com/googlecolab/google-colab-cli) · [Project GPU budget](GPU_BUDGET.md)
+
+```powershell
+python tools/colab_jobs.py dry-run validation tools/validate_assets.py --estimate 1.00 --justification 'Illustrative queue estimate only'
+python tools/colab_jobs.py status
+```
+
+On a supported host, `queue` records a project-local script, its hash, the workload justification and an estimate. Approved dispatch checks the official `colab usage` output before provisioning with `colab new`. It applies a time limit to `colab exec`, downloads and validates an optional artifact, and calls `colab stop`. The account delta is recorded separately from the estimate. The scheduler pauses further dispatch after uncertain cleanup or an exceeded estimate, and `reconcile` checks the runtime and balance before releasing the claim. Provider charges can vary from the planning estimate. Current coverage uses simulated provider responses and a local dry run. [Scheduler source](../tools/colab_jobs.py)

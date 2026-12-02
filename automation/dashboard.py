@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from . import processes
-from .state import BusyError
+from .state import BusyError, exclusive
 
 GAME_PORT = 4173
 GAME_URL = f"http://127.0.0.1:{GAME_PORT}/"
@@ -111,6 +111,11 @@ class Dashboard:
         return Handler
 
     def work(self):
+        try:
+            with exclusive(self.controller.lock):
+                self.controller.recover()
+        except BusyError:
+            pass
         next_hardware = 0
         while not self.shutdown.is_set():
             if time.monotonic() >= next_hardware:
