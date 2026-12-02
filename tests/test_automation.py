@@ -152,6 +152,14 @@ class AutomationTests(unittest.TestCase):
         row = state.task("automation-smoke")
         self.assertEqual((row["state"], json.loads(row["spec"])["max_attempts"]), ("queued", 4))
 
+    def test_antigravity_uses_only_neon_and_hydrogen_medium(self):
+        record = dict(provider="antigravity", status="ready", executable="agy",
+                      models=["gemini-4-hydrogen-medium", "gemini-4-neon-medium"])
+        for effort in ("low", "medium", "high"):
+            self.assertEqual(adapters.select_model(record, effort), "gemini-4-neon-medium")
+        for model in ("gemini-4-neon-high", "gemini-4-hydrogen-low", "gemini-pro-orchestrator-neon"):
+            self.assertFalse(adapters.model_allowed("antigravity", model))
+
     def test_controller_uses_one_exclusive_workspace_lock(self):
         with exclusive(self.controller.lock):
             with self.assertRaises(BusyError):

@@ -14,9 +14,8 @@ PREFERRED = {
     "codex": {"low": ("gpt-6-luna", "gpt-6.2-sol"),
               "medium": ("gpt-6.2-sol",), "high": ("gpt-6.2-sol",)},
     "claude": {"low": ("haiku", "sonnet"), "medium": ("sonnet",), "high": ("sonnet", "opus")},
-    "antigravity": {"low": ("gemini-4-hydrogen-low",),
-                    "medium": ("gemini-4-hydrogen-medium",),
-                    "high": ("gemini-4-hydrogen-high", "gemini-4-neon-high")},
+    "antigravity": {effort: ("gemini-4-neon-medium", "gemini-4-hydrogen-medium")
+                    for effort in ("low", "medium", "high")},
 }
 AUTH_ENV = {
     "OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_ORG_ID", "OPENAI_PROJECT_ID",

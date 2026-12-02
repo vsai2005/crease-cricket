@@ -143,5 +143,72 @@
     "priority": 20,
     "timeout": 420,
     "max_attempts": 2
+  },
+  {
+    "id": "motion-model-error-cause",
+    "owner": "motion",
+    "objective": "Keep the cause of a pose model load failure visible to the player, as playable-review finding 6 requires.",
+    "context": "The six-ball cricket slice uses local MediaPipe files. playable-review finding 6 says packages/motion/index.ts drops the error cause when createPoseEngine fails, so a missing WASM file and a corrupt model show the same message. Camera data stays on the device.",
+    "paths": [
+      "packages/motion/",
+      "tests/motion.test.ts"
+    ],
+    "procedure": "Read automation/evidence/playable-review.md finding 6. In packages/motion/index.ts, keep the existing player message and add a short cause suffix taken from the thrown error: use the error name and message, limited to 120 characters and with no file paths or URLs. Add one test in tests/motion.test.ts where createPoseEngine rejects with a known error and the failure status contains the cause. Do not change the camera release behaviour.",
+    "outputs": "Edited motion source, one new test and a short handoff.",
+    "acceptance": "A rejected model load reports the cause in the failure message. Existing motion tests still pass.",
+    "checks": [
+      "motion"
+    ],
+    "timeout": 360,
+    "dependencies": [
+      "playable-review"
+    ],
+    "inputs": [
+      "AGENTS.md",
+      "docs/contracts.md",
+      "automation/evidence/playable-review.md"
+    ],
+    "providers": [
+      "claude",
+      "antigravity",
+      "codex"
+    ],
+    "effort": "medium",
+    "priority": 60,
+    "max_attempts": 2
+  },
+  {
+    "id": "hud-pause-on-calibrating",
+    "owner": "integration",
+    "objective": "Pause the game while the camera recalibrates and resume predictably after Settings closes, as playable-review finding 4 requires.",
+    "context": "The six-ball cricket slice has a keyboard path and a camera path. playable-review finding 4 says onStatus in apps/web/src/main.tsx pauses the game only for tracking-lost, error and stopped, so a calibrating status mid-over does not pause it. It also says closing Settings does not resume a game that opening Settings paused. Human webcam acceptance stays pending.",
+    "paths": [
+      "apps/web/",
+      "tests/e2e/"
+    ],
+    "procedure": "Read automation/evidence/playable-review.md finding 4. In apps/web/src/main.tsx, pause the game for the calibrating status when an over is in progress, and resume only when the status returns to ready. When Settings closes and Settings caused the pause, resume the game. Do not resume a pause caused by tracking-lost or error. Add one focused case in tests/e2e/game.spec.ts for the Settings part, using the keyboard path only.",
+    "outputs": "Edited web source, one e2e case and a short handoff.",
+    "acceptance": "Opening then closing Settings during a keyboard over returns the game to play. A camera pause is never cleared by closing Settings.",
+    "checks": [
+      "build",
+      "e2e"
+    ],
+    "timeout": 420,
+    "dependencies": [
+      "playable-review"
+    ],
+    "inputs": [
+      "AGENTS.md",
+      "docs/contracts.md",
+      "automation/evidence/playable-review.md"
+    ],
+    "providers": [
+      "claude",
+      "antigravity",
+      "codex"
+    ],
+    "effort": "medium",
+    "priority": 60,
+    "max_attempts": 2
   }
 ]
