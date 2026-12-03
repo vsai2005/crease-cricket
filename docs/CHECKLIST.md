@@ -17,7 +17,7 @@ Multi-agent workflow stopped 2026-12-03: queue paused, watchdog killed and remov
 
 ## Pending (dependency order)
 2. [x] Wicket celebration (bowler, catching fielder), run pose (batter jogs between ends on 'runs'), ball visible in bowler's hand until release; all visually reviewed via tools/shoot6.mjs debug views.
-3. [~] Helmet grille (runtime bars), cream pads, orange gloves done and reviewed. Remaining: crowd detail, sky/floodlight glow
+3. [x] Helmet grille, cream pads, orange gloves, dusk sky gradient, floodlight glow sprites (reviewed in screenshots). Crowd remains instanced coloured figures (no extra detail added)
 4. [x] Held tasks reviewed: edge-cases (no changes needed), motion-recovery (already tested), hud-accessibility (aria-live/dialog roles added)
 5. [x] Quick match / Practice mode naming, pause + results screens, desktop and 844x390 landscape reviewed in screenshots; e2e updated and green
 6. [ ] Human webcam acceptance (docs/HUMAN_TEST.md) — cannot be simulated

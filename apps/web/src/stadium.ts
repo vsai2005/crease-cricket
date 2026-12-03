@@ -83,6 +83,7 @@ export class Stadium {
     host.appendChild(this.renderer.domElement);
     this.scene.background = new THREE.Color('#728a9e');
     this.scene.fog = new THREE.Fog('#8c9aab', 90, 220);
+    this.addSky();
     this.camera.position.set(2.4, 3.3, 15.5);
     this.camera.lookAt(0, 1.1, -4);
     this.scene.add(new THREE.HemisphereLight('#d5e7ff', '#344e2b', 2.2));
@@ -139,6 +140,20 @@ export class Stadium {
     }this.scene.add(crowd);
   }
   setQuality(quality:string) {this.renderer.setPixelRatio(quality==='low'?1:Math.min(devicePixelRatio,1.5));this.renderer.shadowMap.enabled=quality!=='low';this.resize();}
+  /** Gradient dusk sky dome plus additive glow sprites at the four floodlight towers. */
+  private addSky(){
+    const sky=new THREE.Mesh(new THREE.SphereGeometry(240,24,12),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,
+      uniforms:{top:{value:new THREE.Color('#1c3a6e')},mid:{value:new THREE.Color('#7f9fc4')},low:{value:new THREE.Color('#f0b98a')}},
+      vertexShader:'varying float h;void main(){h=normalize(position).y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+      fragmentShader:'uniform vec3 top;uniform vec3 mid;uniform vec3 low;varying float h;void main(){float t=clamp(h,0.,1.);vec3 c=mix(low,mid,smoothstep(0.,.25,t));c=mix(c,top,smoothstep(.2,.8,t));gl_FragColor=vec4(c,1.);}'}));
+    sky.renderOrder=-10;this.scene.add(sky);
+    const cv=document.createElement('canvas');cv.width=cv.height=64;const g=cv.getContext('2d')!;
+    const gr=g.createRadialGradient(32,32,0,32,32,32);gr.addColorStop(0,'rgba(255,248,225,1)');gr.addColorStop(.25,'rgba(255,236,190,.55)');gr.addColorStop(1,'rgba(255,230,170,0)');g.fillStyle=gr;g.fillRect(0,0,64,64);
+    const tex=new THREE.CanvasTexture(cv);tex.colorSpace=THREE.SRGBColorSpace;
+    for(let i=0;i<4;i++){const a=Math.PI/4+i*Math.PI/2;
+      const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,blending:THREE.AdditiveBlending,depthWrite:false,transparent:true,fog:false}));
+      sp.position.set(Math.sin(a)*66,36,Math.cos(a)*66);sp.scale.setScalar(26);this.scene.add(sp);}
+  }
   private addGrille(a:Actor){
     const head=a.rig.b('Head'),inv=a.rig.restRootQuat('Head').clone().invert();
     const ws=new THREE.Vector3();head.getWorldScale(ws);const g=new THREE.Group();g.name='HelmetGrille';g.quaternion.copy(inv);g.scale.setScalar(1/Math.max(ws.x,1e-4));
