@@ -7,6 +7,7 @@ import {
   resetBall, seededRandom, WICKET_CENTER, WICKET_EXTENTS, wicketInRange,
   type Ball, type Delivery, type DeliveryType, type LaunchAngles, type Point, type WicketCast,
 } from './physics';
+import { respond, sweepContact, batAt, type BallSample, type BatSample, type LiveQuality } from './livebat';
 import {
   canReachBall, classifyTiming, SHOT_PROFILES, SHOTS, strikeVelocity,
   type ContactQuality, type Handedness, type Range, type Shot, type ShotProfile,
@@ -37,6 +38,8 @@ export type DeliveryResult = {
 
 export type GameSnapshot = {
   phase: GamePhase;
+  batControl?: 'classic' | 'live';
+  liveContact?: LiveContact | null;
   time: number;
   contactTime: number;
   ball: Point;
@@ -63,7 +66,18 @@ export type CricketOptions = {
   difficulty?: Difficulty;
   target?: number;
   handedness?: Handedness;
+  /**
+   * 'classic': swing() with a shot label launches the ball (keyboard / legacy). 'live': the tracked bat is a kinematic
+   * collider fed through batSample(); only real bat-ball contact strikes the ball.
+   */
+  batControl?: 'classic' | 'live';
+  /** Live mode: widen the effective blade by this many metres (Easy-mode contact assistance, bounded). */
+  assist?: number;
+  /** Live mode: allow swing() as a fallback when the bat narrowly missed (Easy-mode shot assistance). */
+  swingAssist?: boolean;
 };
+
+export type LiveContact = { time: number; point: Point; batSpeed: number; quality: LiveQuality; exitSpeed: number };
 
 type Swing = {
   shot: Shot;
@@ -79,6 +93,10 @@ const INITIAL_BALL = { x: -0.2, y: RELEASE_HEIGHT, z: RELEASE_Z };
 const STOPPED = { x: 0, y: 0, z: 0 };
 const FOLLOW_THROUGH = 0.43;
 const EPSILON = 1e-10;
+/** Live mode: how long an unstruck outcome waits for latency-compensated bat samples (s). */
+const LIVE_GRACE = 0.2;
+/** Live mode: recorded ball path kept for rewinding (s). */
+const LIVE_HISTORY = 0.4;
 /** Largest camera delay the engine will compensate (seconds). */
 const MAX_INPUT_LAG = 0.5;
 const RESULT_TICKS = (() => {
@@ -142,6 +160,16 @@ export class CricketGame {
   private contactQuality: ContactQuality | null = null;
   private readonly hitOrigin: Point = { ...INITIAL_BALL };
   private launchVelocity: Point | null = null;
+  private readonly batControl: 'classic' | 'live';
+  private readonly assist: number;
+  private readonly swingAssist: boolean;
+  private batSamples: BatSample[] = [];
+  private ballHistory: BallSample[] = [];
+  /** Live mode: an unstruck outcome waits LIVE_GRACE for late (latency-compensated) bat samples before resolving. */
+  private pending: { outcome: Outcome; runs: number; t: number } | null = null;
+  private liveContact: LiveContact | null = null;
+  /** Optional shot label from the motion classifier, recorded with live hits for feedback only. */
+  liveShot: Shot = 'straight';
 
   constructor(options: CricketOptions = {}, castWicket?: WicketCast) {
     const seed = options.seed ?? DEFAULT_SEED;
@@ -153,6 +181,9 @@ export class CricketGame {
     this.handedness = options.handedness === 'left' ? 'left' : 'right';
     this.castWicket = castWicket ?? castAnalyticWicket;
     this.physicsBackend = castWicket ? 'rapier' : 'analytic';
+    this.batControl = options.batControl === 'live' ? 'live' : 'classic';
+    this.assist = Math.max(0, Math.min(0.2, options.assist ?? 0));
+    this.swingAssist = options.swingAssist === true;
   }
 
   start(): void {
@@ -172,6 +203,9 @@ export class CricketGame {
     this.contactQuality = null;
     this.launchVelocity = null;
     this.shot = 'straight';
+    this.ballHistory = [];
+    this.pending = null;
+    this.liveContact = null;
     this.phase = 'bowling';
   }
 
@@ -201,6 +235,7 @@ export class CricketGame {
   swing(shot: Shot = 'straight', power = 0.74, lagSeconds = 0): boolean {
     const delivery = this.delivery;
     if (this.phase !== 'bowling' || !delivery || this.stroke) return false;
+    if (this.batControl === 'live' && (!this.swingAssist || this.pending)) return false;
     if (!SHOTS.includes(shot) || !Number.isFinite(power)) return false;
 
     const lag = Number.isFinite(lagSeconds) ? Math.max(0, Math.min(MAX_INPUT_LAG, lagSeconds)) : 0;
@@ -277,6 +312,8 @@ export class CricketGame {
       timingError: this.stroke?.timingError,
       wicketHit: lastResult?.outcome === 'bowled' && runningPhase === 'result',
       launchVelocity: this.launchVelocity ? { ...this.launchVelocity } : null,
+      batControl: this.batControl,
+      liveContact: this.liveContact ? { ...this.liveContact, point: { ...this.liveContact.point } } : null,
     };
   }
 
@@ -302,9 +339,12 @@ export class CricketGame {
     if (this.phase === 'flight') {
       copyPoint(this.previousBall, this.ball.position);
       this.advanceFlight(STEP, time);
+    } else if (this.pending) {
+      if (time - this.pending.t >= LIVE_GRACE) { const p = this.pending; this.pending = null; this.resolve(p.outcome, p.runs); }
     } else if (time > RELEASE_TIME) {
       copyPoint(this.previousBall, this.ball.position);
       this.advanceDelivery(Math.max(time - STEP, RELEASE_TIME), time);
+      if (this.batControl === 'live' && this.phase === 'bowling') this.recordBall(time);
     }
   }
 
@@ -358,10 +398,10 @@ export class CricketGame {
   private advanceUnstruckBall(seconds: number): void {
     const from = copyPoint(this.stepFrom, this.ball.position);
     advanceBall(this.ball, seconds, true, this.bouncePoint);
-    if (this.hitWicket(from)) return;
+    if (this.hitWicket(from, true)) return;
 
     if (this.ball.position.z >= FIELDING.deadBallZ || this.isStoppedOnGround()) {
-      this.resolve('dot', 0);
+      this.resolveUnstruck('dot', 0);
     }
   }
 
@@ -400,15 +440,77 @@ export class CricketGame {
     }
   }
 
-  private hitWicket(from: Point): boolean {
+  private hitWicket(from: Point, unstruck = false): boolean {
     const to = this.ball.position;
     if (!wicketInRange(from, to)) return false;
     const entry = this.castWicket(from, to);
     if (entry === null) return false;
 
     mixPointInto(this.ball.position, from, to, entry);
-    this.resolve('bowled', 0);
+    if (unstruck) this.resolveUnstruck('bowled', 0);
+    else this.resolve('bowled', 0);
     return true;
+  }
+
+  /** Unstruck outcomes resolve at once in classic mode; in live mode they wait LIVE_GRACE for late bat samples. */
+  private resolveUnstruck(outcome: Outcome, runs: number): void {
+    if (this.batControl !== 'live') { this.resolve(outcome, runs); return; }
+    this.pending = { outcome, runs, t: this.tick * STEP };
+  }
+
+  private recordBall(time: number): void {
+    this.ballHistory.push({ t: time, position: { ...this.ball.position }, velocity: { ...this.ball.velocity } });
+    while (this.ballHistory.length > 2 && time - this.ballHistory[0].t > LIVE_HISTORY) this.ballHistory.shift();
+  }
+
+  /**
+   * Live mode: one tracked bat pose in world metres. `lagSeconds` is the camera capture-to-now delay; the sample is
+   * placed at that past time and swept against the recorded ball path, so slow cameras are not always late.
+   * Untrusted samples break the sweep (no contact can be created from them).
+   */
+  batSample(grip: Point, tip: Point, lagSeconds = 0, trusted = true): void {
+    if (this.batControl !== 'live') return;
+    const now = this.tick * STEP + this.remainder;
+    const lag = Number.isFinite(lagSeconds) ? Math.max(0, Math.min(MAX_INPUT_LAG, lagSeconds)) : 0;
+    const sample: BatSample = { t: now - lag, grip: { ...grip }, tip: { ...tip }, trusted };
+    const prev = this.batSamples.at(-1);
+    if (prev && sample.t <= prev.t) return; // duplicate / out-of-order
+    this.batSamples.push(sample);
+    if (this.batSamples.length > 16) this.batSamples.shift();
+    if (!prev || this.phase !== 'bowling' || this.stroke || !this.delivery) return;
+    const hit = sweepContact(prev, sample, this.ballHistory, this.assist);
+    if (!hit || (this.pending && hit.t > this.pending.t)) return;
+    this.applyLiveHit(hit, prev, sample);
+  }
+
+  private applyLiveHit(hit: ReturnType<typeof sweepContact> & object, a: BatSample, b: BatSample): void {
+    const delivery = this.delivery!;
+    const now = this.tick * STEP;
+    let ballVel = this.ballHistory[0].velocity;
+    for (const h of this.ballHistory) if (h.t <= hit.t) ballVel = h.velocity;
+    const timing = classifyTiming(hit.t - delivery.contactTime, RULES[this.difficulty].early, delivery.lateWindow);
+    const bat = batAt(a, b, hit.t);
+    const { velocity, quality } = respond(hit, bat.grip, bat.tip, ballVel, this.random() * 2 - 1, timing === 'perfect' ? 'perfect' : 'good');
+    const stroke = this.strokeBuffer;
+    const batSpeed = Math.hypot(hit.batVelocity.x, hit.batVelocity.y, hit.batVelocity.z);
+    stroke.shot = this.liveShot;
+    stroke.power = Math.min(1, batSpeed / 20);
+    stroke.inputTime = hit.t;
+    stroke.timingError = hit.t - delivery.contactTime;
+    stroke.quality = quality;
+    stroke.impactTime = hit.t;
+    this.stroke = stroke;
+    this.shot = this.liveShot;
+    this.pending = null;
+    copyPoint(this.hitOrigin, hit.point);
+    this.launchVelocity = { ...velocity };
+    resetBall(this.ball, hit.point, velocity);
+    this.contactQuality = quality;
+    this.liveContact = { time: hit.t, point: { ...hit.point }, batSpeed, quality, exitSpeed: Math.hypot(velocity.x, velocity.y, velocity.z) };
+    this.phase = 'flight';
+    // Re-simulate from the (past) contact time up to now in normal steps.
+    let t = hit.t;
+    while (t + 1e-9 < now && this.phase === 'flight') { const dt = Math.min(STEP, now - t); t += dt; copyPoint(this.previousBall, this.ball.position); this.advanceFlight(dt, t); }
   }
 
   private resolve(outcome: Outcome, runs: number): void {
