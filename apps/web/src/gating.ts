@@ -11,3 +11,11 @@ export function canProgress(input: InputMode, state: MotionState): boolean {
 export function pausesPlay(state: MotionState): boolean {
   return state !== 'ready';
 }
+
+/**
+ * Resume automatically only when the pause came from tracking (not the player's pause button), the camera is tracking
+ * again, and the innings is still paused.
+ */
+export function shouldAutoResume(input: InputMode, pausedByTracking: boolean, state: MotionState, phase: string): boolean {
+  return input === 'camera' && pausedByTracking && state === 'ready' && phase === 'paused';
+}

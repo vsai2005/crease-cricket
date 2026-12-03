@@ -30,6 +30,10 @@ export {
 export type { BodyPoint, BodySample, MotionDiagnostics, MotionOptions, MotionStatus, SwingEvent, ShotSwingEvent };
 
 const TRACKING_TIMEOUT_MS = 350;
+/** During a swing, wrists may be undetectable (motion blur) this long without abandoning the stroke or pausing play. */
+const SWING_DROPOUT_MS = 600;
+const SWING_TRACKING_TIMEOUT_MS = 900;
+const isSwinging = (phase: string) => phase === 'backlift' || phase === 'downswing' || phase === 'follow-through';
 const RECOVERY_HOLD_MS = 150;
 
 interface MotionCallbacks {
@@ -314,18 +318,23 @@ export class MotionController {
     this.callbacks.onDiagnostic?.({ frame, inferenceMs: result.inferenceMs, frameAgeMs, droppedFrames: session.droppedFrames });
     if (this.session !== session) return;
 
-    const gapMs = Math.max(adaptivePoseGapMs(session.recentAges), adaptivePoseGapMs(session.recentIntervals));
+    // Fast swings blur the wrists for a few frames; tolerate that mid-swing instead of abandoning the stroke.
+    const gapMs = Math.max(adaptivePoseGapMs(session.recentAges), adaptivePoseGapMs(session.recentIntervals),
+      isSwinging(detector.phase) ? SWING_DROPOUT_MS : 0);
     filter.maxGapMs = gapMs;
     detector.maxGapMs = gapMs;
-    if (!sample || frame.timestamp - session.lastGood > gapMs) {
+    if (!sample) {
+      // A single missing pose is not a reset; only a gap longer than gapMs (checked on the next good pose) or the
+      // watchdog timeout is.
+      if (!calibration.stance) calibration.reset();
+      this.watchTracking(session);
+      return;
+    }
+    if (frame.timestamp - session.lastGood > gapMs) {
       filter.reset();
       detector.interrupt();
       session.recoverySince = null;
       if (!calibration.stance) calibration.reset();
-    }
-    if (!sample) {
-      this.watchTracking(session);
-      return;
     }
     session.lastGood = frame.timestamp;
     // Measure from when the pose ARRIVED, not when it was captured: on slow devices capture-to-result delay plus the pose
@@ -355,7 +364,8 @@ export class MotionController {
 
   private watchTracking(session: Session): void {
     if (!session.engine || session.abort.signal.aborted) return;
-    const timeout = Math.max(adaptiveTrackingTimeoutMs(session.recentAges, TRACKING_TIMEOUT_MS), adaptiveTrackingTimeoutMs(session.recentIntervals, TRACKING_TIMEOUT_MS));
+    const timeout = Math.max(adaptiveTrackingTimeoutMs(session.recentAges, TRACKING_TIMEOUT_MS), adaptiveTrackingTimeoutMs(session.recentIntervals, TRACKING_TIMEOUT_MS),
+      isSwinging(session.detector.phase) ? SWING_TRACKING_TIMEOUT_MS : 0);
     if (performance.now() - session.lastTrackingCheck < timeout) return;
     this.loseTracking(session, 'Tracking lost. Move back into frame and return to your batting stance.');
   }

@@ -7,7 +7,7 @@ import './style.css';
 const AssetViewer=React.lazy(()=>import('./AssetViewer').then(module=>({default:module.AssetViewer})));
 import { useSettingsStore, type GraphicsQuality } from '../../../packages/ui';
 import { createLocalTelemetry } from '../../../packages/telemetry';
-import { canProgress, pausesPlay } from './gating';
+import { canProgress, pausesPlay, shouldAutoResume } from './gating';
 import { MotionDiag, type LastSwing } from './MotionDiag';
 import { PositionGuide } from './PositionGuide';
 import type { PoseFrame } from '../../../packages/motion-sdk/index';
@@ -27,6 +27,7 @@ function App(){
  const {sound,quality,large,autoBowl,setSound,setQuality,setLarge,setAutoBowl}=useSettingsStore();
  const telemetry=useRef(createLocalTelemetry());
  const [lastSwing,setLastSwing]=useState<LastSwing>(null),intendedRef=useRef('none');
+ const trackPaused=useRef(false),[resumeIn,setResumeIn]=useState<number|null>(null);
  const poseCount=useRef(0),frameRef=useRef<PoseFrame|null>(null),[autoStart,setAutoStart]=useState(true),[autoCount,setAutoCount]=useState<number|null>(null);
  const showDiag=useRef(new URLSearchParams(location.search).get('diag')!=='0').current;
  const autoRef=useRef(true),inputRef=useRef(input),readyRef=useRef(false);
@@ -38,8 +39,8 @@ function App(){
  function canBowl(){return canProgress(inputRef.current,readyRef.current?'ready':'calibrating');}
  function navigate(s:Screen){screenRef.current=s;setScreen(s);}
  function swing(){if(screenRef.current==='play')engine.current.swing(shotRef.current,.8);}
- function pause(){engine.current.pause();setSnap(engine.current.getSnapshot());}
- function resume(){if(!canBowl())return;engine.current.resume();setSnap(engine.current.getSnapshot());}
+ function pause(){trackPaused.current=false;engine.current.pause();setSnap(engine.current.getSnapshot());}
+ function resume(){if(!canBowl())return;trackPaused.current=false;engine.current.resume();setSnap(engine.current.getSnapshot());}
  function leave(){motion.current?.stop();readyRef.current=false;engine.current.reset();navigate('lobby');}
  useEffect(()=>{
    if(!host.current)return;
@@ -67,7 +68,7 @@ function App(){
  async function connect(){
   if(!video.current)return;
   motion.current?.stop();
-  motion.current=new MotionController({onDiagnostic:d=>{poseCount.current++;frameRef.current=d.frame;if(import.meta.env.DEV)(window as unknown as {__lastPose:unknown}).__lastPose={frame:d.frame,stale:!!d.stale,age:d.frameAgeMs};telemetry.current.recordInference(d);},onSwing:e=>{logEvent({type:'swing',shot:e.shot,power:+e.power.toFixed(2),direction:+e.direction.toFixed(2),intended:intendedRef.current,screen:screenRef.current,accepted:screenRef.current==='play'&&readyRef.current});setLastSwing({shot:e.shot,power:e.power,direction:e.direction,at:Date.now()});if(screenRef.current==='play'&&readyRef.current){shotRef.current=e.shot;setShot(e.shot);engine.current.swing(e.shot,e.power,Math.max(0,(performance.now()-e.timestamp)/1000));};},onStatus:s=>{logEvent({type:'status',state:s.state,message:s.message,confidence:+s.confidence.toFixed(2)});readyRef.current=s.state==='ready';setStatus(s);if(pausesPlay(s.state)&&screenRef.current==='play')engine.current.pause();}});
+  motion.current=new MotionController({onDiagnostic:d=>{poseCount.current++;frameRef.current=d.frame;if(import.meta.env.DEV)(window as unknown as {__lastPose:unknown}).__lastPose={frame:d.frame,stale:!!d.stale,age:d.frameAgeMs};telemetry.current.recordInference(d);},onSwing:e=>{logEvent({type:'swing',shot:e.shot,power:+e.power.toFixed(2),direction:+e.direction.toFixed(2),intended:intendedRef.current,screen:screenRef.current,accepted:screenRef.current==='play'&&readyRef.current});setLastSwing({shot:e.shot,power:e.power,direction:e.direction,at:Date.now()});if(screenRef.current==='play'&&readyRef.current){shotRef.current=e.shot;setShot(e.shot);engine.current.swing(e.shot,e.power,Math.max(0,(performance.now()-e.timestamp)/1000));};},onStatus:s=>{logEvent({type:'status',state:s.state,message:s.message,confidence:+s.confidence.toFixed(2)});readyRef.current=s.state==='ready';setStatus(s);if(pausesPlay(s.state)&&screenRef.current==='play'){const ph=engine.current.getSnapshot().phase;if(ph!=='paused'&&ph!=='complete'){engine.current.pause();trackPaused.current=true;}}}});
   try{await motion.current.start(video.current,{handedness:hand,mode});}catch(e){setError(String(e));}
  }
  useEffect(()=>{
@@ -77,6 +78,13 @@ function App(){
    const id=setInterval(()=>{n--;if(n<=0){clearInterval(id);setAutoCount(null);navigate('play');engine.current.start();}else setAutoCount(n);},1000);
    return()=>clearInterval(id);
  },[screen,status.state,autoStart]);
+ useEffect(()=>{
+   // Paused because tracking dropped: once the player is back in stance and tracking is ready, count 3-2-1 and resume.
+   if(!(screen==='play'&&shouldAutoResume(input,trackPaused.current,status.state as never,snap.phase))){setResumeIn(null);return;}
+   let n=3;setResumeIn(n);
+   const id=setInterval(()=>{n--;if(n<=0){clearInterval(id);setResumeIn(null);if(readyRef.current&&engine.current.getSnapshot().phase==='paused'){trackPaused.current=false;engine.current.resume();setSnap(engine.current.getSnapshot());}}else setResumeIn(n);},1000);
+   return()=>clearInterval(id);
+ },[screen,input,status.state,snap.phase]);
  const playing=screen==='play',paused=snap.phase==='paused';
  const progress=snap.phase==='bowling'?Math.max(0,Math.min(1,snap.time/snap.contactTime)):0;
  return <main className={`${large?'large-type':''} ${playing?'is-playing':''}`}>
@@ -93,7 +101,7 @@ function App(){
    <button className="pitch-input" aria-label="Swing bat" onPointerDown={()=>{if(input==='manual'&&!paused){if(snap.phase==='ready'){if(canBowl())engine.current.start();}else swing();}}}/>
    <div className="delivery-label" role="status" aria-live="polite" aria-atomic="true"><span className="eyebrow">{snap.phase==='bowling'?'WATCH THE RELEASE':snap.phase==='flight'?'FOLLOW THE BALL':snap.phase==='result'?'DELIVERY COMPLETE':'TAKE YOUR GUARD'}</span><h2>{snap.phase==='result'&&snap.lastResult?`${snap.lastResult.wicket?'WICKET':snap.lastResult.runs===0?'DOT BALL':`+${snap.lastResult.runs} RUNS`}`:snap.phase==='bowling'?'Find your moment.':snap.phase==='flight'?'Beautiful intent.':'Ready for the next?'}</h2><p>{snap.phase==='result'?snap.lastResult?.quality:input==='manual'?'SPACE / TAP TO SWING':'GENTLE BACKLIFT → SWING THROUGH'}</p></div>
    <div className="bottom-hud"><div className="over-history"><span className="tiny">THIS OVER</span><div>{Array.from({length:6},(_,i)=><span key={i} className={i<snap.balls?'done':i===snap.balls?'current':''}>{snap.history[i]?(snap.history[i].wicket?'W':snap.history[i].runs):'·'}</span>)}</div></div><div className="timing"><div className="timing-label"><span>TIMING WINDOW</span><span>{snap.phase==='bowling'?`${Math.round(snap.deliverySpeed*3.6)} KM/H`:'BE PATIENT'}</span></div><div className="timing-track"><div className="sweetspot"/><i style={{left:`${Math.min(progress*88,98)}%`}}/></div></div><div className="shot-select"><label htmlFor="shot">{input==='manual'?'SHOT · KEYS 1–6':'DETECTED SHOT'}</label>{input==='manual'?<select id="shot" value={shot} onChange={e=>{setShot(e.target.value as Shot);shotRef.current=e.target.value as Shot;}}>{shots.map((s,i)=><option key={s} value={s}>{i+1} · {s}</option>)}</select>:<strong>{shot.toUpperCase()}</strong>}</div></div>
-   {paused&&<div className="modal-backdrop"><section className="menu-card" role="dialog" aria-modal="true" aria-label="Innings paused"><div className="eyebrow">TAKE A BREATHER</div><h2>Innings paused.</h2><p>{input==='camera'?status.message:'Your delivery is saved. Resume when you are ready.'}</p><button className="primary" disabled={input==='camera'&&status.state!=='ready'} onClick={resume}>Resume innings →</button>{input==='camera'&&<button className="secondary" onClick={()=>void connect()}>Reconnect and calibrate</button>}<button className="text-button" onClick={leave}>End session</button></section></div>}
+   {paused&&<div className="modal-backdrop"><section className="menu-card" role="dialog" aria-modal="true" aria-label="Innings paused"><div className="eyebrow">{trackPaused.current?'TRACKING PAUSED':'TAKE A BREATHER'}</div><h2>{resumeIn!==null?`Resuming in ${resumeIn}…`:trackPaused.current?'Get back in your stance.':'Innings paused.'}</h2><p>{input==='camera'?(trackPaused.current?'Follow the instruction at the top. When you are in position with your hands together at waist height, the game resumes by itself.':status.message):'Your delivery is saved. Resume when you are ready.'}</p><button className="primary" disabled={input==='camera'&&status.state!=='ready'} onClick={resume}>Resume innings →</button>{input==='camera'&&<button className="secondary" onClick={()=>void connect()}>Reconnect and calibrate</button>}<button className="text-button" onClick={leave}>End session</button></section></div>}
   </>}
   {screen==='results'&&<section className="menu-card results panel-enter"><div className="eyebrow">THE OVER IS YOURS</div><h2>{snap.score>=snap.target?'Target conquered.':'Every ball teaches.'}</h2><div className="result-score">{snap.score}<span> / {snap.wickets}</span></div><p>{snap.score>=snap.target?'A composed innings at Horizon Oval.':`${Math.max(0,snap.target-snap.score)} runs short. Find your rhythm in another over.`}</p><div className="result-stats"><div><span className="tiny">BALLS</span><strong>{snap.balls}</strong></div><div><span className="tiny">BOUNDARIES</span><strong>{snap.history.filter(x=>x.runs>=4).length}</strong></div><div><span className="tiny">TARGET</span><strong>{snap.target}</strong></div></div><div className="result-balls">{snap.history.map((r,i)=><span key={i}>{r.wicket?'W':r.runs}</span>)}</div><button className="primary" onClick={()=>void begin()}>Play another over <span>↗</span></button><button className="text-button" onClick={leave}>Return to ground</button></section>}
   {settings&&<div className="modal-backdrop"><section className="menu-card" role="dialog" aria-modal="true" aria-label="Settings"><div className="eyebrow">YOUR EXPERIENCE</div><h2>Settings.</h2><label className="check"><input type="checkbox" checked={sound} onChange={e=>setSound(e.target.checked)}/> Procedural sound effects</label><label className="check"><input type="checkbox" checked={large} onChange={e=>setLarge(e.target.checked)}/> Larger HUD text</label><label className="check"><input type="checkbox" checked={autoBowl} onChange={e=>setAutoBowl(e.target.checked)}/> Automatic next delivery</label><label>Graphics<select value={quality} onChange={e=>setQuality(e.target.value as GraphicsQuality)}><option value="balanced">Balanced · soft shadows</option><option value="low">Low · integrated graphics</option></select></label><p className="tiny">Camera frames stay on this device. No account or server is needed for play. Motion recognition is an experimental arcade input.</p><button className="primary" onClick={()=>setSettings(false)}>Save settings <span>✓</span></button></section></div>}
