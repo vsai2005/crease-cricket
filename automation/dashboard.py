@@ -13,6 +13,9 @@ from urllib.parse import parse_qs, urlsplit
 
 from . import processes
 from .recovery import Supervisor
+
+# Direct Claude Code development: agent dispatch and recovery supervision are off unless explicitly enabled.
+AGENTS_ENABLED = os.environ.get("CREASE_ENABLE_AGENTS") == "1"
 from .state import BusyError, exclusive
 
 GAME_PORT = 4173
@@ -115,6 +118,8 @@ class Dashboard:
         return Handler
 
     def work(self):
+        if not AGENTS_ENABLED:
+            return
         try:
             with exclusive(self.controller.lock):
                 self.controller.recover()
@@ -145,7 +150,8 @@ class Dashboard:
             self.beat()
             if time.monotonic() >= next_tick:
                 try:
-                    self.supervisor.tick()
+                    if AGENTS_ENABLED:
+                        self.supervisor.tick()
                 except Exception as error:  # noqa: BLE001 - supervision must never stop the control room
                     self.controller.state.event(f"Supervisor error: {str(error)[:160]}")
                 next_tick = time.monotonic() + 10
