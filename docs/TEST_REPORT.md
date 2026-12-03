@@ -45,6 +45,15 @@ Only measured results. Nothing below validates live-camera accuracy.
 - Tests: vitest 99/99 incl. stance at 30/10/4 fps with jitter, MotionController reaching ready at 120/250/400 ms pose intervals (2.2-3.6 s), swing detection at 25/8/5 poses/s. Playwright 3/3. Shot type is unreliable below ~8 poses/s (5 poses/s: detected 97 %, correct type 18 %).
 - Not verified: a real person completing calibration and playing; real swing accuracy.
 
+## Update 2026-12-04 (Motion SDK V2: free position, live bat, kinematic contact)
+- Root causes of the old behaviour: shoulder-width normalisation (breaks side-on), stance calibration + return-to-stance arming (fixed position), backlift-only swing trigger, bat driven by canned shot clips, ball launched from the classifier's shot profile, two-feature threshold classifier.
+- V2 (packages/bat-tracking, packages/motion/free.ts, packages/cricket/livebat.ts): torso-length scale + gravity-vertical body axes, One Euro filtering, continuous bat pose from hand centre + forearm/hand axis (orientation ESTIMATED, no physical bat), auto calibration (~0.8 s of visibility), kinematic swept bat collider with capture-time rewind and 200 ms grace, bounded response, Easy/Natural modes, free-bat practice, skeleton/bat overlay.
+- Automated (vitest 137/137, Playwright 3/3, tsc, eslint): position/distance invariance, yaw 0/35/75, both hands, mirrored feed, interrupted swing, still-bat block, cross-line drive, miss, no tunnelling at 35 m/s / 30 Hz, 120 ms latency compensation, untrusted/duplicate samples, label cannot strike in Natural, bounded Easy assist, edges, 5-min false-trigger runs with REAL measured jitter (0 swings), loss/recovery without recalibration.
+- Synthetic shot macro-F1 (generator and classifier written together; NOT real-human accuracy): five swing shots + scoop 0.911; hook/reverse-sweep/cut/late-cut/flick 0.736; defend label recall 0 (forward push is depth; blocks still work physically).
+- Browser, still photo of the player as camera: false swings 16 -> 0 after jitter hardening; ready ~2 s after model load; match mode bowls and resolves (W) against the live bat; 0 page errors.
+- Performance on this laptop during camera play (prod build, GPU worker): before render budget 3.7-4.9 poses/s, ~160 ms inference; with budget (30 fps cap, 0.7 resolution) 6.8-8.5 poses/s, ~108 ms inference, camera->pose ~125 ms, motion->display ~158 ms, game 30 FPS. Targets (35 ms pose, <=115 ms motion->display) NOT met; CPU delegate is worse (1.8 poses/s).
+- Not done / not verified: MediaPipe Hand Landmarker (not evaluated: pose already GPU-bound), optional practice-swing sensitivity calibration (manual slider only), real-human accuracy, 30-min stability.
+
 ## Known limitations
 - Procedural IK animation: fingers do not wrap the bat; Run is a single ping-pong jog; throw uses one pickup+overarm motion.
 - Grille is simple runtime bars; kit still skin-tight/low-poly looking.

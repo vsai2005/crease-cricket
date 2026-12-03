@@ -22,6 +22,9 @@ Multi-agent workflow stopped 2026-12-03: queue paused, watchdog killed and remov
 
 - [x] Final corrections: run legs now fit the 1.1 s result window (cadence scaled); boundary fours no longer trigger a late throw, remaining gap to a stopped ball closes within ~0.45 s (visual only), throw 0.95 s; dismissal pose exaggerated (head turned to stumps, raised glove, slump) and reviewed from the gameplay camera; grip reviewed for all six shots at contact (0.42) and follow-through (0.72).
 
+- [x] Motion SDK V2: free-position/orientation tracking, auto calibration, continuous live bat, IK retargeting, kinematic bat-ball contact with latency rewind, Easy/Natural, free-bat practice, overlay/diagnostics, jitter-hardened swing intent (see TEST_REPORT 2026-12-04).
+- [ ] V2 human acceptance on phone + laptop (positions, stances, six shots + scoop, stop-halfway, deliveries, 30-min run) — needs a person.
+
 ## Pending (dependency order)
 2. [x] Wicket celebration (bowler, catching fielder), run pose (batter jogs between ends on 'runs'), ball visible in bowler's hand until release; all visually reviewed via tools/shoot6.mjs debug views.
 3. [x] Helmet grille, cream pads, orange gloves, dusk sky gradient, floodlight glow sprites (reviewed in screenshots). Crowd remains instanced coloured figures (no extra detail added)

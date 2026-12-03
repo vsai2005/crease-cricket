@@ -13,3 +13,5 @@ All independently executable prototype items are done (see docs/CHECKLIST.md): p
 Run e2e against a running dev server: `CRICKET_E2E_URL=http://127.0.0.1:45173 npx playwright test`. Debug views: tools/shoot6.mjs (window.__arena.debug incl. outcome/runT), tools/shoot7.mjs (desktop + landscape mobile).
 
 Session 3: catch/throw/dismissal/finger-grip added (apps/web/src/poses.ts poseCatch/poseThrow/poseDismissed/poseFielderRun; rig.grip; stadium.ts updateFielding). Probes: tools/shoot8.mjs, shootgrip.mjs, playchase.mjs, playover.mjs (need `npx vite --host 127.0.0.1 --port 45173`).
+
+Motion SDK V2 (2026-12-04): camera play uses packages/motion/free.ts (FreeMotionController) -> packages/bat-tracking (body frame, BatTracker, AutoCalibration, SwingIntent, batToWorld) -> engine batControl 'live' (packages/cricket/livebat.ts) and stadium setLiveBat/poseBatterLive. Legacy MotionController (stance pipeline) is kept for its tests only. URL knobs: ?delegate=cpu|gpu, ?budget=0, ?diag=0. Probes: tools/v2probe.mjs, tools/v2perf.mjs (need a y4m fake camera; never commit personal images).

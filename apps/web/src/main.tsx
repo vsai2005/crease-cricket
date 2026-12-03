@@ -55,6 +55,7 @@ function App(){
  useEffect(()=>{
    if(!host.current)return;
    let alive=true,id=0,last=performance.now(),ui=0,balls=0,camAcc=0;
+   const budgetOn=new URLSearchParams(location.search).get('budget')!=='0';
    try{arena.current=new Stadium(host.current);if(import.meta.env.DEV)(window as unknown as {__arena:Stadium}).__arena=arena.current;arena.current.ready.then(()=>{if(alive)setLoaded(true);}).catch(e=>setError(`3D asset load failed: ${e.message}`));}catch(e){setError(`WebGL is unavailable: ${String(e)}`);return;}
    createCricketGame({seed:2026,difficulty:'practice',target:18}).then(g=>{if(alive&&screenRef.current==='lobby')engine.current=g;}).catch(e=>setError(`Physics initialization failed: ${String(e)}`));
    const frame=(now:number)=>{if(!alive)return;telemetry.current.recordFrame(now-last);const dt=Math.min((now-last)/1000,.05);last=now;
@@ -69,7 +70,11 @@ function App(){
     }else arena.current?.setLiveBat(null);
     if(screenRef.current==='play'&&s.phase==='complete'){navigate('results');motion.current?.stop();saveResult(s.score,s.wickets);}
     // Camera setup: the stadium is only a backdrop, so draw it ~8 fps and leave the CPU/GPU to pose detection.
+    // Camera play shares the GPU with pose detection: cap 3D at ~30 fps and reduce resolution (measured: pose rate is GPU-bound).
+    const camPlay=inputRef.current==='camera'&&screenRef.current==='play'&&budgetOn;
+    arena.current?.setCameraBudget(camPlay);
     if(screenRef.current==='camera'){camAcc+=dt;if(camAcc>=.125){arena.current?.draw(s,camAcc,true);camAcc=0;}}
+    else if(camPlay){camAcc+=dt;if(camAcc>=1/31){arena.current?.draw(s,camAcc,false);camAcc=0;}}
     else arena.current?.draw(s,dt,screenRef.current!=='play'&&screenRef.current!=='results');
     ui+=dt;if(ui>.08){setSnap(s);setFps(arena.current?.fps??0);ui=0;}id=requestAnimationFrame(frame);
    };id=requestAnimationFrame(frame);

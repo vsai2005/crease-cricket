@@ -154,7 +154,11 @@ export class Stadium {
       const a=section*Math.PI/24+(seat-2.5)*.018,r=53+row*2.7;dummy.position.set(Math.sin(a)*r,2.65+row*1.35,Math.cos(a)*r);dummy.scale.set(1,1.5,1);dummy.updateMatrix();crowd.setMatrixAt(idx,dummy.matrix);crowd.setColorAt(idx,new THREE.Color(['#d1a978','#e7e0cc','#214e88','#172435'][idx%4]));idx++;
     }this.scene.add(crowd);
   }
-  setQuality(quality:string) {this.renderer.setPixelRatio(quality==='low'?1:Math.min(devicePixelRatio,1.5));this.renderer.shadowMap.enabled=quality!=='low';this.resize();}
+  private quality='balanced';private budget=false;
+  setQuality(quality:string) {this.quality=quality;this.applyPixelRatio();this.renderer.shadowMap.enabled=quality!=='low';this.resize();}
+  /** Camera batting shares the GPU with pose detection: render at reduced resolution while it is on. */
+  setCameraBudget(on:boolean){if(on===this.budget)return;this.budget=on;this.applyPixelRatio();this.resize();}
+  private applyPixelRatio(){const base=this.quality==='low'?1:Math.min(devicePixelRatio,1.5);this.renderer.setPixelRatio(this.budget?Math.max(0.5,base*0.7):base);}
   /** Gradient dusk sky dome plus additive glow sprites at the four floodlight towers. */
   private addSky(){
     const sky=new THREE.Mesh(new THREE.SphereGeometry(240,24,12),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,

@@ -33,3 +33,6 @@ The camera card now shows the loading stage and a seconds counter (e.g. `Loading
 
 ## Position guide and auto-start
 On the camera screen a large banner says where to stand (`Move back a little`, `Move a little closer`, `Step a little to your left/right`, `Move back so your feet are in view`, `Bring both hands together…`, `Too dark…`) and speaks it aloud if sound is on. When you are in place it turns green (`Perfect. Hold still…`); when calibration finishes the game counts 3-2-1 and bowls the first ball. Untick **Start automatically when I am in position** to use the button instead. Thresholds live in `GUIDE_LIMITS` (apps/web/src/guideRules.ts) and are unvalidated starting values: tell me if it asks you to move when you are already fine.
+
+## Motion SDK V2 (current)
+No stance needed: stand comfortably anywhere in view, facing any way, hands visible; ready in ~1-2 s after the model loads. Setup: **Bat control** Easy (default, forgiving) or Natural (your real bat path only), **Session** Free bat (no deliveries) to practise. The camera preview shows your tracked skeleton and the estimated bat (orange). Settings: Motion sensitivity. Test: move the bat up/down/sideways/scoop and stop halfway; the 3D bat should follow immediately; then play deliveries.
