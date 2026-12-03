@@ -30,3 +30,6 @@ See `docs/HUMAN_TEST.md` (calibration < 15 s, ≥ 90 % shot match, ≥ 95 % dire
 
 ## If the model will not load on the phone
 The camera card now shows the loading stage and a seconds counter (e.g. `Loading the pose model (background worker). 7 s`). If the worker fails (typical on iOS Safari with a self-signed cert) the message says `Worker unavailable (...)` and loads on the main thread instead. Tap **Diagnostics** to see the engine (`worker` / `main-thread`) and the last status message. Send me that text if it still fails.
+
+## Position guide and auto-start
+On the camera screen a large banner says where to stand (`Move back a little`, `Move a little closer`, `Step a little to your left/right`, `Move back so your feet are in view`, `Bring both hands together…`, `Too dark…`) and speaks it aloud if sound is on. When you are in place it turns green (`Perfect. Hold still…`); when calibration finishes the game counts 3-2-1 and bowls the first ball. Untick **Start automatically when I am in position** to use the button instead. Thresholds live in `GUIDE_LIMITS` (apps/web/src/guideRules.ts) and are unvalidated starting values: tell me if it asks you to move when you are already fine.

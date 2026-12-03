@@ -8,3 +8,6 @@
 .motion-diag .diag-body{margin-top:4px;display:grid;gap:2px}.motion-diag select{font:inherit;background:#0b1426;color:inherit;margin-left:4px}.motion-diag .diag-actions{display:flex;gap:6px;margin-top:3px}
 .motion-diag.collapsed{padding:3px}
 .motion-diag .diag-msg{max-width:280px;opacity:.85;white-space:normal}
+.position-guide{position:fixed;top:78px;left:50%;transform:translateX(-50%);z-index:40;display:flex;align-items:center;gap:14px;padding:12px 22px;border-radius:14px;font-size:clamp(18px,3.4vw,28px);font-weight:700;max-width:92vw;text-align:center;backdrop-filter:blur(8px);box-shadow:0 8px 30px #0008}
+.position-guide.adjust{background:rgba(255,122,24,.94);color:#1a0f00}.position-guide.ok{background:rgba(54,200,120,.94);color:#04210f}
+.position-guide .pg-arrow{font-size:1.4em;line-height:1}.auto-count{display:flex;gap:10px;align-items:center;font-weight:700;color:var(--gold)}
