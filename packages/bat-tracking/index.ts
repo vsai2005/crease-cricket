@@ -1,0 +1,319 @@
+/**
+ * Adaptive Motion SDK V2: free-position, orientation-tolerant body normalisation and continuous virtual-bat tracking.
+ *
+ * Pipeline stages (each independent and pure/deterministic for replay tests):
+ *   pose landmarks -> landmark filtering -> body normalisation (BodyFrame) -> continuous bat pose (BatTracker)
+ *   -> world bat transform (batToWorld) -> [game] character retargeting + kinematic bat collider
+ *   -> swing intent + shot classification (SwingIntent) for feedback / Easy-mode assistance only.
+ *
+ * Coordinate conventions
+ *   Image: MediaPipe raw (un-mirrored) camera image; x is multiplied by the aspect ratio so x and y share units.
+ *   Body:  u = toward the batter's OFF side, v = up, d = toward the camera (bowler). Units: torso lengths (T).
+ *          Uses gravity-vertical image axes, never the shoulder line, so turning sideways cannot flip an axis.
+ *          A camera at the bowler's end sees a right-hander's off side on the raw image's -x side whether the player
+ *          faces the camera or stands side-on, so u = -dx (right-handed) / +dx (left-handed).
+ *   World: game engine metres (ball travels +z toward the batter; right-hander's off side is +x).
+ *
+ * Bat orientation is ESTIMATED from forearm and hand landmarks; no physical bat is measured.
+ */
+import type { Handedness, MovementMode, PoseFrame } from '../motion-sdk/index.ts';
+
+export type Vec3 = { x: number; y: number; z: number };
+const v3 = (x = 0, y = 0, z = 0): Vec3 => ({ x, y, z });
+const add = (a: Vec3, b: Vec3): Vec3 => v3(a.x + b.x, a.y + b.y, a.z + b.z);
+const sub = (a: Vec3, b: Vec3): Vec3 => v3(a.x - b.x, a.y - b.y, a.z - b.z);
+const mul = (a: Vec3, s: number): Vec3 => v3(a.x * s, a.y * s, a.z * s);
+const len = (a: Vec3) => Math.hypot(a.x, a.y, a.z);
+const norm = (a: Vec3): Vec3 => { const l = len(a); return l > 1e-9 ? mul(a, 1 / l) : v3(0, -1, 0); };
+const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
+export const vec = { v3, add, sub, mul, len, norm };
+
+export const LM = {
+  nose: 0, lShoulder: 11, rShoulder: 12, lElbow: 13, rElbow: 14, lWrist: 15, rWrist: 16,
+  lPinky: 17, rPinky: 18, lIndex: 19, rIndex: 20, lHip: 23, rHip: 24,
+} as const;
+export const MIN_VISIBILITY = 0.5;
+
+// ---------------------------------------------------------------------------------------------------------------
+// One Euro filter (Casiez et al. 2012): low jitter when still, low lag when moving fast.
+
+export class OneEuro {
+  private x: number | null = null;
+  private dx = 0;
+  private t = 0;
+  constructor(private minCutoff = 1.4, private beta = 0.35, private dCutoff = 1.0) {}
+  private static alpha(cutoff: number, dt: number) { const r = 2 * Math.PI * cutoff * dt; return r / (r + 1); }
+  reset() { this.x = null; this.dx = 0; }
+  /** @param tMs timestamp in milliseconds. */
+  filter(value: number, tMs: number): number {
+    if (this.x === null || !(tMs > this.t)) { this.x = value; this.t = tMs; this.dx = 0; return value; }
+    const dt = Math.min((tMs - this.t) / 1000, 0.5);
+    this.t = tMs;
+    const rawDx = (value - this.x) / dt;
+    this.dx += OneEuro.alpha(this.dCutoff, dt) * (rawDx - this.dx);
+    const cutoff = this.minCutoff + this.beta * Math.abs(this.dx);
+    this.x += OneEuro.alpha(cutoff, dt) * (value - this.x);
+    return this.x;
+  }
+  get derivative() { return this.dx; }
+}
+
+export class OneEuro3 {
+  private f = [new OneEuro(), new OneEuro(), new OneEuro()];
+  constructor(minCutoff?: number, beta?: number) { this.f = [0, 1, 2].map(() => new OneEuro(minCutoff, beta)); }
+  reset() { this.f.forEach(f => f.reset()); }
+  filter(p: Vec3, tMs: number): Vec3 { return v3(this.f[0].filter(p.x, tMs), this.f[1].filter(p.y, tMs), this.f[2].filter(p.z, tMs)); }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Body normalisation
+
+export interface BodyFrame {
+  timestamp: number;
+  /** Shoulder midpoint in image units (x scaled by aspect). */
+  origin: Vec3;
+  /** Torso length in image-height units (orientation-tolerant scale). */
+  scale: number;
+  /** Estimated body yaw in degrees: 0 = facing the camera, +/-90 = side-on (sign: which shoulder is nearer). */
+  yawDeg: number;
+  /** Lowest visibility among shoulders and the visible hand(s). */
+  confidence: number;
+  handsVisible: 0 | 1 | 2;
+  handSign: 1 | -1;
+  aspect: number;
+}
+
+type Lm = { x: number; y: number; z: number; v: number };
+export function landmark(frame: PoseFrame, id: number): Lm {
+  const l = frame.landmarks, a = frame.aspectRatio > 0 ? frame.aspectRatio : 4 / 3;
+  const v = l[id * 4 + 3];
+  const x = l[id * 4], y = l[id * 4 + 1];
+  const inside = x >= -0.02 && x <= 1.02 && y >= -0.02 && y <= 1.02;
+  return { x: x * a, y, z: l[id * 4 + 2] * a, v: Number.isFinite(v) && inside ? v : 0 };
+}
+const mid = (a: Lm, b: Lm): Lm => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2, v: Math.min(a.v, b.v) });
+
+/**
+ * Scale tracker: torso length when hips are visible, else nose-to-shoulder distance x 3.1, else the last value.
+ * Updated only outside swings (frozen while `hold` is set) and slew-limited so a crouch or lean cannot jump it.
+ */
+export class ScaleTracker {
+  private value: number | null = null;
+  private recent: number[] = [];
+  get current() { return this.value; }
+  reset() { this.value = null; this.recent = []; }
+  update(frame: PoseFrame, hold: boolean): number | null {
+    const ls = landmark(frame, LM.lShoulder), rs = landmark(frame, LM.rShoulder);
+    const lh = landmark(frame, LM.lHip), rh = landmark(frame, LM.rHip), nose = landmark(frame, LM.nose);
+    const sm = mid(ls, rs);
+    let raw: number | null = null;
+    if (lh.v >= MIN_VISIBILITY && rh.v >= MIN_VISIBILITY) { const hm = mid(lh, rh); raw = Math.hypot(sm.x - hm.x, sm.y - hm.y); }
+    else if (nose.v >= MIN_VISIBILITY) raw = Math.hypot(sm.x - nose.x, sm.y - nose.y) * 3.1;
+    if (raw === null || !(raw > 0.02)) return this.value;
+    if (hold && this.value !== null) return this.value;
+    this.recent.push(raw); if (this.recent.length > 15) this.recent.shift();
+    const median = [...this.recent].sort((a, b) => a - b)[Math.floor(this.recent.length / 2)];
+    if (this.value === null) this.value = median;
+    else this.value = clamp(median, this.value * 0.96, this.value * 1.04); // <= 4 % per pose
+    return this.value;
+  }
+}
+
+/** Estimate the body frame. Returns null when shoulders or both hands are not reliably visible. */
+export function bodyFrame(frame: PoseFrame, handedness: Handedness, scale: number | null): BodyFrame | null {
+  if (!frame.landmarks || frame.landmarks.length < 33 * 4 || scale === null) return null;
+  const ls = landmark(frame, LM.lShoulder), rs = landmark(frame, LM.rShoulder);
+  if (ls.v < MIN_VISIBILITY && rs.v < MIN_VISIBILITY) return null;
+  // A side-on player may hide one shoulder: fall back to the visible one.
+  const origin = ls.v >= MIN_VISIBILITY && rs.v >= MIN_VISIBILITY ? mid(ls, rs) : (ls.v >= rs.v ? ls : rs);
+  const lw = landmark(frame, LM.lWrist), rw = landmark(frame, LM.rWrist);
+  const handsVisible = ((lw.v >= MIN_VISIBILITY ? 1 : 0) + (rw.v >= MIN_VISIBILITY ? 1 : 0)) as 0 | 1 | 2;
+  if (!handsVisible) return null;
+  // Yaw: shoulder line depth vs width. Width shrinks and depth grows as the player turns side-on.
+  const dx = rs.x - ls.x, dz = rs.z - ls.z;
+  const yawDeg = Math.atan2(dz, Math.abs(dx) + 1e-6) * 180 / Math.PI;
+  const handConf = Math.max(lw.v, rw.v);
+  return {
+    timestamp: frame.timestamp, origin: v3(origin.x, origin.y, origin.z), scale, yawDeg: clamp(yawDeg, -90, 90),
+    confidence: Math.min(Math.max(ls.v, rs.v), handConf), handsVisible, handSign: handedness === 'left' ? -1 : 1,
+    aspect: frame.aspectRatio > 0 ? frame.aspectRatio : 4 / 3,
+  };
+}
+
+/** Image point (aspect-scaled) -> body coordinates (u off side, v up, d toward camera) in torso lengths. */
+export function toBody(body: BodyFrame, p: { x: number; y: number; z: number }): Vec3 {
+  const s = body.scale;
+  return v3(-(p.x - body.origin.x) / s * body.handSign, -(p.y - body.origin.y) / s, -(p.z - body.origin.z) / s * DEPTH_TRUST);
+}
+/** MediaPipe's estimated z is noisier than x/y; it is down-weighted everywhere. */
+export const DEPTH_TRUST = 0.6;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Continuous bat pose
+
+export interface BatPose {
+  timestamp: number;
+  /** Grip (between the two hands) in body coordinates. */
+  grip: Vec3;
+  /** Unit vector from grip toward the bat tip (estimated), body coordinates. */
+  dir: Vec3;
+  /** Tracking confidence 0..1; samples below TRUST_MIN never drive contact. */
+  confidence: number;
+  trusted: boolean;
+  /** Image-space (aspect-scaled) grip and tip, for the diagnostics overlay. */
+  imageGrip: Vec3;
+  imageTip: Vec3;
+  yawDeg: number;
+  /** Tip speed in torso lengths per second (filtered). */
+  tipSpeed: number;
+}
+export const TRUST_MIN = 0.6;
+/** Bat length in torso lengths (0.86 m bat / ~0.5 m torso). */
+export const BAT_LENGTH_T = 1.7;
+
+function handCenter(frame: PoseFrame, w: number, i: number, p: number): Lm | null {
+  const W = landmark(frame, w); if (W.v < MIN_VISIBILITY) return null;
+  const pts = [W, landmark(frame, i), landmark(frame, p)].filter(q => q.v >= MIN_VISIBILITY);
+  const n = pts.length;
+  return { x: pts.reduce((s, q) => s + q.x, 0) / n, y: pts.reduce((s, q) => s + q.y, 0) / n, z: pts.reduce((s, q) => s + q.z, 0) / n, v: W.v };
+}
+
+/**
+ * Turns body frames into a filtered, continuous bat pose. The bat follows the hands every pose; nothing here waits for
+ * a swing or a shot label. `sampleAt` gives a bounded extrapolation for render-rate updates between poses.
+ */
+export class BatTracker {
+  private gripF = new OneEuro3(1.6, 0.5);
+  private dirF = new OneEuro3(1.2, 0.4);
+  private last: BatPose | null = null;
+  private prev: BatPose | null = null;
+  private lastDir: Vec3 = v3(0.25, -0.9, 0.35);
+  reset() { this.gripF.reset(); this.dirF.reset(); this.last = this.prev = null; }
+  get latest() { return this.last; }
+
+  update(frame: PoseFrame, body: BodyFrame): BatPose | null {
+    const L = handCenter(frame, LM.lWrist, LM.lIndex, LM.lPinky), R = handCenter(frame, LM.rWrist, LM.rIndex, LM.rPinky);
+    const hands = [L, R].filter(Boolean) as Lm[];
+    if (!hands.length) return null;
+    const wsum = hands.reduce((s, h) => s + h.v, 0);
+    const gripImg = v3(hands.reduce((s, h) => s + h.x * h.v, 0) / wsum, hands.reduce((s, h) => s + h.y * h.v, 0) / wsum, hands.reduce((s, h) => s + h.z * h.v, 0) / wsum);
+    // Bat direction ~ forearm direction (elbow -> wrist) blended with the hand axis (wrist -> index knuckle).
+    let dirImg = v3();
+    for (const [e, w, i] of [[LM.lElbow, LM.lWrist, LM.lIndex], [LM.rElbow, LM.rWrist, LM.rIndex]] as const) {
+      const E = landmark(frame, e), W = landmark(frame, w), I = landmark(frame, i);
+      if (W.v < MIN_VISIBILITY) continue;
+      if (E.v >= MIN_VISIBILITY) dirImg = add(dirImg, norm(v3(W.x - E.x, W.y - E.y, (W.z - E.z) * DEPTH_TRUST)));
+      if (I.v >= MIN_VISIBILITY) dirImg = add(dirImg, mul(norm(v3(I.x - W.x, I.y - W.y, (I.z - W.z) * DEPTH_TRUST)), 0.6));
+    }
+    const grip = toBody(body, gripImg);
+    let dir: Vec3;
+    if (len(dirImg) > 1e-6) {
+      const d = norm(dirImg);
+      dir = norm(v3(-d.x * body.handSign, -d.y, -d.z));
+      this.lastDir = dir;
+    } else dir = this.lastDir; // controlled fallback: hold the last orientation
+    const t = frame.timestamp;
+    const fg = this.gripF.filter(grip, t);
+    const fd = norm(this.dirF.filter(dir, t));
+    const tip = add(fg, mul(fd, BAT_LENGTH_T));
+    let tipSpeed = 0;
+    if (this.last && t > this.last.timestamp) {
+      const lastTip = add(this.last.grip, mul(this.last.dir, BAT_LENGTH_T));
+      tipSpeed = len(sub(tip, lastTip)) / ((t - this.last.timestamp) / 1000);
+    }
+    const confidence = Math.min(body.confidence, hands.length === 2 ? 1 : 0.8);
+    const s = body.scale;
+    const imageTip = v3(gripImg.x - fd.x * BAT_LENGTH_T * s * body.handSign, gripImg.y - fd.y * BAT_LENGTH_T * s, gripImg.z);
+    const pose: BatPose = { timestamp: t, grip: fg, dir: fd, confidence, trusted: confidence >= TRUST_MIN, imageGrip: gripImg, imageTip, yawDeg: body.yawDeg, tipSpeed };
+    this.prev = this.last; this.last = pose;
+    return pose;
+  }
+
+  /** Pose at render time `tMs`: bounded linear extrapolation (<= 50 ms) from the last two poses, otherwise held. */
+  sampleAt(tMs: number): BatPose | null {
+    const a = this.prev, b = this.last;
+    if (!b) return null;
+    if (!a || b.timestamp <= a.timestamp) return b;
+    const ahead = clamp(tMs - b.timestamp, 0, 50) / (b.timestamp - a.timestamp);
+    const k = Math.min(ahead, 1);
+    return { ...b, grip: add(b.grip, mul(sub(b.grip, a.grip), k)), dir: norm(add(b.dir, mul(sub(b.dir, a.dir), k))) };
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Automatic calibration (no T-pose, no stance, no practice swing)
+
+export const AUTO_CAL_MS = 800;
+export const AUTO_CAL_POSES = 5;
+
+export type CalibrationHint = 'step-in' | 'hands' | 'hold' | 'ready';
+
+/**
+ * Ready once the player has been visible (shoulders + at least one hand) for AUTO_CAL_MS with a stable scale.
+ * Also learns the player's comfortable ("neutral") grip position, updated slowly during calm non-swing periods.
+ */
+export class AutoCalibration {
+  private since = -Infinity;
+  private count = 0;
+  private scales: number[] = [];
+  neutral: Vec3 | null = null;
+  ready = false;
+  progress = 0;
+  hint: CalibrationHint = 'step-in';
+  reset() { this.since = -Infinity; this.count = 0; this.scales = []; this.ready = false; this.progress = 0; this.hint = 'step-in'; }
+  /** Full reset including the learned neutral grip (new player / new session). */
+  forget() { this.reset(); this.neutral = null; }
+
+  push(body: BodyFrame | null, pose: BatPose | null, opts: { swinging: boolean; frozen: boolean }): void {
+    if (!body) { if (!this.ready) this.reset(); this.hint = 'step-in'; return; }
+    if (!pose || body.handsVisible === 0) { if (!this.ready) this.reset(); this.hint = 'hands'; return; }
+    if (!this.ready) {
+      if (this.since === -Infinity) this.since = body.timestamp;
+      this.count++;
+      this.scales.push(body.scale); if (this.scales.length > 10) this.scales.shift();
+      const mean = this.scales.reduce((s, x) => s + x, 0) / this.scales.length;
+      const spread = Math.max(...this.scales) / Math.max(1e-6, Math.min(...this.scales));
+      if (spread > 1.35) { this.since = body.timestamp; this.count = 1; this.scales = [body.scale]; }
+      void mean;
+      const held = body.timestamp - this.since;
+      this.progress = clamp(Math.min(held / AUTO_CAL_MS, this.count / AUTO_CAL_POSES), 0, 1);
+      this.hint = 'hold';
+      if (this.progress >= 1) { this.ready = true; this.hint = 'ready'; this.neutral ??= { ...pose.grip }; }
+    }
+    // Baseline update: only calm, trusted, non-swing poses, and never while a delivery is live (frozen).
+    if (this.ready && !opts.swinging && !opts.frozen && pose.trusted && pose.tipSpeed < 1.2) {
+      const k = 0.04;
+      this.neutral = this.neutral ? add(this.neutral, mul(sub(pose.grip, this.neutral), k)) : { ...pose.grip };
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// World mapping (shared by rendering and physics so the bat you see is the bat that hits)
+
+export type ControlMode = 'easy' | 'natural';
+export interface BatWorld { grip: Vec3; tip: Vec3; dir: Vec3; trusted: boolean; timestamp: number }
+
+/** Metres per torso length. */
+export const BODY_TO_METRES = 0.5;
+export const BAT_LENGTH_M = 0.86;
+/** World grip position when the player's hands are at their learned neutral position (right-hander; x mirrors). */
+export const NEUTRAL_GRIP_WORLD = v3(-0.12, 0.95, 9.15);
+/** Movement gain: Easy amplifies so small, comfortable movements cover the hitting zone. */
+export const MODE_GAIN: Record<ControlMode, Record<MovementMode, number>> = {
+  easy: { compact: 1.7, full: 1.35 },
+  natural: { compact: 1.25, full: 1.0 },
+};
+
+export function batToWorld(pose: BatPose, opts: { hand: Handedness; mode: ControlMode; movement: MovementMode; sensitivity?: number; neutral?: Vec3 | null }): BatWorld {
+  const hs = opts.hand === 'left' ? -1 : 1;
+  const gain = MODE_GAIN[opts.mode][opts.movement] * clamp(opts.sensitivity ?? 1, 0.6, 1.8);
+  const n = opts.neutral ?? v3(0, -1, 0.5);
+  const rel = sub(pose.grip, n);
+  const K = BODY_TO_METRES * gain;
+  // Keep the grip inside a plausible reach envelope around the batter (joint limits for the character).
+  const gx = clamp(rel.x * K, -0.75, 0.85), gy = clamp(rel.y * K, -0.75, 1.0), gz = clamp(rel.z * K, -0.5, 0.6);
+  const grip = v3(NEUTRAL_GRIP_WORLD.x * hs + gx * hs, NEUTRAL_GRIP_WORLD.y + gy, NEUTRAL_GRIP_WORLD.z - gz);
+  const dir = norm(v3(pose.dir.x * hs, pose.dir.y, -pose.dir.z));
+  return { grip, tip: add(grip, mul(dir, BAT_LENGTH_M)), dir, trusted: pose.trusted, timestamp: pose.timestamp };
+}
