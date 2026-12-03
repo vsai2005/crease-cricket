@@ -146,3 +146,22 @@ export function poseCelebrate(rig: HumanRig, t: number) {
   const w = Math.sin(t * 9) * 0.06;
   applyArms(rig, [{ side: 'l', pos: V(0.28, 1.9 + w, 0.1), fingers: V(0, 1, 0) }, { side: 'r', pos: V(-0.28, 1.9 - w, 0.1), fingers: V(0, 1, 0) }], 0.4);
 }
+
+/** Running between the wickets: alternating strides, arm pump, bat carried in the lead hand. */
+export function poseRun(rig: HumanRig, t: number, hand: 'left' | 'right'): { batQuat: THREE.Quaternion; topSide: 'l' | 'r' } {
+  const h = hand === 'left' ? -1 : 1;
+  const ph = t * Math.PI * 2 * 2.4, s = Math.sin(ph), c = Math.cos(ph);
+  const lift = (x: number) => FOOT_Y + Math.max(0, x) * 0.2;
+  applyBody(rig, {
+    turn: s * 6 * D2R, lean: 14 * D2R, drop: 0.07 + Math.abs(c) * 0.03, shift: 0.1,
+    footL: V(0.12, lift(c), s * 0.42), footR: V(-0.12, lift(-c), -s * 0.42), footYawL: 0, footYawR: 0, headYaw: 0, headPitch: -0.1,
+  });
+  const batQuat = pitch(-30 * D2R + c * 0.12).multiply(roll(h * 8 * D2R));
+  const topSide: 'l' | 'r' = h === 1 ? 'r' : 'l', freeSide: 'l' | 'r' = h === 1 ? 'l' : 'r';
+  const sx = topSide === 'r' ? -1 : 1;
+  applyArms(rig, [
+    { side: topSide, pos: V(sx * 0.26, 0.95, 0.3 + s * 0.12), fingers: V(0, 0, 1) },
+    { side: freeSide, pos: V(-sx * 0.26, 1.05 + c * 0.1, 0.25 - s * 0.3), fingers: V(0, 0.3, 1) },
+  ], 0.5);
+  return { batQuat, topSide };
+}

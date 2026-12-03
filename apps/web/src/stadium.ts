@@ -5,7 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { GameSnapshot, Shot } from '../../../packages/cricket';
 import { bowlingClipTime } from '../../../packages/animation';
 import { HumanRig } from './rig';
-import { poseBatter, poseBowler, poseFielder, poseCelebrate } from './poses';
+import { poseBatter, poseBowler, poseFielder, poseCelebrate, poseRun } from './poses';
 import { RELEASE_TIME } from '../../../packages/cricket';
 
 /**
@@ -54,10 +54,12 @@ export class Stadium {
   bowler?: Actor;
   fielders: Actor[] = [];
   private handBall?: THREE.Mesh;
+  private runClock = 0;
+  private lastDt = 0;
   private hand: 'left' | 'right' = 'right';
   private idleClock = 0;
   /** Dev/test only: fixed camera for visual inspection and forced clip pose. */
-  debug?: { pos: [number, number, number]; look: [number, number, number]; shot?: Shot; progress?: number; outcome?: string };
+  debug?: { pos: [number, number, number]; look: [number, number, number]; shot?: Shot; progress?: number; outcome?: string; runT?: number };
   private batPivot = new THREE.Group();
   private look = new THREE.Vector3(0, 1, -3);
   private tmpWant = new THREE.Vector3();
@@ -146,7 +148,7 @@ export class Stadium {
     this.ball.position.set(s.ball.x,s.ball.y,s.ball.z);
     if(s.phase==='flight') {for(let i=this.trail.length-1;i>0;i--)this.trail[i].position.copy(this.trail[i-1].position);this.trail[0].position.copy(this.previousBall);}
     this.previousBall.copy(this.ball.position);this.trail.forEach(x=>x.visible=s.phase==='flight');
-    this.idleClock+=dt;
+    this.idleClock+=dt;this.lastDt=dt;
     if(this.debug)this.poseAll(this.debug.shot??s.shot,this.debug.progress??0,s);else this.poseAll(s.shot,s.swingProgress,s);
     if(this.debug){this.camera.position.set(...this.debug.pos);this.camera.lookAt(...this.debug.look);this.renderer.shadowMap.needsUpdate=true;this.renderer.render(this.scene,this.camera);return;}
     if(lobby){this.camera.position.set(15,9,26);this.camera.lookAt(0,.4,-7);}else{const side=this.hand==='left'?-1:1;
@@ -166,6 +168,20 @@ export class Stadium {
     if(this.batter){
       // Idle sway only needs ~30 Hz; swings run every frame.
       const key=progress>0?'swing':String(f>>1);
+      const runs=this.debug?.runT!==undefined?1:s.phase==='result'&&s.lastResult?.outcome==='runs'?s.lastResult.runs:0;
+      if(runs>0){
+        if(this.debug?.runT!==undefined)this.runClock=this.debug.runT;else this.runClock+=this.lastDt;
+        const leg=Math.min(this.runClock/1.5,runs),i=Math.min(Math.floor(leg),runs-1),u=leg-i,fwd=i%2===0;
+        const z=fwd?9.5-19*u:-9.5+19*u;
+        this.batter.root.position.z=z;this.batter.root.rotation.y=fwd?Math.PI:0;
+        this.lastBatKey='run';
+        const {batQuat,topSide}=poseRun(this.batter.rig,this.runClock,this.hand);
+        this.batter.root.updateMatrixWorld(true);
+        const socket=this.batter.root.getObjectByName(topSide==='l'?'Socket_BatGrip_L':'Socket_BatGrip');
+        const q=this.batter.rig.toWorldQuat(batQuat);this.batPivot.quaternion.copy(q);
+        if(socket){socket.getWorldPosition(this.batPivot.position);this.batPivot.position.sub(new THREE.Vector3(0,.06,0).applyQuaternion(q));}
+      }else{
+      if(this.runClock>0){this.runClock=0;this.batter.root.position.z=9.5;this.batter.root.rotation.y=Math.PI;this.lastBatKey='';}
       if(progress>0||key!==this.lastBatKey||this.debug){
         this.lastBatKey=key;
         const {batQuat,topSide}=poseBatter(this.batter.rig,shot,progress,this.hand,this.idleClock);
@@ -173,6 +189,7 @@ export class Stadium {
         const socket=this.batter.root.getObjectByName(topSide==='l'?'Socket_BatGrip_L':'Socket_BatGrip');
         const q=this.batter.rig.toWorldQuat(batQuat);this.batPivot.quaternion.copy(q);
         if(socket){socket.getWorldPosition(this.batPivot.position);this.batPivot.position.sub(new THREE.Vector3(0,.06,0).applyQuaternion(q));}
+      }
       }
     }
     const out=this.debug?.outcome??(s.phase==='result'?s.lastResult?.outcome:undefined);
