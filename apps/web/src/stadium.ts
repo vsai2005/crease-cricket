@@ -30,6 +30,8 @@ export class Stadium {
   /** Dev/test only: fixed camera for visual inspection and forced clip pose. */
   debug?: { pos: [number, number, number]; look: [number, number, number]; shot?: Shot; progress?: number };
   private batPivot = new THREE.Group();
+  private look = new THREE.Vector3(0, 1, -3);
+  private tmpWant = new THREE.Vector3();
   ready: Promise<void>;
   trail: THREE.Mesh[] = [];
   private observer: ResizeObserver;
@@ -100,7 +102,7 @@ export class Stadium {
     this.batter=spawn(batterGltf);this.batter.root.position.set(-.65,0,9.5);this.batter.root.rotation.y=Math.PI;this.scene.add(this.batter.root);
     const bat=equipment.scene.getObjectByName('Bat')?.clone();if(bat){bat.name='Bat';bat.position.set(0,0,0);bat.rotation.set(0,0,0);this.batPivot.add(bat);this.scene.add(this.batPivot);}
     this.bowler=spawn(bowlerGltf);this.bowler.root.position.set(.2,0,-10.3);this.scene.add(this.bowler.root);
-    for(const [x,z] of [[.95,11.7],[-18,-12],[21,-19],[-30,8],[29,13],[12,-32]]){
+    for(const [x,z] of [[-1.1,12.0],[-18,-12],[21,-19],[-30,8],[29,13],[12,-32]]){
       const f=spawn(fielderGltf);f.root.position.set(x,0,z);f.root.rotation.y=Math.atan2(-x,-z);this.scene.add(f.root);this.fielders.push(f);
     }
     for(const z of [-10.06,10.06]) {const e=equipment.scene.clone();['Bat','Helmet','Pads','Ball'].forEach(n=>e.getObjectByName(n)?.removeFromParent());e.position.z=z;this.scene.add(e);}
@@ -113,7 +115,7 @@ export class Stadium {
     }this.scene.add(crowd);
   }
   setQuality(quality:string) {this.renderer.setPixelRatio(quality==='low'?1:Math.min(devicePixelRatio,1.5));this.renderer.shadowMap.enabled=quality!=='low';this.resize();}
-  setHandedness(hand:'left'|'right'){this.hand=hand;if(this.batter)this.batter.root.position.x=hand==='left'?.65:-.65;const k=this.fielders[0];if(k)k.root.position.x=hand==='left'?-.95:.95;}
+  setHandedness(hand:'left'|'right'){this.hand=hand;if(this.batter)this.batter.root.position.x=hand==='left'?.65:-.65;const k=this.fielders[0];if(k)k.root.position.x=hand==='left'?1.1:-1.1;}
   private resize(){const {width,height}=this.host.getBoundingClientRect();if(!height)return;this.renderer.setSize(width,height);this.camera.aspect=width/height;this.camera.updateProjectionMatrix();}
   draw(s:GameSnapshot,dt:number,lobby:boolean){
     this.elapsed+=dt;this.frame++;if(this.elapsed>=1){this.fps=Math.round(this.frame/this.elapsed);this.elapsed=0;this.frame=0;}
@@ -124,7 +126,12 @@ export class Stadium {
     this.idleClock+=dt;
     if(this.debug)this.poseAll(this.debug.shot??s.shot,this.debug.progress??0,s);else this.poseAll(s.shot,s.swingProgress,s);
     if(this.debug){this.camera.position.set(...this.debug.pos);this.camera.lookAt(...this.debug.look);this.renderer.render(this.scene,this.camera);return;}
-    if(lobby){this.camera.position.set(15,9,26);this.camera.lookAt(0,.4,-7);}else{this.camera.position.set(this.hand==='left'?-1.8:1.8,4.1,19.5);this.camera.lookAt(0,1,-3);}
+    if(lobby){this.camera.position.set(15,9,26);this.camera.lookAt(0,.4,-7);}else{const side=this.hand==='left'?-1:1;
+      // Readable broadcast view; after a delivery resolves the view drifts toward where the ball finished.
+      const follow=s.phase==='result'?1:0;
+      const want=this.tmpWant.set(THREE.MathUtils.clamp(s.ball.x,-20,20)*.4*follow,1,-3*(1-.55*follow)+s.ball.z*.45*follow*(s.ball.z<9?1:0));
+      this.look.lerp(want,1-Math.exp(-2.2*dt));
+      this.camera.position.set(side*1.8+this.look.x*.15,4.5,21);this.camera.lookAt(this.look);}
     this.renderer.render(this.scene,this.camera);
   }
   private poseAll(shot:Shot,progress:number,s:GameSnapshot){

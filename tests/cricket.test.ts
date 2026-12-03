@@ -1,3 +1,4 @@
+import { canProgress, pausesPlay } from '../apps/web/src/gating';
 import { describe, expect, it } from 'vitest';
 import { BATTING_CONTACT_PROGRESS, BATTING_CLIPS, BOWLING_CLIP, battingClipTime, bowlingClipTime, sampleBattingPose, sampleBowlingPose } from '../packages/animation';
 import {
@@ -474,5 +475,18 @@ describe('skinned clip timing', () => {
     expect(bowlingClipTime(RELEASE_TIME, RELEASE_TIME)).toBeCloseTo(BOWLING_CLIP.release, 6);
     expect(bowlingClipTime(0, RELEASE_TIME)).toBe(0);
     expect(bowlingClipTime(99, RELEASE_TIME)).toBe(BOWLING_CLIP.duration);
+  });
+});
+
+describe('camera-state gating', () => {
+  const states = ['requesting', 'loading', 'calibrating', 'ready', 'tracking-lost', 'error', 'stopped'] as const;
+  it('camera play progresses only in the ready state', () => {
+    for (const state of states) expect(canProgress('camera', state), state).toBe(state === 'ready');
+  });
+  it('manual play never depends on the camera', () => {
+    for (const state of states) expect(canProgress('manual', state), state).toBe(true);
+  });
+  it('every non-ready camera state pauses unresolved play', () => {
+    for (const state of states) expect(pausesPlay(state), state).toBe(state !== 'ready');
   });
 });

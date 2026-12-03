@@ -1,4 +1,4 @@
-import { SwingDetector } from '../cricket-motion/index.ts';
+import { SwingDetector, type SwingEvent as ShotSwingEvent } from '../cricket-motion/index.ts';
 import {
   CALIBRATION_MAX_FRAME_MOVEMENT,
   CALIBRATION_MIN_FRAMES,
@@ -26,13 +26,13 @@ export {
   StanceCalibration,
   StanceFilter,
 };
-export type { BodyPoint, BodySample, MotionDiagnostics, MotionOptions, MotionStatus, SwingEvent };
+export type { BodyPoint, BodySample, MotionDiagnostics, MotionOptions, MotionStatus, SwingEvent, ShotSwingEvent };
 
 const TRACKING_TIMEOUT_MS = 350;
 const RECOVERY_HOLD_MS = 150;
 
 interface MotionCallbacks {
-  onSwing(event: SwingEvent): void;
+  onSwing(event: ShotSwingEvent): void;
   onStatus(status: MotionStatus): void;
   onDiagnostic?(diagnostic: MotionDiagnostics): void;
 }
