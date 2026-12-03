@@ -3,9 +3,10 @@ import {
   CALIBRATION_MAX_FRAME_MOVEMENT,
   CALIBRATION_MIN_FRAMES,
   CALIBRATION_MIN_VISIBILITY,
+  adaptiveFrameAgeLimit,
+  adaptivePoseGapMs,
+  adaptiveTrackingTimeoutMs,
   FrameClock,
-  MAX_FRAME_AGE_MS,
-  MAX_POSE_GAP_MS,
   readBody,
   StanceCalibration,
   StanceFilter,
@@ -56,6 +57,7 @@ interface Session {
   recovered: boolean;
   confidence: number;
   droppedFrames: number;
+  recentAges: number[];
 }
 
 export async function listCameraDevices(): Promise<MediaDeviceInfo[]> {
@@ -106,7 +108,7 @@ export class MotionController {
       video, options: { ...options }, abort: new AbortController(), clock: new FrameClock(),
       calibration: new StanceCalibration(), filter: new StanceFilter(), detector: new SwingDetector(options.handedness, options.mode),
       lastGood: -Infinity, lastMediaTime: -Infinity, lastTrackingCheck: -Infinity, recoverySince: null,
-      recovered: false, confidence: 0, droppedFrames: 0,
+      recovered: false, confidence: 0, droppedFrames: 0, recentAges: [],
     };
     this.session = session;
     this.report('requesting', 'Waiting for camera permission.', true);
@@ -279,8 +281,16 @@ export class MotionController {
     }
     if (abort.signal.aborted || document.visibilityState !== 'visible') return;
     const frameAgeMs = performance.now() - result.frame.timestamp;
-    if (frameAgeMs > MAX_FRAME_AGE_MS || result.frame.timestamp !== time) {
+    if (result.frame.timestamp !== time) {
       session.droppedFrames++;
+      return;
+    }
+    session.recentAges.push(frameAgeMs);
+    if (session.recentAges.length > 30) session.recentAges.shift();
+    if (frameAgeMs > adaptiveFrameAgeLimit(session.recentAges)) {
+      session.droppedFrames++;
+      // Too old for play, but still tells the position guide where the player is.
+      this.callbacks.onDiagnostic?.({ frame: result.frame, inferenceMs: result.inferenceMs, frameAgeMs, droppedFrames: session.droppedFrames, stale: true });
       return;
     }
     this.consumePose(session, result, frameAgeMs);
@@ -294,7 +304,7 @@ export class MotionController {
     this.callbacks.onDiagnostic?.({ frame, inferenceMs: result.inferenceMs, frameAgeMs, droppedFrames: session.droppedFrames });
     if (this.session !== session) return;
 
-    if (!sample || frame.timestamp - session.lastGood > MAX_POSE_GAP_MS) {
+    if (!sample || frame.timestamp - session.lastGood > adaptivePoseGapMs(session.recentAges)) {
       filter.reset();
       detector.interrupt();
       session.recoverySince = null;
@@ -330,7 +340,7 @@ export class MotionController {
 
   private watchTracking(session: Session): void {
     if (!session.engine || session.abort.signal.aborted) return;
-    if (performance.now() - session.lastTrackingCheck < TRACKING_TIMEOUT_MS) return;
+    if (performance.now() - session.lastTrackingCheck < adaptiveTrackingTimeoutMs(session.recentAges, TRACKING_TIMEOUT_MS)) return;
     this.loseTracking(session, 'Tracking lost. Move back into frame and return to your batting stance.');
   }
 

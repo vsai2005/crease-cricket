@@ -43,7 +43,7 @@ function App(){
  function leave(){motion.current?.stop();readyRef.current=false;engine.current.reset();navigate('lobby');}
  useEffect(()=>{
    if(!host.current)return;
-   let alive=true,id=0,last=performance.now(),ui=0,balls=0;
+   let alive=true,id=0,last=performance.now(),ui=0,balls=0,camAcc=0;
    try{arena.current=new Stadium(host.current);if(import.meta.env.DEV)(window as unknown as {__arena:Stadium}).__arena=arena.current;arena.current.ready.then(()=>{if(alive)setLoaded(true);}).catch(e=>setError(`3D asset load failed: ${e.message}`));}catch(e){setError(`WebGL is unavailable: ${String(e)}`);return;}
    createCricketGame({seed:2026,difficulty:'practice',target:18}).then(g=>{if(alive&&screenRef.current==='lobby')engine.current=g;}).catch(e=>setError(`Physics initialization failed: ${String(e)}`));
    const frame=(now:number)=>{if(!alive)return;telemetry.current.recordFrame(now-last);const dt=Math.min((now-last)/1000,.05);last=now;
@@ -51,7 +51,9 @@ function App(){
     if(s.balls!==balls){balls=s.balls;if(s.lastResult)cue(s.lastResult.runs);}
     if(screenRef.current==='play'&&s.phase==='ready'&&autoRef.current&&canBowl()){auto.current+=dt;if(auto.current>1.6){engine.current.start();auto.current=0;}}else auto.current=0;
     if(screenRef.current==='play'&&s.phase==='complete'){navigate('results');motion.current?.stop();saveResult(s.score,s.wickets);}
-    arena.current?.draw(s,dt,screenRef.current!=='play'&&screenRef.current!=='results');
+    // Camera setup: the stadium is only a backdrop, so draw it ~8 fps and leave the CPU/GPU to pose detection.
+    if(screenRef.current==='camera'){camAcc+=dt;if(camAcc>=.125){arena.current?.draw(s,camAcc,true);camAcc=0;}}
+    else arena.current?.draw(s,dt,screenRef.current!=='play'&&screenRef.current!=='results');
     ui+=dt;if(ui>.08){setSnap(s);setFps(arena.current?.fps??0);ui=0;}id=requestAnimationFrame(frame);
    };id=requestAnimationFrame(frame);
    const key=(e:KeyboardEvent)=>{if(e.target instanceof HTMLElement&&e.target.matches('input,select,button'))return;if(e.code==='Space'){e.preventDefault();if(screenRef.current==='play'){const s=engine.current.getSnapshot();if(s.phase==='ready'){if(canBowl())engine.current.start();}else if(s.phase==='paused')resume();else if(inputRef.current==='manual')swing();}}if(e.code==='Escape'&&screenRef.current==='play'){const s=engine.current.getSnapshot();s.phase==='paused'?resume():pause();}if(/^Digit[1-6]$/.test(e.code)){const next=shots[Number(e.code.slice(-1))-1];shotRef.current=next;setShot(next);}};
@@ -65,7 +67,7 @@ function App(){
  async function connect(){
   if(!video.current)return;
   motion.current?.stop();
-  motion.current=new MotionController({onDiagnostic:d=>{frameRef.current=d.frame;telemetry.current.recordInference(d);},onSwing:e=>{logEvent({type:'swing',shot:e.shot,power:+e.power.toFixed(2),direction:+e.direction.toFixed(2),intended:intendedRef.current,screen:screenRef.current,accepted:screenRef.current==='play'&&readyRef.current});setLastSwing({shot:e.shot,power:e.power,direction:e.direction,at:Date.now()});if(screenRef.current==='play'&&readyRef.current){shotRef.current=e.shot;setShot(e.shot);engine.current.swing(e.shot,e.power);};},onStatus:s=>{logEvent({type:'status',state:s.state,message:s.message,confidence:+s.confidence.toFixed(2)});readyRef.current=s.state==='ready';setStatus(s);if(pausesPlay(s.state)&&screenRef.current==='play')engine.current.pause();}});
+  motion.current=new MotionController({onDiagnostic:d=>{frameRef.current=d.frame;telemetry.current.recordInference(d);},onSwing:e=>{logEvent({type:'swing',shot:e.shot,power:+e.power.toFixed(2),direction:+e.direction.toFixed(2),intended:intendedRef.current,screen:screenRef.current,accepted:screenRef.current==='play'&&readyRef.current});setLastSwing({shot:e.shot,power:e.power,direction:e.direction,at:Date.now()});if(screenRef.current==='play'&&readyRef.current){shotRef.current=e.shot;setShot(e.shot);engine.current.swing(e.shot,e.power,Math.max(0,(performance.now()-e.timestamp)/1000));};},onStatus:s=>{logEvent({type:'status',state:s.state,message:s.message,confidence:+s.confidence.toFixed(2)});readyRef.current=s.state==='ready';setStatus(s);if(pausesPlay(s.state)&&screenRef.current==='play')engine.current.pause();}});
   try{await motion.current.start(video.current,{handedness:hand,mode});}catch(e){setError(String(e));}
  }
  useEffect(()=>{

@@ -25,7 +25,8 @@ export function MotionDiag({ telemetry, status, fps, last, intendedRef, extra }:
   }, [telemetry]);
   void tick;
   const s = telemetry.snapshot();
-  const lat = s.inference.averageMs != null && s.frameAge.averageMs != null ? s.inference.averageMs + s.frameAge.averageMs : null;
+  // Frame age is measured from camera capture to pose result, so it already includes inference time.
+  const lat = s.frameAge.averageMs;
   const swings = getLog().filter(e => e.type === 'swing' && e.intended !== 'none');
   const hit = swings.filter(e => e.intended === e.shot).length;
   return <aside className={`motion-diag ${open ? '' : 'collapsed'}`} aria-label="Motion diagnostics">

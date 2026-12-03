@@ -43,4 +43,6 @@ export interface MotionDiagnostics {
   inferenceMs: number;
   frameAgeMs: number;
   droppedFrames: number;
+  /** True when the result was too old to use for play (still useful for position guidance). */
+  stale?: boolean;
 }

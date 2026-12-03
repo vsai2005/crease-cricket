@@ -79,6 +79,8 @@ const INITIAL_BALL = { x: -0.2, y: RELEASE_HEIGHT, z: RELEASE_Z };
 const STOPPED = { x: 0, y: 0, z: 0 };
 const FOLLOW_THROUGH = 0.43;
 const EPSILON = 1e-10;
+/** Largest camera delay the engine will compensate (seconds). */
+const MAX_INPUT_LAG = 0.5;
 const RESULT_TICKS = (() => {
   let ticks = Math.ceil(RESULT_DELAY / STEP);
   while (ticks * STEP < RESULT_DELAY) ticks += 1;
@@ -192,12 +194,17 @@ export class CricketGame {
     if (!active(this.phase)) this.remainder = 0;
   }
 
-  swing(shot: Shot = 'straight', power = 0.74): boolean {
+  /**
+   * @param lagSeconds how long ago the swing actually happened (camera capture-to-detection delay). The swing is dated back
+   * by this much (capped at MAX_INPUT_LAG) so slow camera pipelines are not always late. Keyboard input passes 0.
+   */
+  swing(shot: Shot = 'straight', power = 0.74, lagSeconds = 0): boolean {
     const delivery = this.delivery;
     if (this.phase !== 'bowling' || !delivery || this.stroke) return false;
     if (!SHOTS.includes(shot) || !Number.isFinite(power)) return false;
 
-    const inputTime = this.tick * STEP + this.remainder;
+    const lag = Number.isFinite(lagSeconds) ? Math.max(0, Math.min(MAX_INPUT_LAG, lagSeconds)) : 0;
+    const inputTime = this.tick * STEP + this.remainder - lag;
     if (inputTime < RELEASE_TIME || inputTime >= delivery.lastContactTime) return false;
 
     const timingError = inputTime - delivery.contactTime;

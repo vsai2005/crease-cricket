@@ -23,6 +23,41 @@ const FULL_POINTS = [...COMPACT_POINTS, LEFT_HIP, RIGHT_HIP, LEFT_ANKLE, RIGHT_A
 
 export const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
+/** Hard ceiling for any frame age; older results are never used for play. */
+export const MAX_ADAPTIVE_FRAME_AGE_MS = 1000;
+
+/**
+ * Stale-frame limit that adapts to the device. Slow laptops/phones can have a steady 300-500 ms camera-to-result delay,
+ * and a fixed 200 ms limit then rejected every frame (tracking never started). Frames are stale only when they are much
+ * older than this device's typical (median) delay, never under MAX_FRAME_AGE_MS and never over the hard ceiling.
+ */
+export function adaptiveFrameAgeLimit(recentAgesMs: readonly number[]): number {
+  const ages = recentAgesMs.filter(Number.isFinite);
+  if (ages.length < 5) return MAX_ADAPTIVE_FRAME_AGE_MS;
+  const sorted = [...ages].sort((a, b) => a - b);
+  const median = sorted[Math.floor(sorted.length / 2)];
+  return clamp(median * 1.5, MAX_FRAME_AGE_MS, MAX_ADAPTIVE_FRAME_AGE_MS);
+}
+
+function medianOf(values: readonly number[]): number | null {
+  const v = values.filter(Number.isFinite);
+  if (v.length < 5) return null;
+  const s = [...v].sort((a, b) => a - b);
+  return s[Math.floor(s.length / 2)];
+}
+
+/** Largest gap between good poses before smoothing/calibration restart; scales with this device's pose delay. */
+export function adaptivePoseGapMs(recentAgesMs: readonly number[]): number {
+  const m = medianOf(recentAgesMs);
+  return m === null ? MAX_POSE_GAP_MS : clamp(m * 2.2, MAX_POSE_GAP_MS, 900);
+}
+
+/** Time without a good pose before tracking is reported lost; scales with this device's pose delay. */
+export function adaptiveTrackingTimeoutMs(recentAgesMs: readonly number[], baseMs: number): number {
+  const m = medianOf(recentAgesMs);
+  return m === null ? baseMs : clamp(m * 2.5, baseMs, 1200);
+}
+
 export class FrameClock {
   private latest = -Infinity;
 
