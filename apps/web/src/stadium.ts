@@ -53,10 +53,11 @@ export class Stadium {
   batter?: Actor;
   bowler?: Actor;
   fielders: Actor[] = [];
+  private handBall?: THREE.Mesh;
   private hand: 'left' | 'right' = 'right';
   private idleClock = 0;
   /** Dev/test only: fixed camera for visual inspection and forced clip pose. */
-  debug?: { pos: [number, number, number]; look: [number, number, number]; shot?: Shot; progress?: number };
+  debug?: { pos: [number, number, number]; look: [number, number, number]; shot?: Shot; progress?: number; outcome?: string };
   private batPivot = new THREE.Group();
   private look = new THREE.Vector3(0, 1, -3);
   private tmpWant = new THREE.Vector3();
@@ -121,7 +122,7 @@ export class Stadium {
     const spawn=(gltf:typeof batterGltf)=>new Actor(clone(gltf.scene));
     this.batter=spawn(batterGltf);this.batter.root.position.set(-.65,0,9.5);this.batter.root.rotation.y=Math.PI;this.scene.add(this.batter.root);
     const bat=equipment.scene.getObjectByName('Bat')?.clone();if(bat){bat.name='Bat';bat.position.set(0,0,0);bat.rotation.set(0,0,0);this.batPivot.add(bat);this.scene.add(this.batPivot);}
-    this.bowler=spawn(bowlerGltf);this.bowler.root.position.set(.2,0,-10.3);this.scene.add(this.bowler.root);
+    this.bowler=spawn(bowlerGltf);{const hb=new THREE.Mesh(this.ball.geometry,this.ball.material);hb.name='HandBall';hb.castShadow=true;this.handBall=hb;const hand=this.bowler.rig.b('hand_r');const ws=new THREE.Vector3();hand.getWorldScale(ws);hb.scale.setScalar(1/Math.max(ws.x,1e-4));hand.add(hb);}this.bowler.root.position.set(.2,0,-10.3);this.scene.add(this.bowler.root);
     for(const [x,z] of [[-1.1,13.6],[-18,-12],[21,-19],[-30,8],[29,13],[12,-32]]){
       const keeper=this.fielders.length===0,f=spawn(keeper?fielderGltf:fielderLod);if(!keeper)f.root.traverse(o=>{if(o instanceof THREE.Mesh)o.castShadow=false;});f.root.position.set(x,0,z);f.root.rotation.y=Math.atan2(-x,-z);this.scene.add(f.root);this.fielders.push(f);
     }
@@ -139,7 +140,9 @@ export class Stadium {
   private resize(){const {width,height}=this.host.getBoundingClientRect();if(!height)return;this.renderer.setSize(width,height);this.camera.aspect=width/height;this.camera.updateProjectionMatrix();}
   draw(s:GameSnapshot,dt:number,lobby:boolean){
     this.elapsed+=dt;this.frame++;if(this.elapsed>=1){this.fps=Math.round(this.frame/this.elapsed);this.elapsed=0;this.frame=0;}
-    this.ball.visible=s.phase!=='ready'&&s.phase!=='complete';
+    const inHand=!this.debug&&(s.phase==='ready'||(s.phase==='bowling'&&s.time<RELEASE_TIME));
+    if(this.handBall)this.handBall.visible=inHand||(!!this.debug&&this.debug.outcome===undefined);
+    this.ball.visible=s.phase!=='ready'&&s.phase!=='complete'&&!inHand;
     this.ball.position.set(s.ball.x,s.ball.y,s.ball.z);
     if(s.phase==='flight') {for(let i=this.trail.length-1;i>0;i--)this.trail[i].position.copy(this.trail[i-1].position);this.trail[0].position.copy(this.previousBall);}
     this.previousBall.copy(this.ball.position);this.trail.forEach(x=>x.visible=s.phase==='flight');
@@ -172,7 +175,7 @@ export class Stadium {
         if(socket){socket.getWorldPosition(this.batPivot.position);this.batPivot.position.sub(new THREE.Vector3(0,.06,0).applyQuaternion(q));}
       }
     }
-    const out=s.phase==='result'?s.lastResult?.outcome:undefined;
+    const out=this.debug?.outcome??(s.phase==='result'?s.lastResult?.outcome:undefined);
     const wicketCelebration=out==='bowled'||out==='caught';
     if(this.bowler&&wicketCelebration){poseCelebrate(this.bowler.rig,this.idleClock);this.lastBowlT=-1;}
     else if(this.bowler){const t=bowlingClipTime(s.phase==='complete'?0:s.time,RELEASE_TIME);if(Math.abs(t-this.lastBowlT)>1e-4||this.debug){this.lastBowlT=t;poseBowler(this.bowler.rig,t);}}
