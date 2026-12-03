@@ -1,0 +1,10 @@
+import { chromium } from '@playwright/test';
+const b=await chromium.launch({channel:'chrome',args:['--enable-unsafe-swiftshader']});
+const p=await b.newPage({viewport:{width:600,height:400}});
+await p.goto('http://127.0.0.1:45173/');
+await p.waitForFunction(()=>!document.querySelector('.primary')?.disabled,null,{timeout:60000});
+const out=await p.evaluate(()=>{const r=window.__arena.batter.root;r.traverse(m=>{if(m.isSkinnedMesh)m.skeleton.pose();});r.updateMatrixWorld(true);const o={};const v=new r.position.constructor();
+ r.traverse(b=>{if(b.isBone||b.name.startsWith('Socket')){b.getWorldPosition(v);o[b.name]=[+v.x.toFixed(3),+v.y.toFixed(3),+v.z.toFixed(3),b.parent?.name]}});
+ o._root=[r.position.toArray(),r.rotation.y,r.scale.toArray()];return o;});
+console.log(JSON.stringify(out));
+await b.close();

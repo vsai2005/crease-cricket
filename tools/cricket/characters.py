@@ -342,63 +342,129 @@ def _polygon_dominant_bone(
     return max(weights, key=weights.__getitem__)
 
 
+# --- Real kit geometry -------------------------------------------------------------------------
+# Each kit piece is an offset shell duplicated from the skinned body polygons it covers. Duplicated
+# vertices keep their deform weights, so every shell is already skinned to the shared 65-joint rig.
+# Pieces use flat PBR materials; the original skin texture is never tinted into clothing.
+
+_SHIRT_BONES = frozenset({"spine_01", "spine_02", "spine_03", "clavicle_l", "clavicle_r", "upperarm_l", "upperarm_r"})
+_TRIM_BONES = frozenset({"clavicle_l", "clavicle_r"})
+_TROUSER_BONES = frozenset({"pelvis", "thigh_l", "thigh_r", "calf_l", "calf_r"})
+_CALF_BONES = frozenset({"calf_l", "calf_r"})
+_SHOE_BONES = frozenset({"foot_l", "foot_r", "ball_l", "ball_r", "ball_leaf_l", "ball_leaf_r"})
+_HAND_BONES = frozenset(
+    {"hand_l", "hand_r"}
+    | {f"{f}_{n:02d}_{side}" for f in ("index", "middle", "ring", "pinky", "thumb") for n in (1, 2, 3) for side in ("l", "r")}
+)
+
+
+@dataclass(frozen=True)
+class KitPiece:
+    name: str
+    bones: frozenset[str]
+    offset: float  # metres, along vertex normals
+    color: str
+    roughness: float = 0.65
+    only_above: float | None = None  # fraction of head height for the Head bone (helmet and cap)
+
+
+def _kit_for(variant_id: str) -> list[KitPiece]:
+    if variant_id == "batter":
+        return [
+            KitPiece("Batter_Shoes", _SHOE_BONES, 0.012, "#F4F7FA", 0.5),
+            KitPiece("Batter_Trousers", _TROUSER_BONES, 0.010, "#F4F7FA", 0.85),
+            KitPiece("Batter_Pads", _CALF_BONES, 0.032, "#E9EEF5", 0.55),
+            KitPiece("Batter_KitWhite", _SHIRT_BONES, 0.009, "#F4F7FA", 0.85),
+            KitPiece("Batter_Gloves", _HAND_BONES, 0.010, "#F4F7FA", 0.7),
+            KitPiece("Batter_Helmet", frozenset({"Head"}), 0.022, "#0B1426", 0.35, only_above=0.40),
+        ]
+    if variant_id == "bowler":
+        return [
+            KitPiece("Bowler_Shoes", _SHOE_BONES, 0.012, "#F4F7FA", 0.5),
+            KitPiece("Bowler_Trousers", _TROUSER_BONES, 0.010, "#101B33", 0.85),
+            KitPiece("Bowler_KitWhite", _SHIRT_BONES, 0.009, "#D6A93F", 0.85),
+        ]
+    return [
+        KitPiece("Fielder_Shoes", _SHOE_BONES, 0.012, "#F4F7FA", 0.5),
+        KitPiece("Fielder_Trousers", _TROUSER_BONES, 0.010, "#101B33", 0.85),
+        KitPiece("Fielder_TeamKit", _SHIRT_BONES, 0.009, "#1649B8", 0.85),
+        KitPiece("Fielder_Cap", frozenset({"Head"}), 0.016, "#101B33", 0.8, only_above=0.55),
+    ]
+
+
+def _flat_material(name: str, hex_color: str, roughness: float) -> bpy.types.Material:
+    material = bpy.data.materials.new(name)
+    material.use_nodes = True
+    shader = next(node for node in material.node_tree.nodes if node.type == "BSDF_PRINCIPLED")
+    rgba = _hex_to_linear_rgba(hex_color)
+    shader.inputs["Base Color"].default_value = rgba
+    shader.inputs["Roughness"].default_value = roughness
+    shader.inputs["Metallic"].default_value = 0.0
+    material.diffuse_color = rgba
+    return material
+
+
 def _apply_variant_tints(
     variant: CharacterVariant,
     char_meshes: list[bpy.types.Object],
 ) -> None:
-    """Assign material-tinted cricket kit zones without modifying mesh topology."""
-    body_obj = next(
-        (obj for obj in char_meshes if obj.name.lower() == "superhero_male"),
-        None,
-    )
+    """Build cricket kit shells from the skinned body and tint hair. Body skin texture stays untouched."""
+    import bmesh
+
+    body_obj = next((obj for obj in char_meshes if obj.name.lower() == "superhero_male"), None)
     if body_obj is None:
         body_obj = max(char_meshes, key=lambda obj: len(obj.data.polygons))
-
-    body_mesh = body_obj.data
-    if not body_mesh.materials or body_mesh.materials[0] is None:
+    mesh = body_obj.data
+    if not mesh.materials or mesh.materials[0] is None:
         raise ValueError(f"Body mesh {body_obj.name} has no base material")
-    base_mat = body_mesh.materials[0]
 
     group_names = {vg.index: vg.name for vg in body_obj.vertex_groups}
     bpy.context.view_layer.update()
-    world_matrix = body_obj.matrix_world
+    world = body_obj.matrix_world
+    poly_bones = [_polygon_dominant_bone(mesh, poly, group_names) for poly in mesh.polygons]
+    poly_zs = [(world @ poly.center).z for poly in mesh.polygons]
+    head_zs = [z for bone, z in zip(poly_bones, poly_zs) if bone == "Head"]
+    head_lo, head_hi = (min(head_zs), max(head_zs)) if head_zs else (0.0, 0.0)
+    world_scale = max(world.to_scale()[0], 1e-6)
 
-    poly_bones: list[str | None] = []
-    poly_world_zs: list[float] = []
-    head_zs: list[float] = []
-    for poly in body_mesh.polygons:
-        bone = _polygon_dominant_bone(body_mesh, poly, group_names)
-        poly_z = (world_matrix @ poly.center).z
-        poly_bones.append(bone)
-        poly_world_zs.append(poly_z)
-        if bone == "Head":
-            head_zs.append(poly_z)
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    bm.faces.ensure_lookup_table()
+    bm.normal_update()
+    faces = list(bm.faces)
 
-    head_z_min = min(head_zs) if head_zs else 0.0
-    head_z_max = max(head_zs) if head_zs else 0.0
-
-    poly_zones = [
-        variant.resolve_zone(bone, poly_z, head_z_min, head_z_max)
-        for bone, poly_z in zip(poly_bones, poly_world_zs)
-    ]
-    used_zones = set(poly_zones)
-
-    # Copy base_mat for secondary kit zones BEFORE tinting base_mat so mix nodes never stack.
-    zone_indices: dict[str, int] = {variant.primary_mat_name: 0}
-    for zone_name, hex_color in variant.zone_colors.items():
-        if zone_name not in used_zones:
-            continue
-        zone_mat = base_mat.copy()
-        zone_mat.name = zone_name
-        _tint_material(zone_mat, hex_color)
-        body_mesh.materials.append(zone_mat)
-        zone_indices[zone_name] = len(body_mesh.materials) - 1
-
-    base_mat.name = variant.primary_mat_name
-    _tint_material(base_mat, variant.primary_hex)
-
-    for poly, zone_name in zip(body_mesh.polygons, poly_zones):
-        poly.material_index = zone_indices.get(zone_name, 0)
+    hidden_sources: list = []
+    for piece in _kit_for(variant.asset_id):
+        material = _flat_material(piece.name, piece.color, piece.roughness)
+        mesh.materials.append(material)
+        slot = len(mesh.materials) - 1
+        selected = []
+        for index, face in enumerate(faces):
+            if poly_bones[index] not in piece.bones:
+                continue
+            if piece.only_above is not None and not (
+                head_hi > head_lo and poly_zs[index] >= head_lo + piece.only_above * (head_hi - head_lo)
+            ):
+                continue
+            selected.append(face)
+        if not selected:
+            raise ValueError(f"Kit piece {piece.name} matched no polygons")
+        result = bmesh.ops.duplicate(bm, geom=selected)
+        new_faces = [g for g in result["geom"] if isinstance(g, bmesh.types.BMFace)]
+        new_verts = {v for f in new_faces for v in f.verts}
+        # Source vertex normals drive the offset; duplicate vertices carry matching normals.
+        for vert in new_verts:
+            vert.co += vert.normal * (piece.offset / world_scale)
+        for face in new_faces:
+            face.material_index = slot
+            face.smooth = True
+        bm.normal_update()
+        if piece.name.endswith(("Trousers", "Shoes")):
+            hidden_sources.extend(selected)  # fully covered and bounded by other shells: not visible
+    bmesh.ops.delete(bm, geom=hidden_sources, context="FACES")
+    bm.to_mesh(mesh)
+    bm.free()
+    mesh.update()
 
     hair_mat = bpy.data.materials.get("MI_Hair_1")
     if hair_mat is not None:

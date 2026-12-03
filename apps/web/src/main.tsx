@@ -36,7 +36,7 @@ function App(){
  useEffect(()=>{
    if(!host.current)return;
    let alive=true,id=0,last=performance.now(),ui=0,balls=0;
-   try{arena.current=new Stadium(host.current);arena.current.ready.then(()=>{if(alive)setLoaded(true);}).catch(e=>setError(`3D asset load failed: ${e.message}`));}catch(e){setError(`WebGL is unavailable: ${String(e)}`);return;}
+   try{arena.current=new Stadium(host.current);if(import.meta.env.DEV)(window as unknown as {__arena:Stadium}).__arena=arena.current;arena.current.ready.then(()=>{if(alive)setLoaded(true);}).catch(e=>setError(`3D asset load failed: ${e.message}`));}catch(e){setError(`WebGL is unavailable: ${String(e)}`);return;}
    createCricketGame({seed:2026,difficulty:'practice',target:18}).then(g=>{if(alive&&screenRef.current==='lobby')engine.current=g;}).catch(e=>setError(`Physics initialization failed: ${String(e)}`));
    const frame=(now:number)=>{if(!alive)return;telemetry.current.recordFrame(now-last);const dt=Math.min((now-last)/1000,.05);last=now;
     engine.current.update(dt);const s=engine.current.getSnapshot();

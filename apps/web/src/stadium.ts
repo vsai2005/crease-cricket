@@ -2,16 +2,34 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { GameSnapshot } from '../../../packages/cricket';
-import { sampleBattingPose, sampleBowlingPose } from '../../../packages/animation';
+import type { GameSnapshot, Shot } from '../../../packages/cricket';
+import { bowlingClipTime } from '../../../packages/animation';
+import { HumanRig } from './rig';
+import { poseBatter, poseBowler, poseFielder } from './poses';
+import { RELEASE_TIME } from '../../../packages/cricket';
+
+/** Skinned character posed procedurally each frame by the IK rig (no free-running clips). */
+class Actor {
+  readonly rig: HumanRig;
+  constructor(readonly root: THREE.Object3D) {
+    this.rig = new HumanRig(root);
+    root.traverse(o => { if (o instanceof THREE.SkinnedMesh) { o.frustumCulled = false; o.castShadow = true; o.receiveShadow = true; } });
+  }
+}
 
 export class Stadium {
   renderer: THREE.WebGLRenderer;
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(47, 1, .1, 260);
   ball: THREE.Mesh;
-  batter?: THREE.Object3D;
-  bowler?: THREE.Object3D;
+  batter?: Actor;
+  bowler?: Actor;
+  fielders: Actor[] = [];
+  private hand: 'left' | 'right' = 'right';
+  private idleClock = 0;
+  /** Dev/test only: fixed camera for visual inspection and forced clip pose. */
+  debug?: { pos: [number, number, number]; look: [number, number, number]; shot?: Shot; progress?: number };
+  private batPivot = new THREE.Group();
   ready: Promise<void>;
   trail: THREE.Mesh[] = [];
   private observer: ResizeObserver;
@@ -31,8 +49,8 @@ export class Stadium {
     host.appendChild(this.renderer.domElement);
     this.scene.background = new THREE.Color('#728a9e');
     this.scene.fog = new THREE.Fog('#8c9aab', 90, 220);
-    this.camera.position.set(5.5, 5.1, 19);
-    this.camera.lookAt(0, 1, -5);
+    this.camera.position.set(2.4, 3.3, 15.5);
+    this.camera.lookAt(0, 1.1, -4);
     this.scene.add(new THREE.HemisphereLight('#d5e7ff', '#344e2b', 2.2));
     const sun = new THREE.DirectionalLight('#ffdbab', 3.1);
     sun.position.set(-22, 38, -25); sun.castShadow = true;
@@ -51,7 +69,7 @@ export class Stadium {
   }
   private async load() {
     const loader = new GLTFLoader();
-    const [stadium, athlete, equipment] = await Promise.all(['/assets/stadium.glb','/assets/athlete.glb','/assets/equipment.glb'].map(p=>loader.loadAsync(p)));
+    const [stadium, batterGltf, bowlerGltf, fielderGltf, equipment] = await Promise.all(['/assets/stadium.glb','/assets/batter.glb','/assets/bowler.glb','/assets/fielder.glb','/assets/equipment.glb'].map(p=>loader.loadAsync(p)));
     // Merge static stadium parts by material. Retain independent articulated
     // athlete nodes below. Thousands of exported objects need only a few draws.
     stadium.scene.updateMatrixWorld(true);
@@ -78,14 +96,15 @@ export class Stadium {
       const ring = new THREE.Mesh(new THREE.RingGeometry(radius,radius+.09,128),new THREE.MeshBasicMaterial({color:'#e2ded1',side:THREE.DoubleSide,transparent:true,opacity:radius===43?1:.35}));
       ring.rotation.x=-Math.PI/2;ring.position.y=.025;this.scene.add(ring);
     }
-    this.batter=clone(athlete.scene);this.batter.position.set(-.65,0,9);this.batter.rotation.y=.2;this.scene.add(this.batter);
-    this.bowler=clone(athlete.scene);this.bowler.position.set(0,0,-11);this.bowler.rotation.y=Math.PI;this.scene.add(this.bowler);
-    for(const [x,z] of [[0,12],[-18,-12],[21,-19],[-30,8],[29,13],[12,-32]]){
-      const f=clone(athlete.scene);f.position.set(x,0,z);f.rotation.y=Math.atan2(x,z);f.scale.setScalar(.98);f.getObjectByName('Bat')?.removeFromParent();
-      f.traverse(o=>{if(o instanceof THREE.Mesh && o.material instanceof THREE.MeshStandardMaterial && o.material.name.includes('jersey')){o.material=o.material.clone();o.material.color.set('#d6ad4f');}});this.scene.add(f);
+    const spawn=(gltf:typeof batterGltf)=>new Actor(clone(gltf.scene));
+    this.batter=spawn(batterGltf);this.batter.root.position.set(-.65,0,9.5);this.batter.root.rotation.y=Math.PI;this.scene.add(this.batter.root);
+    const bat=equipment.scene.getObjectByName('Bat')?.clone();if(bat){bat.name='Bat';bat.position.set(0,0,0);bat.rotation.set(0,0,0);this.batPivot.add(bat);this.scene.add(this.batPivot);}
+    this.bowler=spawn(bowlerGltf);this.bowler.root.position.set(.2,0,-10.3);this.scene.add(this.bowler.root);
+    for(const [x,z] of [[.95,11.7],[-18,-12],[21,-19],[-30,8],[29,13],[12,-32]]){
+      const f=spawn(fielderGltf);f.root.position.set(x,0,z);f.root.rotation.y=Math.atan2(-x,-z);this.scene.add(f.root);this.fielders.push(f);
     }
-    for(const z of [-10.06,10.06]) {const e=equipment.scene.clone();e.position.z=z;this.scene.add(e);}
-    this.scene.traverse(o=>{if(o instanceof THREE.Mesh && !o.name.startsWith('stadium_batch')){o.castShadow=o.name!=='Field';o.receiveShadow=true;}});
+    for(const z of [-10.06,10.06]) {const e=equipment.scene.clone();['Bat','Helmet','Pads','Ball'].forEach(n=>e.getObjectByName(n)?.removeFromParent());e.position.z=z;this.scene.add(e);}
+    this.scene.traverse(o=>{if(o instanceof THREE.Mesh && !(o instanceof THREE.SkinnedMesh) && !o.name.startsWith('stadium_batch')){o.castShadow=o.name!=='Field';o.receiveShadow=true;}});
     // Deterministic instanced crowd; no individual runtime character rigs.
     const geo=new THREE.SphereGeometry(.2,5,4),mat=new THREE.MeshStandardMaterial({roughness:1});
     const crowd=new THREE.InstancedMesh(geo,mat,1152);const dummy=new THREE.Object3D();let idx=0;
@@ -94,7 +113,7 @@ export class Stadium {
     }this.scene.add(crowd);
   }
   setQuality(quality:string) {this.renderer.setPixelRatio(quality==='low'?1:Math.min(devicePixelRatio,1.5));this.renderer.shadowMap.enabled=quality!=='low';this.resize();}
-  setHandedness(hand:string){if(this.batter)this.batter.scale.x=hand==='left'?-1:1;}
+  setHandedness(hand:'left'|'right'){this.hand=hand;if(this.batter)this.batter.root.position.x=hand==='left'?.65:-.65;const k=this.fielders[0];if(k)k.root.position.x=hand==='left'?-.95:.95;}
   private resize(){const {width,height}=this.host.getBoundingClientRect();if(!height)return;this.renderer.setSize(width,height);this.camera.aspect=width/height;this.camera.updateProjectionMatrix();}
   draw(s:GameSnapshot,dt:number,lobby:boolean){
     this.elapsed+=dt;this.frame++;if(this.elapsed>=1){this.fps=Math.round(this.frame/this.elapsed);this.elapsed=0;this.frame=0;}
@@ -102,15 +121,23 @@ export class Stadium {
     this.ball.position.set(s.ball.x,s.ball.y,s.ball.z);
     if(s.phase==='flight') {for(let i=this.trail.length-1;i>0;i--)this.trail[i].position.copy(this.trail[i-1].position);this.trail[0].position.copy(this.previousBall);}
     this.previousBall.copy(this.ball.position);this.trail.forEach(x=>x.visible=s.phase==='flight');
-    if(this.batter){
-      const pose=sampleBattingPose(s.shot,s.swingProgress,'right');
-      const torso=this.batter.getObjectByName('Torso');if(torso){torso.rotation.y=pose.torsoYaw;torso.position.y=.18-pose.hipDrop;}
-      const bat=this.batter.getObjectByName('Bat');if(bat){bat.rotation.set(pose.batPitch,pose.batYaw,pose.batRoll);}
-      const a=this.batter.getObjectByName('RightArm');if(a)a.rotation.x=s.swingProgress>0?-Math.sin(s.swingProgress*Math.PI)*1.6:-.25;
-    }
-    if(this.bowler){const p=sampleBowlingPose(s.phase==='bowling'?s.time:0,.72);const arm=this.bowler.getObjectByName('RightArm');if(arm)arm.rotation.x=p.armAngle;}
-    if(lobby){this.camera.position.set(15,9,26);this.camera.lookAt(0,.4,-7);}else{this.camera.position.set(5.5,5.1,19);this.camera.lookAt(0,1,-5);}
+    this.idleClock+=dt;
+    if(this.debug)this.poseAll(this.debug.shot??s.shot,this.debug.progress??0,s);else this.poseAll(s.shot,s.swingProgress,s);
+    if(this.debug){this.camera.position.set(...this.debug.pos);this.camera.lookAt(...this.debug.look);this.renderer.render(this.scene,this.camera);return;}
+    if(lobby){this.camera.position.set(15,9,26);this.camera.lookAt(0,.4,-7);}else{this.camera.position.set(this.hand==='left'?-1.8:1.8,4.1,19.5);this.camera.lookAt(0,1,-3);}
     this.renderer.render(this.scene,this.camera);
+  }
+  private poseAll(shot:Shot,progress:number,s:GameSnapshot){
+    this.scene.updateMatrixWorld(true);
+    if(this.batter){
+      const {batQuat,topSide}=poseBatter(this.batter.rig,shot,progress,this.hand,this.idleClock);
+      this.batter.root.updateMatrixWorld(true);
+      const socket=this.batter.root.getObjectByName(topSide==='l'?'Socket_BatGrip_L':'Socket_BatGrip');
+      const q=this.batter.rig.toWorldQuat(batQuat);this.batPivot.quaternion.copy(q);
+      if(socket){socket.getWorldPosition(this.batPivot.position);this.batPivot.position.sub(new THREE.Vector3(0,.06,0).applyQuaternion(q));}
+    }
+    if(this.bowler)poseBowler(this.bowler.rig,bowlingClipTime(s.phase==='complete'?0:s.time,RELEASE_TIME));
+    this.fielders.forEach((f,i)=>poseFielder(f.rig,this.idleClock+i*.9,i===0?1:0));
   }
   dispose(){this.observer.disconnect();this.scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});this.renderer.dispose();this.renderer.domElement.remove();}
 }

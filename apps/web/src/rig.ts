@@ -1,0 +1,176 @@
+import * as THREE from 'three';
+
+/**
+ * Procedural pose layer for the shared Quaternius rig (T-pose rest, character faces local +Z).
+ * Bones are posed top-down each frame: torso/spine deltas, planted-foot leg IK, and arm IK onto
+ * targets (bat grip, ball release). Nothing here is free-running: callers pass a pure pose value.
+ */
+
+const _q = new THREE.Quaternion();
+const _q2 = new THREE.Quaternion();
+const _v = new THREE.Vector3();
+const _v2 = new THREE.Vector3();
+const _v3 = new THREE.Vector3();
+const _m = new THREE.Matrix4();
+
+export type Side = 'l' | 'r';
+
+type BoneInfo = { bone: THREE.Bone; restLocalQ: THREE.Quaternion; restLocalP: THREE.Vector3; restRootQ: THREE.Quaternion };
+
+export function setWorldQuaternion(bone: THREE.Object3D, world: THREE.Quaternion) {
+  bone.parent!.getWorldQuaternion(_q2).invert();
+  bone.quaternion.copy(_q2.multiply(world));
+  bone.updateMatrixWorld(true);
+}
+
+/** Rotate `bone` so the direction toward `child` points at `desired` (both world positions). */
+function aim(bone: THREE.Object3D, child: THREE.Object3D, desired: THREE.Vector3) {
+  bone.updateWorldMatrix(true, true);
+  const from = bone.getWorldPosition(_v);
+  const cur = child.getWorldPosition(_v2).sub(from).normalize();
+  const want = _v3.copy(desired).sub(from).normalize();
+  _q.setFromUnitVectors(cur, want);
+  const world = bone.getWorldQuaternion(new THREE.Quaternion());
+  setWorldQuaternion(bone, world.premultiply(_q));
+}
+
+export class HumanRig {
+  readonly root: THREE.Object3D;
+  private bones = new Map<string, BoneInfo>();
+  private lens = new Map<string, number>();
+  private rootQ = new THREE.Quaternion();
+  private restPelvisLocal = new THREE.Vector3();
+
+  constructor(root: THREE.Object3D) {
+    this.root = root;
+    root.traverse(o => { if (o instanceof THREE.SkinnedMesh) o.skeleton.pose(); });
+    root.updateMatrixWorld(true);
+    const rootInv = root.getWorldQuaternion(new THREE.Quaternion()).invert();
+    root.traverse(o => {
+      if (!(o instanceof THREE.Bone)) return;
+      const wq = o.getWorldQuaternion(new THREE.Quaternion());
+      this.bones.set(o.name, { bone: o, restLocalQ: o.quaternion.clone(), restLocalP: o.position.clone(), restRootQ: rootInv.clone().multiply(wq) });
+    });
+    for (const [a, b] of [['upperarm_l', 'lowerarm_l'], ['lowerarm_l', 'hand_l'], ['upperarm_r', 'lowerarm_r'], ['lowerarm_r', 'hand_r'], ['thigh_l', 'calf_l'], ['calf_l', 'foot_l'], ['thigh_r', 'calf_r'], ['calf_r', 'foot_r']]) {
+      this.lens.set(a, this.b(a).getWorldPosition(_v).distanceTo(this.b(b).getWorldPosition(_v2)));
+    }
+    this.restPelvisLocal.copy(root.worldToLocal(this.b('pelvis').getWorldPosition(new THREE.Vector3())));
+  }
+
+  b(name: string): THREE.Bone { return this.bones.get(name)!.bone; }
+  restRootQuat(name: string) { return this.bones.get(name)!.restRootQ; }
+
+  /** World position of character-local point. */
+  toWorld(p: THREE.Vector3, out = new THREE.Vector3()) { return out.copy(p).applyMatrix4(this.root.matrixWorld); }
+  toWorldQuat(q: THREE.Quaternion, out = new THREE.Quaternion()) { return out.copy(this.root.getWorldQuaternion(new THREE.Quaternion())).multiply(q); }
+
+  reset() {
+    this.bones.forEach(i => { i.bone.quaternion.copy(i.restLocalQ); i.bone.position.copy(i.restLocalP); });
+    this.root.updateMatrixWorld(true);
+    this.root.getWorldQuaternion(this.rootQ);
+  }
+
+  /** Orient `bone` to (delta in character frame) * (rest orientation in character frame). */
+  orient(name: string, deltaChar: THREE.Quaternion) {
+    const info = this.bones.get(name)!;
+    const world = this.rootQ.clone().multiply(deltaChar).multiply(info.restRootQ);
+    setWorldQuaternion(info.bone, world);
+  }
+
+  /** Move the pelvis to its rest position plus a character-frame offset. */
+  offsetPelvis(offsetChar: THREE.Vector3) {
+    const pelvis = this.b('pelvis');
+    const target = this.toWorld(this.restPelvisLocal.clone().add(offsetChar));
+    pelvis.parent!.updateWorldMatrix(true, false);
+    pelvis.position.copy(pelvis.parent!.worldToLocal(target));
+    pelvis.updateMatrixWorld(true);
+  }
+
+  /** Two-bone IK. `target` and `poleDir` are world space. Returns the end bone for orientation. */
+  ik(side: Side, limb: 'arm' | 'leg', target: THREE.Vector3, poleDir: THREE.Vector3) {
+    const [a, m, e] = limb === 'arm' ? [`upperarm_${side}`, `lowerarm_${side}`, `hand_${side}`] : [`thigh_${side}`, `calf_${side}`, `foot_${side}`];
+    const A = this.b(a), M = this.b(m), E = this.b(e);
+    const l1 = this.lens.get(a)!, l2 = this.lens.get(m)!;
+    A.updateWorldMatrix(true, true);
+    const pa = A.getWorldPosition(new THREE.Vector3());
+    const toT = target.clone().sub(pa);
+    const d = THREE.MathUtils.clamp(toT.length(), Math.abs(l1 - l2) + 1e-3, l1 + l2 - 1e-3);
+    const dir = toT.normalize();
+    const x = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
+    const h = Math.sqrt(Math.max(l1 * l1 - x * x, 0));
+    const perp = poleDir.clone().sub(dir.clone().multiplyScalar(poleDir.dot(dir)));
+    if (perp.lengthSq() < 1e-8) perp.set(0, -1, 0).sub(dir.clone().multiplyScalar(-dir.y));
+    perp.normalize();
+    const mid = pa.clone().add(dir.clone().multiplyScalar(x)).add(perp.multiplyScalar(h));
+    const end = pa.clone().add(dir.clone().multiplyScalar(d));
+    aim(A, M, mid);
+    aim(M, E, end);
+    return E;
+  }
+
+  /** Point `bone` at `child` along `dir` (world). */
+  aimAt(bone: string, child: string, dirWorld: THREE.Vector3) {
+    const B = this.b(bone);
+    aim(B, this.b(child), B.getWorldPosition(new THREE.Vector3()).add(dirWorld));
+  }
+}
+
+const yaw = (r: number) => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), r);
+const pitch = (r: number) => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), r);
+const roll = (r: number) => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), r);
+export const D2R = Math.PI / 180;
+
+export type BodyPose = {
+  /** Total torso turn about vertical (character frame, radians; negative turns to character right). */
+  turn: number;
+  /** Forward lean of the spine (radians). */
+  lean: number;
+  /** Pelvis drop and forward shift, metres. */
+  drop: number;
+  shift: number;
+  /** Ankle targets, character frame. */
+  footL: THREE.Vector3;
+  footR: THREE.Vector3;
+  footYawL: number;
+  footYawR: number;
+  /** Head yaw relative to the character frame (looks at the bowler when 0). */
+  headYaw: number;
+  headPitch: number;
+};
+
+export function applyBody(rig: HumanRig, p: BodyPose) {
+  rig.reset();
+  rig.offsetPelvis(new THREE.Vector3(0, -p.drop, p.shift));
+  // Spread torso turn across pelvis and spine; accumulate so children keep their parent's turn.
+  const shares: [string, number][] = [['pelvis', 0.35], ['spine_01', 0.2], ['spine_02', 0.2], ['spine_03', 0.25]];
+  let cum = new THREE.Quaternion();
+  for (const [name, share] of shares) {
+    cum = cum.clone().multiply(yaw(p.turn * share)).multiply(pitch(p.lean * share));
+    rig.orient(name, cum);
+  }
+  rig.orient('neck_01', yaw(p.headYaw * 0.4).multiply(pitch(p.headPitch * 0.4)));
+  rig.orient('Head', yaw(p.headYaw * 0.6).multiply(pitch(p.headPitch * 0.6)));
+  // Legs: planted feet, knees forward along the foot direction.
+  for (const side of ['l', 'r'] as Side[]) {
+    const foot = side === 'l' ? p.footL : p.footR, fy = side === 'l' ? p.footYawL : p.footYawR;
+    const target = rig.toWorld(foot);
+    const pole = new THREE.Vector3(0, 0, 1).applyQuaternion(yaw(fy)).applyQuaternion(rig.root.getWorldQuaternion(new THREE.Quaternion()));
+    const e = rig.ik(side, 'leg', target, pole);
+    setWorldQuaternion(e, rig.toWorldQuat(yaw(fy).multiply(rig.restRootQuat(`foot_${side}`))));
+  }
+}
+
+export type ArmTarget = { side: Side; pos: THREE.Vector3; /** direction fingers should point, character frame */ fingers: THREE.Vector3 };
+
+export function applyArms(rig: HumanRig, targets: ArmTarget[], elbowOut = 0.6) {
+  for (const t of targets) {
+    const world = rig.toWorld(t.pos);
+    const outward = (t.side === 'l' ? -1 : 1) * elbowOut;
+    const pole = new THREE.Vector3(outward, -1, -0.2).applyQuaternion(rig.root.getWorldQuaternion(new THREE.Quaternion()));
+    rig.ik(t.side, 'arm', world, pole);
+    const fingerDir = t.fingers.clone().normalize().applyQuaternion(rig.root.getWorldQuaternion(new THREE.Quaternion()));
+    rig.aimAt(`hand_${t.side}`, `middle_01_${t.side}`, fingerDir);
+  }
+}
+
+export { yaw, pitch, roll };

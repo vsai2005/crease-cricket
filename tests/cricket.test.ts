@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BATTING_CONTACT_PROGRESS, sampleBattingPose, sampleBowlingPose } from '../packages/animation';
+import { BATTING_CONTACT_PROGRESS, BATTING_CLIPS, BOWLING_CLIP, battingClipTime, bowlingClipTime, sampleBattingPose, sampleBowlingPose } from '../packages/animation';
 import {
   advanceBall, ballAt, BALL_RADIUS, CricketGame, createCricketGame, createDelivery, DELIVERY_TYPES,
   measureLaunch, RELEASE_TIME, seededRandom, SHOT_PROFILES, SHOTS, STEP, WICKET_Z,
@@ -458,5 +458,21 @@ describe('gameplay performance', () => {
     expect(totalBalls).toBe(600);
     expect(totalRuns).toBeGreaterThan(0);
     expect(elapsedMs).toBeLessThan(1500);
+  });
+});
+
+describe('skinned clip timing', () => {
+  it('lands every Bat_Contact marker on the engine impact progress', () => {
+    for (const shot of Object.keys(BATTING_CLIPS) as (keyof typeof BATTING_CLIPS)[]) {
+      expect(battingClipTime(shot, BATTING_CONTACT_PROGRESS)).toBeCloseTo(BATTING_CLIPS[shot].contact, 6);
+      expect(battingClipTime(shot, 0)).toBe(0);
+      expect(battingClipTime(shot, 1)).toBeCloseTo(BATTING_CLIPS[shot].duration, 6);
+      expect(battingClipTime(shot, .3)).toBeLessThan(battingClipTime(shot, .6));
+    }
+  });
+  it('lands the Ball_Release marker on the engine release time', () => {
+    expect(bowlingClipTime(RELEASE_TIME, RELEASE_TIME)).toBeCloseTo(BOWLING_CLIP.release, 6);
+    expect(bowlingClipTime(0, RELEASE_TIME)).toBe(0);
+    expect(bowlingClipTime(99, RELEASE_TIME)).toBe(BOWLING_CLIP.duration);
   });
 });

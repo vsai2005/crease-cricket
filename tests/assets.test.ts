@@ -34,12 +34,12 @@ const REQUIRED_SURFACE_TEXTURES = [
   'stadium_concrete_normal.png',
 ] as const;
 const CHARACTER_ASSETS = [
-  { id: 'batter', file: 'batter.glb', expectedMaterials: ['Batter_KitWhite', 'Batter_Pads', 'Batter_Helmet'] },
-  { id: 'bowler', file: 'bowler.glb', expectedMaterials: ['Bowler_KitWhite', 'Bowler_NumberAccent'] },
-  { id: 'fielder', file: 'fielder.glb', expectedMaterials: ['Fielder_TeamKit', 'Fielder_TeamTrim'] },
+  { id: 'batter', file: 'batter.glb', expectedMaterials: ['Batter_KitWhite', 'Batter_Trousers', 'Batter_Shoes', 'Batter_Gloves', 'Batter_Pads', 'Batter_Helmet'] },
+  { id: 'bowler', file: 'bowler.glb', expectedMaterials: ['Bowler_KitWhite', 'Bowler_Trousers', 'Bowler_Shoes'] },
+  { id: 'fielder', file: 'fielder.glb', expectedMaterials: ['Fielder_TeamKit', 'Fielder_Trousers', 'Fielder_Shoes', 'Fielder_Cap'] },
 ] as const;
 const MAX_CHARACTER_TRIANGLES = 25_000;
-const MAX_CHARACTER_MATERIALS = 8;
+const MAX_CHARACTER_MATERIALS = 12;
 const MIN_CHARACTER_JOINTS = 50;
 const ORIGINAL_CHARACTER_JOINTS = 65;
 const REQUIRED_CHARACTER_RIG_NODES = [
