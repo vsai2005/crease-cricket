@@ -5,14 +5,14 @@ import { guideFor, type Guide } from './guideRules';
 const ARROWS = { up: '▲', down: '▼', left: '◀', right: '▶' } as const;
 
 /** Large, readable-from-2-3-metres banner telling the player where to stand; optionally speaks changes. */
-export function PositionGuide({ frameRef, video, mode, state, calibration, voice }: {
+export function PositionGuide({ frameRef, video, mode, state, calibration, voice, free = false }: {
   frameRef: React.MutableRefObject<PoseFrame | null>; video: React.RefObject<HTMLVideoElement | null>;
-  mode: MovementMode; state: string; calibration: number; voice: boolean;
+  mode: MovementMode; state: string; calibration: number; voice: boolean; free?: boolean;
 }) {
   const [guide, setGuide] = useState<Guide>({ code: 'no-person', ok: false, message: 'Step into the camera view.', arrow: null });
   const luma = useRef<number | null>(null), canvas = useRef<HTMLCanvasElement | null>(null);
   const spoken = useRef({ code: '', at: 0 }), pending = useRef({ code: '', since: 0 });
-  const live = useRef({ mode, state, calibration, voice }); live.current = { mode, state, calibration, voice };
+  const live = useRef({ mode, state, calibration, voice, free }); live.current = { mode, state, calibration, voice, free };
 
   useEffect(() => {
     let n = 0;
@@ -23,9 +23,9 @@ export function PositionGuide({ frameRef, video, mode, state, calibration, voice
         const g = c.getContext('2d', { willReadFrequently: true });
         if (g) { g.drawImage(v, 0, 0, 24, 18); const d = g.getImageData(0, 0, 24, 18).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]; luma.current = s / (d.length / 4); }
       }
-      const { mode, state, calibration, voice } = live.current;
+      const { mode, state, calibration, voice, free } = live.current;
       const frame = frameRef.current && now - frameRef.current.timestamp < 1500 ? frameRef.current : null;
-      const next = guideFor(frame, mode, luma.current, state === 'calibrating' && calibration > 0.02);
+      const next = guideFor(frame, mode, luma.current, state === 'calibrating' && calibration > 0.02, !free);
       setGuide(prev => (prev.code === next.code && prev.message === next.message ? prev : next));
       // Speak only after a message has been stable for 0.8 s, and not repeat the same one within 6 s.
       if (pending.current.code !== next.code) pending.current = { code: next.code, since: now };
@@ -40,7 +40,7 @@ export function PositionGuide({ frameRef, video, mode, state, calibration, voice
   if (state === 'ready' || state === 'error' || state === 'stopped') return null;
   if (state === 'requesting' || state === 'loading') {
     // The model is not running yet, so we cannot judge position: do not tell the player to step into view.
-    return <div className="position-guide wait" role="status" aria-live="polite"><span className="pg-text">{state === 'requesting' ? 'Allow the camera to begin.' : 'Getting ready… stand back so your whole body is visible.'}</span></div>;
+    return <div className="position-guide wait" role="status" aria-live="polite"><span className="pg-text">{state === 'requesting' ? 'Allow the camera to begin.' : 'Getting ready… stand comfortably with your hands visible.'}</span></div>;
   }
   return <div className={`position-guide ${guide.ok ? 'ok' : 'adjust'}`} role="status" aria-live="polite">
     {guide.arrow && <span className="pg-arrow" aria-hidden="true">{ARROWS[guide.arrow]}</span>}

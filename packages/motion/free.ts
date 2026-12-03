@@ -1,0 +1,189 @@
+/**
+ * FreeMotionController: camera + pose engine driving the Motion SDK V2 pipeline (packages/bat-tracking).
+ * No stance, no front-facing calibration: ready as soon as the player and their hands are reliably visible.
+ * Emits a continuous bat pose every pose result; swing events are informational (feedback / Easy assistance).
+ */
+import { FreeTracker } from '../bat-tracking/pipeline.ts';
+import type { BatPose, CalibrationHint, ControlMode } from '../bat-tracking/index.ts';
+import type { NaturalSwingEvent } from '../bat-tracking/swing.ts';
+import { adaptiveFrameAgeLimit, adaptiveTrackingTimeoutMs, FrameClock } from '../motion-core/index.ts';
+import type { Handedness, MotionDiagnostics, MotionState, MotionStatus, MovementMode } from '../motion-sdk/index.ts';
+import { createMainEngine, createPoseEngine, type PoseEngine } from '../pose-engine/index.ts';
+import { cameraError, modelErrorCause } from './index.ts';
+
+export interface FreeMotionOptions {
+  handedness: Handedness;
+  mode: MovementMode;
+  control: ControlMode;
+  sensitivity?: number;
+  deviceId?: string;
+  /** Set if the camera delivers a mirrored (selfie) image. Browser getUserMedia frames are normally not mirrored. */
+  mirrored?: boolean;
+}
+export interface FreeStatus extends MotionStatus { hint?: CalibrationHint }
+export interface FreeMotionCallbacks {
+  onStatus(status: FreeStatus): void;
+  /** Every trusted or untrusted bat pose, with its capture age (ms) for latency compensation. */
+  onBat?(pose: BatPose, captureAgeMs: number): void;
+  onSwing?(event: NaturalSwingEvent): void;
+  onDiagnostic?(diagnostic: MotionDiagnostics): void;
+}
+
+const TRACKING_TIMEOUT_MS = 450;
+const SWING_TIMEOUT_MS = 900;
+
+export class FreeMotionController {
+  readonly tracker: FreeTracker;
+  private state: MotionState = 'stopped';
+  private video?: HTMLVideoElement;
+  private stream?: MediaStream;
+  private engine?: PoseEngine;
+  private abort?: AbortController;
+  private clock = new FrameClock();
+  private cancelFrame?: () => void;
+  private watchdog?: ReturnType<typeof setInterval>;
+  private lastMediaTime = -Infinity;
+  private lastGood = -Infinity;
+  private ages: number[] = [];
+  private intervals: number[] = [];
+  private lastArrival = -Infinity;
+  private dropped = 0;
+  private confidence = 0;
+
+  constructor(private readonly callbacks: FreeMotionCallbacks, options: FreeMotionOptions) {
+    this.tracker = new FreeTracker({ hand: options.handedness, movement: options.mode, control: options.control, mirrored: options.mirrored, sensitivity: options.sensitivity });
+  }
+
+  /** Freeze baseline learning while a delivery is live, so sensitivity cannot drift mid-ball. */
+  setFrozen(frozen: boolean) { this.tracker.frozen = frozen; }
+  setSensitivity(value: number) { this.tracker.intent.sensitivity = value; }
+  /** Bat pose for render time `tMs` (bounded extrapolation <= 50 ms). */
+  sampleBat(tMs: number) { return this.tracker.bat.sampleAt(tMs); }
+  get neutral() { return this.tracker.calibration.neutral; }
+
+  async start(video: HTMLVideoElement, options: Pick<FreeMotionOptions, 'deviceId'> = {}): Promise<void> {
+    this.release();
+    const abort = new AbortController();
+    this.abort = abort; this.video = video;
+    this.report('requesting', 'Allow the camera to begin.');
+    if (!navigator.mediaDevices?.getUserMedia) { this.fail('Camera access requires a secure page (HTTPS or localhost).'); return; }
+    const signal = abort.signal;
+    window.addEventListener('pagehide', () => this.stop(), { signal });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && this.engine) this.lose('Camera paused while the page was hidden.'); }, { signal });
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: {
+        width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 },
+        ...(options.deviceId ? { deviceId: { exact: options.deviceId } } : { facingMode: { ideal: 'user' } }) } });
+      if (signal.aborted) { stream.getTracks().forEach(t => t.stop()); return; }
+      this.stream = stream;
+      for (const track of stream.getVideoTracks()) track.addEventListener('ended', () => this.fail('The camera disconnected. Reconnect it and start again.'), { signal });
+      video.muted = true; video.playsInline = true; video.srcObject = stream; await video.play();
+    } catch (error) { this.fail(cameraError(error)); return; }
+    if (signal.aborted) return;
+    const began = performance.now();
+    let stage = 'Loading the pose model.';
+    this.report('loading', stage);
+    const tick = setInterval(() => this.report('loading', `${stage} ${Math.round((performance.now() - began) / 1000)} s`), 1000);
+    try {
+      this.engine = await createPoseEngine(signal, (m) => { stage = m; this.report('loading', m); });
+    } catch (error) {
+      clearInterval(tick);
+      const cause = modelErrorCause(error);
+      this.fail(`The local pose model could not load.${cause ? ` Cause: ${cause}` : ''}`);
+      return;
+    }
+    clearInterval(tick);
+    if (signal.aborted) { this.engine.close(); return; }
+    this.tracker.reset();
+    this.lastGood = performance.now();
+    this.report('calibrating', 'Stand comfortably with your hands visible.');
+    this.watchdog = setInterval(() => this.watch(), 100);
+    this.schedule();
+  }
+
+  stop() { this.release(); this.report('stopped', 'Camera off.'); }
+
+  private release() {
+    this.abort?.abort(); this.abort = undefined;
+    this.cancelFrame?.(); this.cancelFrame = undefined;
+    clearInterval(this.watchdog);
+    this.stream?.getTracks().forEach(t => t.stop());
+    if (this.video && this.stream && this.video.srcObject === this.stream) { this.video.pause(); this.video.srcObject = null; }
+    this.stream = undefined;
+    this.engine?.close(); this.engine = undefined;
+    this.lastMediaTime = -Infinity; this.clock = new FrameClock(); this.ages = []; this.intervals = []; this.lastArrival = -Infinity;
+  }
+
+  private fail(message: string) { this.release(); this.report('error', message); }
+
+  private report(state: MotionState, message: string) {
+    this.state = state;
+    const c = this.tracker.calibration;
+    this.callbacks.onStatus({ state, message, confidence: this.confidence, calibration: c.ready ? 1 : c.progress,
+      backend: this.engine?.backend, delegate: this.engine?.delegate, hint: c.hint });
+  }
+
+  private lose(message: string) {
+    this.tracker.intent.reset();
+    this.confidence = 0;
+    if (this.state !== 'tracking-lost') this.report('tracking-lost', message);
+  }
+
+  private watch() {
+    if (!this.engine || this.state === 'error' || this.state === 'stopped') return;
+    const timeout = Math.max(adaptiveTrackingTimeoutMs(this.ages, TRACKING_TIMEOUT_MS), adaptiveTrackingTimeoutMs(this.intervals, TRACKING_TIMEOUT_MS),
+      this.tracker.intent.swinging ? SWING_TIMEOUT_MS : 0);
+    if (performance.now() - this.lastGood > timeout) {
+      const hint = this.tracker.calibration.hint;
+      this.lose(hint === 'hands' ? 'Keep your hands visible.' : 'Step back into view.');
+    }
+  }
+
+  private schedule() {
+    const video = this.video, signal = this.abort?.signal;
+    if (!video || !signal || signal.aborted) return;
+    const run = (time: number, mediaTime: number) => { this.cancelFrame = undefined; void this.frame(time, mediaTime).finally(() => this.schedule()); };
+    if (typeof video.requestVideoFrameCallback === 'function') {
+      const id = video.requestVideoFrameCallback((now, meta) => { const c = meta.captureTime; run(c !== undefined && c > 0 && c <= now ? c : now, meta.mediaTime); });
+      this.cancelFrame = () => video.cancelVideoFrameCallback(id);
+    } else {
+      const id = requestAnimationFrame((now) => run(now, video.currentTime));
+      this.cancelFrame = () => cancelAnimationFrame(id);
+    }
+  }
+
+  private async frame(time: number, mediaTime: number) {
+    const engine = this.engine, video = this.video, signal = this.abort?.signal;
+    if (!engine || !video || !signal || signal.aborted || document.visibilityState === 'hidden' || video.readyState < 2
+      || !Number.isFinite(mediaTime) || mediaTime <= this.lastMediaTime) return;
+    this.lastMediaTime = mediaTime;
+    if (!this.clock.accept(time, performance.now(), adaptiveFrameAgeLimit(this.ages))) { this.dropped++; return; }
+    let result;
+    try { result = await engine.infer(video, time); }
+    catch (error) {
+      if (signal.aborted) return;
+      if (engine.backend === 'main-thread') { this.fail('Camera pose inference stopped. Restart the camera to try again.'); return; }
+      engine.close(); this.engine = undefined;
+      this.lose(`Camera tracking interrupted (${error instanceof Error ? error.message : String(error)}). Switching engines.`);
+      try { const e = await createMainEngine(signal); if (signal.aborted) e.close(); else this.engine = e; }
+      catch { this.fail('Camera pose inference stopped. Restart the camera to try again.'); }
+      return;
+    }
+    if (signal.aborted || document.visibilityState !== 'visible' || result.frame.timestamp !== time) return;
+    const now = performance.now(), age = now - result.frame.timestamp;
+    this.ages.push(age); if (this.ages.length > 30) this.ages.shift();
+    if (Number.isFinite(this.lastArrival)) { this.intervals.push(now - this.lastArrival); if (this.intervals.length > 30) this.intervals.shift(); }
+    this.lastArrival = now;
+    const stale = age > adaptiveFrameAgeLimit(this.ages);
+    this.callbacks.onDiagnostic?.({ frame: result.frame, inferenceMs: result.inferenceMs, frameAgeMs: age, droppedFrames: this.dropped, stale });
+    if (stale) { this.dropped++; return; }
+    const out = this.tracker.push(result.frame);
+    this.confidence = out.pose?.confidence ?? 0;
+    if (out.pose) this.callbacks.onBat?.(out.pose, age);
+    if (out.pose?.trusted) this.lastGood = now;
+    const c = this.tracker.calibration;
+    if (!c.ready) { this.report('calibrating', c.hint === 'hands' ? 'Keep your hands visible.' : c.hint === 'step-in' ? 'Stand comfortably in view.' : 'Hold on…'); return; }
+    if (out.pose?.trusted && this.state !== 'ready') this.report('ready', 'Ready to play. Swing naturally.');
+    if (out.event) this.callbacks.onSwing?.(out.event);
+  }
+}

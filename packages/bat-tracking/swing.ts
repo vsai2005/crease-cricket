@@ -29,12 +29,18 @@ export interface NaturalSwingEvent {
   peakSpeed: number;
   /** Net hand displacement over the swing (body coordinates). */
   delta: Vec3;
+  /** Furthest distance the hands travelled from the swing's start (torso lengths). */
+  excursion?: number;
 }
 
-/** Per-mode thresholds in torso lengths (per second). `sensitivity` > 1 lowers them. */
-const THRESHOLDS: Record<MovementMode, { start: number; minPath: number }> = {
-  compact: { start: 0.8, minPath: 0.45 },
-  full: { start: 0.95, minPath: 0.65 },
+/**
+ * Per-mode thresholds in torso lengths. Tuned against REAL camera jitter (MediaPipe wrists on a still person move
+ * ~0.02-0.06 of the image per frame): start speed is on a smoothed grip, and a swing must reach a minimum EXCURSION
+ * (furthest distance from where it began). Jitter builds path length but no excursion; swings do the opposite.
+ */
+const THRESHOLDS: Record<MovementMode, { start: number; minExcursion: number }> = {
+  compact: { start: 1.3, minExcursion: 0.6 },
+  full: { start: 1.5, minExcursion: 0.8 },
 };
 
 type S = { t: number; g: Vec3; speed: number };
@@ -45,31 +51,45 @@ export class SwingIntent {
   private lowSince = -Infinity;
   private refractoryUntil = -Infinity;
   private lastT = -Infinity;
-  private lastG: Vec3 | null = null;
+  private smooth: Vec3 | null = null;
+  private prevSmooth: Vec3 | null = null;
   private speed = 0;
+  private above = 0;
+  private lastHands = 2;
+  /** Learned noise floor: typical smoothed hand speed while NOT swinging (torso lengths/s). */
+  private idleSpeed = 0.5; // cautious prior until learned
+  private idleSamples = 0;
   sensitivity = 1;
   constructor(private movement: MovementMode = 'compact', private control: ControlMode = 'easy') {}
   get swinging() { return this.active !== null; }
-  reset() { this.ring = []; this.active = null; this.lastG = null; this.speed = 0; this.lowSince = -Infinity; }
+  reset() { this.ring = []; this.active = null; this.smooth = this.prevSmooth = null; this.speed = 0; this.above = 0; this.lowSince = -Infinity; }
+  /** New player / new session: forget the learned noise floor too. */
+  forget() { this.reset(); this.idleSpeed = 0.5; this.idleSamples = 0; }
 
   push(pose: BatPose): NaturalSwingEvent | null {
     const t = pose.timestamp;
     if (!(t > this.lastT)) return null;
-    if (!pose.trusted) { this.active = null; this.lastT = t; this.lastG = null; return null; }
-    const g = pose.grip;
-    if (this.lastG && t - this.lastT < 600) {
-      const raw = Math.hypot(g.x - this.lastG.x, g.y - this.lastG.y, g.z - this.lastG.z) / ((t - this.lastT) / 1000);
-      this.speed = this.speed * 0.35 + raw * 0.65;
-    } else this.speed = 0;
-    this.lastT = t; this.lastG = g;
+    const dt = t - this.lastT;
+    if (!pose.trusted) { this.active = null; this.lastT = t; this.smooth = this.prevSmooth = null; return null; }
+    // A change in how many hands are seen can shift the estimate; never read that as hand speed.
+    if (pose.handsSeen !== this.lastHands || dt > 600) { this.lastHands = pose.handsSeen; this.smooth = this.prevSmooth = null; this.speed = 0; }
+    this.lastT = t;
+    // Extra smoothing for intent only (the displayed bat keeps its own low-lag filter). Time-constant ~60 ms.
+    const a = this.smooth ? 1 - Math.exp(-dt / 60) : 1;
+    const g = this.smooth ? { x: this.smooth.x + (pose.grip.x - this.smooth.x) * a, y: this.smooth.y + (pose.grip.y - this.smooth.y) * a, z: this.smooth.z + (pose.grip.z - this.smooth.z) * a } : { ...pose.grip };
+    this.prevSmooth = this.smooth; this.smooth = g;
+    this.speed = this.prevSmooth ? Math.hypot(g.x - this.prevSmooth.x, g.y - this.prevSmooth.y, g.z - this.prevSmooth.z) / (dt / 1000) : 0;
     const s: S = { t, g, speed: this.speed };
     this.ring.push(s); while (this.ring.length && t - this.ring[0].t > 1200) this.ring.shift();
     const th = THRESHOLDS[this.movement], sens = Math.min(1.8, Math.max(0.6, this.sensitivity)) * (this.control === 'easy' ? 1.15 : 1);
-    const start = th.start / sens;
+    // Never trigger on what this player's camera produces when they stand still.
+    const start = Math.max(th.start / sens, this.idleSpeed * 2.4);
     if (!this.active) {
-      if (t < this.refractoryUntil || this.speed < start) return null;
-      // Pre-roll: include the ~150 ms before the threshold crossing so the swing's start is not lost.
-      this.active = this.ring.filter(x => t - x.t <= 150);
+      if (this.prevSmooth) { this.idleSamples++; this.idleSpeed += (Math.min(this.speed, 3) - this.idleSpeed) * (this.idleSamples < 15 ? 0.25 : 0.05); }
+      this.above = this.speed >= start ? this.above + 1 : 0;
+      // Sustained: two poses above threshold, or one at slow pose rates (>= 110 ms apart).
+      if (t < this.refractoryUntil || !(this.above >= 2 || (this.above >= 1 && dt >= 110))) return null;
+      this.active = this.ring.filter(x => t - x.t <= 200); // pre-roll so the swing's start is not lost
       this.lowSince = -Infinity;
       return null;
     }
@@ -78,17 +98,26 @@ export class SwingIntent {
     const duration = t - this.active[0].t;
     if (this.speed < Math.max(0.45, peak * 0.3)) { if (this.lowSince === -Infinity) this.lowSince = t; }
     else this.lowSince = -Infinity;
-    const ended = (this.lowSince !== -Infinity && t - this.lowSince >= 60) || duration > 1300;
+    const timedOut = duration > 1300;
+    const ended = (this.lowSince !== -Infinity && t - this.lowSince >= 60) || timedOut;
     if (!ended) return null;
     const samples = this.active;
-    this.active = null;
+    this.active = null; this.above = 0;
     this.refractoryUntil = t + 300;
-    let path = 0;
-    for (let i = 1; i < samples.length; i++) path += Math.hypot(samples[i].g.x - samples[i - 1].g.x, samples[i].g.y - samples[i - 1].g.y, samples[i].g.z - samples[i - 1].g.z);
-    // A defensive push is short and slow but clearly forward (toward the bowler); anything else must travel far enough.
-    const forwardPush = samples[samples.length - 1].g.z - samples[0].g.z > 0.25 && path >= 0.3;
-    if (peak < start * (forwardPush ? 0.8 : 1.1) || (path < th.minPath / sens && !forwardPush)) return null; // fidget / small adjustment
-    return classify(samples, path);
+    // Real swings finish well inside a second; a "swing" that never settles is drift + jitter.
+    if (timedOut) return null;
+    const g0 = samples[0].g;
+    let path = 0, excursion = 0;
+    for (let i = 1; i < samples.length; i++) {
+      path += Math.hypot(samples[i].g.x - samples[i - 1].g.x, samples[i].g.y - samples[i - 1].g.y, samples[i].g.z - samples[i - 1].g.z);
+      // Depth (z) is MediaPipe's least reliable axis: half weight, so depth jitter alone cannot make a swing.
+      excursion = Math.max(excursion, Math.hypot(samples[i].g.x - g0.x, samples[i].g.y - g0.y, (samples[i].g.z - g0.z) * 0.5));
+    }
+    // A pure forward push (toward the camera) is mostly depth, which a single camera cannot measure reliably, so it is not
+    // treated as a swing; a still bat in the ball's line still blocks it physically (no label needed).
+    // Otherwise: clearly faster than the trigger AND far enough from where it started (jitter / fidgets fail both).
+    if (peak < start * 1.3 || excursion < th.minExcursion / sens) return null;
+    return { ...classify(samples, path), excursion };
   }
 }
 

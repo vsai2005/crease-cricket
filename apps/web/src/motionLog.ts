@@ -1,7 +1,9 @@
 /** Local-only motion test log (localStorage). Nothing is uploaded. */
 const KEY = 'crease.motionLog';
 const MAX = 3000;
-export type LogEntry = { t: number; type: 'swing' | 'status' | 'summary' | 'note'; [k: string]: unknown };
+export type LogEntry = { t: number; type: 'swing' | 'status' | 'summary' | 'note' | 'pose'; [k: string]: unknown };
+/** Opt-in (consented) landmark recording for debugging. Landmarks only, never video; stays on this device. */
+export const recording = { on: false };
 let cache: LogEntry[] | null = null;
 function load(): LogEntry[] {
   if (cache) return cache;

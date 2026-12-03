@@ -166,6 +166,8 @@ export interface BatPose {
   yawDeg: number;
   /** Tip speed in torso lengths per second (filtered). */
   tipSpeed: number;
+  /** Hands actually seen this pose (a briefly hidden hand is held from its last offset). */
+  handsSeen: 0 | 1 | 2;
 }
 export const TRUST_MIN = 0.6;
 /** Bat length in torso lengths (0.86 m bat / ~0.5 m torso). */
@@ -188,13 +190,25 @@ export class BatTracker {
   private last: BatPose | null = null;
   private prev: BatPose | null = null;
   private lastDir: Vec3 = v3(0.25, -0.9, 0.35);
-  reset() { this.gripF.reset(); this.dirF.reset(); this.last = this.prev = null; }
+  /** Right-hand minus left-hand position (image units) from the last pose where both were visible. */
+  private handOffset: Vec3 | null = null;
+  private handOffsetT = -Infinity;
+  reset() { this.gripF.reset(); this.dirF.reset(); this.last = this.prev = null; this.handOffset = null; }
   get latest() { return this.last; }
 
   update(frame: PoseFrame, body: BodyFrame): BatPose | null {
-    const L = handCenter(frame, LM.lWrist, LM.lIndex, LM.lPinky), R = handCenter(frame, LM.rWrist, LM.rIndex, LM.rPinky);
+    let L = handCenter(frame, LM.lWrist, LM.lIndex, LM.lPinky), R = handCenter(frame, LM.rWrist, LM.rIndex, LM.rPinky);
+    const handsSeen = ((L ? 1 : 0) + (R ? 1 : 0)) as 0 | 1 | 2;
+    if (!handsSeen) return null;
+    // A hand flickering in and out of view must not make the grip jump by half the hand separation: for up to 600 ms
+    // keep the hidden hand at its last offset from the visible one (lower confidence, never invented beyond that).
+    if (L && R) { this.handOffset = v3(R.x - L.x, R.y - L.y, R.z - L.z); this.handOffsetT = frame.timestamp; }
+    else if (this.handOffset && frame.timestamp - this.handOffsetT < 600) {
+      const o = this.handOffset;
+      if (L && !R) R = { x: L.x + o.x, y: L.y + o.y, z: L.z + o.z, v: L.v * 0.8 };
+      else if (R && !L) L = { x: R.x - o.x, y: R.y - o.y, z: R.z - o.z, v: R.v * 0.8 };
+    }
     const hands = [L, R].filter(Boolean) as Lm[];
-    if (!hands.length) return null;
     const wsum = hands.reduce((s, h) => s + h.v, 0);
     const gripImg = v3(hands.reduce((s, h) => s + h.x * h.v, 0) / wsum, hands.reduce((s, h) => s + h.y * h.v, 0) / wsum, hands.reduce((s, h) => s + h.z * h.v, 0) / wsum);
     // Bat direction ~ forearm direction (elbow -> wrist) blended with the hand axis (wrist -> index knuckle).
@@ -221,10 +235,10 @@ export class BatTracker {
       const lastTip = add(this.last.grip, mul(this.last.dir, BAT_LENGTH_T));
       tipSpeed = len(sub(tip, lastTip)) / ((t - this.last.timestamp) / 1000);
     }
-    const confidence = Math.min(body.confidence, hands.length === 2 ? 1 : 0.8);
+    const confidence = Math.min(body.confidence, handsSeen === 2 ? 1 : 0.8);
     const s = body.scale;
     const imageTip = v3(gripImg.x - fd.x * BAT_LENGTH_T * s * body.handSign, gripImg.y - fd.y * BAT_LENGTH_T * s, gripImg.z);
-    const pose: BatPose = { timestamp: t, grip: fg, dir: fd, confidence, trusted: confidence >= TRUST_MIN, imageGrip: gripImg, imageTip, yawDeg: body.yawDeg, tipSpeed };
+    const pose: BatPose = { timestamp: t, grip: fg, dir: fd, confidence, trusted: confidence >= TRUST_MIN, imageGrip: gripImg, imageTip, yawDeg: body.yawDeg, tipSpeed, handsSeen };
     this.prev = this.last; this.last = pose;
     return pose;
   }
@@ -313,7 +327,10 @@ export function batToWorld(pose: BatPose, opts: { hand: Handedness; mode: Contro
   const K = BODY_TO_METRES * gain;
   // Keep the grip inside a plausible reach envelope around the batter (joint limits for the character).
   const gx = clamp(rel.x * K, -0.75, 0.85), gy = clamp(rel.y * K, -0.75, 1.0), gz = clamp(rel.z * K, -0.5, 0.6);
-  const grip = v3(NEUTRAL_GRIP_WORLD.x * hs + gx * hs, NEUTRAL_GRIP_WORLD.y + gy, NEUTRAL_GRIP_WORLD.z - gz);
-  const dir = norm(v3(pose.dir.x * hs, pose.dir.y, -pose.dir.z));
+  const grip = v3(NEUTRAL_GRIP_WORLD.x * hs + gx * hs, Math.max(0.18, NEUTRAL_GRIP_WORLD.y + gy), NEUTRAL_GRIP_WORLD.z - gz);
+  let dir = norm(v3(pose.dir.x * hs, pose.dir.y, -pose.dir.z));
+  // The bat cannot go through the ground: tilt it toward horizontal (keeping the grip) so the toe stays above the turf.
+  const minY = (0.02 - grip.y) / BAT_LENGTH_M;
+  if (dir.y < minY) { const h = Math.hypot(dir.x, dir.z) || 1, k = Math.sqrt(Math.max(0, 1 - minY * minY)) / h; dir = v3(dir.x * k, minY, dir.z * k); }
   return { grip, tip: add(grip, mul(dir, BAT_LENGTH_M)), dir, trusted: pose.trusted, timestamp: pose.timestamp };
 }

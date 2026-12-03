@@ -248,3 +248,46 @@ export function poseDismissed(rig: HumanRig, blend: number, t: number, hand: 'le
   rig.grip(topSide, 1); rig.grip(free, 1 - b * 0.7);
   return { batQuat, topSide };
 }
+
+// ---- Live (tracked) batting ------------------------------------------------------------------------------------
+
+/** Bat orientation (character frame) from the blade direction: handle "up" = -blade, face toward the bowler (+z). */
+export function batQuatFromBlade(blade: THREE.Vector3): THREE.Quaternion {
+  const y = blade.clone().normalize().negate();
+  let z = V(0, 0, 1).addScaledVector(y, -y.z);
+  if (z.lengthSq() < 1e-6) z = V(1, 0, 0).addScaledVector(y, -y.x);
+  z.normalize();
+  const x = new THREE.Vector3().crossVectors(y, z).normalize();
+  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
+}
+
+/**
+ * Retarget the tracked bat onto the batter (character frame). The body follows the hands: shoulders turn toward the
+ * grip, the batter crouches for low hands and strides for forward hands. Both hands hold one handle reference.
+ * Live input always wins over canned shot clips.
+ */
+export function poseBatterLive(rig: HumanRig, grip: THREE.Vector3, blade: THREE.Vector3, hand: 'left' | 'right'): { batQuat: THREE.Quaternion; topSide: 'l' | 'r' } {
+  const h = hand === 'left' ? -1 : 1;
+  const leg = THREE.MathUtils.clamp(grip.x * h, -0.8, 0.8); // + toward the leg side
+  const low = THREE.MathUtils.clamp(1.0 - grip.y, -0.8, 0.9); // + hands below waist
+  const fwd = THREE.MathUtils.clamp(grip.z - 0.36, -0.4, 0.7);
+  const frontL = h === 1;
+  const stride = THREE.MathUtils.clamp(fwd * 0.7 + Math.max(0, low) * 0.3, -0.05, 0.6);
+  const body: BodyPose = {
+    turn: THREE.MathUtils.clamp(-55 + leg * 95, -78, 55) * D2R * h,
+    lean: THREE.MathUtils.clamp(12 + low * 22, -6, 34) * D2R,
+    drop: THREE.MathUtils.clamp(0.07 + Math.max(0, low) * 0.45, 0.02, 0.5),
+    shift: THREE.MathUtils.clamp(fwd * 0.3, -0.1, 0.22),
+    footL: V(0, FOOT_Y, frontL ? 0.3 + stride : -0.2), footR: V(0, FOOT_Y, frontL ? -0.2 : 0.3 + stride),
+    footYawL: h * (frontL ? -62 : -88) * D2R, footYawR: h * (frontL ? -88 : -62) * D2R,
+    headYaw: THREE.MathUtils.clamp(-(-55 + leg * 95) * D2R * h * 0.8, -1.2, 1.2), headPitch: 0.12 + Math.max(0, low) * 0.2,
+  };
+  applyBody(rig, body);
+  const batQuat = batQuatFromBlade(blade);
+  const topSide: 'l' | 'r' = frontL ? 'l' : 'r', bottomSide: 'l' | 'r' = frontL ? 'r' : 'l';
+  const bottom = grip.clone().addScaledVector(blade.clone().normalize(), 0.15);
+  const wrap = V(0, 0, 1).applyQuaternion(batQuat);
+  applyArms(rig, [{ side: topSide, pos: grip, fingers: wrap }, { side: bottomSide, pos: bottom, fingers: wrap }]);
+  rig.grip('l', 1); rig.grip('r', 1);
+  return { batQuat, topSide };
+}

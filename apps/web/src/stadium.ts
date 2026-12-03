@@ -5,7 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { GameSnapshot, Shot } from '../../../packages/cricket';
 import { bowlingClipTime } from '../../../packages/animation';
 import { HumanRig } from './rig';
-import { poseBatter, poseBowler, poseFielder, poseCelebrate, poseRun, poseCatch, poseFielderRun, poseThrow, poseDismissed, THROW_RELEASE } from './poses';
+import { poseBatter, poseBowler, poseFielder, poseCelebrate, poseRun, poseCatch, poseFielderRun, poseThrow, poseDismissed, THROW_RELEASE, poseBatterLive } from './poses';
 import { RELEASE_TIME } from '../../../packages/cricket';
 import { RESULT_DELAY } from '../../../packages/cricket/config';
 
@@ -58,6 +58,9 @@ export class Stadium {
   fielders: Actor[] = [];
   private handBall?: THREE.Mesh;
   private runClock = 0;
+  /** Live tracked bat in world metres (same transform the physics uses); null = classic animation. */
+  private liveBat: { grip: { x: number; y: number; z: number }; tip: { x: number; y: number; z: number } } | null = null;
+  private wasLive = false;
   private resultClock = 0;
   private dismissBlend = 0;
   // Visual-only fielding (the engine's ball/outcome are untouched): the nearest outfielder chases, picks up and throws.
@@ -174,6 +177,7 @@ export class Stadium {
     for(const x of[-.09,0,.09]){const bar=new THREE.Mesh(new THREE.BoxGeometry(.008,.11,.008),mat);bar.position.set(x,.075,.125);g.add(bar);}
     head.add(g);
   }
+  setLiveBat(bat:{grip:{x:number;y:number;z:number};tip:{x:number;y:number;z:number}}|null){this.liveBat=bat;}
   setHandedness(hand:'left'|'right'){this.hand=hand;if(this.batter)this.batter.root.position.x=hand==='left'?.65:-.65;const k=this.fielders[0];if(k)k.root.position.x=hand==='left'?1.1:-1.1;}
   private resize(){const {width,height}=this.host.getBoundingClientRect();if(!height)return;this.renderer.setSize(width,height);this.camera.aspect=width/height;this.camera.updateProjectionMatrix();}
   draw(s:GameSnapshot,dt:number,lobby:boolean){
@@ -274,6 +278,19 @@ export class Stadium {
         if(socket){socket.getWorldPosition(this.batPivot.position);this.batPivot.position.sub(new THREE.Vector3(0,.06,0).applyQuaternion(q));}
       }else{
       if(this.runClock>0){this.runClock=0;this.batter.root.position.z=9.5;this.batter.root.rotation.y=Math.PI;this.lastBatKey='';}
+      if(this.liveBat&&!this.debug){
+        // Live batting: the bat sits exactly where the physics bat is; the batter steps so the hands stay reachable.
+        const w=this.liveBat,h=this.hand==='left'?-1:1,root=this.batter.root,k=Math.min(1,this.lastDt*6);
+        root.position.x+=(THREE.MathUtils.clamp(w.grip.x-h*0.42,-1.4,1.4)-root.position.x)*k;
+        root.position.z+=(THREE.MathUtils.clamp(w.grip.z+0.38,9.0,10.1)-root.position.z)*k;
+        root.rotation.y=Math.PI;root.updateMatrixWorld(true);
+        const g=root.worldToLocal(this.tmpA.set(w.grip.x,w.grip.y,w.grip.z)).clone(),tip=root.worldToLocal(this.tmpB.set(w.tip.x,w.tip.y,w.tip.z)).clone();
+        const {batQuat}=poseBatterLive(this.batter.rig,g,tip.sub(g).normalize(),this.hand);
+        const q=this.batter.rig.toWorldQuat(batQuat);this.batPivot.quaternion.copy(q);
+        this.batPivot.position.set(w.grip.x,w.grip.y,w.grip.z).sub(new THREE.Vector3(0,.06,0).applyQuaternion(q));
+        this.lastBatKey='live';this.wasLive=true;
+      }else{
+      if(this.wasLive){this.wasLive=false;this.batter.root.position.set(this.hand==='left'?.65:-.65,0,9.5);this.lastBatKey='';}
       if(progress>0||key!==this.lastBatKey||this.debug){
         this.lastBatKey=key;
         const {batQuat,topSide}=poseBatter(this.batter.rig,shot,progress,this.hand,this.idleClock);
@@ -281,6 +298,7 @@ export class Stadium {
         const socket=this.batter.root.getObjectByName(topSide==='l'?'Socket_BatGrip_L':'Socket_BatGrip');
         const q=this.batter.rig.toWorldQuat(batQuat);this.batPivot.quaternion.copy(q);
         if(socket){socket.getWorldPosition(this.batPivot.position);this.batPivot.position.sub(new THREE.Vector3(0,.06,0).applyQuaternion(q));}
+      }
       }
       }
     }

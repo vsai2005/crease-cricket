@@ -13,7 +13,8 @@ export const GUIDE_LIMITS = { edge: 0.03, minShoulderFrac: 0.1, maxShoulderFrac:
 
 const LS = 11, RS = 12, LW = 15, RW = 16, LH = 23, RH = 24, LA = 27, RA = 28;
 
-export function guideFor(frame: PoseFrame | null, mode: MovementMode, brightness: number | null, calibrating: boolean): Guide {
+/** @param stance legacy stance rules (hands together / at waist). The free-position V2 pipeline passes false. */
+export function guideFor(frame: PoseFrame | null, mode: MovementMode, brightness: number | null, calibrating: boolean, stance = true): Guide {
   const G = GUIDE_LIMITS;
   if (brightness !== null && brightness < G.darkLuma) return { code: 'light', ok: false, message: 'Too dark. Face a light or turn one on.', arrow: null };
   const lm = frame?.landmarks;
@@ -46,9 +47,12 @@ export function guideFor(frame: PoseFrame | null, mode: MovementMode, brightness
   const sw = Math.hypot((x(RS) - x(LS)) * a, y(RS) - y(LS));
   const grip = Math.hypot((x(RW) - x(LW)) * a, y(RW) - y(LW)) / sw;
   const handsY = ((y(LW) + y(RW)) / 2 - (y(LS) + y(RS)) / 2) / sw;
-  if (handsY < -0.2) return { code: 'hands', ok: false, message: 'Lower your hands to waist height.', arrow: 'down' };
-  if (grip > 0.7) return { code: 'hands', ok: false, message: 'Bring your hands together, like holding a bat.', arrow: null };
+  if (stance && handsY < -0.2) return { code: 'hands', ok: false, message: 'Lower your hands to waist height.', arrow: 'down' };
+  if (stance && grip > 0.7) return { code: 'hands', ok: false, message: 'Bring your hands together, like holding a bat.', arrow: null };
 
+  if (!stance) return calibrating
+    ? { code: 'hold', ok: true, message: 'Hold on…', arrow: null }
+    : { code: 'good', ok: true, message: 'Ready to play. Swing naturally.', arrow: null };
   const displayedCenter = 1 - (x(LS) + x(RS)) / 2; // mirrored preview
   if (displayedCenter > 0.5 + G.centerTolerance) return { code: 'left', ok: false, message: 'Step a little to your left.', arrow: 'left' };
   if (displayedCenter < 0.5 - G.centerTolerance) return { code: 'right', ok: false, message: 'Step a little to your right.', arrow: 'right' };

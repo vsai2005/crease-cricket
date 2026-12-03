@@ -72,7 +72,7 @@ export async function listCameraDevices(): Promise<MediaDeviceInfo[]> {
   return devices.filter((device) => device.kind === 'videoinput');
 }
 
-function cameraError(error: unknown): string {
+export function cameraError(error: unknown): string {
   const name = error instanceof Error ? error.name : '';
   switch (name) {
     case 'NotAllowedError': return 'Camera permission was denied. Allow access in your browser and try again.';
