@@ -11,3 +11,4 @@ __pycache__/
 assets/originals/
 *.blend1
 assets/build*.log
+certs/

@@ -8,6 +8,8 @@ const AssetViewer=React.lazy(()=>import('./AssetViewer').then(module=>({default:
 import { useSettingsStore, type GraphicsQuality } from '../../../packages/ui';
 import { createLocalTelemetry } from '../../../packages/telemetry';
 import { canProgress, pausesPlay } from './gating';
+import { MotionDiag, type LastSwing } from './MotionDiag';
+import { logEvent } from './motionLog';
 
 type Screen='lobby'|'setup'|'camera'|'play'|'results';
 const shots:Shot[]=['straight','cover','pull','sweep','defend','loft'];
@@ -22,6 +24,8 @@ function App(){
  const [settings,setSettings]=useState(false),[fps,setFps]=useState(0);
  const {sound,quality,large,autoBowl,setSound,setQuality,setLarge,setAutoBowl}=useSettingsStore();
  const telemetry=useRef(createLocalTelemetry());
+ const [lastSwing,setLastSwing]=useState<LastSwing>(null),intendedRef=useRef('none');
+ const showDiag=useRef(new URLSearchParams(location.search).get('diag')!=='0').current;
  const autoRef=useRef(true),inputRef=useRef(input),readyRef=useRef(false);
  useEffect(()=>{screenRef.current=screen;},[screen]);
  useEffect(()=>{soundRef.current=sound;},[sound]);
@@ -58,7 +62,7 @@ function App(){
  async function connect(){
   if(!video.current)return;
   motion.current?.stop();
-  motion.current=new MotionController({onDiagnostic:d=>telemetry.current.recordInference(d),onSwing:e=>{if(screenRef.current==='play'&&readyRef.current){shotRef.current=e.shot;setShot(e.shot);engine.current.swing(e.shot,e.power);};},onStatus:s=>{readyRef.current=s.state==='ready';setStatus(s);if(pausesPlay(s.state)&&screenRef.current==='play')engine.current.pause();}});
+  motion.current=new MotionController({onDiagnostic:d=>telemetry.current.recordInference(d),onSwing:e=>{logEvent({type:'swing',shot:e.shot,power:+e.power.toFixed(2),direction:+e.direction.toFixed(2),intended:intendedRef.current,screen:screenRef.current,accepted:screenRef.current==='play'&&readyRef.current});setLastSwing({shot:e.shot,power:e.power,direction:e.direction,at:Date.now()});if(screenRef.current==='play'&&readyRef.current){shotRef.current=e.shot;setShot(e.shot);engine.current.swing(e.shot,e.power);};},onStatus:s=>{logEvent({type:'status',state:s.state,message:s.message,confidence:+s.confidence.toFixed(2)});readyRef.current=s.state==='ready';setStatus(s);if(pausesPlay(s.state)&&screenRef.current==='play')engine.current.pause();}});
   try{await motion.current.start(video.current,{handedness:hand,mode});}catch(e){setError(String(e));}
  }
  const playing=screen==='play',paused=snap.phase==='paused';
@@ -82,6 +86,7 @@ function App(){
   {screen==='results'&&<section className="menu-card results panel-enter"><div className="eyebrow">THE OVER IS YOURS</div><h2>{snap.score>=snap.target?'Target conquered.':'Every ball teaches.'}</h2><div className="result-score">{snap.score}<span> / {snap.wickets}</span></div><p>{snap.score>=snap.target?'A composed innings at Horizon Oval.':`${Math.max(0,snap.target-snap.score)} runs short. Find your rhythm in another over.`}</p><div className="result-stats"><div><span className="tiny">BALLS</span><strong>{snap.balls}</strong></div><div><span className="tiny">BOUNDARIES</span><strong>{snap.history.filter(x=>x.runs>=4).length}</strong></div><div><span className="tiny">TARGET</span><strong>{snap.target}</strong></div></div><div className="result-balls">{snap.history.map((r,i)=><span key={i}>{r.wicket?'W':r.runs}</span>)}</div><button className="primary" onClick={()=>void begin()}>Play another over <span>↗</span></button><button className="text-button" onClick={leave}>Return to ground</button></section>}
   {settings&&<div className="modal-backdrop"><section className="menu-card" role="dialog" aria-modal="true" aria-label="Settings"><div className="eyebrow">YOUR EXPERIENCE</div><h2>Settings.</h2><label className="check"><input type="checkbox" checked={sound} onChange={e=>setSound(e.target.checked)}/> Procedural sound effects</label><label className="check"><input type="checkbox" checked={large} onChange={e=>setLarge(e.target.checked)}/> Larger HUD text</label><label className="check"><input type="checkbox" checked={autoBowl} onChange={e=>setAutoBowl(e.target.checked)}/> Automatic next delivery</label><label>Graphics<select value={quality} onChange={e=>setQuality(e.target.value as GraphicsQuality)}><option value="balanced">Balanced · soft shadows</option><option value="low">Low · integrated graphics</option></select></label><p className="tiny">Camera frames stay on this device. No account or server is needed for play. Motion recognition is an experimental arcade input.</p><button className="primary" onClick={()=>setSettings(false)}>Save settings <span>✓</span></button></section></div>}
   {!playing&&<footer><span>BUILT FOR THE LOVE OF THE GAME</span><span>LOCAL INFERENCE <i/> ZERO UPLOADS</span><a href="/apps/motion-lab/">Motion lab ↗</a></footer>}
+ {showDiag&&input==='camera'&&(screen==='camera'||playing)&&<MotionDiag telemetry={telemetry.current} status={status} fps={fps} last={lastSwing} intendedRef={intendedRef} extra={{hand,mode,difficulty}}/>}
  </main>;
 }
 function saveResult(score:number,wickets:number){const r=indexedDB.open('crease',1);r.onupgradeneeded=()=>r.result.createObjectStore('innings',{autoIncrement:true});r.onsuccess=()=>{const db=r.result;const tx=db.transaction('innings','readwrite');tx.objectStore('innings').add({score,wickets,date:Date.now()});tx.oncomplete=()=>db.close();};}

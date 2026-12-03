@@ -702,7 +702,8 @@ describe('asset manifest and GLB binaries', () => {
   it('checks every GLB in public/assets starts with the glTF magic number', () => {
     const dirEntries = fs.readdirSync(PUBLIC_ASSETS_DIR, { withFileTypes: true });
     const glbFiles = dirEntries
-      .filter(item => item.isFile() && item.name.toLowerCase().endsWith('.glb'))
+      // statSync follows links: OneDrive on-demand files can surface as reparse points that Dirent reports as symlinks.
+      .filter(item => item.name.toLowerCase().endsWith('.glb') && fs.statSync(path.join(PUBLIC_ASSETS_DIR, item.name)).isFile())
       .map(item => item.name)
       .sort();
 

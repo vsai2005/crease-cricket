@@ -1,0 +1,29 @@
+# Phone motion-tracking acceptance test
+
+Server (HTTPS, LAN only, not public): `npm run dev:mobile` → https://192.168.29.200:45174/
+(The IP is this PC's Wi-Fi address at the time of writing; if it changes, regenerate `certs/` with the new IP in `certs/openssl.cnf` and restart. The self-signed cert is valid 30 days and is git-ignored.)
+
+## Open on the phone
+1. Phone on the **same Wi-Fi** as the PC (not mobile data, not a guest network with client isolation).
+2. Open `https://192.168.29.200:45174/` in Chrome (Android) or Safari (iOS).
+3. A certificate warning is expected (self-signed). Android Chrome: *Advanced → Proceed*. iOS Safari: *Show Details → visit this website*.
+4. Tap **Quick match**, set **Control mode = Camera · air batting**, pick batting hand and movement mode (Compact is easiest on a phone), tap **Set up camera**, **Enable camera**, allow the permission prompt.
+
+## Calibration
+1. Prop the phone upright or in landscape against something steady, front camera facing you, at about chest height.
+2. Stand 2–3 m away so shoulders, hips and both hands are in frame (ankles too for Full body).
+3. Hold your hands together at waist height and stand still until the calibration bar reaches 100% (target < 15 s). Then tap **Face the first ball**.
+4. Swing smoothly through the ball line. Do not move the phone.
+
+## Diagnostics and recording
+- Tap the **Diagnostics** button on the right edge. It shows: tracking state and confidence, last recognised shot (with power and direction), game FPS and pose FPS, inference ms, frame age, latency estimate (frame age + inference; target ≤ 115 ms), dropped frames.
+- Choose **Intended shot** before a swing; the panel tallies recognised-vs-intended (`Match x/y`). Leave it on `none` to skip the tally.
+- Every swing, status change and a 5-second summary are saved **on the phone only** (browser localStorage; nothing is uploaded). **Download log** saves a JSON file to the phone's downloads; **Clear** empties it.
+- Hide the panel with `?diag=0` on the URL.
+
+## Pass criteria
+See `docs/HUMAN_TEST.md` (calibration < 15 s, ≥ 90 % shot match, ≥ 95 % direction, tracking-loss pause/resume, latency ≤ 115 ms, ≥ 30 FPS, false triggers < 1 per 5 min).
+
+## What has and has not been verified
+- Verified: HTTPS on the LAN IP serves the app; in desktop Chrome phone emulation (Pixel 7 landscape, iPhone 13 portrait and landscape) the page is a secure context, getUserMedia, WebAssembly, Workers and WebGL2 exist, the pose model loads and the diagnostics panel renders.
+- Not verified: real iOS Safari or real Android Chrome, a real person on a phone camera, real phone performance. The latency/FPS numbers seen in emulation (e.g. inference ~176 ms) came from software rendering on the PC and say nothing about phone speed.
