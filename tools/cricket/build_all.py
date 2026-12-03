@@ -15,7 +15,7 @@ CRICKET_DIR = Path(__file__).resolve().parent
 
 # Later asset tasks append module names here in build order (e.g. "stadium", "surfaces").
 # Each listed module must define a callable build(), run(), or main() entry point.
-BUILD_STEPS: list[str] = ["stadium", "surfaces", "characters", "rig", "animations", "equipment"]
+BUILD_STEPS: list[str] = ["stadium", "surfaces", "characters", "rig", "animations", "lod", "equipment"]
 
 
 def _ensure_import_paths() -> None:

@@ -7,16 +7,20 @@ Multi-agent workflow stopped 2026-12-03: queue paused, watchdog killed and remov
 - [x] Real HUD/pause defect: camera states other than `ready` (calibrating/loading/requesting) did not pause play; auto-bowl/Space/pointer could bowl while camera not ready. Fixed via `canBowl()` gate in apps/web/src/main.tsx.
 - [x] tsc, eslint, vitest (69), build, Playwright e2e (3) green.
 
+- [x] Real cricket kit on skinned Quaternius rig (shell geometry: shirt, trousers, shoes, gloves, pads, helmet/cap); placeholder athlete.glb no longer loaded at runtime. Visually reviewed.
+- [x] Procedural IK pose layer (apps/web/src/rig.ts, poses.ts): batter six shots, bowler action synced to release, fielders, keeper. Contact/release clip-timing helpers unit-tested.
+- [x] Six-shot classifier output wired to engine (previously only 3 shots reached it).
+- [x] Batting camera replaced; follows ball on result. Textured PBR stadium surfaces now visible.
+- [x] Fielder LOD (379k -> 242k tris), staggered fielder posing, alternate-frame shadows.
+- [x] Agent dispatch + supervisor disabled unless CREASE_ENABLE_AGENTS=1.
+
 ## Pending (dependency order)
-1. [ ] Inspect rendered stadium + characters (screenshots); identify placeholder vs real
-2. [ ] Replace athlete.glb placeholder with Quaternius-based batter/bowler/fielder in runtime (web-character-integration)
-3. [ ] Stadium environment wiring (web-stadium-environment)
-4. [ ] Six-shot camera wiring (camera-six-shot-wiring) — currently only cover/pull/straight from direction
-5. [ ] Animation clips wired to engine contact/release events
-6. [ ] Camera framing, UI flow (menu, calibration, results, accessibility)
-7. [ ] Performance budget (Intel UHD), 30 FPS
-8. [ ] Recover/triage held tasks: gameplay-edge-cases, motion-recovery-audit, hud-accessibility
-9. [ ] Human webcam acceptance (cannot be simulated)
+1. [ ] Camera-to-p95 frame time below 33 ms on Intel UHD (draw-call submit ~13 ms): fewer materials per character, merge shells, adaptive resolution
+2. [ ] Wire catch/run/celebrate/dismissal poses to engine outcomes; visible ball in bowler's hand
+3. [ ] Helmet grille, pad colour, crowd detail, sky/floodlight glow
+4. [ ] Held tasks: gameplay-edge-cases, motion-recovery-audit, hud-accessibility (review their worktrees)
+5. [ ] UI: Practice vs Quick match naming, results/pause polish, landscape-mobile layout screenshots
+6. [ ] Human webcam acceptance (docs/HUMAN_TEST.md) — cannot be simulated
 
 ## Known limitations
-Live-camera accuracy, latency and 30-min stability are unmeasured. Colab not used (see GPU_BUDGET.md).
+See docs/TEST_REPORT.md. Live-camera accuracy, latency and 30-min stability are unmeasured. Colab not used.

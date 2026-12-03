@@ -1,5 +1,9 @@
 # Resume context
 
-Read AGENTS.md, docs/BLUEPRINT.md, docs/DECISIONS.md and controller state. Do not repeat verified work. Run `python -m automation status`. Start with Start-Cricket.bat on Windows or Start-Cricket.command on macOS. Saved database, prompts, logs and worktrees are in automation/runs/. The controller recovers interrupted tasks and preserves unintegrated work. Use an official saved agent session when available; otherwise regenerate a correction prompt from retained context. Local work stops during shutdown. Restarting does not require the master prompt.
+Development is now direct Claude Code work, not the multi-agent queue. The queue is paused, the watchdog is not started by Start-Cricket.bat, and the dashboard/supervisor only dispatch agents when `CREASE_ENABLE_AGENTS=1`. Automation code, DB, logs and worktrees (automation/runs/) are preserved.
 
-Current implementation: React game in apps/web, Three scene loads original Blender GLBs. Game engine and motion packages run independently. Full requirements are recorded in docs/BLUEPRINT.md. Read docs/TEST_REPORT.md for actual validation. Never infer milestone acceptance from the existence of code. Zero additional spending and zero project Colab sessions. OS automatic startup remains disabled.
+Read AGENTS.md, docs/BLUEPRINT.md, docs/CHECKLIST.md (live status), docs/TEST_REPORT.md (measured results), docs/HUMAN_TEST.md (pending human gate).
+
+Rebuild characters: `blender --background --python-expr ...build_all.run_all(['animations','lod'])` (see tools/cricket/build_all.py). Runtime animation is procedural IK in apps/web/src/rig.ts and poses.ts; GLB clips in batter/bowler/fielder.glb are no longer used at runtime. Dev-only inspection: `window.__arena.debug` plus tools/shoot*.mjs and tools/perf*.mjs against `npm run dev` on port 45173.
+
+Zero additional spending; no Colab sessions used. OS autostart stays disabled.

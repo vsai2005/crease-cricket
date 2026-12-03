@@ -44,6 +44,7 @@ export class Stadium {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'low-power' });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
     this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.autoUpdate = false; // refreshed every other frame in draw()
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -71,7 +72,7 @@ export class Stadium {
   }
   private async load() {
     const loader = new GLTFLoader();
-    const [stadium, batterGltf, bowlerGltf, fielderGltf, equipment] = await Promise.all(['/assets/stadium.glb','/assets/batter.glb','/assets/bowler.glb','/assets/fielder.glb','/assets/equipment.glb'].map(p=>loader.loadAsync(p)));
+    const [stadium, batterGltf, bowlerGltf, fielderGltf, fielderLod, equipment] = await Promise.all(['/assets/stadium.glb','/assets/batter.glb','/assets/bowler.glb','/assets/fielder.glb','/assets/fielder_lod.glb','/assets/equipment.glb'].map(p=>loader.loadAsync(p)));
     // Merge static stadium parts by material. Retain independent articulated
     // athlete nodes below. Thousands of exported objects need only a few draws.
     stadium.scene.updateMatrixWorld(true);
@@ -83,17 +84,7 @@ export class Stadium {
     }});
     batches.forEach(group=>{const geometry=mergeGeometries(group.geometries);if(geometry){const mesh=new THREE.Mesh(geometry,group.material);mesh.name='stadium_batch'+(group.canopy?'_canopy':'');mesh.receiveShadow=true;mesh.castShadow=group.canopy;this.scene.add(mesh);}group.geometries.forEach(g=>g.dispose());});
     stadium.scene.traverse(o=>{if(o instanceof THREE.Mesh)o.geometry.dispose();});
-    // Striped mowing pattern, thin chalk boundary and an inner practice circle.
-    for(let i=-6;i<=6;i++){
-      const stripe = new THREE.Mesh(new THREE.PlaneGeometry(7.5, 99),new THREE.MeshStandardMaterial({color:i%2?'#376a49':'#2d5d40',roughness:1}));
-      stripe.rotation.x=-Math.PI/2;stripe.position.set(i*7.5,.005,0);stripe.receiveShadow=true;this.scene.add(stripe);
-    }
-    // The pitch lies above the mowing planes.
-    const pitch = new THREE.Mesh(new THREE.PlaneGeometry(3.05,20.12),new THREE.MeshStandardMaterial({color:'#b5a079',roughness:1}));
-    pitch.rotation.x=-Math.PI/2; pitch.position.y=.04;pitch.receiveShadow=true;this.scene.add(pitch);
-    for(const z of [-8.84,8.84]){
-      const line=new THREE.Mesh(new THREE.PlaneGeometry(3.6,.06),new THREE.MeshBasicMaterial({color:'#f4f7fa'}));line.rotation.x=-Math.PI/2;line.position.set(0,.045,z);this.scene.add(line);
-    }
+    // Grass, pitch, creases, rope and floodlights come from the textured stadium.glb (PBR maps).
     for(const radius of [28,43]){
       const ring = new THREE.Mesh(new THREE.RingGeometry(radius,radius+.09,128),new THREE.MeshBasicMaterial({color:'#e2ded1',side:THREE.DoubleSide,transparent:true,opacity:radius===43?1:.35}));
       ring.rotation.x=-Math.PI/2;ring.position.y=.025;this.scene.add(ring);
@@ -102,8 +93,8 @@ export class Stadium {
     this.batter=spawn(batterGltf);this.batter.root.position.set(-.65,0,9.5);this.batter.root.rotation.y=Math.PI;this.scene.add(this.batter.root);
     const bat=equipment.scene.getObjectByName('Bat')?.clone();if(bat){bat.name='Bat';bat.position.set(0,0,0);bat.rotation.set(0,0,0);this.batPivot.add(bat);this.scene.add(this.batPivot);}
     this.bowler=spawn(bowlerGltf);this.bowler.root.position.set(.2,0,-10.3);this.scene.add(this.bowler.root);
-    for(const [x,z] of [[-1.1,12.0],[-18,-12],[21,-19],[-30,8],[29,13],[12,-32]]){
-      const f=spawn(fielderGltf);f.root.position.set(x,0,z);f.root.rotation.y=Math.atan2(-x,-z);this.scene.add(f.root);this.fielders.push(f);
+    for(const [x,z] of [[-1.1,13.6],[-18,-12],[21,-19],[-30,8],[29,13],[12,-32]]){
+      const keeper=this.fielders.length===0,f=spawn(keeper?fielderGltf:fielderLod);if(!keeper)f.root.traverse(o=>{if(o instanceof THREE.Mesh)o.castShadow=false;});f.root.position.set(x,0,z);f.root.rotation.y=Math.atan2(-x,-z);this.scene.add(f.root);this.fielders.push(f);
     }
     for(const z of [-10.06,10.06]) {const e=equipment.scene.clone();['Bat','Helmet','Pads','Ball'].forEach(n=>e.getObjectByName(n)?.removeFromParent());e.position.z=z;this.scene.add(e);}
     this.scene.traverse(o=>{if(o instanceof THREE.Mesh && !(o instanceof THREE.SkinnedMesh) && !o.name.startsWith('stadium_batch')){o.castShadow=o.name!=='Field';o.receiveShadow=true;}});
@@ -125,26 +116,36 @@ export class Stadium {
     this.previousBall.copy(this.ball.position);this.trail.forEach(x=>x.visible=s.phase==='flight');
     this.idleClock+=dt;
     if(this.debug)this.poseAll(this.debug.shot??s.shot,this.debug.progress??0,s);else this.poseAll(s.shot,s.swingProgress,s);
-    if(this.debug){this.camera.position.set(...this.debug.pos);this.camera.lookAt(...this.debug.look);this.renderer.render(this.scene,this.camera);return;}
+    if(this.debug){this.camera.position.set(...this.debug.pos);this.camera.lookAt(...this.debug.look);this.renderer.shadowMap.needsUpdate=true;this.renderer.render(this.scene,this.camera);return;}
     if(lobby){this.camera.position.set(15,9,26);this.camera.lookAt(0,.4,-7);}else{const side=this.hand==='left'?-1:1;
       // Readable broadcast view; after a delivery resolves the view drifts toward where the ball finished.
       const follow=s.phase==='result'?1:0;
       const want=this.tmpWant.set(THREE.MathUtils.clamp(s.ball.x,-20,20)*.4*follow,1,-3*(1-.55*follow)+s.ball.z*.45*follow*(s.ball.z<9?1:0));
       this.look.lerp(want,1-Math.exp(-2.2*dt));
       this.camera.position.set(side*1.8+this.look.x*.15,4.5,21);this.camera.lookAt(this.look);}
+    this.renderer.shadowMap.needsUpdate=(this.frame&1)===0;
     this.renderer.render(this.scene,this.camera);
   }
+  private lastBowlT = -1;
+  private lastBatKey = '';
   private poseAll(shot:Shot,progress:number,s:GameSnapshot){
     this.scene.updateMatrixWorld(true);
+    const f=this.frame;
     if(this.batter){
-      const {batQuat,topSide}=poseBatter(this.batter.rig,shot,progress,this.hand,this.idleClock);
-      this.batter.root.updateMatrixWorld(true);
-      const socket=this.batter.root.getObjectByName(topSide==='l'?'Socket_BatGrip_L':'Socket_BatGrip');
-      const q=this.batter.rig.toWorldQuat(batQuat);this.batPivot.quaternion.copy(q);
-      if(socket){socket.getWorldPosition(this.batPivot.position);this.batPivot.position.sub(new THREE.Vector3(0,.06,0).applyQuaternion(q));}
+      // Idle sway only needs ~30 Hz; swings run every frame.
+      const key=progress>0?'swing':String(f>>1);
+      if(progress>0||key!==this.lastBatKey||this.debug){
+        this.lastBatKey=key;
+        const {batQuat,topSide}=poseBatter(this.batter.rig,shot,progress,this.hand,this.idleClock);
+        this.batter.root.updateMatrixWorld(true);
+        const socket=this.batter.root.getObjectByName(topSide==='l'?'Socket_BatGrip_L':'Socket_BatGrip');
+        const q=this.batter.rig.toWorldQuat(batQuat);this.batPivot.quaternion.copy(q);
+        if(socket){socket.getWorldPosition(this.batPivot.position);this.batPivot.position.sub(new THREE.Vector3(0,.06,0).applyQuaternion(q));}
+      }
     }
-    if(this.bowler)poseBowler(this.bowler.rig,bowlingClipTime(s.phase==='complete'?0:s.time,RELEASE_TIME));
-    this.fielders.forEach((f,i)=>poseFielder(f.rig,this.idleClock+i*.9,i===0?1:0));
+    if(this.bowler){const t=bowlingClipTime(s.phase==='complete'?0:s.time,RELEASE_TIME);if(Math.abs(t-this.lastBowlT)>1e-4||this.debug){this.lastBowlT=t;poseBowler(this.bowler.rig,t);}}
+    // Fielders barely move: staggered ~8 Hz updates.
+    this.fielders.forEach((fl,i)=>{if((f+i)%4===0)poseFielder(fl.rig,this.idleClock+i*.9,i===0?1:0);});
   }
   dispose(){this.observer.disconnect();this.scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});this.renderer.dispose();this.renderer.domElement.remove();}
 }

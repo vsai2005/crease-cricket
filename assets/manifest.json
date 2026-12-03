@@ -890,5 +890,37 @@
     "seed": 20260401,
     "width": 512,
     "height": 512
+  },
+  {
+    "asset_id": "fielder-lod",
+    "category": "character",
+    "author": "Quaternius and CREASE project",
+    "license": "CC0-1.0",
+    "source_url": "https://quaternius.com/packs/universalbasecharacters.html",
+    "format": "GLB",
+    "modifications": "Decimated (collapse ratio 0.3) copy of fielder.glb for distant fielders; same 65-joint rig, no clips",
+    "status": "built by headless Blender harness, structurally verified",
+    "path": "public/assets/fielder_lod.glb",
+    "bytes": 5649376,
+    "sha256": "029fbd2a42e73e8183ced4162d71bc23355259036390a587f29971650017a34a",
+    "acquired": "2026-12-03",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "license_path": "assets/licenses/cc0-1.0.txt",
+    "attribution": "Quaternius Universal Base Characters",
+    "source_asset_id": "quaternius-original",
+    "statistics": {
+      "nodes": 75,
+      "meshes": 3,
+      "triangles": 6276,
+      "node_triangles": 6276,
+      "materials": 7,
+      "images": 7,
+      "skins": 1,
+      "joints": 70,
+      "uv_primitives": 7,
+      "weighted_primitives": 7,
+      "animations": 0,
+      "external_files": []
+    }
   }
 ]

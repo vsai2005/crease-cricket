@@ -1,0 +1,11 @@
+import { chromium } from '@playwright/test';
+const b=await chromium.launch({channel:'chrome',args:['--enable-unsafe-swiftshader','--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream']});
+const p=await b.newPage({viewport:{width:1440,height:900}});
+p.on('pageerror',e=>console.log('pageerror',e.message));
+await p.goto('http://127.0.0.1:45173/');
+await p.waitForFunction(()=>!document.querySelector('.primary')?.disabled,null,{timeout:60000});
+await p.click('.primary');await p.waitForTimeout(600);await p.screenshot({path:'test-results/shots/ui-setup.png'});
+await p.selectOption('select >> nth=2','camera');await p.click('.primary');await p.waitForTimeout(800);
+await p.screenshot({path:'test-results/shots/ui-camera.png'});
+await p.click('text=Enable camera');await p.waitForTimeout(4000);await p.screenshot({path:'test-results/shots/ui-camera2.png'});
+await b.close();
