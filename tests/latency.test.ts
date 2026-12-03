@@ -35,8 +35,8 @@ describe('device-adaptive pose timing', () => {
 
 describe('camera latency compensation', () => {
   it('dates a lagged swing back so its timing error matches an on-time swing', () => {
-    const a = new CricketGame({ seed: 7, difficulty: 'club', target: 18 });
-    const b = new CricketGame({ seed: 7, difficulty: 'club', target: 18 });
+    const a = new CricketGame({ seed: 7, difficulty: 'club', target: 18, legacyDeliveries: true });
+    const b = new CricketGame({ seed: 7, difficulty: 'club', target: 18, legacyDeliveries: true });
     a.start(); b.start();
     const contact = a.getSnapshot().contactTime;
     advanceTo(a, contact);

@@ -1,0 +1,272 @@
+/**
+ * Authoritative fielding (Physics V2). Every fielder is a simulated agent with a position, velocity, facing and
+ * movement limits; the fielding AI decides tasks; the ENGINE owns the ball and asks this module for contact tests
+ * (catch / collect) and throws. Nothing here moves the ball except through those explicit events.
+ *
+ * Coordinates: see physics.ts. Fielders move on the x/z plane.
+ */
+import { BALL_RADIUS, BOUNDARY_RADIUS, STEP, WICKET_Z } from './config';
+import { advanceBall, ballAt, copyBall, type Ball, type Point } from './physics';
+import { positionToWorld, presetPositions, type FieldPositionName, type FieldPreset } from './fieldPositions';
+
+export type FielderState =
+  | 'ready' | 'anticipate' | 'chase' | 'intercept' | 'catch' | 'dive' | 'slide' | 'collect' | 'prepare-throw'
+  | 'throw' | 'back-up' | 'cover-stumps' | 'return' | 'recover' | 'keep' | 'bowl' | 'follow-through';
+
+export interface FielderParams {
+  maxSpeed: number; accel: number; decel: number; turnRate: number; reaction: number;
+  reach: number; diveReach: number; catchSkill: number; groundSkill: number; throwSpeed: number; throwAccuracy: number;
+}
+
+export interface Fielder {
+  id: number;
+  position: FieldPositionName;
+  role: 'keeper' | 'bowler' | 'fielder';
+  x: number; z: number; vx: number; vz: number; facing: number;
+  homeX: number; homeZ: number;
+  state: FielderState;
+  stateTime: number;
+  targetX: number; targetZ: number;
+  /** Arrive at speed (running catch / chase) instead of slowing to a stop. */
+  runThrough: boolean;
+  /** Ball-relative timing for an intercept / catch plan (absolute sim time). */
+  planTime: number;
+  diveX: number; diveZ: number;
+  hasBall: boolean;
+  params: FielderParams;
+  /** Last attempt result, for feedback/animation. */
+  lastAction: '' | 'caught' | 'dropped' | 'collected' | 'misfield' | 'threw' | 'dived';
+}
+
+export const FIELDER_PARAMS: FielderParams = {
+  maxSpeed: 7.2, accel: 4.5, decel: 7, turnRate: 7, reaction: 0.22,
+  reach: 0.85, diveReach: 1.6, catchSkill: 0.86, groundSkill: 0.9, throwSpeed: 27, throwAccuracy: 0.85,
+};
+export const KEEPER_PARAMS: FielderParams = {
+  maxSpeed: 6.0, accel: 5.5, decel: 8, turnRate: 9, reaction: 0.12,
+  reach: 0.95, diveReach: 1.5, catchSkill: 0.93, groundSkill: 0.95, throwSpeed: 22, throwAccuracy: 0.9,
+};
+
+export interface PredictedSample { t: number; x: number; y: number; z: number; bounces: number; grounded: boolean; speed: number }
+
+const MAX_FIELDER_RADIUS = BOUNDARY_RADIUS - 0.6;
+const CATCH_MAX_HEIGHT = 2.45;
+const PREDICT_DT = 1 / 30;
+const PREDICT_SECONDS = 5;
+
+export function makeField(preset: FieldPreset, hand: 'left' | 'right', keeperDistance: number): Fielder[] {
+  return presetPositions(preset, hand).map((p, id) => {
+    let { x, z } = p;
+    if (p.name === 'wicketkeeper') { x = hand === 'left' ? 0.35 : -0.35; z = WICKET_Z + keeperDistance; }
+    if (p.name === 'bowler') { x = 0.6; z = -8; }
+    const role = p.name === 'wicketkeeper' ? 'keeper' : p.name === 'bowler' ? 'bowler' : 'fielder';
+    const f: Fielder = {
+      id, position: p.name, role, x, z, vx: 0, vz: 0, facing: Math.atan2(-x, -z),
+      homeX: x, homeZ: z, state: role === 'keeper' ? 'keep' : 'ready', stateTime: 0, targetX: x, targetZ: z,
+      runThrough: false, planTime: 0, diveX: 0, diveZ: 0, hasBall: false,
+      params: role === 'keeper' ? { ...KEEPER_PARAMS } : { ...FIELDER_PARAMS }, lastAction: '',
+    };
+    return f;
+  });
+}
+
+export function cloneFielders(src: readonly Fielder[]): Fielder[] { return src.map(f => ({ ...f, params: f.params })); }
+
+/** Time for a fielder to reach a point from rest/current velocity, including reaction and turning. */
+export function timeToReach(f: Fielder, x: number, z: number, reactionLeft: number): number {
+  const dx = x - f.x, dz = z - f.z, d = Math.hypot(dx, dz);
+  if (d < 1e-3) return reactionLeft;
+  const p = f.params;
+  const ux = dx / d, uz = dz / d;
+  const v0 = Math.max(0, Math.min(p.maxSpeed, f.vx * ux + f.vz * uz));
+  const speed = Math.hypot(f.vx, f.vz);
+  const heading = speed > 0.5 ? Math.atan2(f.vx, f.vz) : f.facing;
+  const want = Math.atan2(dx, dz);
+  let turn = Math.abs(want - heading); if (turn > Math.PI) turn = 2 * Math.PI - turn;
+  const turnTime = (turn / p.turnRate) * 0.6;
+  const dAcc = (p.maxSpeed * p.maxSpeed - v0 * v0) / (2 * p.accel);
+  const run = d <= dAcc ? (-v0 + Math.sqrt(v0 * v0 + 2 * p.accel * d)) / p.accel : (p.maxSpeed - v0) / p.accel + (d - dAcc) / p.maxSpeed;
+  return reactionLeft + turnTime + run;
+}
+
+/** Predict the free ball path (no fielder interaction) with the authoritative ball model at a coarser step. */
+export function predictBall(ball: Ball, now: number, scratch: Ball, out: PredictedSample[]): PredictedSample[] {
+  out.length = 0;
+  copyBall(scratch, ball);
+  let t = now;
+  out.push({ t, x: scratch.position.x, y: scratch.position.y, z: scratch.position.z, bounces: scratch.bounces, grounded: scratch.grounded, speed: Math.hypot(scratch.velocity.x, scratch.velocity.y, scratch.velocity.z) });
+  for (let i = 0; i < PREDICT_SECONDS / PREDICT_DT; i++) {
+    // Integrate at the game's fixed step for fidelity, sample at PREDICT_DT.
+    for (let k = 0; k < 4; k++) advanceBall(scratch, PREDICT_DT / 4, true);
+    t += PREDICT_DT;
+    const p = scratch.position;
+    out.push({ t, x: p.x, y: p.y, z: p.z, bounces: scratch.bounces, grounded: scratch.grounded, speed: Math.hypot(scratch.velocity.x, scratch.velocity.y, scratch.velocity.z) });
+    if (scratch.stopped || Math.hypot(p.x, p.z) > BOUNDARY_RADIUS + 1) break;
+  }
+  return out;
+}
+
+export interface InterceptPlan { fielder: number; t: number; x: number; z: number; y: number; catchable: boolean; dive: boolean; feasible: boolean }
+
+/**
+ * Best interception for one fielder: the earliest predicted sample the fielder can reach (on foot, or with a dive for
+ * samples arriving soon), respecting reach height. Falls back to the end of the predicted path (chase).
+ */
+export function planIntercept(f: Fielder, path: readonly PredictedSample[], now: number, reactionLeft: number, ballStruckInAir: boolean): InterceptPlan {
+  const p = f.params;
+  for (let i = 1; i < path.length; i++) {
+    const s = path[i];
+    if (Math.hypot(s.x, s.z) > MAX_FIELDER_RADIUS + p.reach) break; // beyond the rope: unreachable
+    const airborne = s.bounces === 0 && ballStruckInAir;
+    if (s.y > CATCH_MAX_HEIGHT) continue;
+    if (!airborne && s.y > 1.6) continue; // bouncing ball above a comfortable pickup height
+    const avail = s.t - now;
+    const need = timeToReach(f, s.x, s.z, reactionLeft) - p.reach / p.maxSpeed;
+    if (need <= avail) return { fielder: f.id, t: s.t, x: s.x, z: s.z, y: s.y, catchable: airborne, dive: false, feasible: true };
+    if (avail < 0.9 && s.y < 1.9) {
+      const dx = s.x - f.x, dz = s.z - f.z, d = Math.hypot(dx, dz);
+      if (d > p.reach && d <= p.reach + p.diveReach && timeToReach(f, s.x - dx / d * (p.reach + p.diveReach * 0.8), s.z - dz / d * (p.reach + p.diveReach * 0.8), reactionLeft) <= avail) {
+        return { fielder: f.id, t: s.t, x: s.x, z: s.z, y: s.y, catchable: airborne, dive: true, feasible: true };
+      }
+    }
+  }
+  const end = path[path.length - 1];
+  const r = Math.hypot(end.x, end.z), k = r > MAX_FIELDER_RADIUS ? MAX_FIELDER_RADIUS / r : 1;
+  return { fielder: f.id, t: end.t, x: end.x * k, z: end.z * k, y: end.y, catchable: false, dive: false, feasible: false };
+}
+
+/** Steering: move a fielder toward its target with acceleration, deceleration, turn-rate limits and separation. */
+export function moveFielder(f: Fielder, all: readonly Fielder[], dt: number, speedCap?: number): void {
+  const p = f.params;
+  if (f.state === 'recover' || f.state === 'prepare-throw' || f.state === 'throw' || f.state === 'catch' || f.state === 'collect') {
+    // Planted: bleed off speed.
+    const s = Math.hypot(f.vx, f.vz), ns = Math.max(0, s - p.decel * dt);
+    if (s > 1e-6) { f.vx *= ns / s; f.vz *= ns / s; }
+  } else if (f.state === 'dive') {
+    const s = 4.5;
+    f.vx = f.diveX * s; f.vz = f.diveZ * s;
+  } else {
+    const dx = f.targetX - f.x, dz = f.targetZ - f.z, d = Math.hypot(dx, dz);
+    const cap = Math.min(speedCap ?? p.maxSpeed, p.maxSpeed);
+    let want = f.runThrough ? cap : Math.min(cap, Math.sqrt(2 * p.decel * Math.max(0, d - 0.05)));
+    if (d < 0.05) want = 0;
+    let wx = d > 1e-6 ? dx / d * want : 0, wz = d > 1e-6 ? dz / d * want : 0;
+    // Local avoidance: push away from fielders closer than 1.2 m.
+    for (const o of all) {
+      if (o === f) continue;
+      const ox = f.x - o.x, oz = f.z - o.z, od = Math.hypot(ox, oz);
+      if (od > 1e-6 && od < 1.2) { const push = (1.2 - od) * 2; wx += ox / od * push; wz += oz / od * push; }
+    }
+    // Turn-rate limit at speed: rotate the current heading toward the wanted heading.
+    const speed = Math.hypot(f.vx, f.vz), wantSpeed = Math.hypot(wx, wz);
+    if (speed > 2 && wantSpeed > 0.5) {
+      const h = Math.atan2(f.vx, f.vz), wh = Math.atan2(wx, wz);
+      let diff = wh - h; while (diff > Math.PI) diff -= 2 * Math.PI; while (diff < -Math.PI) diff += 2 * Math.PI;
+      const maxTurn = p.turnRate * dt * Math.max(0.35, 1 - speed / (p.maxSpeed * 1.6));
+      if (Math.abs(diff) > maxTurn) {
+        const nh = h + Math.sign(diff) * maxTurn;
+        // Sharp turns cost speed (plant and turn).
+        const ws = Math.min(wantSpeed, Math.max(1.5, speed * (1 - Math.min(1, Math.abs(diff) / Math.PI) * 0.6)));
+        wx = Math.sin(nh) * ws; wz = Math.cos(nh) * ws;
+      }
+    }
+    // Acceleration / deceleration limits.
+    let ax = wx - f.vx, az = wz - f.vz;
+    const al = Math.hypot(ax, az);
+    const slowing = Math.hypot(wx, wz) < speed;
+    const lim = (slowing ? p.decel : p.accel) * dt;
+    if (al > lim) { ax *= lim / al; az *= lim / al; }
+    f.vx += ax; f.vz += az;
+    const ns = Math.hypot(f.vx, f.vz);
+    if (ns > p.maxSpeed) { f.vx *= p.maxSpeed / ns; f.vz *= p.maxSpeed / ns; }
+  }
+  f.x += f.vx * dt; f.z += f.vz * dt;
+  const r = Math.hypot(f.x, f.z);
+  if (r > MAX_FIELDER_RADIUS) { f.x *= MAX_FIELDER_RADIUS / r; f.z *= MAX_FIELDER_RADIUS / r; }
+  if (Math.hypot(f.vx, f.vz) > 0.4) f.facing = Math.atan2(f.vx, f.vz);
+  f.stateTime += dt;
+}
+
+/** Height of a fielder's hands when receiving at a given ball height (for animation and contact). */
+export function handPoint(f: Fielder, ballY: number): Point {
+  return { x: f.x + Math.sin(f.facing) * 0.35, y: Math.max(0.15, Math.min(2.3, ballY)), z: f.z + Math.cos(f.facing) * 0.35 };
+}
+
+/**
+ * Closest approach of the ball segment (from -> to) to a fielder's vertical reach cylinder this step. Returns the
+ * contact fraction along the segment, or -1. `reach` already includes any dive extension.
+ */
+export function reachContact(f: Fielder, from: Point, to: Point, reach: number, maxHeight: number, centre?: { x: number; z: number }): number {
+  const cx = centre ? centre.x : f.x, cz = centre ? centre.z : f.z;
+  const dx = to.x - from.x, dz = to.z - from.z, l2 = dx * dx + dz * dz;
+  let k = l2 > 1e-12 ? ((cx - from.x) * dx + (cz - from.z) * dz) / l2 : 0;
+  k = Math.max(0, Math.min(1, k));
+  const px = from.x + dx * k, pz = from.z + dz * k, py = from.y + (to.y - from.y) * k;
+  if (Math.hypot(px - cx, pz - cz) > reach + BALL_RADIUS) return -1;
+  if (py > maxHeight || py < 0) return -1;
+  return k;
+}
+
+/** Probability that an attempt succeeds: skill reduced by ball speed, stretch, height extremes and a dive. */
+export function attemptProbability(skill: number, ballSpeed: number, stretch: number, height: number, dive: boolean, catching: boolean): number {
+  let difficulty = 0.18 * Math.max(0, ballSpeed - 12) / 20 + 0.25 * Math.max(0, Math.min(1, stretch)) + (dive ? 0.3 : 0);
+  if (height < 0.25 || height > 2.0) difficulty += 0.12;
+  if (catching && height > 1.7 && ballSpeed > 20) difficulty += 0.08;
+  return Math.max(0.04, Math.min(0.985, skill * (1 - difficulty) + 0.08));
+}
+
+export interface ThrowSolution { velocity: Point; flightTime: number; release: Point }
+
+/**
+ * Ballistic throw from a release point to a target point at the thrower's speed. Chooses the flatter of the two
+ * drag-free solutions, then corrects the range once using the authoritative ball model (drag).
+ */
+export function solveThrow(release: Point, target: Point, maxSpeed: number, scratch: Ball): ThrowSolution {
+  const g = 9.81;
+  const dx = target.x - release.x, dz = target.z - release.z, d = Math.max(0.5, Math.hypot(dx, dz));
+  const dy = target.y - release.y;
+  // Throw only as hard as needed for a flat-ish trajectory: a short underarm flick for close targets.
+  const speed = Math.min(maxSpeed, Math.max(8, 6 + d * 0.9));
+  const solve = (s: number) => {
+    const s2 = s * s, disc = s2 * s2 - g * (g * d * d + 2 * dy * s2);
+    if (disc < 0) return Math.PI / 4;
+    return Math.atan((s2 - Math.sqrt(disc)) / (g * d));
+  };
+  let s = speed, angle = solve(s);
+  // One drag correction: measure the achieved range at the target height and scale the speed.
+  for (let iter = 0; iter < 2; iter++) {
+    const v = { x: dx / d * Math.cos(angle) * s, y: Math.sin(angle) * s, z: dz / d * Math.cos(angle) * s };
+    copyBall(scratch, ballAt(release, v));
+    let t = 0, prev = { ...scratch.position };
+    let reached = 0;
+    while (t < 4) {
+      advanceBall(scratch, STEP, true); t += STEP;
+      const h = Math.hypot(scratch.position.x - release.x, scratch.position.z - release.z);
+      if (h >= d) { reached = d; break; }
+      if (scratch.position.y <= BALL_RADIUS + 1e-6 && scratch.bounces > 0) { reached = h; break; }
+      prev = { ...scratch.position };
+    }
+    void prev;
+    if (reached >= d || reached === 0) break;
+    s = Math.min(maxSpeed * 1.05, s * Math.sqrt(d / Math.max(0.5, reached)));
+    angle = solve(s);
+  }
+  const v = { x: dx / d * Math.cos(angle) * s, y: Math.sin(angle) * s, z: dz / d * Math.cos(angle) * s };
+  const flightTime = d / Math.max(1, Math.hypot(v.x, v.z));
+  return { velocity: v, flightTime, release };
+}
+
+/** World positions of the two sets of stumps (x = 0). */
+export const STUMPS = { striker: { x: 0, z: WICKET_Z }, bowler: { x: 0, z: -WICKET_Z } } as const;
+
+/** Re-place a field (e.g. new preset or batter handedness). Keeps ids. */
+export function relocate(fielders: Fielder[], preset: FieldPreset, hand: 'left' | 'right', keeperDistance: number): void {
+  const fresh = makeField(preset, hand, keeperDistance);
+  fresh.forEach((f, i) => {
+    const t = fielders[i];
+    if (!t) { fielders.push(f); return; }
+    t.position = f.position; t.role = f.role; t.homeX = f.homeX; t.homeZ = f.homeZ; t.params = f.params;
+  });
+}
+
+export { positionToWorld };

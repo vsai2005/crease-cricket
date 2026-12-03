@@ -1,0 +1,45 @@
+/**
+ * Ground surface profiles (Physics V2). Values are gameplay approximations chosen inside published ranges for turf
+ * cricket pitches and outfields (pitch coefficient of restitution roughly 0.45-0.6 for a vertical drop; grass rolling
+ * resistance roughly 0.05-0.2 of weight). They are NOT measurements of a specific ground. See docs/PHYSICS_V2.md.
+ */
+export interface SurfaceProfile {
+  name: string;
+  /** Vertical coefficient of restitution at a bounce. */
+  restitution: number;
+  /** Coulomb friction coefficient during the bounce impulse (how much the surface grips the ball). */
+  friction: number;
+  /** Rolling resistance as a fraction of g (m/s^2 = rolling * 9.81). */
+  rolling: number;
+  /** Fraction of the friction impulse available to spin (grip for turn); 1 = full Coulomb model. */
+  spinTransfer: number;
+  /** Random variation (0..1) of bounce height and friction from cracks and footmarks. */
+  roughness: number;
+  /** Lateral seam movement scale off the pitch (m/s of sideways velocity per unit seam kick at 35 m/s). */
+  seamResponse: number;
+}
+
+export const PITCHES = {
+  hard: { name: 'Hard pitch', restitution: 0.6, friction: 0.22, rolling: 0.05, spinTransfer: 0.55, roughness: 0.04, seamResponse: 0.45 },
+  dry: { name: 'Dry pitch', restitution: 0.5, friction: 0.34, rolling: 0.06, spinTransfer: 1.0, roughness: 0.12, seamResponse: 0.35 },
+  green: { name: 'Green pitch', restitution: 0.53, friction: 0.26, rolling: 0.07, spinTransfer: 0.6, roughness: 0.06, seamResponse: 0.9 },
+  flat: { name: 'Flat batting pitch', restitution: 0.55, friction: 0.24, rolling: 0.05, spinTransfer: 0.65, roughness: 0.02, seamResponse: 0.3 },
+  slow: { name: 'Slow pitch', restitution: 0.45, friction: 0.3, rolling: 0.07, spinTransfer: 0.85, roughness: 0.07, seamResponse: 0.4 },
+} as const satisfies Record<string, SurfaceProfile>;
+
+export const OUTFIELDS = {
+  standard: { name: 'Standard outfield', restitution: 0.35, friction: 0.45, rolling: 0.11, spinTransfer: 0.5, roughness: 0.05, seamResponse: 0 },
+  fast: { name: 'Fast outfield', restitution: 0.38, friction: 0.38, rolling: 0.075, spinTransfer: 0.5, roughness: 0.03, seamResponse: 0 },
+  slow: { name: 'Slow outfield', restitution: 0.3, friction: 0.55, rolling: 0.16, spinTransfer: 0.5, roughness: 0.08, seamResponse: 0 },
+} as const satisfies Record<string, SurfaceProfile>;
+
+export type PitchKind = keyof typeof PITCHES;
+export type OutfieldKind = keyof typeof OUTFIELDS;
+
+/** The prepared pitch strip: 3.05 m wide (Law 6), extended a little beyond the stumps. */
+export const PITCH_HALF_WIDTH = 1.525;
+export const PITCH_HALF_LENGTH = 11.2;
+
+export function onPitchStrip(x: number, z: number): boolean {
+  return Math.abs(x) <= PITCH_HALF_WIDTH && Math.abs(z) <= PITCH_HALF_LENGTH;
+}

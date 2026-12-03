@@ -1,105 +1,354 @@
 /**
- * Kinematic live-bat contact: deterministic swept test between the tracked bat segment and the ball, plus a bounded
- * collision response. Pure functions; the engine owns state and timing. Knows nothing about cameras or pose.
+ * Kinematic live-bat contact (Physics V2).
+ *
+ * The tracked bat is a rigid body known only at camera sample times. Between two trusted samples the grip is linearly
+ * interpolated and the blade DIRECTION is slerped (so the bat keeps its true length while rotating). The collider is the
+ * visible bat: a gloved-handle capsule plus a blade box whose dimensions match `public/assets/equipment.glb` (see
+ * BAT_GEOMETRY and tests/batContact.test.ts). The bat face orientation (roll about the handle) is NOT measured by the
+ * pose model; it is ESTIMATED: the face leads the swing when the bat moves, otherwise it faces the bowler.
+ *
+ * Contact is a continuous sweep with adaptive sub-steps plus bisection, so the earliest contact time is found and fast
+ * swings cannot tunnel. The response is an impulse model with a contact-position dependent coefficient of restitution
+ * and effective bat mass, Coulomb friction and ball spin. Pure functions; the engine owns state and timing.
+ *
+ * Coordinates: metres, y up, the bowler is toward -z, the striker's stumps are at z = +10.06.
  */
 import { BALL_RADIUS } from './config';
 import type { Point } from './physics';
 
 export interface BatSample { t: number; grip: Point; tip: Point; trusted: boolean }
 export interface BallSample { t: number; position: Point; velocity: Point }
+
+export type ContactRegion =
+  | 'sweet-spot' | 'upper-blade' | 'lower-blade' | 'toe' | 'inside-edge' | 'outside-edge' | 'back' | 'handle';
+
 export interface LiveHit {
-  t: number; point: Point; batVelocity: Point; s: number;
-  /** Ball centre minus the closest blade point at contact (metres); respond() splits it into face-width and depth. */
+  t: number;
+  /** Ball centre at contact. */
+  point: Point;
+  /** Closest point on the bat surface at contact. */
+  surface: Point;
+  /** Bat velocity at the contact point (clamped to MAX_BAT_SPEED). */
+  batVelocity: Point;
+  /** Distance of the contact along the bat from the grip (m). */
+  along: number;
+  /** Legacy: contact position as a fraction of the grip->toe length. */
+  s: number;
+  /** Ball centre minus the closest bat surface point (m). */
   offset: Point;
+  /** Unit contact normal (bat -> ball). */
+  normal: Point;
+  /** Estimated unit face normal of the blade at contact. */
+  face: Point;
+  /** Unit bat axis (grip -> toe) at contact. */
+  axis: Point;
+  region: ContactRegion;
+  /** Grip position at contact (m). */
+  grip: Point;
 }
 
-/** Half the blade width plus a little for the blade's thickness (m). */
-export const BAT_HALF_WIDTH = 0.055;
-/** The handle (top 25 % of grip->tip) cannot strike the ball. */
-export const BLADE_START = 0.25;
+/** Visible bat measured from equipment.glb (node "Bat": local y from -0.78 toe to +0.18 handle top, blade y <= -0.13,
+ * blade |x| <= 0.054, depth 0.063) placed by stadium.ts with the grip 0.06 m above the node origin. */
+export const BAT_GEOMETRY = {
+  /** Handle top (above the hands) to grip point, along the bat. */
+  handleTop: -0.12,
+  /** Grip point to the blade shoulder. */
+  shoulder: 0.19,
+  /** Grip point to the toe. */
+  toe: 0.84,
+  /** Half the blade width (m). Law 5 maximum width is 108 mm. */
+  halfWidth: 0.054,
+  /** Half the blade depth used for the collider (m). The visible blade is 63 mm deep at the spine. */
+  halfDepth: 0.03,
+  /** Gloved handle radius (m). */
+  handleRadius: 0.032,
+  /** Sweet-spot centre along the bat (about 18 cm from the toe) and its half-length. */
+  sweetCentre: 0.66,
+  sweetHalf: 0.08,
+} as const;
+
+/** Legacy names kept for callers. */
+export const BAT_HALF_WIDTH = BAT_GEOMETRY.halfWidth;
+export const BLADE_START = BAT_GEOMETRY.shoulder / BAT_GEOMETRY.toe;
+/** Fastest believable bat speed at the contact point (m/s); faster readings are tracking noise. */
 export const MAX_BAT_SPEED = 35;
+/** Upper bound on the ball's exit speed (m/s); elite hitting peaks near 45 m/s. */
 export const MAX_EXIT_SPEED = 46;
-export const RESTITUTION = 0.45;
-/** Contact assistance (Easy mode) widens the effective blade by at most this much. */
+/** Peak bat-ball coefficient of restitution at the sweet spot (published cricket values ~0.4-0.5). */
+export const RESTITUTION = 0.48;
+/** Contact assistance (Easy mode) widens the effective bat by at most this much (m). */
 export const MAX_ASSIST = 0.2;
-const SUBSTEPS = 6;
+export const BALL_MASS = 0.16;
+/** Bat moment of inertia about the hands (kg m^2), including some hand/arm coupling. */
+export const BAT_INERTIA_GRIP = 0.21;
+const FRICTION = 0.35;
+/** Largest spatial step allowed between collision tests (m). */
+const SWEEP_RESOLUTION = 0.012;
+const MAX_SUBSTEPS = 4000;
 
-const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
-const lerpP = (a: Point, b: Point, k: number): Point => ({ x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k), z: lerp(a.z, b.z, k) });
-const subP = (a: Point, b: Point): Point => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
+// ---------- small vector helpers (allocation is fine here: contact runs a few hundred times per delivery) ----------
+const v = (x: number, y: number, z: number): Point => ({ x, y, z });
+const add = (a: Point, b: Point): Point => v(a.x + b.x, a.y + b.y, a.z + b.z);
+const sub = (a: Point, b: Point): Point => v(a.x - b.x, a.y - b.y, a.z - b.z);
+const mul = (a: Point, s: number): Point => v(a.x * s, a.y * s, a.z * s);
 const dot = (a: Point, b: Point) => a.x * b.x + a.y * b.y + a.z * b.z;
-const lenP = (a: Point) => Math.hypot(a.x, a.y, a.z);
-const scale = (a: Point, s: number): Point => ({ x: a.x * s, y: a.y * s, z: a.z * s });
+const cross = (a: Point, b: Point): Point => v(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+const len = (a: Point) => Math.hypot(a.x, a.y, a.z);
+const norm = (a: Point, fallback: Point = v(0, -1, 0)): Point => { const l = len(a); return l > 1e-9 ? mul(a, 1 / l) : { ...fallback }; };
+const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
+const lerpP = (a: Point, b: Point, k: number): Point => v(lerp(a.x, b.x, k), lerp(a.y, b.y, k), lerp(a.z, b.z, k));
+const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
 
-/** Bat segment at time t, linearly interpolated between two trusted samples. */
-export function batAt(a: BatSample, b: BatSample, t: number): { grip: Point; tip: Point } {
-  const k = b.t > a.t ? Math.min(1, Math.max(0, (t - a.t) / (b.t - a.t))) : 1;
-  return { grip: lerpP(a.grip, b.grip, k), tip: lerpP(a.tip, b.tip, k) };
+/** Spherical interpolation between two unit vectors. */
+export function slerpDir(a: Point, b: Point, k: number): Point {
+  const c = clamp(dot(a, b), -1, 1);
+  const angle = Math.acos(c);
+  if (angle < 1e-5) return norm(lerpP(a, b, k), a);
+  if (Math.PI - angle < 1e-4) return norm(lerpP(a, b, k), a); // antipodal: no unique path, fall back
+  const s = Math.sin(angle);
+  return add(mul(a, Math.sin((1 - k) * angle) / s), mul(b, Math.sin(k * angle) / s));
 }
 
-/** Closest point on the striking part of the blade; returns the parameter s (0 = grip, 1 = tip) and distance. */
-export function closestOnBlade(grip: Point, tip: Point, p: Point): { s: number; distance: number; point: Point } {
-  const ax = subP(tip, grip), l2 = dot(ax, ax);
-  const s = l2 > 1e-9 ? Math.min(1, Math.max(BLADE_START, dot(subP(p, grip), ax) / l2)) : BLADE_START;
-  const point = { x: grip.x + ax.x * s, y: grip.y + ax.y * s, z: grip.z + ax.z * s };
-  return { s, distance: lenP(subP(p, point)), point };
+/** Blade direction of a sample (grip -> tip), unit length. */
+export const sampleDir = (s: BatSample): Point => norm(sub(s.tip, s.grip));
+
+/**
+ * Bat at time t between two samples: grip lerped, direction slerped, tip rebuilt at the true toe distance.
+ * The returned tip is the toe of the visible bat (BAT_GEOMETRY.toe from the grip).
+ */
+export function batAt(a: BatSample, b: BatSample, t: number): { grip: Point; tip: Point; dir: Point } {
+  const k = b.t > a.t ? clamp((t - a.t) / (b.t - a.t), 0, 1) : 1;
+  const grip = lerpP(a.grip, b.grip, k);
+  const dir = slerpDir(sampleDir(a), sampleDir(b), k);
+  return { grip, tip: add(grip, mul(dir, BAT_GEOMETRY.toe)), dir };
+}
+
+/** Angular velocity (rad/s) that rotates sample a's blade direction into sample b's. */
+export function angularVelocity(a: BatSample, b: BatSample): Point {
+  const dt = b.t - a.t;
+  if (dt <= 0) return v(0, 0, 0);
+  const da = sampleDir(a), db = sampleDir(b);
+  const axis = cross(da, db), s = len(axis);
+  if (s < 1e-9) return v(0, 0, 0);
+  const angle = Math.atan2(s, dot(da, db));
+  return mul(axis, angle / (s * dt));
 }
 
 /**
- * Earliest contact between the bat (swept from sample a to b) and the ball (piecewise-linear through `balls`), in the
- * time window [a.t, b.t]. Sub-stepped finely enough that a 35 m/s bat and a 40 m/s ball cannot tunnel through.
+ * Estimated face normal: perpendicular to the bat axis, leading the bat's motion at the sweet spot when the bat moves
+ * (> 1.5 m/s), otherwise facing the bowler (-z). This is an estimate: the pose model does not measure bat roll.
  */
-export function sweepContact(a: BatSample, b: BatSample, balls: readonly BallSample[], assist = 0): LiveHit | null {
+export function estimateFace(dir: Point, sweetVelocity: Point): Point {
+  const perp = sub(sweetVelocity, mul(dir, dot(sweetVelocity, dir)));
+  if (len(perp) > 1.5) return norm(perp);
+  const toward = v(0, 0, -1);
+  const f = sub(toward, mul(dir, dot(toward, dir)));
+  if (len(f) > 1e-3) return norm(f);
+  const side = v(1, 0, 0);
+  return norm(sub(side, mul(dir, dot(side, dir))));
+}
+
+export interface BatFrame { grip: Point; dir: Point; face: Point }
+
+export interface Closest { distance: number; surface: Point; along: number; region: ContactRegion; normal: Point }
+
+/**
+ * Signed distance from a point (ball centre) to the bat surface (blade box + handle capsule), the closest surface point
+ * and the contact region. `hand` decides which blade edge is the inside edge (+1 right-handed, -1 left-handed).
+ */
+export function closestOnBat(frame: BatFrame, p: Point, hand: 1 | -1 = 1): Closest {
+  const g = BAT_GEOMETRY;
+  const { grip, dir, face } = frame;
+  const width = cross(dir, face);
+  const rel = sub(p, grip);
+  const l = dot(rel, dir), w = dot(rel, width), d = dot(rel, face);
+  // Blade box.
+  const bl = clamp(l, g.shoulder, g.toe), bw = clamp(w, -g.halfWidth, g.halfWidth), bd = clamp(d, -g.halfDepth, g.halfDepth);
+  const bladeSurface = add(grip, add(mul(dir, bl), add(mul(width, bw), mul(face, bd))));
+  const inside = l >= g.shoulder && l <= g.toe && Math.abs(w) <= g.halfWidth && Math.abs(d) <= g.halfDepth;
+  let bladeDist = len(sub(p, bladeSurface));
+  if (inside) bladeDist = -Math.min(g.halfWidth - Math.abs(w), g.halfDepth - Math.abs(d), l - g.shoulder, g.toe - l);
+  // Handle capsule (gloves on the handle count as the bat).
+  const hl = clamp(l, g.handleTop, g.shoulder);
+  const axisPoint = add(grip, mul(dir, hl));
+  const radial = sub(p, axisPoint), rl = len(radial);
+  const handleDist = rl - g.handleRadius;
+  if (handleDist < bladeDist) {
+    const n = norm(radial, face);
+    return { distance: handleDist, surface: add(axisPoint, mul(n, g.handleRadius)), along: hl, region: 'handle', normal: n };
+  }
+  let region: ContactRegion;
+  // Ball centre beyond the blade's width: the contact is on an edge (including the face/edge corner).
+  const edgeSide = Math.abs(w) > g.halfWidth + 1e-9;
+  if (edgeSide) {
+    // Which edge: the one whose outward direction points to the batter's leg side is the inside edge.
+    const out = mul(width, Math.sign(w) || 1);
+    region = out.x * hand < 0 ? 'inside-edge' : 'outside-edge';
+  } else if (d < -g.halfDepth) region = 'back';
+  else if (l >= g.toe - 0.045) region = 'toe';
+  else if (Math.abs(bl - g.sweetCentre) <= g.sweetHalf) region = 'sweet-spot';
+  else if (bl < g.sweetCentre) region = 'upper-blade';
+  else region = 'lower-blade';
+  const n = inside ? face : norm(sub(p, bladeSurface), face);
+  return { distance: bladeDist, surface: bladeSurface, along: bl, region, normal: n };
+}
+
+function ballAtTime(balls: readonly BallSample[], t: number): { position: Point; velocity: Point } | null {
+  if (balls.length < 2 || t < balls[0].t - 1e-9 || t > balls[balls.length - 1].t + 1e-9) return null;
+  let i = 1;
+  while (i < balls.length - 1 && balls[i].t < t) i++;
+  const p0 = balls[i - 1], p1 = balls[i];
+  const k = p1.t > p0.t ? clamp((t - p0.t) / (p1.t - p0.t), 0, 1) : 0;
+  return { position: lerpP(p0.position, p1.position, k), velocity: p0.velocity };
+}
+
+export interface SweepOptions { assist?: number; hand?: 1 | -1 }
+
+/**
+ * Earliest contact between the bat swept from sample a to b and the ball (piecewise-linear through `balls`) in the
+ * window shared by both. Adaptive sub-steps keep every relative displacement below SWEEP_RESOLUTION, then bisection
+ * refines the first touching time, so a 35 m/s bat and a 45 m/s ball cannot tunnel between camera samples.
+ */
+export function sweepContact(a: BatSample, b: BatSample, balls: readonly BallSample[], assistOrOptions: number | SweepOptions = 0): LiveHit | null {
+  const opts: SweepOptions = typeof assistOrOptions === 'number' ? { assist: assistOrOptions } : assistOrOptions;
   if (!a.trusted || !b.trusted || b.t <= a.t || balls.length < 2) return null;
-  const reach = BALL_RADIUS + BAT_HALF_WIDTH + Math.min(MAX_ASSIST, Math.max(0, assist));
+  const t0 = Math.max(a.t, balls[0].t), t1 = Math.min(b.t, balls[balls.length - 1].t);
+  if (t1 <= t0) return null;
+  const hand = opts.hand ?? 1;
+  const reach = BALL_RADIUS + clamp(opts.assist ?? 0, 0, MAX_ASSIST);
+  const omega = angularVelocity(a, b);
+  const gripVel = mul(sub(b.grip, a.grip), 1 / (b.t - a.t));
+  // Worst-case relative speed: toe speed (linear + rotational) plus the fastest ball segment.
+  let ballSpeed = 0;
   for (let i = 1; i < balls.length; i++) {
-    const p0 = balls[i - 1], p1 = balls[i];
-    if (p1.t < a.t || p0.t > b.t) continue;
-    for (let k = 0; k <= SUBSTEPS; k++) {
-      const t = lerp(p0.t, p1.t, k / SUBSTEPS);
-      if (t < a.t || t > b.t) continue;
-      const ball = lerpP(p0.position, p1.position, k / SUBSTEPS);
-      const bat = batAt(a, b, t);
-      const c = closestOnBlade(bat.grip, bat.tip, ball);
-      if (c.distance <= reach) {
-        const dt = 1 / 60;
-        const before = batAt(a, b, t - dt);
-        const pb = closestOnBlade(before.grip, before.tip, ball).point;
-        let v = scale(subP(c.point, pb), 1 / Math.max(dt, t - Math.max(a.t, t - dt)));
-        const sp = lenP(v);
-        if (sp > MAX_BAT_SPEED) v = scale(v, MAX_BAT_SPEED / sp); // noisy tracking cannot create huge impulses
-        return { t, point: ball, batVelocity: v, s: c.s, offset: subP(ball, c.point) };
+    const dt = balls[i].t - balls[i - 1].t;
+    if (dt > 0) ballSpeed = Math.max(ballSpeed, len(sub(balls[i].position, balls[i - 1].position)) / dt);
+  }
+  const toeSpeed = len(gripVel) + len(omega) * BAT_GEOMETRY.toe;
+  const n = clamp(Math.ceil((toeSpeed + ballSpeed) * (t1 - t0) / SWEEP_RESOLUTION), 2, MAX_SUBSTEPS);
+  const frameAt = (t: number): BatFrame & { tip: Point } => {
+    const bat = batAt(a, b, t);
+    const sweetVel = add(gripVel, cross(omega, mul(bat.dir, BAT_GEOMETRY.sweetCentre)));
+    return { grip: bat.grip, dir: bat.dir, tip: bat.tip, face: estimateFace(bat.dir, sweetVel) };
+  };
+  const gap = (t: number) => {
+    const ball = ballAtTime(balls, t);
+    if (!ball) return null;
+    const frame = frameAt(t);
+    const c = closestOnBat(frame, ball.position, hand);
+    return { value: c.distance - reach, c, ball, frame };
+  };
+  let prevT = t0;
+  let prev = gap(t0);
+  if (prev && prev.value <= 0) return buildHit(t0, prev, gripVel, omega);
+  for (let i = 1; i <= n; i++) {
+    const t = lerp(t0, t1, i / n);
+    const cur = gap(t);
+    if (cur && cur.value <= 0) {
+      // Bisect between the last separated time and this touching time.
+      let lo = prevT, hi = t, best = cur;
+      for (let k = 0; k < 14; k++) {
+        const mid = (lo + hi) / 2, g = gap(mid);
+        if (g && g.value <= 0) { hi = mid; best = g; } else lo = mid;
       }
+      return buildHit(hi, best, gripVel, omega);
     }
+    prevT = t; prev = cur;
   }
   return null;
 }
 
+function buildHit(
+  t: number,
+  g: { c: Closest; ball: { position: Point; velocity: Point }; frame: BatFrame },
+  gripVel: Point,
+  omega: Point,
+): LiveHit {
+  const { c, ball, frame } = g;
+  let batVelocity = add(gripVel, cross(omega, sub(c.surface, frame.grip)));
+  const sp = len(batVelocity);
+  if (sp > MAX_BAT_SPEED) batVelocity = mul(batVelocity, MAX_BAT_SPEED / sp); // noisy tracking cannot create huge impulses
+  return {
+    t,
+    point: { ...ball.position },
+    surface: c.surface,
+    batVelocity,
+    along: c.along,
+    s: c.along / BAT_GEOMETRY.toe,
+    offset: sub(ball.position, c.surface),
+    normal: c.normal,
+    face: frame.face,
+    axis: frame.dir,
+    region: c.region,
+    grip: frame.grip,
+  };
+}
+
 export type LiveQuality = 'edge' | 'good' | 'perfect';
 
+/** Coefficient of restitution at a contact: peaks at the sweet spot, falls toward toe and handle, lower on edges. */
+export function restitutionAt(region: ContactRegion, along: number): number {
+  if (region === 'handle') return 0.12;
+  const g = BAT_GEOMETRY;
+  let e = Math.max(0.18, RESTITUTION * Math.exp(-(((along - g.sweetCentre) / 0.24) ** 2)));
+  if (region === 'inside-edge' || region === 'outside-edge') e *= 0.7;
+  if (region === 'back') e *= 0.6;
+  return e;
+}
+
+/** Effective bat mass at a distance from the hands (kg): I / d^2, bounded. */
+export function effectiveBatMass(along: number): number {
+  return clamp(BAT_INERTIA_GRIP / Math.max(0.05, along) ** 2, 0.3, 2);
+}
+
+export interface ImpactResult {
+  velocity: Point;
+  spin: Point;
+  quality: LiveQuality;
+  region: ContactRegion;
+  restitution: number;
+  effectiveMass: number;
+  normal: Point;
+}
+
 /**
- * Bounded bat-ball response. The face normal is estimated from the bat's motion perpendicular to its axis (a still bat
- * blocks toward the bowler). Off-centre contacts (near the edge or handle) are edges with deflected, reduced speed.
+ * Impulse response of the ball to the bat. Inputs: the hit (contact point, normal, bat point velocity, region), the
+ * incoming ball velocity and spin. Normal impulse with restitution e and the reduced mass of ball and effective bat;
+ * tangential Coulomb friction limited to the impulse that stops sliding; spin change from the tangential impulse.
+ * `timingQuality` only labels a clean face contact ('perfect' vs 'good'); it never changes the physics.
  */
-export function respond(hit: LiveHit, grip: Point, tip: Point, ballVelocity: Point, deterministicNoise: number, timingQuality: LiveQuality):
-  { velocity: Point; quality: LiveQuality } {
-  const axisLen = lenP(subP(tip, grip)) || 1;
-  const axis = scale(subP(tip, grip), 1 / axisLen);
-  const vb = hit.batVelocity;
-  const perp = subP(vb, scale(axis, dot(vb, axis)));
-  let n = lenP(perp) > 1.5 ? scale(perp, 1 / lenP(perp)) : { x: 0, y: 0, z: -1 };
-  if (dot(n, ballVelocity) > 0) n = scale(n, -1);
-  // Off-centre along the blade WIDTH (perpendicular to the bat axis and the face normal): that is what makes an edge.
-  const width = { x: axis.y * n.z - axis.z * n.y, y: axis.z * n.x - axis.x * n.z, z: axis.x * n.y - axis.y * n.x };
-  const offCentre = Math.abs(dot(hit.offset, width));
-  const rel = subP(ballVelocity, vb);
+export function respond(hit: LiveHit, ballVelocity: Point, ballSpin: Point = v(0, 0, 0), timingQuality: LiveQuality = 'good'): ImpactResult {
+  const n = hit.normal;
+  const e = restitutionAt(hit.region, hit.along);
+  const mEff = effectiveBatMass(hit.along);
+  const reduced = 1 / (1 / BALL_MASS + 1 / mEff);
+  const r = mul(n, -BALL_RADIUS); // ball centre -> contact point
+  const ballPoint = add(ballVelocity, cross(ballSpin, r));
+  const rel = sub(ballPoint, hit.batVelocity);
   const vn = dot(rel, n);
-  const edge = offCentre > BAT_HALF_WIDTH * 0.8 || hit.s < 0.35;
-  let out: Point = vn < 0 ? subP(ballVelocity, scale(n, (1 + RESTITUTION) * vn)) : { x: ballVelocity.x * 0.5 + vb.x * 0.5, y: ballVelocity.y * 0.5 + vb.y * 0.5, z: ballVelocity.z * 0.5 + vb.z * 0.5 };
-  // An edge carries on toward the keeper/slips with a small deflection (this is what makes edge catches possible).
-  if (edge) out = { x: ballVelocity.x * 0.7 + deterministicNoise * 4, y: Math.abs(ballVelocity.y) * 0.3 + 1.2, z: Math.abs(ballVelocity.z) * 0.7 };
-  const speed = lenP(out);
-  if (speed > MAX_EXIT_SPEED) out = scale(out, MAX_EXIT_SPEED / speed);
-  if (speed < 0.5) out = { x: 0, y: 0.2, z: -0.5 };
-  return { velocity: out, quality: edge ? 'edge' : timingQuality };
+  let velocity = { ...ballVelocity };
+  let spin = { ...ballSpin };
+  if (vn < 0) {
+    const j = -(1 + e) * vn * reduced;
+    velocity = add(velocity, mul(n, j / BALL_MASS));
+    const vt = sub(rel, mul(n, vn)), vtl = len(vt);
+    if (vtl > 1e-6) {
+      const tHat = mul(vt, 1 / vtl);
+      // Impulse that would make a solid sphere roll on the bat surface: (2/7) m |vt| (reduced-mass form).
+      const jt = Math.min(FRICTION * j, (2 / 7) * vtl * reduced);
+      velocity = sub(velocity, mul(tHat, jt / BALL_MASS));
+      const inertia = 0.4 * BALL_MASS * BALL_RADIUS * BALL_RADIUS;
+      spin = add(spin, mul(cross(r, mul(tHat, -jt)), 1 / inertia));
+    }
+  } else {
+    // Already separating along the normal (e.g. a trailing graze): only a light deflection from the bat's motion.
+    velocity = add(velocity, mul(n, Math.max(0, dot(hit.batVelocity, n) - vn) * 0.5));
+  }
+  const speed = len(velocity);
+  if (speed > MAX_EXIT_SPEED) velocity = mul(velocity, MAX_EXIT_SPEED / speed);
+  const spinMag = len(spin);
+  if (spinMag > 300) spin = mul(spin, 300 / spinMag); // ~2900 rpm cap: well above anything a bat imparts
+  const clean = hit.region === 'sweet-spot' || hit.region === 'lower-blade';
+  const quality: LiveQuality = !clean ? (hit.region === 'upper-blade' ? 'good' : 'edge') : timingQuality;
+  return { velocity, spin, quality: hit.region === 'upper-blade' && hit.along < 0.32 ? 'edge' : quality, region: hit.region, restitution: e, effectiveMass: mEff, normal: n };
 }

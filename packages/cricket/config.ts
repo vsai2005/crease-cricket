@@ -29,7 +29,7 @@ export const BALL_PHYSICS = {
   gravity: 9.81,
   mass: 0.16,
   airDensity: 1.225,
-  dragCoefficient: 0.24,
+  dragCoefficient: 0.36,
   pitchRestitution: 0.55,
   outfieldRestitution: 0.35,
   pitchBounceFriction: 0.87,
@@ -47,3 +47,19 @@ export const FIELDING = {
   keeperHeight: [0.45, 2.1],
   deadBallZ: 14,
 } as const;
+
+/** Popping crease distance in front of the stumps (Law 7: 1.22 m). */
+export const POPPING_CREASE = 1.22;
+/** Striker's popping crease z (batter in ground when z >= this) and the bowler-end crease (in ground when z <= -this). */
+export const STRIKER_CREASE_Z = WICKET_Z - POPPING_CREASE;
+export const BOWLER_CREASE_Z = -(WICKET_Z - POPPING_CREASE);
+/** Return creases are 1.32 m either side of the middle stump (Law 7). */
+export const RETURN_CREASE_X = 1.32;
+/** Limited-overs wide guideline distance from middle stump on the off side (m), approximating ICC markings. */
+export const WIDE_GUIDE_X = 0.894;
+/** Height above which a full toss passing the striker is a no-ball (waist of a batter standing upright, approx). */
+export const WAIST_HEIGHT = 1.0;
+/** Height above which a bouncing ball passing the striker is a no-ball (head height standing upright, approx). */
+export const HEAD_HEIGHT = 1.8;
+/** Thirty-yard (27.43 m) fielding circle radius. */
+export const INNER_CIRCLE = 27.43;
