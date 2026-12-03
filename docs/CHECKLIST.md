@@ -16,7 +16,7 @@ Multi-agent workflow stopped 2026-12-03: queue paused, watchdog killed and remov
 - [x] Agent dispatch + supervisor disabled unless CREASE_ENABLE_AGENTS=1.
 
 ## Pending (dependency order)
-2. [ ] Wire catch/run/celebrate/dismissal poses to engine outcomes; visible ball in bowler's hand
+2. [~] Wicket celebration (bowler; catching fielder) wired to engine outcome, typecheck+tests green, NOT yet visually reviewed. Remaining: run pose, visible ball in bowler hand
 3. [ ] Helmet grille, pad colour, crowd detail, sky/floodlight glow
 4. [ ] Held tasks: gameplay-edge-cases, motion-recovery-audit, hud-accessibility (review their worktrees)
 5. [ ] UI: Practice vs Quick match naming, results/pause polish, landscape-mobile layout screenshots

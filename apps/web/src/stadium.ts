@@ -5,7 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { GameSnapshot, Shot } from '../../../packages/cricket';
 import { bowlingClipTime } from '../../../packages/animation';
 import { HumanRig } from './rig';
-import { poseBatter, poseBowler, poseFielder } from './poses';
+import { poseBatter, poseBowler, poseFielder, poseCelebrate } from './poses';
 import { RELEASE_TIME } from '../../../packages/cricket';
 
 /**
@@ -172,9 +172,12 @@ export class Stadium {
         if(socket){socket.getWorldPosition(this.batPivot.position);this.batPivot.position.sub(new THREE.Vector3(0,.06,0).applyQuaternion(q));}
       }
     }
-    if(this.bowler){const t=bowlingClipTime(s.phase==='complete'?0:s.time,RELEASE_TIME);if(Math.abs(t-this.lastBowlT)>1e-4||this.debug){this.lastBowlT=t;poseBowler(this.bowler.rig,t);}}
+    const out=s.phase==='result'?s.lastResult?.outcome:undefined;
+    const wicketCelebration=out==='bowled'||out==='caught';
+    if(this.bowler&&wicketCelebration){poseCelebrate(this.bowler.rig,this.idleClock);this.lastBowlT=-1;}
+    else if(this.bowler){const t=bowlingClipTime(s.phase==='complete'?0:s.time,RELEASE_TIME);if(Math.abs(t-this.lastBowlT)>1e-4||this.debug){this.lastBowlT=t;poseBowler(this.bowler.rig,t);}}
     // Fielders barely move: staggered ~8 Hz updates.
-    this.fielders.forEach((fl,i)=>{if((f+i)%4===0)poseFielder(fl.rig,this.idleClock+i*.9,i===0?1:0);});
+    this.fielders.forEach((fl,i)=>{if(out==='caught'&&i===0)poseCelebrate(fl.rig,this.idleClock);else if((f+i)%4===0)poseFielder(fl.rig,this.idleClock+i*.9,i===0?1:0);});
   }
   dispose(){this.observer.disconnect();this.scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});this.renderer.dispose();this.renderer.domElement.remove();}
 }
