@@ -17,7 +17,13 @@ Only measured results. Nothing below validates live-camera accuracy.
 - FPS 28–35 (avg ~32); frame p95 50 ms → **p95 does not meet the 30 FPS target**; average only barely does. poseAll 3.9 ms (was 11.3), renderer CPU submit ~13 ms.
 - Pose inference latency, camera-to-display latency, swing F1, shot macro-F1, direction accuracy, false-trigger rate and the 30-min soak are **unmeasured** (need a human and camera).
 
+## Update 2026-12-03 (session 2)
+- Skinned meshes merged per character: 57 -> 8. Scene render (tools/perf3.mjs, 20 renders, gl.finish) 8-9 ms/frame with shadows (was ~17 ms). Gameplay FPS overlay showed 41-58 in screenshots. Formal p95 over a full over not yet re-measured.
+- New: wicket celebration (bowler/catching fielder), run pose between wickets, visible ball in bowler's hand until release, helmet grille, cream pads, orange gloves. All reviewed in rendered screenshots (tools/shoot6.mjs). Lobby/setup/play/pause reviewed at 1440x900 and 844x390 landscape (tools/shoot7.mjs).
+- Checks: tsc clean, eslint clean, vitest 74/74, vite build ok, Playwright e2e 3/3 (CRICKET_E2E_URL=http://127.0.0.1:45173).
+- Held tasks: gameplay-edge-cases worktree contained no code changes (analysis only; invalid/stale/duplicate strokes already tested). Stale/duplicate/out-of-order frames and tracking-lost recovery already covered in tests/motion.test.ts. HUD accessibility: added aria-live status regions and dialog roles.
+
 ## Known limitations
-- Procedural IK animation: hands hold the bat but fingers do not wrap; no run, catch, throw, dismissal or celebration clips are wired into gameplay yet; fielders only idle.
-- Helmet has no grille; pads are not colour-distinct from trousers; bowler does not hold a visible ball.
+- Procedural IK animation: fingers do not wrap the bat; no catch/throw animation or batter dismissal pose; fielders only idle. Run is a single ping-pong jog.
+- Grille is simple runtime bars; kit still skin-tight/low-poly looking.
 - Colab not used; see docs/GPU_BUDGET.md.
