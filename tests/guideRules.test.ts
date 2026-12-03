@@ -34,6 +34,11 @@ describe('position guide', () => {
     expect(guideFor(frame(good(0.75)), 'compact', null, false).code).toBe('right');
     expect(guideFor(frame(good(0.25)), 'compact', null, false).code).toBe('left');
   });
+  it('asks compact players to step back until the waist is visible', () => {
+    const f = good(); f[23] = [0.55, 0.6, 0.1]; f[24] = [0.45, 0.6, 0.1];
+    expect(guideFor(frame(f), 'compact', null, false)).toMatchObject({ code: 'back', ok: false });
+    expect(guideFor(frame(f), 'compact', null, false).message).toContain('waist');
+  });
   it('warns when too dark', () => {
     expect(guideFor(frame(good()), 'compact', 20, false).code).toBe('light');
   });

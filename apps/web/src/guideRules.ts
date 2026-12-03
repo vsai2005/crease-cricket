@@ -19,15 +19,15 @@ export function guideFor(frame: PoseFrame | null, mode: MovementMode, brightness
   const lm = frame?.landmarks;
   if (!frame || !lm || lm.length < 33 * 4) return { code: 'no-person', ok: false, message: 'Step into the camera view.', arrow: null };
   const x = (i: number) => lm[i * 4], y = (i: number) => lm[i * 4 + 1], v = (i: number) => lm[i * 4 + 3];
-  const need = mode === 'full' ? [LS, RS, LW, RW, LH, RH, LA, RA] : [LS, RS, LW, RW];
+  const need = mode === 'full' ? [LS, RS, LW, RW, LH, RH, LA, RA] : [LS, RS, LW, RW, LH, RH];
   const outside = (i: number) => !(x(i) > G.edge && x(i) < 1 - G.edge && y(i) > G.edge && y(i) < 1 - G.edge);
 
   if (need.every(i => !(v(i) >= G.minVisibility))) return { code: 'no-person', ok: false, message: 'Step into the camera view.', arrow: null };
   // Cut off by an edge: tell them which way to move. Bottom/top => step back; sides => shift (mirror-aware).
   const cutBottom = need.some(i => y(i) >= 1 - G.edge), cutTop = need.some(i => y(i) <= G.edge);
   const cutRawLeft = need.some(i => x(i) <= G.edge), cutRawRight = need.some(i => x(i) >= 1 - G.edge);
-  if (cutBottom && (mode === 'full' && [LA, RA].some(i => y(i) >= 1 - G.edge))) return { code: 'feet', ok: false, message: 'Move back so your feet are in view.', arrow: 'down' };
-  if (cutBottom || cutTop) return { code: 'back', ok: false, message: 'Move back a little.', arrow: 'down' };
+  if (cutBottom && (mode === 'full' && [LA, RA].some(i => y(i) >= 1 - G.edge))) return { code: 'feet', ok: false, message: 'Go back a little so your legs and feet are visible.', arrow: 'down' };
+  if (cutBottom || cutTop) return { code: 'back', ok: false, message: mode === 'full' ? 'Go back a little so your whole body is visible.' : 'Go back a little so your waist and hands are visible.', arrow: 'down' };
   if (cutRawLeft && !cutRawRight) return { code: 'left', ok: false, message: 'Move left.', arrow: 'left' };
   if (cutRawRight && !cutRawLeft) return { code: 'right', ok: false, message: 'Move right.', arrow: 'right' };
 
@@ -36,7 +36,8 @@ export function guideFor(frame: PoseFrame | null, mode: MovementMode, brightness
   if (hidden.length === need.length) return { code: 'no-person', ok: false, message: 'Step into the camera view.', arrow: null };
   if (shoulderW > 0 && shoulderW < G.minShoulderFrac) return { code: 'closer', ok: false, message: 'Move a little closer.', arrow: 'up' };
   if (shoulderW > G.maxShoulderFrac) return { code: 'back', ok: false, message: 'Move back a little.', arrow: 'down' };
-  if (hidden.some(i => i === LA || i === RA)) return { code: 'feet', ok: false, message: 'Move back so your feet are in view.', arrow: 'down' };
+  if (hidden.some(i => i === LA || i === RA)) return { code: 'feet', ok: false, message: 'Go back a little so your legs and feet are visible.', arrow: 'down' };
+  if (hidden.some(i => i === LH || i === RH)) return { code: 'back', ok: false, message: 'Go back a little so your waist and hands are visible.', arrow: 'down' };
   if (hidden.some(i => i === LW || i === RW)) return { code: 'hands', ok: false, message: 'Bring both hands together in front, at waist height.', arrow: null };
   if (hidden.length) return { code: 'no-person', ok: false, message: 'Keep your shoulders and hands in view.', arrow: null };
 

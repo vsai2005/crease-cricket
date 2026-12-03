@@ -37,7 +37,11 @@ export function PositionGuide({ frameRef, video, mode, state, calibration, voice
     return () => { clearInterval(id); try { speechSynthesis.cancel(); } catch { /* ignore */ } };
   }, [frameRef, video]);
 
-  if (state === 'ready') return null;
+  if (state === 'ready' || state === 'error' || state === 'stopped') return null;
+  if (state === 'requesting' || state === 'loading') {
+    // The model is not running yet, so we cannot judge position: do not tell the player to step into view.
+    return <div className="position-guide wait" role="status" aria-live="polite"><span className="pg-text">{state === 'requesting' ? 'Allow the camera to begin.' : 'Getting ready… stand back so your whole body is visible.'}</span></div>;
+  }
   return <div className={`position-guide ${guide.ok ? 'ok' : 'adjust'}`} role="status" aria-live="polite">
     {guide.arrow && <span className="pg-arrow" aria-hidden="true">{ARROWS[guide.arrow]}</span>}
     <span className="pg-text">{guide.message}</span>
