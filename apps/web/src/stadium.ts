@@ -8,6 +8,34 @@ import { HumanRig } from './rig';
 import { poseBatter, poseBowler, poseFielder } from './poses';
 import { RELEASE_TIME } from '../../../packages/cricket';
 
+/**
+ * glTF splits a character into one SkinnedMesh per primitive; Three updates the skeleton once per
+ * SkinnedMesh per pass. Merge them into one mesh with material groups so each character costs one
+ * skeleton update (measured: 57 skinned meshes cost ~11 ms of a 17 ms frame on Intel UHD).
+ */
+function mergeSkinned(root: THREE.Object3D) {
+  const meshes: THREE.SkinnedMesh[] = [];
+  root.traverse(o => { if (o instanceof THREE.SkinnedMesh) meshes.push(o); });
+  if (meshes.length < 2) return;
+  const first = meshes[0];
+  const common = Object.keys(first.geometry.attributes).filter(k => meshes.every(m => m.geometry.attributes[k]));
+  const geoms = meshes.map(m => {
+    const g = m.geometry.clone();
+    for (const k of Object.keys(g.attributes)) if (!common.includes(k)) g.deleteAttribute(k);
+    return g;
+  });
+  const merged = mergeGeometries(geoms, true);
+  if (!merged) return;
+  const materials = meshes.map(m => m.material as THREE.Material);
+  const mesh = new THREE.SkinnedMesh(merged, materials);
+  mesh.name = 'CharacterMerged';
+  first.parent!.add(mesh);
+  mesh.bind(first.skeleton, first.bindMatrix);
+  mesh.position.copy(first.position); mesh.quaternion.copy(first.quaternion); mesh.scale.copy(first.scale);
+  meshes.forEach(m => m.removeFromParent());
+  geoms.forEach(g => g.dispose());
+}
+
 /** Skinned character posed procedurally each frame by the IK rig (no free-running clips). */
 class Actor {
   readonly rig: HumanRig;
@@ -89,6 +117,7 @@ export class Stadium {
       const ring = new THREE.Mesh(new THREE.RingGeometry(radius,radius+.09,128),new THREE.MeshBasicMaterial({color:'#e2ded1',side:THREE.DoubleSide,transparent:true,opacity:radius===43?1:.35}));
       ring.rotation.x=-Math.PI/2;ring.position.y=.025;this.scene.add(ring);
     }
+    [batterGltf,bowlerGltf,fielderGltf,fielderLod].forEach(g=>mergeSkinned(g.scene));
     const spawn=(gltf:typeof batterGltf)=>new Actor(clone(gltf.scene));
     this.batter=spawn(batterGltf);this.batter.root.position.set(-.65,0,9.5);this.batter.root.rotation.y=Math.PI;this.scene.add(this.batter.root);
     const bat=equipment.scene.getObjectByName('Bat')?.clone();if(bat){bat.name='Bat';bat.position.set(0,0,0);bat.rotation.set(0,0,0);this.batPivot.add(bat);this.scene.add(this.batPivot);}

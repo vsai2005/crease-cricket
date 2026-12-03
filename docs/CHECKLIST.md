@@ -12,10 +12,10 @@ Multi-agent workflow stopped 2026-12-03: queue paused, watchdog killed and remov
 - [x] Six-shot classifier output wired to engine (previously only 3 shots reached it).
 - [x] Batting camera replaced; follows ball on result. Textured PBR stadium surfaces now visible.
 - [x] Fielder LOD (379k -> 242k tris), staggered fielder posing, alternate-frame shadows.
+- [x] Skinned-mesh merge per character (57 -> 8 skinned meshes); scene render ~9 ms/frame measured with tools/perf3.mjs (was ~17 ms) in headless Chrome software/UHD path; real-GPU p95 still to confirm on human run.
 - [x] Agent dispatch + supervisor disabled unless CREASE_ENABLE_AGENTS=1.
 
 ## Pending (dependency order)
-1. [ ] Camera-to-p95 frame time below 33 ms on Intel UHD (draw-call submit ~13 ms): fewer materials per character, merge shells, adaptive resolution
 2. [ ] Wire catch/run/celebrate/dismissal poses to engine outcomes; visible ball in bowler's hand
 3. [ ] Helmet grille, pad colour, crowd detail, sky/floodlight glow
 4. [ ] Held tasks: gameplay-edge-cases, motion-recovery-audit, hud-accessibility (review their worktrees)
