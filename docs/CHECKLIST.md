@@ -16,8 +16,8 @@ Multi-agent workflow stopped 2026-12-03: queue paused, watchdog killed and remov
 - [x] Agent dispatch + supervisor disabled unless CREASE_ENABLE_AGENTS=1.
 
 ## Pending (dependency order)
-2. [~] Wicket celebration (bowler; catching fielder) wired to engine outcome, typecheck+tests green, NOT yet visually reviewed. Remaining: run pose, visible ball in bowler hand
-3. [ ] Helmet grille, pad colour, crowd detail, sky/floodlight glow
+2. [x] Wicket celebration (bowler, catching fielder), run pose (batter jogs between ends on 'runs'), ball visible in bowler's hand until release; all visually reviewed via tools/shoot6.mjs debug views.
+3. [~] Helmet grille (runtime bars), cream pads, orange gloves done and reviewed. Remaining: crowd detail, sky/floodlight glow
 4. [ ] Held tasks: gameplay-edge-cases, motion-recovery-audit, hud-accessibility (review their worktrees)
 5. [ ] UI: Practice vs Quick match naming, results/pause polish, landscape-mobile layout screenshots
 6. [ ] Human webcam acceptance (docs/HUMAN_TEST.md) — cannot be simulated

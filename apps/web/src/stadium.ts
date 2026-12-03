@@ -122,7 +122,8 @@ export class Stadium {
     }
     [batterGltf,bowlerGltf,fielderGltf,fielderLod].forEach(g=>mergeSkinned(g.scene));
     const spawn=(gltf:typeof batterGltf)=>new Actor(clone(gltf.scene));
-    this.batter=spawn(batterGltf);this.batter.root.position.set(-.65,0,9.5);this.batter.root.rotation.y=Math.PI;this.scene.add(this.batter.root);
+    batterGltf.scene.traverse(o=>{if(o instanceof THREE.Mesh){(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{const mm=m as THREE.MeshStandardMaterial;if(mm.name==='Batter_Pads')mm.color.set('#d8cfae');else if(mm.name==='Batter_Gloves')mm.color.set('#e8742a');else if(mm.name==='Batter_Shoes')mm.color.set('#b9c0c8');});}});
+    this.batter=spawn(batterGltf);this.addGrille(this.batter);this.batter.root.position.set(-.65,0,9.5);this.batter.root.rotation.y=Math.PI;this.scene.add(this.batter.root);
     const bat=equipment.scene.getObjectByName('Bat')?.clone();if(bat){bat.name='Bat';bat.position.set(0,0,0);bat.rotation.set(0,0,0);this.batPivot.add(bat);this.scene.add(this.batPivot);}
     this.bowler=spawn(bowlerGltf);{const hb=new THREE.Mesh(this.ball.geometry,this.ball.material);hb.name='HandBall';hb.castShadow=true;this.handBall=hb;const hand=this.bowler.rig.b('hand_r');const ws=new THREE.Vector3();hand.getWorldScale(ws);hb.scale.setScalar(1/Math.max(ws.x,1e-4));hand.add(hb);}this.bowler.root.position.set(.2,0,-10.3);this.scene.add(this.bowler.root);
     for(const [x,z] of [[-1.1,13.6],[-18,-12],[21,-19],[-30,8],[29,13],[12,-32]]){
@@ -138,6 +139,14 @@ export class Stadium {
     }this.scene.add(crowd);
   }
   setQuality(quality:string) {this.renderer.setPixelRatio(quality==='low'?1:Math.min(devicePixelRatio,1.5));this.renderer.shadowMap.enabled=quality!=='low';this.resize();}
+  private addGrille(a:Actor){
+    const head=a.rig.b('Head'),inv=a.rig.restRootQuat('Head').clone().invert();
+    const ws=new THREE.Vector3();head.getWorldScale(ws);const g=new THREE.Group();g.name='HelmetGrille';g.quaternion.copy(inv);g.scale.setScalar(1/Math.max(ws.x,1e-4));
+    const mat=new THREE.MeshStandardMaterial({color:'#9aa3ad',metalness:.8,roughness:.35});
+    for(let i=0;i<4;i++){const bar=new THREE.Mesh(new THREE.BoxGeometry(.2,.008,.008),mat);bar.position.set(0,.04+i*.035,.125);g.add(bar);}
+    for(const x of[-.09,0,.09]){const bar=new THREE.Mesh(new THREE.BoxGeometry(.008,.11,.008),mat);bar.position.set(x,.075,.125);g.add(bar);}
+    head.add(g);
+  }
   setHandedness(hand:'left'|'right'){this.hand=hand;if(this.batter)this.batter.root.position.x=hand==='left'?.65:-.65;const k=this.fielders[0];if(k)k.root.position.x=hand==='left'?1.1:-1.1;}
   private resize(){const {width,height}=this.host.getBoundingClientRect();if(!height)return;this.renderer.setSize(width,height);this.camera.aspect=width/height;this.camera.updateProjectionMatrix();}
   draw(s:GameSnapshot,dt:number,lobby:boolean){
