@@ -15,6 +15,11 @@ Multi-agent workflow stopped 2026-12-03: queue paused, watchdog killed and remov
 - [x] Skinned-mesh merge per character (57 -> 8 skinned meshes); scene render ~9 ms/frame measured with tools/perf3.mjs (was ~17 ms) in headless Chrome software/UHD path; real-GPU p95 still to confirm on human run.
 - [x] Agent dispatch + supervisor disabled unless CREASE_ENABLE_AGENTS=1.
 
+- [x] Bat grip: finger curl (index/middle/ring/pinky 3 joints + thumb) via HumanRig.grip(); reviewed close-up at stance and cover/pull contact.
+- [x] Keeper catch: hands track ball (clamped reach), cup on catch, blend into celebration. Note: the engine's only 'caught' outcome is the keeper edge catch.
+- [x] Fielding (visual only, engine untouched): nearest outfielder chases the struck ball, picks up, throws to keeper (ball attached to hand until release), returns home. Verified in a real played over (chase > throw+ball > return > idle; fielders back at home; no errors).
+- [x] Batter dismissal: head drops, bat lowered, free hand to helmet, eased in/out (dismissBlend), back to stance for next ball.
+
 ## Pending (dependency order)
 2. [x] Wicket celebration (bowler, catching fielder), run pose (batter jogs between ends on 'runs'), ball visible in bowler's hand until release; all visually reviewed via tools/shoot6.mjs debug views.
 3. [x] Helmet grille, cream pads, orange gloves, dusk sky gradient, floodlight glow sprites (reviewed in screenshots). Crowd remains instanced coloured figures (no extra detail added)

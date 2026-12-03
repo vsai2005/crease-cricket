@@ -23,7 +23,15 @@ Only measured results. Nothing below validates live-camera accuracy.
 - Checks: tsc clean, eslint clean, vitest 74/74, vite build ok, Playwright e2e 3/3 (CRICKET_E2E_URL=http://127.0.0.1:45173).
 - Held tasks: gameplay-edge-cases worktree contained no code changes (analysis only; invalid/stale/duplicate strokes already tested). Stale/duplicate/out-of-order frames and tracking-lost recovery already covered in tests/motion.test.ts. HUD accessibility: added aria-live status regions and dialog roles.
 
+## Update 2026-12-03 (session 3: catch / throw / dismissal / grip)
+- Screenshots reviewed from several angles: tools/shoot8.mjs (catch 0/1, throw k=.15/.45/.62/.9, fielder run, dismissal blend .5/1 front+back), tools/shootgrip.mjs (grip at stance, cover and pull contact).
+- tools/playchase.mjs plays a real over with timed swings: observed chase > throw+ball > return > idle and a dismissal; all fielders back within 0.1 m of home; zero page errors.
+- tsc, eslint, vitest 74/74, Playwright e2e 3/3 green. Scene render 10.4 ms/frame (perf3, noisy; was 8.3 before finger poses).
+- Grip limitation: fingers use one shared curl axis/angle set (no per-finger fitting); verified visually for stance, cover and pull only, other shots not individually inspected at contact.
+- Throw/chase are cosmetic (positions not authoritative); outfielder cannot run to far boundary ball in time so may throw late; the batter run lasts 1.5 s per leg but the result window is 1.1 s.
+- Dismissal free-hand-to-helmet is not clearly visible from behind.
+
 ## Known limitations
-- Procedural IK animation: fingers do not wrap the bat; no catch/throw animation or batter dismissal pose; fielders only idle. Run is a single ping-pong jog.
+- Procedural IK animation: fingers do not wrap the bat; Run is a single ping-pong jog; throw uses one pickup+overarm motion.
 - Grille is simple runtime bars; kit still skin-tight/low-poly looking.
 - Colab not used; see docs/GPU_BUDGET.md.

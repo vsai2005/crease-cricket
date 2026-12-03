@@ -5,7 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { GameSnapshot, Shot } from '../../../packages/cricket';
 import { bowlingClipTime } from '../../../packages/animation';
 import { HumanRig } from './rig';
-import { poseBatter, poseBowler, poseFielder, poseCelebrate, poseRun } from './poses';
+import { poseBatter, poseBowler, poseFielder, poseCelebrate, poseRun, poseCatch, poseFielderRun, poseThrow, poseDismissed, THROW_RELEASE } from './poses';
 import { RELEASE_TIME } from '../../../packages/cricket';
 
 /**
@@ -55,11 +55,19 @@ export class Stadium {
   fielders: Actor[] = [];
   private handBall?: THREE.Mesh;
   private runClock = 0;
+  private resultClock = 0;
+  private dismissBlend = 0;
+  // Visual-only fielding (the engine's ball/outcome are untouched): the nearest outfielder chases, picks up and throws.
+  private home: THREE.Vector3[] = [];
+  private fm: { i: number; mode: 'idle' | 'chase' | 'throw' | 'return'; t: number; flight: number; from: THREE.Vector3 } = { i: -1, mode: 'idle', t: 0, flight: -1, from: new THREE.Vector3() };
+  private fieldBall = false;
+  private tmpA = new THREE.Vector3();
+  private tmpB = new THREE.Vector3();
   private lastDt = 0;
   private hand: 'left' | 'right' = 'right';
   private idleClock = 0;
   /** Dev/test only: fixed camera for visual inspection and forced clip pose. */
-  debug?: { pos: [number, number, number]; look: [number, number, number]; shot?: Shot; progress?: number; outcome?: string; runT?: number };
+  debug?: { pos: [number, number, number]; look: [number, number, number]; shot?: Shot; progress?: number; outcome?: string; runT?: number; blend?: number; mode?: 'catch'|'run'|'throw'; k?: number };
   private batPivot = new THREE.Group();
   private look = new THREE.Vector3(0, 1, -3);
   private tmpWant = new THREE.Vector3();
@@ -130,6 +138,7 @@ export class Stadium {
     for(const [x,z] of [[-1.1,13.6],[-18,-12],[21,-19],[-30,8],[29,13],[12,-32]]){
       const keeper=this.fielders.length===0,f=spawn(keeper?fielderGltf:fielderLod);if(!keeper)f.root.traverse(o=>{if(o instanceof THREE.Mesh)o.castShadow=false;});f.root.position.set(x,0,z);f.root.rotation.y=Math.atan2(-x,-z);this.scene.add(f.root);this.fielders.push(f);
     }
+    this.home=this.fielders.map(f=>f.root.position.clone());
     for(const z of [-10.06,10.06]) {const e=equipment.scene.clone();['Bat','Helmet','Pads','Ball'].forEach(n=>e.getObjectByName(n)?.removeFromParent());e.position.z=z;this.scene.add(e);}
     this.scene.traverse(o=>{if(o instanceof THREE.Mesh && !(o instanceof THREE.SkinnedMesh) && !o.name.startsWith('stadium_batch')){o.castShadow=o.name!=='Field';o.receiveShadow=true;}});
     // Deterministic instanced crowd; no individual runtime character rigs.
@@ -171,8 +180,11 @@ export class Stadium {
     this.ball.visible=s.phase!=='ready'&&s.phase!=='complete'&&!inHand;
     this.ball.position.set(s.ball.x,s.ball.y,s.ball.z);
     if(s.phase==='flight') {for(let i=this.trail.length-1;i>0;i--)this.trail[i].position.copy(this.trail[i-1].position);this.trail[0].position.copy(this.previousBall);}
+    if(this.fieldBall){this.ball.visible=true;this.ball.position.copy(this.fieldBallPos);}
     this.previousBall.copy(this.ball.position);this.trail.forEach(x=>x.visible=s.phase==='flight');
     this.idleClock+=dt;this.lastDt=dt;
+    this.resultClock=s.phase==='result'?this.resultClock+dt:0;
+    this.updateFielding(s,dt);
     if(this.debug)this.poseAll(this.debug.shot??s.shot,this.debug.progress??0,s);else this.poseAll(s.shot,s.swingProgress,s);
     if(this.debug){this.camera.position.set(...this.debug.pos);this.camera.lookAt(...this.debug.look);this.renderer.shadowMap.needsUpdate=true;this.renderer.render(this.scene,this.camera);return;}
     if(lobby){this.camera.position.set(15,9,26);this.camera.lookAt(0,.4,-7);}else{const side=this.hand==='left'?-1:1;
@@ -184,6 +196,46 @@ export class Stadium {
     this.renderer.shadowMap.needsUpdate=(this.frame&1)===0;
     this.renderer.render(this.scene,this.camera);
   }
+  private fieldBallPos = new THREE.Vector3();
+  private face(a:Actor,dx:number,dz:number){a.root.rotation.y=Math.atan2(dx,dz);}
+  private updateFielding(s:GameSnapshot,dt:number){
+    if(this.debug||this.fielders.length<2)return;
+    const fm=this.fm,out=s.phase==='result'?s.lastResult?.outcome:undefined;
+    const struck=s.contactQuality!==undefined&&s.contactQuality!=='miss';
+    if(s.phase==='bowling'&&fm.mode==='throw'){this.fieldBall=false;fm.mode='return';}
+    if(fm.mode==='idle'&&s.phase==='flight'&&struck){
+      const lv=s.launchVelocity,tx=s.ball.x+(lv?lv.x*1.2:0),tz=s.ball.z+(lv?lv.z*1.2:0);
+      if(Math.hypot(tx,tz)>14){let best=-1,bd=1e9;for(let i=1;i<this.fielders.length;i++){const d=Math.hypot(this.home[i].x-tx,this.home[i].z-tz);if(d<bd){bd=d;best=i;}}
+        if(best>0){fm.i=best;fm.mode='chase';fm.t=0;}}
+    }
+    if(fm.i<0)return;
+    const a=this.fielders[fm.i],pos=a.root.position,home=this.home[fm.i];
+    const moveTo=(tx:number,tz:number,speed:number)=>{const dx=tx-pos.x,dz=tz-pos.z,d=Math.hypot(dx,dz);if(d<1e-3)return 0;const st=Math.min(d,speed*dt);pos.x+=dx/d*st;pos.z+=dz/d*st;this.face(a,dx,dz);return d-st;};
+    if(fm.mode==='chase'){
+      if(s.phase==='result'&&(out==='bowled'||out==='caught'||out==='six'))fm.mode='return';
+      else{const tx=THREE.MathUtils.clamp(s.ball.x,-44,44),tz=THREE.MathUtils.clamp(s.ball.z,-44,44);const rem=moveTo(tx,tz,8.5);
+        if(s.phase==='result'&&rem<0.6){fm.mode='throw';fm.t=0;fm.flight=-1;fm.from.set(s.ball.x,.09,s.ball.z);this.fieldBall=true;this.fieldBallPos.copy(fm.from);}}
+    }
+    if(fm.mode==='throw'){
+      fm.t+=dt;const k=Math.min(fm.t/1.3,1);
+      const keeper=this.fielders[0].root.position;
+      this.face(a,keeper.x-pos.x,keeper.z-pos.z);
+      if(k<0.25)this.fieldBallPos.copy(fm.from);
+      else if(k<THROW_RELEASE){a.rig.b('hand_r').getWorldPosition(this.fieldBallPos);}
+      else{
+        if(fm.flight<0){fm.flight=0;a.rig.b('hand_r').getWorldPosition(fm.from);}
+        fm.flight+=dt;const u=Math.min(fm.flight/0.5,1);
+        this.tmpA.set(keeper.x,1.0,keeper.z);this.fieldBallPos.lerpVectors(fm.from,this.tmpA,u);this.fieldBallPos.y+=Math.sin(u*Math.PI)*2.2;
+        if(u>=1){this.fieldBall=false;}
+      }
+      if(k>=1){fm.mode='return';this.fieldBall=false;}
+    }
+    if(fm.mode==='return'){
+      this.fieldBall=false;
+      const rem=moveTo(home.x,home.z,5);
+      if(rem<0.05){pos.copy(home);fm.mode='idle';fm.i=-1;a.root.rotation.y=Math.atan2(-home.x,-home.z);}
+    }
+  }
   private lastBowlT = -1;
   private lastBatKey = '';
   private poseAll(shot:Shot,progress:number,s:GameSnapshot){
@@ -193,7 +245,17 @@ export class Stadium {
       // Idle sway only needs ~30 Hz; swings run every frame.
       const key=progress>0?'swing':String(f>>1);
       const runs=this.debug?.runT!==undefined?1:s.phase==='result'&&s.lastResult?.outcome==='runs'?s.lastResult.runs:0;
-      if(runs>0){
+      const wicketNow=this.debug?this.debug.outcome==='bowled'||this.debug.outcome==='caught':s.phase==='result'&&!!s.lastResult?.wicket&&progress<=0;
+      const target=wicketNow?(this.debug?.blend??1):0;
+      this.dismissBlend=this.debug?target:THREE.MathUtils.clamp(this.dismissBlend+Math.sign(target-this.dismissBlend)*Math.min(Math.abs(target-this.dismissBlend),(target>this.dismissBlend?2.2:3)*this.lastDt),0,1);
+      if(this.dismissBlend>0.001){
+        this.lastBatKey='dismissed';
+        const {batQuat,topSide}=poseDismissed(this.batter.rig,this.dismissBlend,this.idleClock,this.hand);
+        this.batter.root.updateMatrixWorld(true);
+        const socket=this.batter.root.getObjectByName(topSide==='l'?'Socket_BatGrip_L':'Socket_BatGrip');
+        const q=this.batter.rig.toWorldQuat(batQuat);this.batPivot.quaternion.copy(q);
+        if(socket){socket.getWorldPosition(this.batPivot.position);this.batPivot.position.sub(new THREE.Vector3(0,.06,0).applyQuaternion(q));}
+      }else if(runs>0){
         if(this.debug?.runT!==undefined)this.runClock=this.debug.runT;else this.runClock+=this.lastDt;
         const leg=Math.min(this.runClock/1.5,runs),i=Math.min(Math.floor(leg),runs-1),u=leg-i,fwd=i%2===0;
         const z=fwd?9.5-19*u:-9.5+19*u;
@@ -221,7 +283,25 @@ export class Stadium {
     if(this.bowler&&wicketCelebration){poseCelebrate(this.bowler.rig,this.idleClock);this.lastBowlT=-1;}
     else if(this.bowler){const t=bowlingClipTime(s.phase==='complete'?0:s.time,RELEASE_TIME);if(Math.abs(t-this.lastBowlT)>1e-4||this.debug){this.lastBowlT=t;poseBowler(this.bowler.rig,t);}}
     // Fielders barely move: staggered ~8 Hz updates.
-    this.fielders.forEach((fl,i)=>{if(out==='caught'&&i===0)poseCelebrate(fl.rig,this.idleClock);else if((f+i)%4===0)poseFielder(fl.rig,this.idleClock+i*.9,i===0?1:0);});
+    const fm=this.fm,d=this.debug;
+    this.fielders.forEach((fl,i)=>{
+      if(i===0){
+        // Keeper: hands track the ball while it arrives; on a catch they cup it, then burst into celebration.
+        const ballTracked=d?d.mode==='catch':(s.phase==='flight'&&s.contactQuality==='edge'&&s.ball.z>2)||(s.phase==='bowling'&&s.time>RELEASE_TIME+0.15)||(s.phase==='result'&&(out==='caught'||(out==='dot'&&s.ball.z>10)));
+        if(ballTracked){
+          fl.root.updateMatrixWorld(true);
+          const local=fl.root.worldToLocal(this.tmpB.set(s.ball.x,s.ball.y,s.ball.z));
+          if(d?.mode==='catch'&&d.k!==undefined)local.set(0.1,1.0,0.5);
+          poseCatch(fl.rig,local,this.idleClock,d?.mode==='catch'?(d.k??0):out==='caught'?this.resultClock>0.45?Math.min((this.resultClock-0.45)/0.5,1):0:0);
+        }else if((f+i)%4===0)poseFielder(fl.rig,this.idleClock+i*.9,1);
+        return;
+      }
+      if(d?.mode==='run'){poseFielderRun(fl.rig,this.idleClock);return;}
+      if(d?.mode==='throw'&&i===1){poseThrow(fl.rig,d.k??0);return;}
+      if(fm.i===i&&fm.mode==='throw'){poseThrow(fl.rig,Math.min(fm.t/1.3,1));return;}
+      if(fm.i===i&&fm.mode!=='idle'){poseFielderRun(fl.rig,this.idleClock);return;}
+      if((f+i)%4===0)poseFielder(fl.rig,this.idleClock+i*.9,0);
+    });
   }
   dispose(){this.observer.disconnect();this.scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});this.renderer.dispose();this.renderer.domElement.remove();}
 }

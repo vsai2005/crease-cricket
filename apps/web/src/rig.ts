@@ -14,6 +14,7 @@ const _v3 = new THREE.Vector3();
 const _m = new THREE.Matrix4();
 
 export type Side = 'l' | 'r';
+export const CURL_AXIS = new THREE.Vector3(0, 0, 1);
 
 type BoneInfo = { bone: THREE.Bone; restLocalQ: THREE.Quaternion; restLocalP: THREE.Vector3; restRootQ: THREE.Quaternion };
 
@@ -75,6 +76,25 @@ export class HumanRig {
     const info = this.bones.get(name)!;
     const world = this.rootQ.clone().multiply(deltaChar).multiply(info.restRootQ);
     setWorldQuaternion(info.bone, world);
+  }
+
+  /** Rotate a bone about its own local axis relative to its rest pose (used for finger curl). */
+  curl(name: string, axis: THREE.Vector3, angle: number) {
+    const info = this.bones.get(name);
+    if (!info) return;
+    info.bone.quaternion.copy(info.restLocalQ).multiply(_q.setFromAxisAngle(axis, angle));
+  }
+
+  /** Close one hand: amount 0 = rest (flat), 1 = wrapped around a handle. */
+  grip(side: Side, amount: number, axis = CURL_AXIS) {
+    const a = amount, sg = side === 'l' ? 1 : -1;
+    for (const f of ['index', 'middle', 'ring', 'pinky']) {
+      this.curl(`${f}_01_${side}`, axis, sg * a * 1.2);
+      this.curl(`${f}_02_${side}`, axis, sg * a * 1.5);
+      this.curl(`${f}_03_${side}`, axis, sg * a * 1.1);
+    }
+    this.curl(`thumb_02_${side}`, axis, sg * a * 0.6);
+    this.curl(`thumb_03_${side}`, axis, sg * a * 0.5);
   }
 
   /** Move the pelvis to its rest position plus a character-frame offset. */

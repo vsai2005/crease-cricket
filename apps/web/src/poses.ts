@@ -97,6 +97,7 @@ export function poseBatter(rig: HumanRig, shot: Shot, progress: number, hand: 'l
   // Fingers wrap across the handle (perpendicular to blade, along the bat face normal).
   const wrap = V(0, 0, 1).applyQuaternion(batQuat);
   applyArms(rig, [{ side: topSide, pos: top, fingers: wrap }, { side: bottomSide, pos: bottom, fingers: wrap }]);
+  rig.grip('l', 1); rig.grip('r', 1);
   return { batQuat, topSide };
 }
 
@@ -163,5 +164,87 @@ export function poseRun(rig: HumanRig, t: number, hand: 'left' | 'right'): { bat
     { side: topSide, pos: V(sx * 0.26, 0.95, 0.3 + s * 0.12), fingers: V(0, 0, 1) },
     { side: freeSide, pos: V(-sx * 0.26, 1.05 + c * 0.1, 0.25 - s * 0.3), fingers: V(0, 0.3, 1) },
   ], 0.5);
+  return { batQuat, topSide };
+}
+
+// ---- Catching, throwing, fielder run, dismissal -------------------------------------------------
+
+const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
+
+/**
+ * Wicketkeeper catch. `ball` is the ball in character frame; hands track it (clamped to arm reach) so they
+ * meet it as it arrives. `celebrate` (0..1) blends the cupped hands into the overhead celebration.
+ */
+export function poseCatch(rig: HumanRig, ball: THREE.Vector3, t: number, celebrate: number) {
+  const reach = V(clamp(ball.x, -0.7, 0.7), clamp(ball.y, 0.35, 1.9), clamp(ball.z, 0.25, 0.75));
+  const c = smooth(celebrate);
+  applyBody(rig, {
+    turn: 0, lean: lerp(20, -4, c) * D2R, drop: lerp(0.4, 0.02, c), shift: 0.05,
+    footL: V(0.26, FOOT_Y, 0.08), footR: V(-0.26, FOOT_Y, -0.04), footYawL: 8 * D2R, footYawR: -8 * D2R, headYaw: 0, headPitch: lerp(0.1, -0.15, c),
+  });
+  const w = Math.sin(t * 9) * 0.06 * c;
+  const hl = V(lerp(reach.x + 0.07, 0.28, c), lerp(reach.y, 1.9 + w, c), lerp(reach.z, 0.1, c));
+  const hr = V(lerp(reach.x - 0.07, -0.28, c), lerp(reach.y, 1.9 - w, c), lerp(reach.z, 0.1, c));
+  const fingers = V(0, lerp(0.2, 1, c), lerp(1, 0.2, c));
+  applyArms(rig, [{ side: 'l', pos: hl, fingers }, { side: 'r', pos: hr, fingers }], 0.5);
+  rig.grip('l', 0.55 * (1 - c)); rig.grip('r', 0.55 * (1 - c));
+}
+
+/** Outfield fielder running (no bat): alternating strides and arm pump. */
+export function poseFielderRun(rig: HumanRig, t: number) {
+  const ph = t * Math.PI * 2 * 2.6, s = Math.sin(ph), c = Math.cos(ph);
+  const lift = (x: number) => FOOT_Y + Math.max(0, x) * 0.22;
+  applyBody(rig, {
+    turn: s * 5 * D2R, lean: 16 * D2R, drop: 0.07 + Math.abs(c) * 0.03, shift: 0.1,
+    footL: V(0.12, lift(c), s * 0.46), footR: V(-0.12, lift(-c), -s * 0.46), footYawL: 0, footYawR: 0, headYaw: 0, headPitch: -0.1,
+  });
+  applyArms(rig, [
+    { side: 'l', pos: V(0.22, 1.0 + c * 0.08, 0.25 + s * 0.3), fingers: V(0, 0.2, 1) },
+    { side: 'r', pos: V(-0.22, 1.0 - c * 0.08, 0.25 - s * 0.3), fingers: V(0, 0.2, 1) },
+  ], 0.5);
+  rig.grip('l', 0.5); rig.grip('r', 0.5);
+}
+
+/** Pickup then overarm throw. k in 0..1 over the whole action; release happens at THROW_RELEASE. */
+export const THROW_RELEASE = 0.6;
+export function poseThrow(rig: HumanRig, k: number) {
+  const pick = smooth(clamp(k / 0.3, 0, 1)) * (1 - smooth(clamp((k - 0.3) / 0.15, 0, 1)));
+  const wind = smooth(clamp((k - 0.3) / 0.25, 0, 1)), thr = smooth(clamp((k - 0.5) / 0.15, 0, 1)), rec = smooth(clamp((k - 0.75) / 0.25, 0, 1));
+  applyBody(rig, {
+    turn: lerp(0, -40, wind) * D2R + lerp(0, 75, thr) * D2R - 35 * D2R * rec, lean: (lerp(14, 40, pick) + thr * 6 - rec * 6) * D2R, drop: 0.14 + pick * 0.45 - thr * 0.1, shift: 0.1 + thr * 0.2,
+    footL: V(0.22, FOOT_Y, 0.2 + thr * 0.35 - rec * 0.3), footR: V(-0.24, FOOT_Y, -0.15 - thr * 0.1 + rec * 0.1), footYawL: 20 * D2R, footYawR: -50 * D2R, headYaw: 0, headPitch: 0.1,
+  });
+  // Throwing (right) hand: ground -> behind ear -> forward release -> low follow-through.
+  const lead = rec > 0 ? lerp(1, 0, rec) : 1;
+  const ry = lerp(lerp(0.1, 1.55, wind), 1.75, thr) * lead + 0.7 * (1 - lead);
+  const rz = lerp(lerp(0.35, -0.3, wind), 0.65, thr) * lead + 0.3 * (1 - lead);
+  applyArms(rig, [
+    { side: 'r', pos: V(-0.3, pick > 0.01 && wind < 0.01 ? lerp(0.25, 0.1, pick) : ry, rz), fingers: V(0, 1, 0.3) },
+    { side: 'l', pos: V(0.3 - 0.1 * wind, lerp(0.8, 1.45, wind) - rec * 0.3, lerp(0.4, 0.55, wind)), fingers: V(0, 0.2, 1) },
+  ], 0.6);
+  rig.grip('r', 0.6); rig.grip('l', 0.3);
+}
+
+/** Batter bowled/caught: head drops, free hand goes to the helmet, bat is lowered. blend 0 = stance, 1 = dismissed. */
+export function poseDismissed(rig: HumanRig, blend: number, t: number, hand: 'left' | 'right'): { batQuat: THREE.Quaternion; topSide: 'l' | 'r' } {
+  const b = smooth(blend), h = hand === 'left' ? -1 : 1;
+  const frontL = h === 1;
+  const sag = Math.sin(t * 2.5) * 0.01 * b;
+  const body: BodyPose = {
+    turn: lerp(STANCE.turn, -20, b) * D2R * h, lean: lerp(STANCE.lean, 28, b) * D2R, drop: lerp(STANCE.drop, 0.08, b) + sag, shift: 0,
+    footL: V(0, FOOT_Y, frontL ? 0.0 : -0.2), footR: V(0, FOOT_Y, frontL ? -0.2 : 0.0), footYawL: h * (frontL ? -62 : -88) * D2R, footYawR: h * (frontL ? -88 : -62) * D2R,
+    headYaw: Math.sin(t * 3) * 0.35 * b, headPitch: lerp(0.12, 0.55, b),
+  };
+  applyBody(rig, body);
+  const batQuat = yaw(0).multiply(pitch(lerp(STANCE.bat[0], -4, b) * D2R));
+  const topSide: 'l' | 'r' = frontL ? 'l' : 'r', free: 'l' | 'r' = frontL ? 'r' : 'l';
+  const top = V(h * lerp(STANCE.grip[0], 0.2, b), lerp(STANCE.grip[1], 0.62, b), lerp(STANCE.grip[2], 0.3, b));
+  const up = V(0, 1, 0).applyQuaternion(batQuat);
+  const bottom = top.clone().addScaledVector(up, -0.15);
+  const head = V(h * 0.12, 1.62, 0.18);
+  const freeTarget = bottom.clone().lerp(head, b);
+  const wrap = V(0, 0, 1).applyQuaternion(batQuat);
+  applyArms(rig, [{ side: topSide, pos: top, fingers: wrap }, { side: free, pos: freeTarget, fingers: V(0, 1, 0).lerp(wrap, 1 - b) }]);
+  rig.grip(topSide, 1); rig.grip(free, 1 - b * 0.7);
   return { batQuat, topSide };
 }
