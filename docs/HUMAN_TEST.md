@@ -4,7 +4,7 @@ Nothing in this repository has been validated with a real person at a real camer
 
 ## Setup (5 min)
 1. `npm run dev`, open the printed URL in Chrome. Close other heavy apps (8 GB laptop).
-2. Choose **Step onto the pitch**, set Control mode = **Camera · air batting**, pick batting hand and movement mode, **Set up camera**, **Enable camera**, allow the permission prompt.
+2. Choose **Quick match** (or **Practice mode**), set Control mode = **Camera · air batting**, pick batting hand and movement mode, **Set up camera**, **Enable camera**, allow the permission prompt.
 3. Stand 2–3 m from the screen, shoulders, hips and hands in frame (ankles too in full-body mode). Hold still until calibration reaches 100% (target < 15 s). Press **Face the first ball**.
 
 ## Checks (record pass/fail and notes for each)

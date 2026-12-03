@@ -7,6 +7,7 @@ import { bowlingClipTime } from '../../../packages/animation';
 import { HumanRig } from './rig';
 import { poseBatter, poseBowler, poseFielder, poseCelebrate, poseRun, poseCatch, poseFielderRun, poseThrow, poseDismissed, THROW_RELEASE } from './poses';
 import { RELEASE_TIME } from '../../../packages/cricket';
+import { RESULT_DELAY } from '../../../packages/cricket/config';
 
 /**
  * glTF splits a character into one SkinnedMesh per primitive; Three updates the skeleton once per
@@ -44,6 +45,8 @@ class Actor {
     root.traverse(o => { if (o instanceof THREE.SkinnedMesh) { o.frustumCulled = false; o.castShadow = true; o.receiveShadow = true; } });
   }
 }
+
+const THROW_SECONDS=0.95;
 
 export class Stadium {
   renderer: THREE.WebGLRenderer;
@@ -212,12 +215,15 @@ export class Stadium {
     const a=this.fielders[fm.i],pos=a.root.position,home=this.home[fm.i];
     const moveTo=(tx:number,tz:number,speed:number)=>{const dx=tx-pos.x,dz=tz-pos.z,d=Math.hypot(dx,dz);if(d<1e-3)return 0;const st=Math.min(d,speed*dt);pos.x+=dx/d*st;pos.z+=dz/d*st;this.face(a,dx,dz);return d-st;};
     if(fm.mode==='chase'){
-      if(s.phase==='result'&&(out==='bowled'||out==='caught'||out==='six'))fm.mode='return';
-      else{const tx=THREE.MathUtils.clamp(s.ball.x,-44,44),tz=THREE.MathUtils.clamp(s.ball.z,-44,44);const rem=moveTo(tx,tz,8.5);
+      if(s.phase==='result'&&(out==='bowled'||out==='caught'||out==='six'||out==='four'))fm.mode='return';
+      else{const tx=THREE.MathUtils.clamp(s.ball.x,-44,44),tz=THREE.MathUtils.clamp(s.ball.z,-44,44);const dist=Math.hypot(tx-pos.x,tz-pos.z);
+        // Sprint during flight; once the ball has stopped, close any remaining gap within ~0.45 s (visual only).
+        const speed=s.phase==='result'?THREE.MathUtils.clamp(dist/0.45,9,24):10;
+        const rem=moveTo(tx,tz,speed);
         if(s.phase==='result'&&rem<0.6){fm.mode='throw';fm.t=0;fm.flight=-1;fm.from.set(s.ball.x,.09,s.ball.z);this.fieldBall=true;this.fieldBallPos.copy(fm.from);}}
     }
     if(fm.mode==='throw'){
-      fm.t+=dt;const k=Math.min(fm.t/1.3,1);
+      fm.t+=dt;const k=Math.min(fm.t/THROW_SECONDS,1);
       const keeper=this.fielders[0].root.position;
       this.face(a,keeper.x-pos.x,keeper.z-pos.z);
       if(k<0.25)this.fieldBallPos.copy(fm.from);
@@ -257,11 +263,11 @@ export class Stadium {
         if(socket){socket.getWorldPosition(this.batPivot.position);this.batPivot.position.sub(new THREE.Vector3(0,.06,0).applyQuaternion(q));}
       }else if(runs>0){
         if(this.debug?.runT!==undefined)this.runClock=this.debug.runT;else this.runClock+=this.lastDt;
-        const leg=Math.min(this.runClock/1.5,runs),i=Math.min(Math.floor(leg),runs-1),u=leg-i,fwd=i%2===0;
+        const legDur=RESULT_DELAY/runs,leg=Math.min(this.runClock/legDur,runs),i=Math.min(Math.floor(leg),runs-1),u=leg-i,fwd=i%2===0;
         const z=fwd?9.5-19*u:-9.5+19*u;
         this.batter.root.position.z=z;this.batter.root.rotation.y=fwd?Math.PI:0;
         this.lastBatKey='run';
-        const {batQuat,topSide}=poseRun(this.batter.rig,this.runClock,this.hand);
+        const {batQuat,topSide}=poseRun(this.batter.rig,this.runClock*Math.max(1,1.5/legDur),this.hand);
         this.batter.root.updateMatrixWorld(true);
         const socket=this.batter.root.getObjectByName(topSide==='l'?'Socket_BatGrip_L':'Socket_BatGrip');
         const q=this.batter.rig.toWorldQuat(batQuat);this.batPivot.quaternion.copy(q);
@@ -298,7 +304,7 @@ export class Stadium {
       }
       if(d?.mode==='run'){poseFielderRun(fl.rig,this.idleClock);return;}
       if(d?.mode==='throw'&&i===1){poseThrow(fl.rig,d.k??0);return;}
-      if(fm.i===i&&fm.mode==='throw'){poseThrow(fl.rig,Math.min(fm.t/1.3,1));return;}
+      if(fm.i===i&&fm.mode==='throw'){poseThrow(fl.rig,Math.min(fm.t/THROW_SECONDS,1));return;}
       if(fm.i===i&&fm.mode!=='idle'){poseFielderRun(fl.rig,this.idleClock);return;}
       if((f+i)%4===0)poseFielder(fl.rig,this.idleClock+i*.9,0);
     });

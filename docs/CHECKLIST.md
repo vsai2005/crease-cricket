@@ -20,6 +20,8 @@ Multi-agent workflow stopped 2026-12-03: queue paused, watchdog killed and remov
 - [x] Fielding (visual only, engine untouched): nearest outfielder chases the struck ball, picks up, throws to keeper (ball attached to hand until release), returns home. Verified in a real played over (chase > throw+ball > return > idle; fielders back at home; no errors).
 - [x] Batter dismissal: head drops, bat lowered, free hand to helmet, eased in/out (dismissBlend), back to stance for next ball.
 
+- [x] Final corrections: run legs now fit the 1.1 s result window (cadence scaled); boundary fours no longer trigger a late throw, remaining gap to a stopped ball closes within ~0.45 s (visual only), throw 0.95 s; dismissal pose exaggerated (head turned to stumps, raised glove, slump) and reviewed from the gameplay camera; grip reviewed for all six shots at contact (0.42) and follow-through (0.72).
+
 ## Pending (dependency order)
 2. [x] Wicket celebration (bowler, catching fielder), run pose (batter jogs between ends on 'runs'), ball visible in bowler's hand until release; all visually reviewed via tools/shoot6.mjs debug views.
 3. [x] Helmet grille, cream pads, orange gloves, dusk sky gradient, floodlight glow sprites (reviewed in screenshots). Crowd remains instanced coloured figures (no extra detail added)

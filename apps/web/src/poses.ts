@@ -231,9 +231,9 @@ export function poseDismissed(rig: HumanRig, blend: number, t: number, hand: 'le
   const frontL = h === 1;
   const sag = Math.sin(t * 2.5) * 0.01 * b;
   const body: BodyPose = {
-    turn: lerp(STANCE.turn, -20, b) * D2R * h, lean: lerp(STANCE.lean, 28, b) * D2R, drop: lerp(STANCE.drop, 0.08, b) + sag, shift: 0,
+    turn: lerp(STANCE.turn, 20, b) * D2R * h, lean: lerp(STANCE.lean, 34, b) * D2R, drop: lerp(STANCE.drop, 0.12, b) + sag, shift: 0,
     footL: V(0, FOOT_Y, frontL ? 0.0 : -0.2), footR: V(0, FOOT_Y, frontL ? -0.2 : 0.0), footYawL: h * (frontL ? -62 : -88) * D2R, footYawR: h * (frontL ? -88 : -62) * D2R,
-    headYaw: Math.sin(t * 3) * 0.35 * b, headPitch: lerp(0.12, 0.55, b),
+    headYaw: (-1.0 + Math.sin(t * 2.2) * 0.15) * b * h, headPitch: lerp(0.12, 0.45, b),
   };
   applyBody(rig, body);
   const batQuat = yaw(0).multiply(pitch(lerp(STANCE.bat[0], -4, b) * D2R));
@@ -241,10 +241,10 @@ export function poseDismissed(rig: HumanRig, blend: number, t: number, hand: 'le
   const top = V(h * lerp(STANCE.grip[0], 0.2, b), lerp(STANCE.grip[1], 0.62, b), lerp(STANCE.grip[2], 0.3, b));
   const up = V(0, 1, 0).applyQuaternion(batQuat);
   const bottom = top.clone().addScaledVector(up, -0.15);
-  const head = V(h * 0.12, 1.62, 0.18);
+  const head = V(-h * 0.2, 1.7, 0.02);
   const freeTarget = bottom.clone().lerp(head, b);
   const wrap = V(0, 0, 1).applyQuaternion(batQuat);
-  applyArms(rig, [{ side: topSide, pos: top, fingers: wrap }, { side: free, pos: freeTarget, fingers: V(0, 1, 0).lerp(wrap, 1 - b) }]);
+  applyArms(rig, [{ side: topSide, pos: top, fingers: wrap }, { side: free, pos: freeTarget, fingers: V(0, 1, 0).lerp(wrap, 1 - b) }], 0.6 + b * 1.4);
   rig.grip(topSide, 1); rig.grip(free, 1 - b * 0.7);
   return { batQuat, topSide };
 }

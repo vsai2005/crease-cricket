@@ -31,6 +31,13 @@ Only measured results. Nothing below validates live-camera accuracy.
 - Throw/chase are cosmetic (positions not authoritative); outfielder cannot run to far boundary ball in time so may throw late; the batter run lasts 1.5 s per leg but the result window is 1.1 s.
 - Dismissal free-hand-to-helmet is not clearly visible from behind.
 
+## Update 2026-12-03 (session 4: final corrections)
+- Grip montage (tools/shootgrip.mjs, 6 shots x 2 phases x 3 angles) reviewed: both gloves stay on the handle, bat attached; some follow-through frames show hands partly hidden by the body from one angle.
+- Dismissal reviewed through the actual gameplay camera (tools/shootdis.mjs): raised glove and turned head readable but small because the camera is wide.
+- tools/playchase.mjs over: chase>return for boundaries, chase>throw+ball>return for a stopped ball (throw began 0 ms after result); no cancelled throws; fielders home; zero page errors.
+- tsc, eslint, vitest 74/74, Playwright 3/3, vite build ok. Scene render 10.6 ms/frame (noisy).
+- Remaining: batter run speed is now ~18 m/s for a single run (fits the window, not realistic); human webcam gate unrun.
+
 ## Known limitations
 - Procedural IK animation: fingers do not wrap the bat; Run is a single ping-pong jog; throw uses one pickup+overarm motion.
 - Grille is simple runtime bars; kit still skin-tight/low-poly looking.
