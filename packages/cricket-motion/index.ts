@@ -63,6 +63,9 @@ export class SwingDetector {
   private armedX = 0;
   private armedY = 0;
 
+  /** Largest gap between poses before the stroke is abandoned; set to the device-adaptive gap on slow devices. */
+  maxGapMs = MAX_POSE_GAP_MS;
+
   constructor(private readonly handedness: Handedness, private readonly mode: MovementMode) {}
 
   private resetStroke(): void {
@@ -85,7 +88,7 @@ export class SwingDetector {
 
   push(sample: MotionSample): SwingEvent | null {
     if (!Number.isFinite(sample.timestamp) || sample.timestamp <= this.latest) return null;
-    if (sample.timestamp - this.latest > MAX_POSE_GAP_MS) this.interrupt();
+    if (sample.timestamp - this.latest > this.maxGapMs) this.interrupt();
     this.latest = sample.timestamp;
     if (sample.gripSpan > 0.9) {
       this.interrupt();

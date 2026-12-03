@@ -35,6 +35,8 @@ export interface MotionStatus {
   confidence: number;
   calibration: number;
   backend?: InferenceBackend;
+  /** MediaPipe delegate actually in use. */
+  delegate?: 'GPU' | 'CPU';
   swingPhase?: SwingPhase;
 }
 

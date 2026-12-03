@@ -38,6 +38,13 @@ Only measured results. Nothing below validates live-camera accuracy.
 - tsc, eslint, vitest 74/74, Playwright 3/3, vite build ok. Scene render 10.6 ms/frame (noisy).
 - Remaining: batter run speed is now ~18 m/s for a single run (fits the window, not realistic); human webcam gate unrun.
 
+## Update 2026-12-04 (camera stance / calibration on this laptop)
+- Root causes found (each blocked calibration on slow devices): fixed 200 ms stale-frame limit (all frames dropped); fixed 170 ms pose-gap in StanceCalibration, StanceFilter and SwingDetector (reset every frame at <6 poses/s); tracking watchdog measured from capture time (declared lost between every pose, wiping calibration); per-frame stillness limit 0.04 shoulder-widths was below MediaPipe landmark jitter (never completed even at 30 fps).
+- Fixes: device-adaptive limits (median-based, capped), watchdog on arrival time, stillness 0.15 (anchor drift still catches walking), time-based completion (8 poses over 1.5 s), guide states stance problems (hands apart/high).
+- Speed: MediaPipe GPU delegate in the worker with warm-up during loading, 320 px input. Measured on this laptop (Intel UHD 0x9B41, Chrome, photo-of-player fake camera): CPU worker ~152 ms/pose ~6 poses/s -> GPU worker 60-90 ms/pose, 9-12 poses/s, capture-to-pose 74-115 ms.
+- Tests: vitest 99/99 incl. stance at 30/10/4 fps with jitter, MotionController reaching ready at 120/250/400 ms pose intervals (2.2-3.6 s), swing detection at 25/8/5 poses/s. Playwright 3/3. Shot type is unreliable below ~8 poses/s (5 poses/s: detected 97 %, correct type 18 %).
+- Not verified: a real person completing calibration and playing; real swing accuracy.
+
 ## Known limitations
 - Procedural IK animation: fingers do not wrap the bat; Run is a single ping-pong jog; throw uses one pickup+overarm motion.
 - Grille is simple runtime bars; kit still skin-tight/low-poly looking.

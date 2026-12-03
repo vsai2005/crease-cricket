@@ -4,7 +4,15 @@ export const MAX_FRAME_AGE_MS = 200;
 export const MAX_POSE_GAP_MS = 170;
 export const CALIBRATION_MIN_FRAMES = 20;
 export const CALIBRATION_MIN_VISIBILITY = 0.6;
-export const CALIBRATION_MAX_FRAME_MOVEMENT = 0.04;
+/**
+ * Largest movement between two consecutive poses (shoulder widths) still counted as 'standing still'. Was 0.04, which is
+ * below MediaPipe Lite's own landmark jitter on a real webcam (~0.5-1 % of the frame), so calibration never completed.
+ * Walking away is still caught by the anchor-drift check.
+ */
+export const CALIBRATION_MAX_FRAME_MOVEMENT = 0.15;
+/** Slow devices: a steady stance held this long with at least CALIBRATION_MIN_TIMED_FRAMES poses also completes calibration. */
+export const CALIBRATION_MIN_DURATION_MS = 1500;
+export const CALIBRATION_MIN_TIMED_FRAMES = 8;
 
 const CALIBRATION_MAX_ANCHOR_DRIFT = 0.23;
 const CALIBRATION_MAX_SCALE_DRIFT = 0.25;
@@ -49,21 +57,22 @@ function medianOf(values: readonly number[]): number | null {
 /** Largest gap between good poses before smoothing/calibration restart; scales with this device's pose delay. */
 export function adaptivePoseGapMs(recentAgesMs: readonly number[]): number {
   const m = medianOf(recentAgesMs);
-  return m === null ? MAX_POSE_GAP_MS : clamp(m * 2.2, MAX_POSE_GAP_MS, 900);
+  // Until the device has been measured, be lenient rather than reset on every frame of a slow device.
+  return m === null ? 900 : clamp(m * 2.2, MAX_POSE_GAP_MS, 900);
 }
 
 /** Time without a good pose before tracking is reported lost; scales with this device's pose delay. */
 export function adaptiveTrackingTimeoutMs(recentAgesMs: readonly number[], baseMs: number): number {
   const m = medianOf(recentAgesMs);
-  return m === null ? baseMs : clamp(m * 2.5, baseMs, 1200);
+  return m === null ? Math.max(baseMs, 1200) : clamp(m * 2.5, baseMs, 1200);
 }
 
 export class FrameClock {
   private latest = -Infinity;
 
-  accept(timestamp: number, now: number): boolean {
+  accept(timestamp: number, now: number, maxAgeMs = MAX_FRAME_AGE_MS): boolean {
     if (!Number.isFinite(timestamp) || !Number.isFinite(now) || timestamp < 0 || timestamp > now
-      || timestamp <= this.latest || now - timestamp > MAX_FRAME_AGE_MS) return false;
+      || timestamp <= this.latest || now - timestamp > maxAgeMs) return false;
     this.latest = timestamp;
     return true;
   }
@@ -167,7 +176,8 @@ export class StanceCalibration {
     this.visibilitySum = sample.visibility;
   }
 
-  push(sample: BodySample | null): void {
+  /** @param maxGapMs largest gap between poses before restarting (pass the device-adaptive gap on slow devices). */
+  push(sample: BodySample | null, maxGapMs = MAX_POSE_GAP_MS): void {
     if (this.stance) return;
     if (!sample || !Number.isFinite(sample.visibility) || sample.visibility < CALIBRATION_MIN_VISIBILITY
       || sample.gripSpan > 0.7 || sample.y < -0.2) {
@@ -182,7 +192,7 @@ export class StanceCalibration {
     if (sample.timestamp <= previous.timestamp) return;
     const frameMovement = movementBetween(previous, sample);
     const anchorMovement = movementBetween(anchor, sample);
-    if (sample.timestamp - previous.timestamp > MAX_POSE_GAP_MS
+    if (sample.timestamp - previous.timestamp > maxGapMs
       || frameMovement > CALIBRATION_MAX_FRAME_MOVEMENT
       || anchorMovement > CALIBRATION_MAX_ANCHOR_DRIFT
       || Math.abs(sample.scale - anchor.scale) > anchor.scale * CALIBRATION_MAX_SCALE_DRIFT) {
@@ -206,12 +216,14 @@ export class StanceCalibration {
       rightAxis: anchor.rightAxis,
       points: sample.points,
     };
-    this.progress = clamp(this.samples / CALIBRATION_MIN_FRAMES, 0, 1);
+    const held = sample.timestamp - anchor.timestamp;
+    this.progress = clamp(Math.max(this.samples / CALIBRATION_MIN_FRAMES,
+      Math.min(this.samples / CALIBRATION_MIN_TIMED_FRAMES, held / CALIBRATION_MIN_DURATION_MS)), 0, 1);
     const meanMovement = this.movementSum / (this.samples - 1);
     const stability = clamp(1 - (0.5 * meanMovement + 0.5 * this.maxMovement) / CALIBRATION_MAX_FRAME_MOVEMENT, 0, 1);
     const visibilityScore = clamp(this.visibilitySum / this.samples, 0, 1);
     this.quality = clamp(this.progress * (0.5 * stability + 0.5 * visibilityScore), 0, 1);
-    if (this.samples >= CALIBRATION_MIN_FRAMES) this.stance = this.mean;
+    if (this.progress >= 1) this.stance = this.mean;
   }
 }
 
@@ -227,6 +239,8 @@ export interface MotionSample {
 
 export class StanceFilter {
   private previous: MotionSample | null = null;
+  /** Largest gap between poses that still yields a velocity; set to the device-adaptive gap on slow devices. */
+  maxGapMs = MAX_POSE_GAP_MS;
 
   reset(): void {
     this.previous = null;
@@ -240,7 +254,7 @@ export class StanceFilter {
     const previous = this.previous;
     const dt = previous ? sample.timestamp - previous.timestamp : 0;
     const base = { timestamp: sample.timestamp, x, y, vx: 0, vy: 0, gripSpan, torso };
-    if (!previous || dt > MAX_POSE_GAP_MS || dt <= 0) {
+    if (!previous || dt > this.maxGapMs || dt <= 0) {
       this.previous = base;
       return base;
     }

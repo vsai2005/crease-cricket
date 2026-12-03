@@ -1,7 +1,7 @@
 import { createLandmarker, detectPose } from './mediapipe.ts';
 import type { WorkerRequest, WorkerResponse } from './protocol.ts';
 
-let landmarker: Awaited<ReturnType<typeof createLandmarker>> | undefined;
+let landmarker: Awaited<ReturnType<typeof createLandmarker>>['landmarker'] | undefined;
 const port = self as unknown as {
   addEventListener(type: 'message', listener: (event: MessageEvent<WorkerRequest>) => void): void;
   postMessage(message: WorkerResponse, transfer?: Transferable[]): void;
@@ -10,8 +10,9 @@ const port = self as unknown as {
 port.addEventListener('message', async ({ data }) => {
   try {
     if (data.type === 'init') {
-      landmarker = await createLandmarker(data.origin, true);
-      port.postMessage({ type: 'ready' });
+      const created = await createLandmarker(data.origin, true, data.delegate);
+      landmarker = created.landmarker;
+      port.postMessage({ type: 'ready', delegate: created.delegate });
       return;
     }
     try {

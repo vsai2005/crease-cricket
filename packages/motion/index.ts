@@ -58,6 +58,9 @@ interface Session {
   confidence: number;
   droppedFrames: number;
   recentAges: number[];
+  /** Wall-clock gaps between consecutive pose results (ms): this device's real pose interval. */
+  recentIntervals: number[];
+  lastArrival: number;
 }
 
 export async function listCameraDevices(): Promise<MediaDeviceInfo[]> {
@@ -108,7 +111,7 @@ export class MotionController {
       video, options: { ...options }, abort: new AbortController(), clock: new FrameClock(),
       calibration: new StanceCalibration(), filter: new StanceFilter(), detector: new SwingDetector(options.handedness, options.mode),
       lastGood: -Infinity, lastMediaTime: -Infinity, lastTrackingCheck: -Infinity, recoverySince: null,
-      recovered: false, confidence: 0, droppedFrames: 0, recentAges: [],
+      recovered: false, confidence: 0, droppedFrames: 0, recentAges: [], recentIntervals: [], lastArrival: -Infinity,
     };
     this.session = session;
     this.report('requesting', 'Waiting for camera permission.', true);
@@ -221,7 +224,7 @@ export class MotionController {
     this.lastStatusTime = now;
     const session = this.session;
     this.callbacks.onStatus({ state, message, confidence: session?.confidence ?? 0,
-      calibration: session?.calibration.progress ?? 0, backend: session?.engine?.backend, swingPhase: session?.detector.phase });
+      calibration: session?.calibration.progress ?? 0, backend: session?.engine?.backend, delegate: session?.engine?.delegate, swingPhase: session?.detector.phase });
   }
 
   private calibrationMessage(session: Session): string {
@@ -254,14 +257,15 @@ export class MotionController {
     if (!engine || abort.signal.aborted || document.visibilityState === 'hidden' || video.readyState < 2
       || !Number.isFinite(mediaTime) || mediaTime <= session.lastMediaTime) return;
     session.lastMediaTime = mediaTime;
-    if (!session.clock.accept(time, performance.now())) {
+    if (!session.clock.accept(time, performance.now(), adaptiveFrameAgeLimit(session.recentAges))) {
       session.droppedFrames++;
       return;
     }
     let result: PoseResult;
     try {
       result = await engine.infer(video, time);
-    } catch {
+    } catch (error) {
+      const cause = error instanceof Error ? error.message : String(error);
       if (abort.signal.aborted) return;
       if (engine.backend === 'main-thread') {
         this.fail(session, 'Camera pose inference stopped. Restart camera tracking to try again.');
@@ -269,7 +273,7 @@ export class MotionController {
       }
       engine.close();
       session.engine = undefined;
-      this.loseTracking(session, 'Camera tracking interrupted. Switching to browser-thread inference.');
+      this.loseTracking(session, `Camera tracking interrupted (${cause}). Switching to browser-thread inference.`);
       try {
         const fallback = await createMainEngine(abort.signal);
         if (abort.signal.aborted) fallback.close();
@@ -287,6 +291,12 @@ export class MotionController {
     }
     session.recentAges.push(frameAgeMs);
     if (session.recentAges.length > 30) session.recentAges.shift();
+    const arrival = performance.now();
+    if (Number.isFinite(session.lastArrival)) {
+      session.recentIntervals.push(arrival - session.lastArrival);
+      if (session.recentIntervals.length > 30) session.recentIntervals.shift();
+    }
+    session.lastArrival = arrival;
     if (frameAgeMs > adaptiveFrameAgeLimit(session.recentAges)) {
       session.droppedFrames++;
       // Too old for play, but still tells the position guide where the player is.
@@ -304,7 +314,10 @@ export class MotionController {
     this.callbacks.onDiagnostic?.({ frame, inferenceMs: result.inferenceMs, frameAgeMs, droppedFrames: session.droppedFrames });
     if (this.session !== session) return;
 
-    if (!sample || frame.timestamp - session.lastGood > adaptivePoseGapMs(session.recentAges)) {
+    const gapMs = Math.max(adaptivePoseGapMs(session.recentAges), adaptivePoseGapMs(session.recentIntervals));
+    filter.maxGapMs = gapMs;
+    detector.maxGapMs = gapMs;
+    if (!sample || frame.timestamp - session.lastGood > gapMs) {
       filter.reset();
       detector.interrupt();
       session.recoverySince = null;
@@ -315,9 +328,11 @@ export class MotionController {
       return;
     }
     session.lastGood = frame.timestamp;
-    session.lastTrackingCheck = frame.timestamp;
+    // Measure from when the pose ARRIVED, not when it was captured: on slow devices capture-to-result delay plus the pose
+    // interval exceeded the 350 ms timeout between every pose, so tracking was declared lost (wiping calibration) each frame.
+    session.lastTrackingCheck = performance.now();
     if (!calibration.stance) {
-      calibration.push(sample);
+      calibration.push(sample, gapMs);
       if (!calibration.stance) {
         this.report('calibrating', this.calibrationMessage(session));
         return;
@@ -340,7 +355,8 @@ export class MotionController {
 
   private watchTracking(session: Session): void {
     if (!session.engine || session.abort.signal.aborted) return;
-    if (performance.now() - session.lastTrackingCheck < adaptiveTrackingTimeoutMs(session.recentAges, TRACKING_TIMEOUT_MS)) return;
+    const timeout = Math.max(adaptiveTrackingTimeoutMs(session.recentAges, TRACKING_TIMEOUT_MS), adaptiveTrackingTimeoutMs(session.recentIntervals, TRACKING_TIMEOUT_MS));
+    if (performance.now() - session.lastTrackingCheck < timeout) return;
     this.loseTracking(session, 'Tracking lost. Move back into frame and return to your batting stance.');
   }
 

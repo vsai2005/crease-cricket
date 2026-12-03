@@ -41,6 +41,14 @@ export function guideFor(frame: PoseFrame | null, mode: MovementMode, brightness
   if (hidden.some(i => i === LW || i === RW)) return { code: 'hands', ok: false, message: 'Bring both hands together in front, at waist height.', arrow: null };
   if (hidden.length) return { code: 'no-person', ok: false, message: 'Keep your shoulders and hands in view.', arrow: null };
 
+  // Same stance rules calibration enforces (packages/motion-core StanceCalibration): hands together, not above the shoulders.
+  const a = frame.aspectRatio > 0 ? frame.aspectRatio : 4 / 3;
+  const sw = Math.hypot((x(RS) - x(LS)) * a, y(RS) - y(LS));
+  const grip = Math.hypot((x(RW) - x(LW)) * a, y(RW) - y(LW)) / sw;
+  const handsY = ((y(LW) + y(RW)) / 2 - (y(LS) + y(RS)) / 2) / sw;
+  if (handsY < -0.2) return { code: 'hands', ok: false, message: 'Lower your hands to waist height.', arrow: 'down' };
+  if (grip > 0.7) return { code: 'hands', ok: false, message: 'Bring your hands together, like holding a bat.', arrow: null };
+
   const displayedCenter = 1 - (x(LS) + x(RS)) / 2; // mirrored preview
   if (displayedCenter > 0.5 + G.centerTolerance) return { code: 'left', ok: false, message: 'Step a little to your left.', arrow: 'left' };
   if (displayedCenter < 0.5 - G.centerTolerance) return { code: 'right', ok: false, message: 'Step a little to your right.', arrow: 'right' };

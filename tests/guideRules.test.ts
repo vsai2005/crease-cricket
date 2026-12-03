@@ -39,6 +39,12 @@ describe('position guide', () => {
     expect(guideFor(frame(f), 'compact', null, false)).toMatchObject({ code: 'back', ok: false });
     expect(guideFor(frame(f), 'compact', null, false).message).toContain('waist');
   });
+  it('asks for hands together and lowered, matching calibration rules', () => {
+    const apart = good(); apart[15] = [0.62, 0.62]; apart[16] = [0.38, 0.62];
+    expect(guideFor(frame(apart), 'compact', null, false).message).toContain('hands together');
+    const high = good(); high[15] = [0.52, 0.15]; high[16] = [0.48, 0.15];
+    expect(guideFor(frame(high), 'compact', null, false).message).toContain('Lower your hands');
+  });
   it('warns when too dark', () => {
     expect(guideFor(frame(good()), 'compact', 20, false).code).toBe('light');
   });
