@@ -1,6 +1,6 @@
 # Phone motion-tracking acceptance test
 
-Server (HTTPS, LAN only, not public): `npm run dev:mobile` → https://192.168.29.200:45174/
+Server (HTTPS, LAN only, not public): `npm run mobile` (production build + preview; recommended, no live-reload socket) or `npm run dev:mobile` (dev server) → https://192.168.29.200:45174/
 (The IP is this PC's Wi-Fi address at the time of writing; if it changes, regenerate `certs/` with the new IP in `certs/openssl.cnf` and restart. The self-signed cert is valid 30 days and is git-ignored.)
 
 ## Open on the phone
@@ -27,3 +27,6 @@ See `docs/HUMAN_TEST.md` (calibration < 15 s, ≥ 90 % shot match, ≥ 95 % dire
 ## What has and has not been verified
 - Verified: HTTPS on the LAN IP serves the app; in desktop Chrome phone emulation (Pixel 7 landscape, iPhone 13 portrait and landscape) the page is a secure context, getUserMedia, WebAssembly, Workers and WebGL2 exist, the pose model loads and the diagnostics panel renders.
 - Not verified: real iOS Safari or real Android Chrome, a real person on a phone camera, real phone performance. The latency/FPS numbers seen in emulation (e.g. inference ~176 ms) came from software rendering on the PC and say nothing about phone speed.
+
+## If the model will not load on the phone
+The camera card now shows the loading stage and a seconds counter (e.g. `Loading the pose model (background worker). 7 s`). If the worker fails (typical on iOS Safari with a self-signed cert) the message says `Worker unavailable (...)` and loads on the main thread instead. Tap **Diagnostics** to see the engine (`worker` / `main-thread`) and the last status message. Send me that text if it still fails.

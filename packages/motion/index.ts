@@ -149,7 +149,15 @@ export class MotionController {
 
     this.report('loading', 'Loading the local pose model.', true);
     try {
-      const engine = await createPoseEngine(signal);
+      const began = performance.now();
+      let stage = 'Loading the local pose model.';
+      const tick = setInterval(() => this.report('loading', `${stage} ${Math.round((performance.now() - began) / 1000)} s`, true), 1000);
+      let engine: PoseEngine;
+      try {
+        engine = await createPoseEngine(signal, (message) => { stage = message; this.report('loading', message, true); });
+      } finally {
+        clearInterval(tick);
+      }
       if (signal.aborted) {
         engine.close();
         return;

@@ -7,3 +7,4 @@
 .motion-diag .diag-toggle,.motion-diag button{font:inherit;color:inherit;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.2);border-radius:5px;padding:3px 7px;cursor:pointer}
 .motion-diag .diag-body{margin-top:4px;display:grid;gap:2px}.motion-diag select{font:inherit;background:#0b1426;color:inherit;margin-left:4px}.motion-diag .diag-actions{display:flex;gap:6px;margin-top:3px}
 .motion-diag.collapsed{padding:3px}
+.motion-diag .diag-msg{max-width:280px;opacity:.85;white-space:normal}

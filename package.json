@@ -14,7 +14,8 @@
     "agents:run": "python -m automation run",
     "agents:verify": "python -m automation verify 1",
     "lint": "eslint apps packages tests --no-warn-ignored",
-    "dev:mobile": "vite --config vite.mobile.config.ts"
+    "dev:mobile": "vite --config vite.mobile.config.ts",
+    "mobile": "npm run build && vite preview --config vite.mobile.config.ts"
   },
   "keywords": [],
   "type": "module",

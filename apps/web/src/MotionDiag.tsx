@@ -9,7 +9,7 @@ const ms = (v: number | null | undefined) => (v == null ? '–' : v.toFixed(0));
 /** On-screen motion diagnostics: recognised shot, tracking confidence, latency, FPS; logs swings + 5 s summaries locally. */
 export function MotionDiag({ telemetry, status, fps, last, intendedRef, extra }: {
   telemetry: ReturnType<typeof createLocalTelemetry>;
-  status: { state: string; confidence: number; calibration: number; message: string };
+  status: { state: string; confidence: number; calibration: number; message: string; backend?: string };
   fps: number; last: LastSwing; intendedRef: React.MutableRefObject<string>; extra: Record<string, unknown>;
 }) {
   const [tick, setTick] = useState(0), [open, setOpen] = useState(false), [intended, setIntended] = useState('none');
@@ -32,6 +32,8 @@ export function MotionDiag({ telemetry, status, fps, last, intendedRef, extra }:
     <button className="diag-toggle" onClick={() => setOpen(o => !o)}>{open ? 'Diagnostics ▾' : 'Diag ▸'}</button>
     {open && <div className="diag-body">
       <div><b>{status.state}</b> · conf <b>{Math.round(status.confidence * 100)}%</b> · calib {Math.round(status.calibration * 100)}%</div>
+      <div>Engine: <b>{status.backend ?? 'not started'}</b></div>
+      <div className="diag-msg">{status.message}</div>
       <div>Shot: <b>{last ? last.shot.toUpperCase() : '–'}</b>{last ? ` · pwr ${last.power.toFixed(2)} · dir ${last.direction.toFixed(2)}` : ''}</div>
       <div>FPS game <b>{fps}</b> · pose {s.fps ? s.fps.toFixed(0) : '–'} /s</div>
       <div>Inference {ms(s.inference.averageMs)} ms (p95 {ms(s.inference.p95Ms)}) · frame age {ms(s.frameAge.averageMs)} ms</div>

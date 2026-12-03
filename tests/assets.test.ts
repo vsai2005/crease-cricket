@@ -1050,7 +1050,7 @@ describe('stadium procedural surface textures acceptance criteria', () => {
     expect(fs.existsSync(PUBLIC_TEXTURES_DIR)).toBe(true);
     const pngFiles = fs
       .readdirSync(PUBLIC_TEXTURES_DIR, { withFileTypes: true })
-      .filter(entry => entry.isFile() && entry.name.toLowerCase().endsWith('.png'))
+      .filter(entry => entry.name.toLowerCase().endsWith('.png') && fs.statSync(path.join(PUBLIC_TEXTURES_DIR, entry.name)).isFile())
       .map(entry => entry.name)
       .sort();
 
@@ -1085,7 +1085,7 @@ describe('stadium procedural surface textures acceptance criteria', () => {
     const entries = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf-8')) as ManifestEntry[];
     const pngFiles = fs
       .readdirSync(PUBLIC_TEXTURES_DIR, { withFileTypes: true })
-      .filter(entry => entry.isFile() && entry.name.toLowerCase().endsWith('.png'))
+      .filter(entry => entry.name.toLowerCase().endsWith('.png') && fs.statSync(path.join(PUBLIC_TEXTURES_DIR, entry.name)).isFile())
       .map(entry => entry.name)
       .sort();
 

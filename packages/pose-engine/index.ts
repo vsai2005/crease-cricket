@@ -35,6 +35,9 @@ function waitForWorker(worker: Worker, message: WorkerRequest, signal: AbortSign
   });
 }
 
+const WORKER_INIT_TIMEOUT_MS = 60000; // phones can need well over 25 s for the first WASM + model load
+const FRAME_TIMEOUT_MS = 6000; // first inference includes WASM/XNNPACK warm-up
+
 async function createWorkerEngine(signal: AbortSignal): Promise<PoseEngine> {
   const worker = new Worker(new URL('./pose.worker.ts', import.meta.url), { type: 'module' });
   const lifetime = new AbortController();
@@ -44,7 +47,7 @@ async function createWorkerEngine(signal: AbortSignal): Promise<PoseEngine> {
   };
   signal.addEventListener('abort', close, { once: true, signal: lifetime.signal });
   try {
-    const ready = await waitForWorker(worker, { type: 'init', origin: location.origin }, lifetime.signal, 25000);
+    const ready = await waitForWorker(worker, { type: 'init', origin: location.origin }, lifetime.signal, WORKER_INIT_TIMEOUT_MS);
     if (ready.type !== 'ready') throw new Error('Unexpected pose worker initialization response.');
   } catch (error) {
     close();
@@ -57,7 +60,7 @@ async function createWorkerEngine(signal: AbortSignal): Promise<PoseEngine> {
       try {
         const response = await waitForWorker(worker, {
           type: 'frame', bitmap, timestamp, aspectRatio: bitmap.width / bitmap.height,
-        }, lifetime.signal, 2500, [bitmap]);
+        }, lifetime.signal, FRAME_TIMEOUT_MS, [bitmap]);
         if (response.type !== 'result') throw new Error('Unexpected pose worker frame response.');
         return response.result;
       } finally {
@@ -94,12 +97,14 @@ export async function createMainEngine(signal: AbortSignal): Promise<PoseEngine>
   return operation;
 }
 
-export async function createPoseEngine(signal: AbortSignal): Promise<PoseEngine> {
+export async function createPoseEngine(signal: AbortSignal, onStage?: (message: string) => void): Promise<PoseEngine> {
   if (typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined' && typeof createImageBitmap === 'function') {
     try {
+      onStage?.('Loading the pose model (background worker).');
       return await createWorkerEngine(signal);
-    } catch {
+    } catch (error) {
       signal.throwIfAborted();
+      onStage?.(`Worker unavailable (${error instanceof Error ? error.message : String(error)}). Loading the pose model on the main thread.`);
     }
   }
   return createMainEngine(signal);
