@@ -5,7 +5,7 @@ import {
 import {
   advanceBall, ballAt, castAnalyticWicket, copyPoint, createDelivery, measureLaunch, mixPoint, mixPointInto,
   resetBall, seededRandom, WICKET_CENTER, WICKET_EXTENTS, wicketInRange,
-  type Ball, type Delivery, type LaunchAngles, type Point, type WicketCast,
+  type Ball, type Delivery, type DeliveryType, type LaunchAngles, type Point, type WicketCast,
 } from './physics';
 import {
   canReachBall, classifyTiming, SHOT_PROFILES, SHOTS, strikeVelocity,
