@@ -295,6 +295,24 @@ function roll(ball: Ball, seconds: number): void {
     return;
   }
   const surface = surfaceAt(ball);
+  // Sliding (skidding) first: if the contact point slips (v + w x r != 0, r = -R up), kinetic friction mu g opposes the
+  // slip, slowing the ball and spinning it up toward rolling (for a solid sphere the slip decays at 3.5 mu g). It was
+  // treated as rolling-without-slipping the moment it settled, so a skidding ball kept its full speed.
+  const w = ball.spin, R = BALL_RADIUS;
+  const sx = velocity.x + w.z * R, sz = velocity.z - w.x * R, slip = Math.hypot(sx, sz);
+  if (slip > 0.05) {
+    const mu = surface.friction, g = BALL_PHYSICS.gravity;
+    // Do not overshoot: the friction step removes at most the slip that remains (3.5 mu g dt reaches rolling).
+    const dtSlide = Math.min(seconds, slip / (3.5 * mu * g));
+    const ax = -mu * g * sx / slip, az = -mu * g * sz / slip;
+    const drag = DRAG_FACTOR * speed;
+    velocity.x += (ax - drag * velocity.x) * dtSlide; velocity.z += (az - drag * velocity.z) * dtSlide;
+    // Angular acceleration from the friction torque: alpha = (5 / 2R) (-a_z, 0, a_x).
+    w.x += 2.5 / R * -az * dtSlide; w.z += 2.5 / R * ax * dtSlide;
+    position.x += velocity.x * dtSlide; position.z += velocity.z * dtSlide;
+    if (dtSlide >= seconds - 1e-12) return;
+    return roll(ball, seconds - dtSlide);
+  }
   const decel = surface.rolling * BALL_PHYSICS.gravity + DRAG_FACTOR * speed * speed;
   const newSpeed = Math.max(0, speed - decel * seconds);
   const travel = (speed + newSpeed) * 0.5 * seconds;

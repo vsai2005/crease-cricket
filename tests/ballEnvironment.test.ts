@@ -32,3 +32,15 @@ describe('ball environment', () => {
     expect(PITCHES.damp.seamResponse).toBeGreaterThan(PITCHES.hard.seamResponse);
   });
 });
+
+describe('outfield sliding and rolling', () => {
+  it('a ball landing without spin skids, then rolls at ~5/7 of its speed (solid sphere); a rolling ball does not skid', () => {
+    const skid = ballAt({ x: 0, y: 0.036, z: 0 }, { x: 0, y: 0, z: 20 }); skid.grounded = true;
+    let rolledAt = -1;
+    for (let i = 0; i < 1200 && rolledAt < 0; i++) { advanceBall(skid, 1 / 120, true); if (Math.abs(skid.velocity.z - skid.spin.x * 0.036) < 0.06) rolledAt = skid.velocity.z; }
+    expect(rolledAt).toBeGreaterThan(20 * 5 / 7 * 0.85); expect(rolledAt).toBeLessThan(20 * 5 / 7 * 1.02);
+    const rolling = ballAt({ x: 0, y: 0.036, z: 0 }, { x: 0, y: 0, z: 20 }); rolling.grounded = true; rolling.spin.x = 20 / 0.036;
+    advanceBall(rolling, 1 / 120, true);
+    expect(rolling.velocity.z).toBeGreaterThan(19.9);
+  });
+});

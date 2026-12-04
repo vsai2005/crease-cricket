@@ -1668,8 +1668,13 @@ export class CricketGame {
     if (w.held >= 0) {
       const f = w.fielders[w.held];
       const settled = (f.role === 'keeper' || f.role === 'bowler' || this.nearStumps(f)) && notRunning;
-      if (settled && time - w.heldSinceT > 0.35 && (runnersHome || time - w.heldSinceT > 1.2)) { this.finalDead('settled', time); return; }
-      if (notRunning && time - w.heldSinceT > 2.0) { this.finalDead('held', time); return; }
+      // Law 20.1: not finally settled while a batter is out of his ground and the fielder with the ball can still break
+      // that wicket (a stumping / run-out in progress): the keeper walking back to the stumps with the striker out of
+      // ground used to have the ball called dead after 1.2 s.
+      const attempt = w.runners.some(r => r.state !== 'out' && !inGround(r, r.target) && Math.hypot(f.x, f.z - (r.target === 'striker' ? WICKET_Z : -WICKET_Z)) < 30);
+      const limit = attempt ? 4.0 : 1.2;
+      if (settled && time - w.heldSinceT > 0.35 && (runnersHome || time - w.heldSinceT > limit)) { this.finalDead('settled', time); return; }
+      if (notRunning && time - w.heldSinceT > Math.max(2.0, limit)) { this.finalDead('held', time); return; }
     }
     // Unstruck ball that stopped with nobody fielding it is still live; fielders will pick it up. Safety net:
     if (time - (w.releasedT >= 0 ? w.releasedT : 0) > MAX_PLAY_SECONDS) this.finalDead('timeout', time);
