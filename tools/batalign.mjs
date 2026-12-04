@@ -31,6 +31,12 @@ await p.evaluate(() => {
       const n2 = document.getElementById('game-state');
       out.push({ phase: n2.dataset.phase, dist: perp.length(), amin, amax, ang: Math.acos(Math.min(1, Math.abs(axisDrawn.dot(axisCol)))) * 180 / Math.PI });
     }
+    // Batting verdicts shown in camera play, and the result line (which names tracking loss and the rejected samples).
+    const fl = document.querySelector('.verdict-flash')?.textContent, ph = document.getElementById('game-state').dataset.phase;
+    const v = window.__verdicts ??= { flashes: [], results: [], last: '', lastPh: '' };
+    if (fl && fl !== v.last) v.flashes.push(fl); v.last = fl ?? '';
+    if (ph === 'result' && v.lastPh !== 'result') setTimeout(() => v.results.push(document.querySelector('.delivery-label p')?.textContent ?? ''), 300);
+    v.lastPh = ph;
     requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
@@ -43,6 +49,9 @@ for (const ph of ['ready', 'bowling', 'flight', 'result']) {
   console.log(`${ph}: drawn bat along collider axis ${q(x.map(o => o.amin), .5).toFixed(3)}..${q(x.map(o => o.amax), .5).toFixed(3)} m (collider -0.120..0.840)`);
   console.log(`${ph}: n=${x.length} perpendicular offset median ${(q(x.map(o => o.dist), .5) * 100).toFixed(1)} cm p95 ${(q(x.map(o => o.dist), .95) * 100).toFixed(1)} cm | axis median ${q(x.map(o => o.ang), .5).toFixed(1)}° p95 ${q(x.map(o => o.ang), .95).toFixed(1)}°`);
 }
+const vv = await p.evaluate(() => window.__verdicts);
+console.log('verdict flashes:', JSON.stringify(vv?.flashes));
+console.log('result lines:', JSON.stringify(vv?.results));
 await p.screenshot({ path: 'test-results/shots/bat-align.png' });
 console.log('page errors:', errs.length ? errs : 'none');
 await b.close();

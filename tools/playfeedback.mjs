@@ -6,6 +6,12 @@ const balls = +(process.argv[2] ?? 6), diff = process.argv[3] ?? 'club';
 const b = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] });
 const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
 const errs = []; p.on('pageerror', e => errs.push(e.message));
+// Record what the commentary actually asks the browser to say (the real speechSynthesis path), with the game clock.
+await p.addInitScript(() => {
+  window.__spoken = [];
+  const synth = window.speechSynthesis;
+  if (synth) { const orig = synth.speak.bind(synth); synth.speak = u => { window.__spoken.push({ text: u.text, t: +(document.getElementById('game-state')?.dataset.time ?? 0) }); try { orig(u); } catch { /* headless */ } }; }
+});
 await p.goto('http://127.0.0.1:45173/');
 await p.waitForFunction(() => !document.querySelector('.primary')?.disabled, null, { timeout: 90000 });
 await p.click('.primary'); await p.waitForTimeout(300);
@@ -41,6 +47,7 @@ while (Date.now() - t0 < balls * 20000) {
 const fb = await p.evaluate(() => window.__fb);
 for (const f of fb.flashes) console.log(`ball ${f.ball} swing ${f.plan === null ? 'none' : (f.plan * 1000).toFixed(0) + ' ms'} -> flash "${f.text}" (${f.at})`);
 for (const q of fb.presses ?? []) console.log(`press ball ${q.ball}: phase ${q.phase}, ${(q.late * 1000).toFixed(0)} ms after ideal contact (UI clock), flash showing "${q.flashShowing}"`);
+for (const q of await p.evaluate(() => window.__spoken)) console.log(`spoken at t=${q.t.toFixed(2)}: "${q.text}"`);
 for (const r of fb.results) console.log(`ball ${r.ball} result: ${r.text} | ${r.sub}`);
 const onPitch = fb.fieldAtRelease.flatMap((fs, i) => (fs ?? []).filter(([x, z]) => Math.abs(x) < 2.5 && Math.abs(z) < 10.5 && Math.hypot(x, z - 10.06) > 7).map(q => `ball ${i}: ${q}`));
 console.log('fielders drawn on the pitch at release:', onPitch.length ? onPitch : 'none', `(${fb.fieldAtRelease.length} releases checked)`);

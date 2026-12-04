@@ -174,7 +174,7 @@ export const PITCH_MARKER_MAX_Z = WICKET_Z - 0.25;
 
 export type LiveContact = { time: number; point: Point; batSpeed: number; quality: LiveQuality; exitSpeed: number; region?: ContactRegion };
 
-type Swing = { shot: Shot; power: number; inputTime: number; timingError: number; impactTime: number; quality: ContactQuality };
+type Swing = { shot: Shot; power: number; inputTime: number; timingError: number; impactTime: number; quality: ContactQuality; /** Timed but the ball was out of the stroke's reach (wide / too high): not a timing miss. */ outOfReach?: boolean };
 
 const DEFAULT_SEED = 0x43524541;
 const FOLLOW_THROUGH = 0.43;
@@ -764,7 +764,7 @@ export class CricketGame {
       const r = this.rejects, lost = r.untrusted + r.stale + r.gap + r.lost;
       covered = bracket || (recent && lost === 0);
     }
-    this.setVerdict(missVerdict({ trackingCovered: covered, attempted, timing: w.stroke?.timingError ?? w.lateSwing }), time);
+    this.setVerdict(missVerdict({ trackingCovered: covered, attempted, timing: w.stroke ? (w.stroke.outOfReach ? null : w.stroke.timingError) : w.lateSwing }), time);
   }
 
   private bowlerSide(): number { return this.bowler.arm === 'right' ? 1 : -1; }
@@ -802,7 +802,7 @@ export class CricketGame {
         const remaining = time - Math.max(w.stroke.impactTime, time - STEP) - (before > 0 ? 0 : 0);
         if (remaining > 0) advanceBall(w.ball, Math.min(STEP, remaining), true);
       } else {
-        w.stroke.quality = 'miss'; w.contactQuality = 'miss';
+        w.stroke.quality = 'miss'; w.stroke.outOfReach = true; w.contactQuality = 'miss';
         advanceBall(w.ball, STEP - before, true);
       }
     } else {

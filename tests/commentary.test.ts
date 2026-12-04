@@ -30,6 +30,13 @@ describe('commentary', () => {
     r.c.onEvent(ev('boundary', 6, undefined, 4), snap(6));
     expect(r.said).toHaveLength(3);
   });
+  it('does not narrate every leave', () => {
+    const r = rig();
+    for (let i = 0; i < 3; i++) { r.c.onEvent(ev('verdict', i, 'left'), snap(i)); r.finish(); }
+    r.c.onEvent(ev('verdict', 4, 'perfect'), snap(4)); r.finish();
+    r.c.onEvent(ev('verdict', 5, 'left'), snap(5));
+    expect(r.said).toEqual(['Left alone.', 'Beautifully timed!', 'Watchful leave.']);
+  });
   it('says "straight to the fielder" only for a struck ball fielded quickly with no run', () => {
     const r = rig();
     const fielders = [{ id: 4, role: 'fielder' }] as unknown as GameSnapshot['fielders'];

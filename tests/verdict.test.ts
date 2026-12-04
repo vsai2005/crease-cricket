@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CricketGame, type GameSnapshot } from '../packages/cricket';
-import { contactVerdict, missVerdict } from '../packages/cricket/verdict';
+import { contactVerdict, missVerdict, verdictLabel } from '../packages/cricket/verdict';
 
 /** Batting feedback comes from verified engine evidence (contact or none), never from a shot label. */
 type P = { x: number; y: number; z: number };
@@ -50,6 +50,20 @@ describe('engine verdict events', () => {
     const s = finish(g);
     expect(verdicts(s)).toEqual(['miss']);
     expect(s.verdict!.timing).toBeGreaterThan(0);
+  });
+  it('classic: a well-timed stroke that cannot reach the ball is a plain miss, not "early" or "late"', () => {
+    let found = 0;
+    for (let seed = 1; seed <= 60 && found < 3; seed++) {
+      const g = new CricketGame({ seed, difficulty: 'club' }); g.start();
+      step(g, g.getSnapshot().contactTime - 0.003);
+      g.swing('sweep', 0.8); // sweep reaches only balls below 0.89 m: bouncers and most short balls are out of reach
+      const s = finish(g);
+      if (s.verdict?.kind !== 'miss') continue;
+      found++;
+      expect(s.verdict.timing, `seed ${seed}`).toBeNull();
+      expect(verdictLabel(s.verdict)).toBe('Swing and miss');
+    }
+    expect(found).toBeGreaterThan(0);
   });
   it('live: a still bat in the line is a defensive block from real contact', () => {
     const { t, ball } = ballAtContact(3); const g = live(3);

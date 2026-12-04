@@ -41,6 +41,7 @@ export class Commentator {
   enabled = true;
   private speaking: Kind | null = null;
   private lastLine = '';
+  private lastKey = '';
   private used = new Map<string, number>();
   private token = 0;
 
@@ -88,6 +89,8 @@ export class Commentator {
   private say(kind: Kind, key: string): void {
     const lines = LINES[key];
     if (!lines?.length) return;
+    // Leaves are routine: mention one, then stay quiet until something else has been said.
+    if (key === 'left' && this.lastKey === 'left') return;
     if (this.speaking !== null) {
       if (PRIORITY[kind] <= PRIORITY[this.speaking]) return;
       this.stop();
@@ -98,8 +101,13 @@ export class Commentator {
     if (line === this.lastLine && lines.length > 1) line = lines[(n + 1) % lines.length];
     this.used.set(key, n + 1);
     this.lastLine = line;
+    this.lastKey = key;
     this.speaking = kind;
     const token = ++this.token;
-    try { this.speak(line, () => { if (token === this.token) this.speaking = null; }); } catch { this.speaking = null; }
+    const done = () => { if (token === this.token) this.speaking = null; };
+    try { this.speak(line, done); } catch { this.speaking = null; return; }
+    // Some speech engines never report the end (no voice installed, background tab): free the slot after the
+    // line's expected length so commentary cannot fall silent for the rest of the session.
+    setTimeout(done, Math.min(5000, 900 + line.length * 75));
   }
 }
