@@ -186,12 +186,14 @@ const LIVE_GRACE = 0.2;
 const LIVE_HISTORY = 0.6;
 /** Largest camera delay the engine will compensate (seconds). Older samples are rejected. */
 const MAX_INPUT_LAG = 0.5;
+/** Fastest believable chord between two bat poses (m/s, grip or toe): elite bat-tip speeds are ~35-40 m/s. */
+export const MAX_CHORD_SPEED = 55;
 /** Longest interval between two bat samples that may be swept for contact (s). Tracking LOSS is marked explicitly
  * (batLost(): an untrusted sample breaks the sweep), so this only catches pathological inference stalls. Real pose
  * intervals on the dev laptop: median 107-173 ms, p95 up to 532 ms, max 705 ms; a 0.3 s cap would have blocked
  * 3-18 % of genuine intervals. Not an Easy-mode allowance. */
 export const MAX_SWEEP_GAP = 0.6;
-export type BatRejectReason = 'untrusted' | 'stale' | 'gap' | 'lost' | 'before-release' | 'out-of-order';
+export type BatRejectReason = 'untrusted' | 'stale' | 'gap' | 'lost' | 'before-release' | 'out-of-order' | 'implausible';
 const PLAN_INTERVAL = 1 / 15;
 const MAX_PLAY_SECONDS = 40;
 const BOWLER_WICKET_CENTER = { x: 0, y: WICKET_HEIGHT / 2, z: -WICKET_Z };
@@ -342,7 +344,7 @@ export class CricketGame {
   /** Optional shot label from the motion classifier, recorded with live hits for feedback only. */
   liveShot: Shot = 'straight';
   /** Bat samples rejected for contact during the current delivery, by reason (tracking loss vs a genuine miss). */
-  private rejects: Record<BatRejectReason, number> = { untrusted: 0, stale: 0, gap: 0, lost: 0, 'before-release': 0, 'out-of-order': 0 };
+  private rejects: Record<BatRejectReason, number> = { untrusted: 0, stale: 0, gap: 0, lost: 0, 'before-release': 0, 'out-of-order': 0, implausible: 0 };
   /** Pitch indicator on/off (visual aid only). Takes effect from the next release. */
   pitchIndicator: boolean;
   private readonly predictBall = ballAt({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });
@@ -472,7 +474,7 @@ export class CricketGame {
     this.deliveryCount += 1;
     this.remainder = 0;
     this.resultClock = 0;
-    this.rejects = { untrusted: 0, stale: 0, gap: 0, lost: 0, 'before-release': 0, 'out-of-order': 0 };
+    this.rejects = { untrusted: 0, stale: 0, gap: 0, lost: 0, 'before-release': 0, 'out-of-order': 0, implausible: 0 };
     this.ballHistory = [];
     this.checkpoints = [];
     this.predicted = [];
@@ -594,7 +596,7 @@ export class CricketGame {
     const interpolate = (runningPhase === 'bowling' || runningPhase === 'flight') && w.held < 0 && w.stage !== 'runup';
     const lastResult = this.history.at(-1);
     const d = this.delivery;
-    const base = interpolate ? mixPoint(w.prevBall, w.ball.position, this.remainder / STEP) : { ...w.ball.position };
+    const base = interpolate ? this.ballAtNow() : { ...w.ball.position };
     const ball = { x: base.x + this.displayOffset.x, y: Math.max(BALL_RADIUS, base.y + this.displayOffset.y), z: base.z + this.displayOffset.z };
     const lateWindow = d ? Math.min(RULES[this.difficulty].late, d.lastContactTime - d.contactTime) : RULES[this.difficulty].late;
     const strikerId = this.innings.striker;
@@ -766,10 +768,22 @@ export class CricketGame {
           if (v > 3) attempted = true;
         }
       }
-      const r = this.rejects, lost = r.untrusted + r.stale + r.gap + r.lost;
+      const r = this.rejects, lost = r.untrusted + r.stale + r.gap + r.lost + r.implausible;
       covered = bracket || (recent && lost === 0);
     }
     this.setVerdict(missVerdict({ trackingCovered: covered, attempted, timing: w.stroke ? (w.stroke.outOfReach ? null : w.stroke.timingError) : w.lateSwing }), time);
+  }
+
+  /**
+   * The ball at the engine's present time (last fixed step + the not-yet-simulated remainder, < 1 step). It used to be
+   * interpolated between the previous and the current step, which shows the ball exactly one step (8.3 ms) late: ~20 cm
+   * at 25 m/s, so a player swinging at the drawn ball was systematically late and a fast bat crossing the drawn ball's
+   * position missed the authoritative one. Extrapolating over < 8.3 ms is exact apart from drag/curvature (sub-mm).
+   */
+  private ballAtNow(): Point {
+    const b = this.world.ball, r = this.remainder;
+    if (b.grounded || b.stopped) return { ...b.position };
+    return { x: b.position.x + b.velocity.x * r, y: Math.max(BALL_RADIUS, b.position.y + b.velocity.y * r), z: b.position.z + b.velocity.z * r };
   }
 
   private bowlerSide(): number { return this.bowler.arm === 'right' ? 1 : -1; }
@@ -974,6 +988,14 @@ export class CricketGame {
     if (!valid) return;
     const sample: BatSample = { t: now - lag, grip: { ...grip }, tip: { ...tip }, trusted: trusted && okLag };
     const prev = this.batSamples.at(-1);
+    // Unsupported movement: a chord faster than any human swing (toe or grip > MAX_CHORD_SPEED between two poses) is a
+    // tracking jump (hands swapped, another body, a misdetection), never a stroke: the sample cannot create contact.
+    let implausible = false;
+    if (prev && prev.trusted && sample.trusted && sample.t > prev.t) {
+      const dt = sample.t - prev.t;
+      const v = Math.max(Math.hypot(tip.x - prev.tip.x, tip.y - prev.tip.y, tip.z - prev.tip.z), Math.hypot(grip.x - prev.grip.x, grip.y - prev.grip.y, grip.z - prev.grip.z)) / dt;
+      if (v > MAX_CHORD_SPEED) { sample.trusted = false; implausible = true; }
+    }
     if (prev && sample.t <= prev.t) { this.rejects['out-of-order']++; return; } // duplicate / out-of-order
     this.batSamples.push(sample);
     if (this.batSamples.length > 32) this.batSamples.shift();
@@ -998,7 +1020,8 @@ export class CricketGame {
     // Reasons are counted only inside the contact window, so a player turning to watch the ball after it passed is
     // not told "tracking lost" for an honest miss.
     const counted = this.inContactWindow(sample.t);
-    if (counted && !okLag) this.rejects.stale++;
+    if (counted && implausible) this.rejects.implausible++;
+    else if (counted && !okLag) this.rejects.stale++;
     else if (counted && !sample.trusted) this.rejects.untrusted++;
     if (sample.t - prev.t > MAX_SWEEP_GAP) return; // stall: the path between is unknown (counted above)
     this.hitWicketCheck(sample);
@@ -1039,7 +1062,7 @@ export class CricketGame {
     }
     const nowTick = this.world.tick;
     if (!base || base.tick > nowTick) return false;
-    const shown = mixPoint(this.world.prevBall, this.world.ball.position, this.remainder / STEP);
+    const shown = this.ballAtNow();
     const rewound = base.tick < nowTick;
     if (rewound) {
       this.world = cloneWorld(base);

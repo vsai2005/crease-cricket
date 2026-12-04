@@ -39,6 +39,19 @@ const SWING_TIMEOUT_MS = 900;
 /** Stage 6: a finished pose is used if it is at most this old (ms). The physics compensates up to 500 ms; the V2 rule
  * (discard results older than max(200 ms, 1.5 x median age)) threw away completed slow inferences and doubled gaps. */
 export const POST_INFERENCE_MAX_AGE_MS = 450;
+/**
+ * Device-relative staleness: a finished pose is used only if it is not much older than this device's typical delay
+ * (1.6 x the median of recent ages), never under 250 ms and never over POST_INFERENCE_MAX_AGE_MS. Measured on the
+ * Intel UHD laptop (rendered avatar): ages p50 118 ms, p95 186 ms, yet results up to 450 ms were used, each rewinding
+ * the game that far (a contact registered long after the ball was seen to pass). Slow devices with a steady 300-450 ms
+ * delay keep their poses (the limit follows their median).
+ */
+export function postInferenceAgeLimit(recentAgesMs: readonly number[]): number {
+  const v = recentAgesMs.filter(Number.isFinite);
+  if (v.length < 8) return POST_INFERENCE_MAX_AGE_MS;
+  const s = [...v].sort((a, b) => a - b), median = s[s.length >> 1];
+  return Math.min(POST_INFERENCE_MAX_AGE_MS, Math.max(250, median * 1.6));
+}
 /** `?pipeline=legacy` restores the V2 capture loop (wait for the next frame after each inference; adaptive 200 ms
  * post-inference discard) for A/B measurement. */
 const LEGACY_PIPELINE = (() => { try { return new URLSearchParams(location.search).get('pipeline') === 'legacy'; } catch { return false; } })();
@@ -52,6 +65,9 @@ export interface PipelineStats {
   framesSeen: number; processed: number; droppedBefore: number; droppedAfter: number; results: number;
   /** Recent completed-pose gaps (ms), sample ages (ms) and per-stage timings (ms). */
   gaps: number[]; ages: number[]; infer: number[]; prepare: number[]; roundtrip: number[];
+  /** Image-to-timestamp skew at inference dispatch (ms): the video's current frame vs the stamped frame (media time),
+   * and the newest frame callback seen vs the stamped frame's time. > 0 means the image read is newer than its stamp. */
+  skewMedia: number[]; skewCallback: number[];
   legacy: boolean;
 }
 
@@ -74,7 +90,8 @@ export class FreeMotionController {
   private confidence = 0;
   private gate = new LatestFrameGate<{ time: number; media: number }>();
   private lastResultAt = 0;
-  readonly stats: PipelineStats = { framesSeen: 0, processed: 0, droppedBefore: 0, droppedAfter: 0, results: 0, gaps: [], ages: [], infer: [], prepare: [], roundtrip: [], legacy: LEGACY_PIPELINE };
+  private newestSeen: { time: number; media: number } | null = null;
+  readonly stats: PipelineStats = { framesSeen: 0, processed: 0, droppedBefore: 0, droppedAfter: 0, results: 0, gaps: [], ages: [], infer: [], prepare: [], roundtrip: [], skewMedia: [], skewCallback: [], legacy: LEGACY_PIPELINE };
 
   constructor(private readonly callbacks: FreeMotionCallbacks, options: FreeMotionOptions) {
     this.tracker = new FreeTracker({ hand: options.handedness, movement: options.mode, control: options.control, mirrored: options.mirrored, sensitivity: options.sensitivity, body: options.body ?? 'off' });
@@ -83,7 +100,7 @@ export class FreeMotionController {
   /** Freeze baseline learning while a delivery is live, so sensitivity cannot drift mid-ball. */
   setFrozen(frozen: boolean) { this.tracker.frozen = frozen; }
   setSensitivity(value: number) { this.tracker.intent.sensitivity = value; }
-  /** Bat pose for render time `tMs` (bounded extrapolation <= 50 ms). */
+  /** Visible bat pose for render time `tMs` (short ease toward the latest pose; no extrapolation). */
   sampleBat(tMs: number) { return this.tracker.bat.sampleAt(tMs); }
   get neutral() { return this.tracker.calibration.neutral; }
   /** Motion V3: latest full-body state (null when body tracking is off). */
@@ -199,6 +216,7 @@ export class FreeMotionController {
     const seen = (time: number, mediaTime: number) => {
       if (signal.aborted) return;
       this.stats.framesSeen++;
+      this.newestSeen = { time, media: mediaTime };
       this.gate.offer({ time, media: mediaTime });
       this.pump();
       arm();
@@ -234,6 +252,8 @@ export class FreeMotionController {
     this.lastMediaTime = mediaTime;
     if (!this.clock.accept(time, performance.now(), adaptiveFrameAgeLimit(this.ages))) { this.dropped++; this.stats.droppedBefore++; return; }
     this.stats.processed++;
+    { const push = (a: number[], v: number) => { if (Number.isFinite(v)) { a.push(v); if (a.length > 600) a.shift(); } };
+      push(this.stats.skewMedia, (video.currentTime - mediaTime) * 1000); push(this.stats.skewCallback, this.newestSeen ? this.newestSeen.time - time : NaN); }
     let result;
     try { result = await engine.infer(video, time); }
     catch (error) {
@@ -250,7 +270,7 @@ export class FreeMotionController {
     this.ages.push(age); if (this.ages.length > 30) this.ages.shift();
     if (Number.isFinite(this.lastArrival)) { this.intervals.push(now - this.lastArrival); if (this.intervals.length > 30) this.intervals.shift(); }
     this.lastArrival = now;
-    const stale = LEGACY_PIPELINE ? age > adaptiveFrameAgeLimit(this.ages) : age > POST_INFERENCE_MAX_AGE_MS;
+    const stale = LEGACY_PIPELINE ? age > adaptiveFrameAgeLimit(this.ages) : age > postInferenceAgeLimit(this.ages);
     this.callbacks.onDiagnostic?.({ frame: result.frame, inferenceMs: result.inferenceMs, frameAgeMs: age, droppedFrames: this.dropped, stale });
     const push = (a: number[], v: number | undefined) => { if (v !== undefined && Number.isFinite(v)) { a.push(v); if (a.length > 600) a.shift(); } };
     push(this.stats.infer, result.inferenceMs); push(this.stats.prepare, result.prepareMs); push(this.stats.roundtrip, result.roundtripMs);

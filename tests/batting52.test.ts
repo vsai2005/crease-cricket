@@ -66,14 +66,15 @@ function deliveryPoint(options: CricketOptions = {}, ticksAfterNominal = 0) {
   const twin = start(options);
   const initial = twin.getSnapshot();
   const t = (Math.round(initial.contactTime / STEP) + ticksAfterNominal) * STEP;
-  const before = advanceTo(twin, t);
-  const at = advanceTo(twin, t + STEP);
-  const after = advanceTo(twin, t + 2 * STEP);
+  // The snapshot ball is the authoritative ball at the snapshot time (it was one fixed step behind; this helper used to
+  // read t + STEP to compensate).
+  const at = advanceTo(twin, t);
+  const after = advanceTo(twin, t + STEP);
   return {
     t,
     ball: at.ball,
     stage: at.stage,
-    incomingSpeed: len(sub(after.ball, before.ball)) / (2 * STEP),
+    incomingSpeed: len(sub(after.ball, at.ball)) / STEP,
     releaseSpeed: at.deliverySpeed,
     spin: len(at.ballSpin ?? v()),
   };

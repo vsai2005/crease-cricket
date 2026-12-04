@@ -187,7 +187,6 @@ describe('frame timing policy', () => {
 const BODY: BodySpec = { cx: 0.5, cy: 0.35, torso: 0.3, yawDeg: 0, hand: 'right', seed: 11 };
 const STANCE_GRIP = { x: 0, y: -1, z: 0.4 };
 const STANCE_DIRECTION = { x: 0.2, y: -0.9, z: 0.3 };
-const EXTRAPOLATION_MS = 50;
 
 function pushBatPose(tracker: BatTracker, timestamp: number, grip: Vec3, visibility = 0.95) {
   const frame = renderFrame(timestamp, { ...BODY, noise: 0 }, grip, STANCE_DIRECTION, () => 0, visibility);
@@ -199,27 +198,25 @@ function pushBatPose(tracker: BatTracker, timestamp: number, grip: Vec3, visibil
 }
 
 describe('BatTracker.sampleAt', () => {
-  it('continues the line of motion within 50 ms and clamps to the endpoint beyond it', () => {
+  it('visible bat eases toward the latest pose without overshooting it (no extrapolation)', () => {
+    // Measured on real-inference swing recordings: linear extrapolation overshot decelerating swings (tip error vs the
+    // real-time position 23-30 cm median at 50 ms ahead) while a short ease was 16-26 cm and stays smooth.
     const tracker = new BatTracker();
-    const first = pushBatPose(tracker, 1000, STANCE_GRIP);
+    pushBatPose(tracker, 1000, STANCE_GRIP);
+    expect(tracker.sampleAt(1050)).not.toBeNull(); // the shown bat starts at the latest pose
     const last = pushBatPose(tracker, 1100, { x: 0.2, y: -0.8, z: 0.5 });
-    // The render prediction starts from the tracked (filtered) poses.
-    const interval = last.timestamp - first.timestamp;
+    const before = tracker.sampleAt(1105)!.grip;
     const axes = ['x', 'y', 'z'] as const;
-    expect(Math.hypot(...axes.map((axis) => last.grip[axis] - first.grip[axis]))).toBeGreaterThan(0.1);
-    for (const ahead of [0, 10, 25, 49, EXTRAPOLATION_MS]) {
-      const sample = tracker.sampleAt(last.timestamp + ahead);
-      if (!sample) throw new Error(`Missing bat sample at +${ahead} ms`);
-      const errors = axes.map((axis) => {
-        const velocity = (last.grip[axis] - first.grip[axis]) / interval;
-        return sample.grip[axis] - (last.grip[axis] + velocity * ahead);
-      });
-      expect(Math.hypot(...errors), `grip error at +${ahead} ms`).toBeLessThan(1e-6);
+    const dist = (p: typeof before) => Math.hypot(...axes.map(a => p[a] - last.grip[a]));
+    let prev = dist(before);
+    for (let t = 1110; t <= 1300; t += 10) {
+      const d = dist(tracker.sampleAt(t)!.grip);
+      expect(d).toBeLessThanOrEqual(prev + 1e-12); // approaches monotonically, never passes the latest pose
+      prev = d;
     }
-    const atBound = tracker.sampleAt(last.timestamp + EXTRAPOLATION_MS)?.grip;
-    for (const ahead of [51, 100, 1000]) {
-      expect(tracker.sampleAt(last.timestamp + ahead)?.grip, `grip at +${ahead} ms`).toEqual(atBound);
-    }
+    expect(prev).toBeLessThan(1e-3); // converged after ~6 time constants
+    // A long gap (> 250 ms between renders) shows the latest pose directly.
+    expect(dist(tracker.sampleAt(1700)!.grip)).toBeLessThan(1e-9);
   });
 
   it('holds the grip when only one pose has been seen', () => {

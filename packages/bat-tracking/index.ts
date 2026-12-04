@@ -187,7 +187,7 @@ function handCenter(frame: PoseFrame, w: number, i: number, p: number): Lm | nul
 
 /**
  * Turns body frames into a filtered, continuous bat pose. The bat follows the hands every pose; nothing here waits for
- * a swing or a shot label. `sampleAt` gives a bounded extrapolation for render-rate updates between poses.
+ * a swing or a shot label. `sampleAt` gives the render-rate (visible) bat: a short ease toward the latest pose.
  */
 export class BatTracker {
   // Stage 5.2: beta raised from 0.5 / 0.4 to 3 / 2.5. Synthetic swings (tests/batFilter.test.ts): the old values left
@@ -202,7 +202,7 @@ export class BatTracker {
   /** Right-hand minus left-hand position (image units) from the last pose where both were visible. */
   private handOffset: Vec3 | null = null;
   private handOffsetT = -Infinity;
-  reset() { this.gripF.reset(); this.dirF.reset(); this.last = this.prev = null; this.handOffset = null; }
+  reset() { this.gripF.reset(); this.dirF.reset(); this.last = this.prev = null; this.handOffset = null; this.shown = null; }
   get latest() { return this.last; }
 
   update(frame: PoseFrame, body: BodyFrame): BatPose | null {
@@ -253,14 +253,24 @@ export class BatTracker {
   }
 
   /** Pose at render time `tMs`: bounded linear extrapolation (<= 50 ms) from the last two poses, otherwise held. */
+  /**
+   * Visible (render-rate) bat: eases toward the latest pose with a SHOWN_TAU_MS time constant, without extrapolation.
+   * Measured on real-inference recordings of swings (render at 30 Hz, poses ~118 ms old): tip error against where the
+   * tracked bat really was at render time, median 16-26 cm with this ease vs 23-30 cm for the previous fixed 50 ms
+   * linear extrapolation (chord velocity overshoots as a swing decelerates; longer horizons were worse still, 41-62 cm).
+   * No extrapolation at all was as accurate but steps at the pose rate; the ease keeps the motion smooth.
+   */
   sampleAt(tMs: number): BatPose | null {
-    const a = this.prev, b = this.last;
-    if (!b) return null;
-    if (!a || b.timestamp <= a.timestamp) return b;
-    const ahead = clamp(tMs - b.timestamp, 0, 50) / (b.timestamp - a.timestamp);
-    const k = Math.min(ahead, 1);
-    return { ...b, grip: add(b.grip, mul(sub(b.grip, a.grip), k)), dir: norm(add(b.dir, mul(sub(b.dir, a.dir), k))) };
+    const b = this.last;
+    if (!b) { this.shown = null; return null; }
+    const s = this.shown;
+    if (!s || tMs <= s.t || tMs - s.t > 250) { this.shown = { t: tMs, grip: b.grip, dir: b.dir }; return b; }
+    const k = 1 - Math.exp(-(tMs - s.t) / BatTracker.SHOWN_TAU_MS);
+    this.shown = { t: tMs, grip: add(s.grip, mul(sub(b.grip, s.grip), k)), dir: norm(add(s.dir, mul(sub(b.dir, s.dir), k))) };
+    return { ...b, grip: this.shown.grip, dir: this.shown.dir };
   }
+  static readonly SHOWN_TAU_MS = 30;
+  private shown: { t: number; grip: Vec3; dir: Vec3 } | null = null;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

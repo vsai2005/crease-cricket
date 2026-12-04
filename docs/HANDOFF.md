@@ -89,3 +89,11 @@ Open:
 - Depth: second cue from the feet's ground contact, fused in `DepthGate` (both cues must agree). Out-of-sample real inference: still 0.0 cm (old 12.5 cm), small steps median 3.2 cm (old 14.3 cm). Tests: `tests/depthFusion.test.ts` with fixtures in `tests/fixtures/` (rendered-avatar landmarks only).
 - Limits: a level camera is assumed (a 6 degree pitch overstates steps by 17-30 %); foot locking and hidden feet are unchanged; full body stays beta and off.
 - Tools: `tools/recordpose.mjs` records real-inference frames for offline replay; makeavatarvideo `SMALL=1` makes a small-step clip.
+
+## Bat-ball timing synchronisation (2026-12-04): implemented, human gate open
+Merged Codex `feature/adaptive-ball-visibility` (846f918, 523f052) with no conflicts. Fixes:
+- **Drawn ball lagged the authoritative ball by one step.** It was interpolated between ticks, 8.3 ms behind (~20 cm at 25 m/s). `CricketGame.ballAtNow` fixes it. A bat crossing the drawn ball at 15-25 m/s now registers 20/20 (was 0/20).
+- **Visible bat.** `BatTracker.sampleAt` now eases toward the latest pose (30 ms) instead of a fixed 50 ms extrapolation. Tip error against the real-time position, on real-inference swing recordings: median 16-26 cm (was 23-30 cm).
+- **Stale poses.** `postInferenceAgeLimit`: 1.6 x the device's median age, 250-450 ms (was a fixed 450 ms).
+- **Implausible bat jumps** (chord > 55 m/s) are now untrusted and counted as reject reason 'implausible'.
+- **Frame pairing measured** (`stats.skewCallback` and `stats.skewMedia`, `tools/pipeprobe.mjs`): callback-level skew 0 ms. Owned-frame capture was not added.

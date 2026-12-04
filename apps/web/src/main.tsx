@@ -253,7 +253,7 @@ function App(){
  const fieldName=fieldEv&&snap.fielders?snap.fielders.find(f=>f.id===fieldEv.fielder)?.position.replace(/-/g,' '):'';
  const running=(snap.runners??[]).some(r=>r.state==='running'||r.state==='turning');
  // Distinguish tracking loss from a genuine miss: bat samples the engine could not use during this delivery.
- const rj=snap.debug?.rejects,lostSamples=rj?rj.untrusted+rj.stale+rj.gap+rj.lost:0;
+ const rj=snap.debug?.rejects,lostSamples=rj?rj.untrusted+rj.stale+rj.gap+rj.lost+rj.implausible:0;
  const trackingNote=input==='camera'&&snap.phase==='result'&&snap.verdict?.kind==='tracking-lost'?` · TRACKING LOST DURING THE BALL${lostSamples>0?` (${lostSamples} BAT SAMPLE${lostSamples>1?'S':''} NOT USABLE)`:' (NO BAT POSE AT THE BALL)'}`:'';
  const overBalls=snap.history;
  const progress=snap.phase==='bowling'?Math.max(0,Math.min(1,snap.time/snap.contactTime)):0;
