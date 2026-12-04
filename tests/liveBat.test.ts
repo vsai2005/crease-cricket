@@ -56,7 +56,9 @@ describe('live kinematic bat', () => {
   });
   it('compensates camera latency: a sample arriving 120 ms late that shows the bat at the ball still counts', () => {
     const { t, ball } = ballAtContact(3); const g = live(3);
-    for (let tt = t - 0.3; tt <= t + 0.2; tt += 1 / 30) { step(g, tt); const b = tt < t + 0.1 ? batThrough(ball, { x: -0.7, y: 0, z: 0 }) : batThrough(ball); g.batSample(b.grip, b.tip, 0.12); }
+    // Integer sample index: sample 12 (t + 0.1) is the first on-line one. Accumulating tt += 1/30 made that boundary
+    // depend on floating-point rounding of the absolute time (it flipped when the run-up moved release to ~3.6 s).
+    for (let k = 0; k <= 15; k++) { const tt = t - 0.3 + k / 30; step(g, tt); const b = k < 12 ? batThrough(ball, { x: -0.7, y: 0, z: 0 }) : batThrough(ball); g.batSample(b.grip, b.tip, 0.12); }
     step(g, t + 0.25);
     expect(g.getSnapshot().liveContact).toBeTruthy();
   });

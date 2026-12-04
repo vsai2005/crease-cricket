@@ -19,7 +19,7 @@ import {
 } from './physics';
 import { BAT_GEOMETRY, batAt, closestOnBat, estimateFace, respond, sampleDir, sweepContact, type BallSample, type BatSample, type ContactRegion, type LiveHit, type LiveQuality } from './livebat';
 import { canReachBall, classifyTiming, SHOTS, strikeVelocity, type ContactQuality, type Handedness, type Range, type Shot, type ShotProfile } from './shots';
-import { bowlerFor, chooseDelivery, shotSide, solveDelivery, type BallMemory, type BowlerProfile, type LengthKind, type SolvedDelivery, type Variation } from './bowling';
+import { bowlerFor, bowlingTimeline, chooseDelivery, PACE_BANDS, shotSide, solveDelivery, type BowlingTimeline, type PaceBand, type BallMemory, type BowlerProfile, type LengthKind, type SolvedDelivery, type Variation } from './bowling';
 import { OUTFIELDS, PITCHES, type OutfieldKind, type PitchKind } from './surfaces';
 import {
   attemptProbability, cloneFielders, makeField, moveFielder, planIntercept, predictBall, reachContact, relocate, solveThrow,
@@ -99,6 +99,8 @@ export type GameSnapshot = {
   swingProgress: number;
   deliverySpeed: number;
   releaseTime?: number;
+  /** Stage 5.1: current bowler and run-up timeline (animation/timing only; see bowling.ts bowlingTimeline). */
+  bowling?: { bowler: string; style: BowlerProfile['style']; pace: PaceBand; timeline: BowlingTimeline };
   timingWindow?: number;
   lateTimingWindow?: number;
   contactQuality?: ContactQuality | null;
@@ -153,6 +155,11 @@ export type CricketOptions = {
   legacyDeliveries?: boolean;
   /** Ball pitch indicator (visual aid only; default true). Never changes the ball, scoring or random state. */
   pitchIndicator?: boolean;
+  /** Readable pace (Easy camera mode): pace bowlers use the next slower speed band. Spin is unchanged. Physics, line,
+   * length and variations are unchanged; only the planned release speed range differs. */
+  readablePace?: boolean;
+  /** Bowler run-up (default 'natural'). 'none' keeps the pre-5.1 timeline (release RELEASE_TIME after start). */
+  runup?: 'natural' | 'none';
 };
 
 /** The pitch marker is shown only for a first bounce in front of this z (m): a ball reaching it unpitched is an
@@ -287,6 +294,9 @@ export class CricketGame {
   private readonly legacy: boolean;
   private readonly options: CricketOptions;
   private bowler: BowlerProfile;
+  /** Run-up / action timeline of the current bowler; `releaseT` is this delivery's release time (s from start()). */
+  private timeline: BowlingTimeline;
+  private releaseT = RELEASE_TIME;
   private pitchKind: PitchKind;
   private outfieldKind: OutfieldKind;
   private deliveryRng: Rng;
@@ -332,7 +342,13 @@ export class CricketGame {
     this.autoRun = options.autoRun !== false;
     this.legacy = options.legacyDeliveries === true;
     this.pitchIndicator = options.pitchIndicator !== false;
-    this.bowler = bowlerFor(this.difficulty, options.bowler);
+    const chosen = bowlerFor(this.difficulty, options.bowler);
+    this.timeline = options.runup === 'none'
+      ? { runup: 0, action: RELEASE_TIME, release: RELEASE_TIME, runupDistance: 0, actionDistance: 0, topSpeed: 0, walkBack: 0 }
+      : bowlingTimeline(chosen);
+    const bands = Object.keys(PACE_BANDS) as PaceBand[];
+    this.releaseT = this.legacy || options.legacyDeliveries ? RELEASE_TIME : this.timeline.release;
+    this.bowler = options.readablePace && chosen.style === 'pace' ? { ...chosen, pace: bands[Math.max(0, bands.indexOf(chosen.pace) - 1)] } : chosen;
     this.pitchKind = options.pitch && PITCHES[options.pitch] ? options.pitch : (this.bowler.style === 'pace' ? 'flat' : 'dry');
     this.outfieldKind = options.outfield && OUTFIELDS[options.outfield] ? options.outfield : 'standard';
     this.deliveryRng = new Rng(this.seed);
@@ -411,9 +427,10 @@ export class CricketGame {
       };
       w.ball.pitch = PITCHES.flat;
     } else {
-      this.delivery = solveDelivery(plan, pitch, outfield, roughSeed);
+      this.delivery = solveDelivery(plan, pitch, outfield, roughSeed, this.timeline.release);
     }
     const d = this.delivery;
+    this.releaseT = this.legacy ? RELEASE_TIME : this.timeline.release;
     resetBall(w.ball, d.release, { x: 0, y: 0, z: 0 });
     w.ball.pitch = this.legacy ? PITCHES.flat : pitch; w.ball.outfield = outfield; w.ball.roughSeed = roughSeed;
     copyPoint(w.prevBall, d.release);
@@ -456,7 +473,7 @@ export class CricketGame {
   holdBowler(): boolean {
     const w = this.world;
     if (this.phase !== 'bowling' || w.stage !== 'runup') return false;
-    if (w.tick * STEP + this.remainder > RELEASE_TIME - CricketGame.COMMIT_BEFORE_RELEASE) return false;
+    if (w.tick * STEP + this.remainder > this.releaseT - CricketGame.COMMIT_BEFORE_RELEASE) return false;
     this.deliveryCount = Math.max(0, this.deliveryCount - 1);
     const fielders = w.fielders;
     this.world = this.freshWorld();
@@ -481,7 +498,7 @@ export class CricketGame {
     if (!SHOTS.includes(shot) || !Number.isFinite(power)) return false;
     const lag = Number.isFinite(lagSeconds) ? Math.max(0, Math.min(MAX_INPUT_LAG, lagSeconds)) : 0;
     const inputTime = w.tick * STEP + this.remainder - lag;
-    if (inputTime < RELEASE_TIME || inputTime >= d.lastContactTime) return false;
+    if (inputTime < this.releaseT || inputTime >= d.lastContactTime) return false;
     const lateWindow = Math.min(RULES[this.difficulty].late, d.lastContactTime - d.contactTime);
     const timingError = inputTime - d.contactTime;
     const quality = classifyTiming(timingError, RULES[this.difficulty].early, lateWindow);
@@ -559,7 +576,8 @@ export class CricketGame {
       shot: w.shot,
       swingProgress: this.getSwingProgress(time),
       deliverySpeed: d ? Math.hypot(d.velocity.x, d.velocity.y, d.velocity.z) : 0,
-      releaseTime: RELEASE_TIME,
+      releaseTime: this.releaseT,
+      bowling: { bowler: this.bowler.name, style: this.bowler.style, pace: this.bowler.pace, timeline: { ...this.timeline } },
       timingWindow: RULES[this.difficulty].early,
       lateTimingWindow: lateWindow,
       contactQuality: w.contactQuality,
@@ -613,7 +631,7 @@ export class CricketGame {
   }
 
   private rand(): number { const r = new Rng(this.world.rng); const v = r.next(); this.world.rng = r.state; return v; }
-  private event(e: Omit<GameEvent, 't'>): void { this.world.events.push({ t: this.world.tick * STEP, ...e }); if (this.world.events.length > 64) this.world.events.shift(); }
+  private event(e: Omit<GameEvent, 't'>, t = this.world.tick * STEP): void { this.world.events.push({ t, ...e }); if (this.world.events.length > 64) this.world.events.shift(); }
 
   // ------------------------------------------------------------------------------------------------------------
   // Fixed step
@@ -624,10 +642,10 @@ export class CricketGame {
     w.tick += 1;
     const time = w.tick * STEP;
     if (this.phase === 'result') { this.stepResult(); return; }
-    if ((w.stage === 'runup' && time > RELEASE_TIME - 0.1) || w.stage === 'delivery' || (w.stage === 'in-play' && !w.batTouched && time - w.passedT < LIVE_HISTORY)) this.checkpoint();
+    if ((w.stage === 'runup' && time > this.releaseT - 0.1) || w.stage === 'delivery' || (w.stage === 'in-play' && !w.batTouched && time - w.passedT < LIVE_HISTORY)) this.checkpoint();
     if (w.stage === 'runup') {
       // Ball in the bowler's hand: no physics until release.
-      if (time >= RELEASE_TIME - 1e-9) this.release(time);
+      if (time >= this.releaseT - 1e-9) this.release(time);
       this.stepFielders(STEP);
       return;
     }
@@ -654,11 +672,12 @@ export class CricketGame {
     const w = this.world, d = this.delivery!;
     w.stage = 'delivery';
     w.held = -1;
-    w.releasedT = RELEASE_TIME;
+    w.releasedT = this.releaseT;
     resetBall(w.ball, d.release, d.velocity, d.legacySwing ?? 0, d.legacyPitchDeviation ?? 0, d.spin);
     w.ball.seamAngle = d.seamAngle; w.ball.wear = d.wear; w.ball.seamKick = d.seamKick;
     copyPoint(w.prevBall, d.release);
-    this.event({ type: 'release', x: d.release.x, y: d.release.y, z: d.release.z, value: Math.hypot(d.velocity.x, d.velocity.y, d.velocity.z) });
+    // Stamped with the true release time (the ball is advanced from it exactly), not the 1/120 s tick that processed it.
+    this.event({ type: 'release', x: d.release.x, y: d.release.y, z: d.release.z, value: Math.hypot(d.velocity.x, d.velocity.y, d.velocity.z) }, this.releaseT);
     // Front-foot no-ball (Law 21.5): no part of the front foot behind the popping crease.
     if (d.frontFootZ - 0.15 > BOWLER_CREASE_Z) { w.noBall = true; w.calls.push('no-ball'); this.event({ type: 'no-ball', detail: 'front foot' }); }
     w.runners[1].state = 'backing-up';
@@ -666,7 +685,7 @@ export class CricketGame {
     w.runners[1].ground = w.runners[1].z;
     w.fielders.forEach(f => { if (f.role === 'bowler') { f.state = 'follow-through'; f.stateTime = 0; f.x = d.release.x + 0.4 * this.bowlerSide(); f.z = d.release.z; f.vz = 4; f.targetX = f.x + 0.6; f.targetZ = -5.5; } });
     // Advance the part of this step after release.
-    const after = time - RELEASE_TIME;
+    const after = time - this.releaseT;
     if (after > 1e-9) { advanceBall(w.ball, after, true); this.recordBall(time); }
     else this.recordBall(time);
     // Pitch indicator: step an independent copy on the engine's own schedule (next update advances one full STEP).

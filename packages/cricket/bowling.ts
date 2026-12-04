@@ -67,6 +67,84 @@ export const BOWLERS: Record<string, BowlerProfile> = {
   legspin: { name: 'J. Castell', style: 'wrist-spin', pace: 'slow', arm: 'right', side: 'over', lineError: 0.11, lengthError: 0.5, skill: 0.8, variations: ['leg-break', 'googly', 'top-spinner', 'back-spinner'], overstep: 0.005 },
 };
 
+// ------------------------------------------------------------------------------------------------------------------
+// Bowler timeline (Stage 5.1). Separate, physical controls for each part of a delivery: the run-up, the delivery
+// action and the walk back are animation/timing only; the ball's release speed and flight come from the physics plan.
+// ------------------------------------------------------------------------------------------------------------------
+
+/** Delivery stride + action (gather to release), seconds. Matches the bowling clip's release marker. */
+export const ACTION_TIME = RELEASE_TIME;
+/** Run-up position profile x(u) = D * u^RUNUP_EASE: progressive acceleration, top speed RUNUP_EASE * D / T at the end. */
+export const RUNUP_EASE = 1.6;
+
+export interface RunUpProfile {
+  /** Approach distance before the delivery stride (m). */
+  distance: number;
+  /** Speed reached at the end of the approach (m/s). */
+  topSpeed: number;
+  /** Jog speed walking back to the mark between deliveries (m/s). */
+  walkSpeed: number;
+}
+
+/** Pace bowlers take a longer, faster approach than spinners (preliminary gameplay values; validate in human tests). */
+export const RUN_UPS: Record<BowlerStyle | 'machine', RunUpProfile> = {
+  pace: { distance: 11, topSpeed: 6.2, walkSpeed: 5 },
+  machine: { distance: 7, topSpeed: 4.6, walkSpeed: 4.5 },
+  'finger-spin': { distance: 4.5, topSpeed: 3.6, walkSpeed: 4 },
+  'wrist-spin': { distance: 5.5, topSpeed: 3.9, walkSpeed: 4 },
+};
+
+export interface BowlingTimeline {
+  /** Run-up duration (s), then the action (s); release happens at `release` (s from the start of the delivery). */
+  runup: number;
+  action: number;
+  release: number;
+  /** Approach distance, delivery-stride distance (m) and the top speed (m/s). */
+  runupDistance: number;
+  actionDistance: number;
+  topSpeed: number;
+  /** Time to walk back from the follow-through to the mark between deliveries (s). */
+  walkBack: number;
+}
+
+/** Follow-through ends about here (the engine's bowler agent walks to z = -5.5 after release). */
+const FOLLOW_THROUGH_END_Z = -5.5;
+
+export function runUpProfile(b: BowlerProfile): RunUpProfile {
+  return b.style === 'pace' && b.pace === 'slow' ? RUN_UPS.machine : RUN_UPS[b.style];
+}
+
+/**
+ * The bowler's timeline for a profile. The delivery stride covers topSpeed * ACTION_TIME / 2 metres with a linear
+ * slow-down, so the speed is continuous from the run-up into the action (no sudden change, no slide).
+ */
+export function bowlingTimeline(b: BowlerProfile): BowlingTimeline {
+  const r = runUpProfile(b);
+  // Whole physics steps: the release keeps the same sub-step phase as RELEASE_TIME, so the ball's path after release is
+  // bit-for-bit what it was before the run-up existed (existing fixtures stay equivalent).
+  const runup = Math.round(RUNUP_EASE * r.distance / r.topSpeed / STEP) * STEP;
+  const actionDistance = r.topSpeed * ACTION_TIME / 2;
+  const mark = BOWLER_CREASE_Z - actionDistance - r.distance;
+  return { runup, action: ACTION_TIME, release: runup + ACTION_TIME, runupDistance: r.distance, actionDistance, topSpeed: r.topSpeed, walkBack: Math.abs(FOLLOW_THROUGH_END_Z - mark) / r.walkSpeed };
+}
+
+/**
+ * Bowler ground offset along the approach (m, + toward the batter) relative to the release spot, at time `t` from the
+ * start of the delivery: negative before release, 0 at release. Pure function shared by the renderer and tests.
+ */
+export function bowlerApproach(tl: BowlingTimeline, t: number): { offset: number; speed: number; phase: 'mark' | 'runup' | 'action' | 'released' } {
+  if (!(t > 0)) return { offset: -(tl.runupDistance + tl.actionDistance), speed: 0, phase: 'mark' };
+  if (t < tl.runup) {
+    const u = t / tl.runup;
+    return { offset: -(tl.actionDistance + tl.runupDistance * (1 - Math.pow(u, RUNUP_EASE))), speed: tl.topSpeed * Math.pow(u, RUNUP_EASE - 1), phase: 'runup' };
+  }
+  if (t < tl.release) {
+    const k = (t - tl.runup) / tl.action; // decelerate linearly from topSpeed to 0 over the stride
+    return { offset: -tl.actionDistance * (1 - k) * (1 - k), speed: tl.topSpeed * (1 - k), phase: 'action' };
+  }
+  return { offset: 0, speed: 0, phase: 'released' };
+}
+
 export interface DeliveryPlan {
   bowler: BowlerProfile;
   variation: Variation;
@@ -140,7 +218,7 @@ function movement(v: Variation, b: BowlerProfile, speed: number, random: () => n
 }
 
 /** Turn a plan's target into release velocity by shooting through the real ball model. */
-export function solveDelivery(plan: DeliveryPlan, pitch: SurfaceProfile, outfield: SurfaceProfile, roughSeed = 0x2545f491): SolvedDelivery {
+export function solveDelivery(plan: DeliveryPlan, pitch: SurfaceProfile, outfield: SurfaceProfile, roughSeed = 0x2545f491, releaseTime = RELEASE_TIME): SolvedDelivery {
   const sim = ballAt(plan.release, { x: 0, y: 0, z: plan.speed });
   const fullToss = plan.length === 'full-toss';
   const targetZ = fullToss ? STRIKER_CREASE_Z : WICKET_Z - plan.targetDistance;
@@ -192,7 +270,7 @@ export function solveDelivery(plan: DeliveryPlan, pitch: SurfaceProfile, outfiel
   const velocity = { ...sim.velocity };
   // Predict timing cues and crease crossing with an identical copy.
   const probe = copyBall(ballAt(plan.release, velocity), sim);
-  let time = RELEASE_TIME, contactTime = RELEASE_TIME, lastContactTime = RELEASE_TIME;
+  let time = releaseTime, contactTime = releaseTime, lastContactTime = releaseTime;
   let creaseHeight = plan.release.y, creaseX = plan.release.x, pitchPoint: Point | null = null, bouncedBeforeCrease = false;
   for (let i = 0; i < 700 && probe.position.z < WICKET_Z + 0.5 && !probe.stopped; i++) {
     const from = { ...probe.position };

@@ -4,7 +4,9 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { GameSnapshot, Shot, FielderView, RunnerView } from '../../../packages/cricket';
 import { BALL_RADIUS, RELEASE_TIME, BAT_GEOMETRY } from '../../../packages/cricket';
+import { BOWLER_CREASE_Z } from '../../../packages/cricket/config';
 import { bowlingClipTime } from '../../../packages/animation';
+import { bowlerApproach } from '../../../packages/cricket/bowling';
 import { HumanRig } from './rig';
 import { poseBatter, poseBowler, poseFielder, poseCelebrate, poseRun, poseCatch, poseFielderRun, poseThrow, poseDismissed, poseBatterLive, poseBatterBody, type LiveBody } from './poses';
 import type { WorldBody } from '../../../packages/body-tracking';
@@ -158,6 +160,12 @@ export class Stadium {
   private bails: Record<'striker' | 'bowler', BailState[]> = { striker: [], bowler: [] };
   private lastEventCount = 0;
   private bowlerOffset = new THREE.Vector3();
+  /** Stage 5.1 walk-back: where the bowler was when 'ready' began, and how long it has walked. */
+  private walk: { from: THREE.Vector3; t: number; dur: number } | null = null;
+  private bowlerPhase = '';
+  /** Run-up distance travelled (drives the running cadence so the feet match the ground speed). */
+  private bowlerStride = 0;
+  private wasDelivering = false;
   private diag: PhysicsDiagnostics | null = null;
   private seam?: THREE.Mesh;
   private tmpA = new THREE.Vector3();
@@ -432,11 +440,41 @@ export class Stadium {
     const wicketCelebration=out==='bowled'||out==='caught'||out==='lbw'||out==='stumped'||out==='hit-wicket'||out==='run-out';
     const bowlerAgent=fielders.find(x=>x.role==='bowler');
     if(this.bowler){
-      const inAction=s.phase==='ready'||s.stage==='runup'||(s.stage==='delivery'&&s.time<RELEASE_TIME+0.7)||!bowlerAgent;
-      const rel=s.delivery?.release;
-      if(this.debug||inAction){
-        if(rel&&!this.debug){this.bowler.root.position.set(rel.x-this.bowlerOffset.x,0,rel.z-this.bowlerOffset.z);this.bowler.root.rotation.y=0;}
-        poseBowler(this.bowler.rig,bowlingClipTime(s.phase==='complete'?0:s.time,RELEASE_TIME));
+      const tl=s.bowling?.timeline,relT=s.releaseTime??RELEASE_TIME,rel=s.delivery?.release,b=this.bowler.root;
+      // Release spot of the root (the bowling hand reaches the engine's release point at the clip's release marker).
+      // Before the first delivery there is no release point yet: use the release geometry (crease + 0.35 m, bowling.ts).
+      const relX=rel?rel.x-this.bowlerOffset.x:b.position.x,relZ=(rel?rel.z:BOWLER_CREASE_Z+.35)-this.bowlerOffset.z;
+      const markZ=relZ+(tl?bowlerApproach(tl,0).offset:0);
+      const entering=s.phase!==this.bowlerPhase;this.bowlerPhase=s.phase;
+      const runup=s.phase==='bowling'&&s.stage==='runup',inAction=runup||(s.stage==='delivery'&&s.time<relT+0.7)||!bowlerAgent;
+      if(this.debug){poseBowler(this.bowler.rig,bowlingClipTime(s.time,RELEASE_TIME));}
+      else if((s.phase==='ready'||s.phase==='complete')&&tl){
+        // Walk back to the mark over the timeline's walkBack (main.tsx waits the same time), then stand at the mark.
+        if(entering)this.walk=s.history.length||this.wasDelivering?{from:b.position.clone(),t:0,dur:tl.walkBack}:null;
+        this.wasDelivering=false;
+        const w=this.walk;
+        if(w&&w.t<w.dur){
+          w.t+=this.lastDt;const k=Math.min(1,w.t/w.dur),e=k*k*(3-2*k);
+          const nx=w.from.x+(relX-w.from.x)*e,nz=w.from.z+(markZ-w.from.z)*e;
+          this.bowlerStride+=Math.hypot(nx-b.position.x,nz-b.position.z);b.position.set(nx,0,nz);b.rotation.y=Math.PI;
+          poseFielderRun(this.bowler.rig,this.bowlerStride/4.68);
+        }else{b.position.set(relX,0,markZ);b.rotation.y=0;poseBowler(this.bowler.rig,0);}
+      }else if(inAction&&tl){
+        this.wasDelivering=true;
+        const a=bowlerApproach(tl,s.time);
+        // Ease any small lateral difference between the mark and this delivery's release line over the first 0.5 s.
+        const x=b.position.x+(relX-b.position.x)*Math.min(1,this.lastDt*4);
+        if(a.phase==='runup'||a.phase==='mark'){
+          const z=relZ+a.offset;this.bowlerStride+=Math.max(0,z-b.position.z);b.position.set(x,0,z);b.rotation.y=0;
+          // poseFielderRun cycles 2.6 Hz with ~1.8 m per cycle: phase from distance keeps the feet planted (no slide).
+          poseFielderRun(this.bowler.rig,this.bowlerStride/4.68);
+        }else{
+          // Follow-through: blend from the release spot to the engine's bowler agent so the hand-over to the fielding
+          // agent (after release + 0.7 s) is seamless instead of a jump.
+          const k=a.phase==='released'&&bowlerAgent?Math.min(1,(s.time-relT)/0.7):0,e=k*k*(3-2*k);
+          b.position.set(relX+((bowlerAgent?.x??relX)-relX)*e,0,relZ+a.offset+((bowlerAgent?.z??relZ)-relZ)*e);b.rotation.y=0;
+          poseBowler(this.bowler.rig,bowlingClipTime(s.time-tl.runup,tl.action));
+        }
       }else if(wicketCelebration&&s.phase==='result'){poseCelebrate(this.bowler.rig,this.idleClock);}
       else if(bowlerAgent){this.poseFielderActor(this.bowler,bowlerAgent,s,0,true);}
     }

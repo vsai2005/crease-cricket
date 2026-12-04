@@ -228,9 +228,11 @@ describe('engine contact rules', () => {
     const { t, ball } = contactPoint(3);
     const g = live(3);
     let shownBefore: P | null = null;
-    for (let tt = t - 0.3; tt <= t + 0.2; tt += 1 / 30) {
+    // Integer sample index (see liveBat.test.ts): sample 12 (t + 0.1) is the first late one, independent of rounding.
+    for (let k = 0; k <= 15; k++) {
+      const tt = t - 0.3 + k / 30;
       step(g, tt);
-      const late = tt >= t + 0.1;
+      const late = k >= 12;
       const b = late ? through(ball) : through(ball, 0); // samples at the ball only arrive late
       if (late && !shownBefore) shownBefore = g.getSnapshot().ball;
       g.batSample(late ? b.grip : { ...b.grip, x: b.grip.x - 0.7 }, late ? b.tip : { ...b.tip, x: b.tip.x - 0.7 }, 0.12);
