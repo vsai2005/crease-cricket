@@ -128,6 +128,8 @@ function App(){
   if(s.phase==='bowling'&&s.stage==='runup'&&s.time<(s.releaseTime??RELEASE_TIME)-Engine.COMMIT_BEFORE_RELEASE)return 'pre-delivery';
   return s.phase==='bowling'?'delivery':s.phase==='flight'?'in-play':'other';
  }
+ /** Recent drawn-bat frames: 1 = inferred (beyond the newest measurement), 0 = measured. */
+ const inferredFrames=useRef<number[]>([]);
  /** Authoritative drawn bat in play: the physics' own samples, interpolated (playout.ts). */
  const batPlayout=useRef(new BatPlayout());
  /** Wall-clock -> engine-timeline mapping for camera samples. */
@@ -195,6 +197,7 @@ function App(){
       const played=screenRef.current==='play'?batPlayout.current.sample(now):null;
       const wb=played?{grip:played.grip,tip:played.tip}:pose&&(screenRef.current==='play'||screenRef.current==='camera')?batToWorld(pose,{hand:o.hand,mode:o.control,movement:o.movement,sensitivity:o.sensitivity,neutral:motion.current.neutral}):null;
       if(import.meta.env.DEV)(window as unknown as {__playoutBat:unknown}).__playoutBat=played;
+      if(played){inferredFrames.current.push(played.inferredMs>0?1:0);if(inferredFrames.current.length>120)inferredFrames.current.shift();}
       lastWorldBat.current=wb;if(!player.current.active)arena.current?.setLiveBat(wb);
       const bw=wb&&!player.current.active?motion.current.bodyWorld:null;arena.current?.setLiveBody(bw);
       const edge=bw?.nearEdge?bw.edge:null;if(edge!==edgeRef.current){edgeRef.current=edge;setEdgeHint(edge);}
@@ -329,7 +332,7 @@ function App(){
    <label>Ball pitch marker<select aria-label="Ball pitch marker" value={markerSetting} onChange={e=>setMarkerSetting(e.target.value as MarkerSetting)}><option value="auto">Auto · on in Easy, off in Natural</option><option value="on">Always on</option><option value="off">Off</option></select></label><label>Marker visibility<select aria-label="Marker visibility" value={markerStyle} onChange={e=>setMarkerStyle(e.target.value as 'subtle'|'bright')}><option value="bright">Bright</option><option value="subtle">Subtle</option></select></label><label>Body tracking<select aria-label="Body tracking" value={bodyMode} onChange={e=>setBodyMode(e.target.value as BodyMode)}><option value="off">Bat only (default)</option><option value="balanced">Full body (beta) · you move, your batter moves</option></select></label><p className="tiny">Body tracking changes apply when the camera is next enabled.</p><label>Motion sensitivity <b>{sensitivity.toFixed(1)}×</b><input type="range" min="0.6" max="1.8" step="0.1" value={sensitivity} onChange={e=>setSensitivity(Number(e.target.value))} aria-label="Motion sensitivity"/></label><label>Graphics<select value={quality} onChange={e=>setQuality(e.target.value as GraphicsQuality)}><option value="balanced">Balanced · soft shadows</option><option value="low">Low · integrated graphics</option></select></label><p className="tiny">Camera frames stay on this device. No account or server is needed for play. Motion recognition is an experimental arcade input.</p><button className="primary" onClick={()=>setSettings(false)}>Save settings <span>✓</span></button></section></div>}
   {!playing&&<footer><span>BUILT FOR THE LOVE OF THE GAME</span><span>LOCAL INFERENCE <i/> ZERO UPLOADS</span><a href="/apps/motion-lab/">Motion lab ↗</a></footer>}
  {input==='camera'&&(screen==='camera'||(playing&&status.state!=='ready'&&status.state!=='stopped'))&&<PositionGuide free frameRef={frameRef} video={video} mode={mode} state={status.state} calibration={status.calibration} voice={sound}/>}
- {showDiag&&input==='camera'&&(screen==='camera'||playing)&&<MotionDiag telemetry={telemetry.current} status={status} fps={fps} last={lastSwing} intendedRef={intendedRef} extra={{hand,mode,difficulty}} poseCount={poseCount} bat={batPoseRef} contact={snap.liveContact??null} body={()=>motion.current?.body??null} pitch={{predicted:snap.pitchPrediction??null,actual:snap.delivery?.pitch??null}} rejects={snap.debug?.rejects} pipeline={()=>motion.current?.stats??null}/>}
+ {showDiag&&input==='camera'&&(screen==='camera'||playing)&&<MotionDiag telemetry={telemetry.current} status={status} fps={fps} last={lastSwing} intendedRef={intendedRef} extra={{hand,mode,difficulty}} poseCount={poseCount} bat={batPoseRef} contact={snap.liveContact??null} body={()=>motion.current?.body??null} pitch={{predicted:snap.pitchPrediction??null,actual:snap.delivery?.pitch??null}} rejects={snap.debug?.rejects} pipeline={()=>motion.current?.stats??null} inferredShare={()=>inferredFrames.current.length?inferredFrames.current.reduce((a,b)=>a+b,0)/inferredFrames.current.length:null}/>}
  </main>;
 }
 function saveResult(score:number,wickets:number){const r=indexedDB.open('crease',1);r.onupgradeneeded=()=>r.result.createObjectStore('innings',{autoIncrement:true});r.onsuccess=()=>{const db=r.result;const tx=db.transaction('innings','readwrite');tx.objectStore('innings').add({score,wickets,date:Date.now()});tx.oncomplete=()=>db.close();};}

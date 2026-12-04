@@ -15,7 +15,7 @@ const SHOTS = ['none', 'straight', 'cover', 'pull', 'sweep', 'defend', 'loft'];
 const ms = (v: number | null | undefined) => (v == null ? '–' : v.toFixed(0));
 
 /** On-screen motion diagnostics: recognised shot, tracking confidence, latency, FPS; logs swings + 5 s summaries locally. */
-export function MotionDiag({ telemetry, status, fps, last, intendedRef, extra, poseCount, bat, contact, body, pitch, rejects, pipeline }: {
+export function MotionDiag({ telemetry, status, fps, last, intendedRef, extra, poseCount, bat, contact, body, pitch, rejects, pipeline, inferredShare }: {
   telemetry: ReturnType<typeof createLocalTelemetry>;
   status: { state: string; confidence: number; calibration: number; message: string; backend?: string; delegate?: string };
   fps: number; last: LastSwing; intendedRef: React.MutableRefObject<string>; extra: Record<string, unknown>; poseCount: React.MutableRefObject<number>; bat?: React.MutableRefObject<BatPose | null>; contact?: LiveContact | null;
@@ -27,6 +27,8 @@ export function MotionDiag({ telemetry, status, fps, last, intendedRef, extra, p
   rejects?: Record<string, number>;
   /** Stage 6 capture / inference counters from the motion controller. */
   pipeline?: () => PipelineStats | null;
+  /** Share of recent drawn-bat frames that were inferred (beyond the newest measurement) rather than measured. */
+  inferredShare?: () => number | null;
 }) {
   const pipeRef = useRef<{ t: number; seen: number; res: number } | null>(null);
   const rate = useRef({ count: 0, at: performance.now(), perSec: 0 });
@@ -58,7 +60,7 @@ export function MotionDiag({ telemetry, status, fps, last, intendedRef, extra, p
         const rate = prev && now > prev.t ? { cam: (p.framesSeen - prev.seen) * 1000 / (now - prev.t), poses: (p.results - prev.res) * 1000 / (now - prev.t) } : null;
         if (!prev || now - prev.t > 2000) pipeRef.current = { t: now, seen: p.framesSeen, res: p.results };
         const q = (a: number[], f: number) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.min(s.length - 1, Math.floor(s.length * f))].toFixed(0) : '–'; };
-        return <div>Pipeline{p.legacy ? ' (legacy)' : ''}: camera {rate ? rate.cam.toFixed(1) : '–'} fps · poses <b>{rate ? rate.poses.toFixed(1) : '–'}/s</b> · infer p50 {q(p.infer, .5)} p95 {q(p.infer, .95)} ms · sample age p50 <b>{q(p.ages, .5)}</b> p95 {q(p.ages, .95)} ms · gap max {q(p.gaps, 1)} ms · dropped before/after {p.droppedBefore}/{p.droppedAfter}</div>; })()}
+        return <div>Pipeline{p.legacy ? ' (legacy)' : ''}: camera {rate ? rate.cam.toFixed(1) : '–'} fps · poses <b>{rate ? rate.poses.toFixed(1) : '–'}/s</b> · infer p50 {q(p.infer, .5)} p95 {q(p.infer, .95)} ms · sample age p50 <b>{q(p.ages, .5)}</b> p95 {q(p.ages, .95)} ms · gap max {q(p.gaps, 1)} ms · dropped before/after {p.droppedBefore}/{p.droppedAfter}{inferredShare?.() != null ? ` · drawn bat inferred ${Math.round(inferredShare!()! * 100)} % of frames (measured otherwise; contact uses measured only)` : ''}</div>; })()}
       {bat?.current && <div>Body yaw <b>{bat.current.yawDeg.toFixed(0)}°</b> · bat grip u{bat.current.grip.x.toFixed(2)} v{bat.current.grip.y.toFixed(2)} d{bat.current.grip.z.toFixed(2)} · dir {bat.current.dir.x.toFixed(2)},{bat.current.dir.y.toFixed(2)},{bat.current.dir.z.toFixed(2)} (estimated) · tip speed {bat.current.tipSpeed.toFixed(1)} T/s · {bat.current.trusted ? 'trusted' : 'LOW CONFIDENCE'}</div>}
       {(() => { const b = body?.(); if (!b) return <div>Body tracking: <b>off</b> (bat only)</div>; const r = b.root, o = b.orientation;
         return <>

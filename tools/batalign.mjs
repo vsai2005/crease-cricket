@@ -35,7 +35,7 @@ await p.evaluate(() => {
       perp.multiplyScalar(1 / Math.max(1, cnt));
       const n2 = document.getElementById('game-state');
       // Class: what the drawn bat is (replay of a recorded ball, the tracked live bat, or an animated bat in hand).
-      const cls = a.replaying ? 'replay' : a.wasLive ? 'live' : 'animated';
+      const cls = a.replaying ? 'replay' : a.wasLive ? (pb && pb.inferredMs > 0 ? 'inferred' : 'measured') : 'animated';
       out.push({ cls, moved, phase: n2.dataset.phase, dist: perp.length(), amin, amax, ang: Math.acos(Math.min(1, Math.abs(axisDrawn.dot(axisCol)))) * 180 / Math.PI });
     }
     // Batting verdicts shown in camera play, and the result line (which names tracking loss and the rejected samples).
@@ -51,7 +51,7 @@ await p.evaluate(() => {
 await p.waitForTimeout(secs * 1000);
 const r = await p.evaluate(() => window.__align);
 const q = (a, k) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.min(s.length - 1, Math.floor(s.length * k))] : NaN; };
-for (const ph of ['ready', 'bowling', 'flight', 'result'].flatMap(p => ['live', 'replay', 'animated'].map(c => p + '/' + c))) {
+for (const ph of ['ready', 'bowling', 'flight', 'result'].flatMap(p => ['measured', 'inferred', 'live', 'replay', 'animated'].map(c => p + '/' + c))) {
   const x = r.filter(o => o.phase + '/' + o.cls === ph); if (!x.length) continue;
   console.log(`${ph}: drawn bat along collider axis ${q(x.map(o => o.amin), .5).toFixed(3)}..${q(x.map(o => o.amax), .5).toFixed(3)} m (collider -0.120..0.840)`);
   const mv = x.filter(o => o.moved > 0.002).length; console.log(`${ph}: drawn bat moved on ${(mv / x.length * 100).toFixed(0)}% of probe frames`);
