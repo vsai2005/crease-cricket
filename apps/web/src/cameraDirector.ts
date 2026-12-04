@@ -15,7 +15,7 @@ export type CamState =
   | 'lobby' | 'batting' | 'delivery' | 'ball-follow' | 'ground-shot' | 'lofted' | 'fielding' | 'catch' | 'throw'
   | 'wicket' | 'running' | 'result' | 'inspect' | 'replay';
 
-const BATTING_POS = new THREE.Vector3(1.8, 4.5, 21);
+const BATTING_POS = new THREE.Vector3(1.8, 4.3, 19.8);
 const BATTING_LOOK = new THREE.Vector3(0, 1, -3);
 const MAX_RADIUS = 46; // inside the rope + a little: never in the stands
 const MIN_HEIGHT = 2.2;
@@ -51,6 +51,7 @@ export class CameraDirector {
   private readonly pos = new Spring(3.2, 40);
   private readonly look = new Spring(4.5, 70);
   private fov = 47;
+  private battingAspect = 1;
   private lastEventCount = 0;
   private holdUntil = 0;
   private clock = 0;
@@ -102,17 +103,25 @@ export class CameraDirector {
     }
   }
 
-  update(s: GameSnapshot, dt: number, opts: { lobby: boolean; hand: 'left' | 'right'; replay?: boolean }): { position: THREE.Vector3; look: THREE.Vector3; fov: number } {
+  update(s: GameSnapshot, dt: number, opts: { lobby: boolean; hand: 'left' | 'right'; aspect: number; replay?: boolean }): { position: THREE.Vector3; look: THREE.Vector3; fov: number } {
     this.clock += dt; this.stateTime += dt;
     const hand = opts.hand === 'left' ? -1 : 1;
+    if (s.stage !== 'delivery') this.battingAspect = opts.aspect;
+    const previous = this.state;
     if (opts.replay) this.set('replay'); else this.choose(s, opts.lobby, hand);
     const ball = new THREE.Vector3(s.ball.x, s.ball.y, s.ball.z);
     let fov = 47;
     switch (this.state) {
       case 'lobby': this.wantPos.set(15, 9, 26); this.wantLook.set(0, 0.4, -7); fov = 47; break;
-      case 'batting': case 'delivery':
-        // Stable view down the pitch: the bowler, the release and the incoming ball, with the batter and bat in frame.
-        this.wantPos.set(BATTING_POS.x * hand, BATTING_POS.y, BATTING_POS.z); this.wantLook.copy(BATTING_LOOK); fov = 47; break;
+      case 'batting': case 'delivery': {
+        // Leave room at the striker's side for the batter and bat on narrow screens.
+        const portrait = 1 - THREE.MathUtils.smoothstep(this.battingAspect, .46, .9);
+        this.wantPos.set(BATTING_POS.x * hand, BATTING_POS.y, BATTING_POS.z + portrait);
+        this.wantLook.copy(BATTING_LOOK);
+        this.wantLook.x -= .42 * hand * portrait;
+        this.wantLook.y -= .32 * portrait;
+        break;
+      }
       case 'ball-follow': case 'ground-shot': case 'lofted': case 'replay': {
         const v = s.launchVelocity ?? { x: 0, y: 0, z: 0 };
         const lead = this.state === 'lofted' ? 0.55 : 0.35;
@@ -168,9 +177,17 @@ export class CameraDirector {
       }
     }
     this.keepInside(this.wantPos);
-    const p = this.pos.step(this.wantPos, dt), l = this.look.step(this.wantLook, dt);
-    this.fov += (fov - this.fov) * Math.min(1, dt * 1.6);
-    return { position: p, look: l, fov: this.fov };
+    // Set the batting frame at entry and by the start of the run-up, including after field inspection.
+    if (this.state === 'delivery' || (this.state === 'batting' && (previous === 'lobby' || s.stage === 'runup'))) {
+      this.pos.snap(this.wantPos);
+      this.look.snap(this.wantLook);
+      this.fov = fov;
+    } else {
+      this.pos.step(this.wantPos, dt);
+      this.look.step(this.wantLook, dt);
+      this.fov += (fov - this.fov) * Math.min(1, dt * 1.6);
+    }
+    return { position: this.pos.value, look: this.look.value, fov: this.fov };
   }
 
   /**

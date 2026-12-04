@@ -11,7 +11,7 @@ import { HumanRig } from './rig';
 import { poseBatter, poseBowler, poseFielder, poseCelebrate, poseRun, poseCatch, poseFielderRun, poseThrow, poseDismissed, poseBatterLive, poseBatterBody, type LiveBody } from './poses';
 import type { WorldBody } from '../../../packages/body-tracking';
 import { CameraDirector } from './cameraDirector';
-import { BallVisibility } from './ballVisibility';
+import { BallVisibility, type BallVisibilityMode } from './ballVisibility';
 
 /**
  * glTF splits a character into one SkinnedMesh per primitive; Three updates the skeleton once per
@@ -123,7 +123,7 @@ export class Stadium {
   camera = new THREE.PerspectiveCamera(47, 1, .1, 260);
   ball: THREE.Mesh;
   private readonly ballVisibility: BallVisibility;
-  private adaptiveBall = true;
+  private ballVisibilityMode: BallVisibilityMode = 'natural';
   batter?: Actor;
   nonStriker?: Actor;
   bowler?: Actor;
@@ -183,14 +183,14 @@ export class Stadium {
     // camera play (?rscale= to change). Shadows had no measurable effect and stay on (?rshadow=0 for measurement).
     const rq = new URLSearchParams(location.search);
     this.renderKnobs = { aa: rq.get('aa') === '1', scale: Math.min(1, Math.max(0.3, Number(rq.get('rscale') ?? 0.5) || 0.5)), shadow: rq.get('rshadow') !== '0' };
-    this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'low-power' });
+    this.renderer = new THREE.WebGLRenderer({ antialias: this.renderKnobs.aa, powerPreference: 'low-power' });
     this.ballVisibility = new BallVisibility(this.renderer, this.renderKnobs.aa);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.autoUpdate = false; // refreshed every other frame in draw()
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
+    this.renderer.toneMappingExposure = 1.25;
     host.appendChild(this.renderer.domElement);
     this.scene.background = new THREE.Color('#728a9e');
     this.scene.fog = new THREE.Fog('#8c9aab', 90, 220);
@@ -205,7 +205,7 @@ export class Stadium {
     this.scene.add(sun);
     const fill = new THREE.DirectionalLight('#93baff', 1.2); fill.position.set(30, 18, 20); this.scene.add(fill);
     // The mesh, seam and shadow retain their physical scale in every graphics mode.
-    this.ball = new THREE.Mesh(new THREE.SphereGeometry(BALL_RADIUS, 20, 14), new THREE.MeshStandardMaterial({ color: '#b52228', roughness: .48, emissive: '#951216', emissiveIntensity: .55 }));
+    this.ball = new THREE.Mesh(new THREE.SphereGeometry(BALL_RADIUS, 20, 14), new THREE.MeshStandardMaterial({ color: '#d8261c', roughness: .38, emissive: '#ba2406', emissiveIntensity: .45 }));
     this.ball.castShadow = true; this.scene.add(this.ball);
     const seam = new THREE.Mesh(new THREE.TorusGeometry(BALL_RADIUS * 1.005, BALL_RADIUS * 0.09, 6, 28), new THREE.MeshStandardMaterial({ color: '#f4eee0', roughness: .6 }));
     this.ball.add(seam);
@@ -227,10 +227,10 @@ export class Stadium {
     for (const material of new Set([...batches.values()].map(group => group.material))) {
       if (!(material instanceof THREE.MeshStandardMaterial)) continue;
       if (material.name === 'Stadium_Pitch' || material.name === 'Stadium_Grass') {
-        material.color.multiplyScalar(.83);
-        material.normalScale.multiplyScalar(.4);
+        material.color.multiplyScalar(.9);
+        material.normalScale.multiplyScalar(.55);
       } else if (material.name === 'Stadium_SightScreen' || material.name === 'Stadium_SeatGold' || material.name === 'Stadium_SeatOrange') {
-        material.color.multiplyScalar(.76);
+        material.color.multiplyScalar(.82);
       }
     }
     stadium.scene.traverse(o=>{if(o instanceof THREE.Mesh)o.geometry.dispose();});
@@ -272,10 +272,15 @@ export class Stadium {
   setQuality(quality:string) {this.quality=quality;this.renderer.shadowMap.enabled=quality!=='low'&&!(this.budget&&!this.renderKnobs.shadow);this.resize();}
   /** Camera batting shares the GPU with pose detection: render at reduced resolution while it is on. */
   setCameraBudget(on:boolean){if(on===this.budget)return;this.budget=on;this.setQuality(this.quality);}
-  setAdaptiveBall(on: boolean) { this.adaptiveBall = on; }
+  setBallVisibility(mode: BallVisibilityMode) {
+    if (mode === this.ballVisibilityMode) return;
+    const needsResize = mode === 'natural' || this.ballVisibilityMode === 'natural';
+    this.ballVisibilityMode = mode;
+    if (needsResize) this.resize();
+  }
   private addSky(){
     const sky=new THREE.Mesh(new THREE.SphereGeometry(240,24,12),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,
-      uniforms:{top:{value:new THREE.Color('#192f58')},mid:{value:new THREE.Color('#567895')},low:{value:new THREE.Color('#b19c82')}},
+      uniforms:{top:{value:new THREE.Color('#1c3a6e')},mid:{value:new THREE.Color('#7f9fc4')},low:{value:new THREE.Color('#f0b98a')}},
       vertexShader:'varying float h;void main(){h=normalize(position).y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
       fragmentShader:'uniform vec3 top;uniform vec3 mid;uniform vec3 low;varying float h;void main(){float t=clamp(h,0.,1.);vec3 c=mix(low,mid,smoothstep(0.,.25,t));c=mix(c,top,smoothstep(.2,.8,t));gl_FragColor=vec4(c,1.);}'}));
     sky.renderOrder=-10;this.scene.add(sky);
@@ -342,7 +347,7 @@ export class Stadium {
     if (!width || !height) return;
     const base = this.quality === 'low' ? 1 : Math.min(devicePixelRatio, 1.5);
     const stadiumPixelRatio = this.budget ? Math.max(.3, base * this.renderKnobs.scale) : base;
-    this.ballVisibility.resize(width, height, stadiumPixelRatio);
+    this.ballVisibility.resize(width, height, stadiumPixelRatio, this.ballVisibilityMode);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
   }
@@ -360,12 +365,13 @@ export class Stadium {
     this.updatePitchRing(s);
     this.poseAll(this.debug?.shot??s.shot,this.debug?.progress??s.swingProgress,s);
     this.diag?.update(s);
-    if(this.debug){this.camera.position.set(...this.debug.pos);this.camera.lookAt(...this.debug.look);this.renderer.shadowMap.needsUpdate=true;this.ballVisibility.draw(this.scene,this.camera,this.ball.position,false);return;}
-    const view=this.director.update(s,dt,{lobby,hand:this.hand,replay:this.replaying});
+    if(this.debug){this.camera.position.set(...this.debug.pos);this.camera.lookAt(...this.debug.look);this.renderer.shadowMap.needsUpdate=true;this.ballVisibility.draw(this.scene,this.camera,this.ball.position,this.ballVisibilityMode,false,false);return;}
+    const view=this.director.update(s,dt,{lobby,hand:this.hand,aspect:this.camera.aspect,replay:this.replaying});
     this.camera.position.copy(view.position);this.camera.lookAt(view.look);
     if(Math.abs(this.camera.fov-view.fov)>0.01){this.camera.fov=view.fov;this.camera.updateProjectionMatrix();}
     this.renderer.shadowMap.needsUpdate=(this.frame&1)===0;
-    this.ballVisibility.draw(this.scene, this.camera, this.ball.position, this.adaptiveBall && this.ball.visible && (s.ballHeld ?? -1) < 0);
+    const showAid = this.ball.visible && (s.ballHeld ?? -1) < 0 && (s.stage === 'delivery' || s.stage === 'in-play');
+    this.ballVisibility.draw(this.scene, this.camera, this.ball.position, this.ballVisibilityMode, showAid, s.stage === 'delivery');
   }
 
   /** Bails react to authoritative wicket-broken events only; restored for the next delivery. */
