@@ -57,6 +57,8 @@ await p.waitForFunction(() => !document.querySelector('.primary')?.disabled && w
 await p.addStyleTag({ content: 'main>*:not(.world){display:none!important}.world-shade{display:none!important}' });
 // Script keyframes: [frame, batterX, cameraZ, swingProgress].
 const keys = [[0, -0.65, 5.9, 0], [60, -0.65, 5.9, 0], [90, -0.25, 5.9, 0], [150, -0.25, 5.9, 0], [180, -0.25, 6.4, 0], [240, -0.25, 6.4, 0], [255, -0.25, 6.4, 0.01], [285, -0.25, 6.4, 0.99], [330, -0.25, 6.4, 0]];
+// STILL=1: a stationary-only clip (stance, no movement) for drift / false-rejection checks.
+if (process.env.STILL) keys.splice(0, keys.length, [0, -0.65, 5.9, 0], [240, -0.65, 5.9, 0]);
 const at = (f) => { let i = 0; while (i < keys.length - 2 && f > keys[i + 1][0]) i++; const A = keys[i], B = keys[i + 1], k = Math.min(1, Math.max(0, (f - A[0]) / (B[0] - A[0]))); return A.map((v, j) => v + (B[j] - v) * k); };
 const header = Buffer.from(`YUV4MPEG2 W${W} H${H} F${FPS}:1 Ip A1:1 C420jpeg\n`);
 const chunks = [header];

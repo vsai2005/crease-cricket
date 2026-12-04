@@ -17,7 +17,8 @@ await p.evaluate(() => {
     if (!s || !f || s.t === last) return; last = s.t;
     const v = (i) => +f.landmarks[i * 4 + 3]?.toFixed(2);
     const r3 = (q) => q ? [+q.x.toFixed(3), +q.y.toFixed(3), +q.z.toFixed(3)] : null;
-    window.__trace.push({ t: Math.round(s.t), id: s.identity.state, root: r3(s.root?.pelvis), cue: s.root?.cue, dist: s.root ? +s.root.distance.toFixed(2) : null,
+    const bp = m.tracker.bat.latest;
+    window.__trace.push({ t: Math.round(s.t), id: s.identity.state, acc: s.identity.accept, why: s.identity.reason ?? null, batRoot: r3(bp?.root), batT: bp ? Math.round(bp.timestamp) : null, root: r3(s.root?.pelvis), cue: s.root?.cue, dist: s.root ? +s.root.distance.toFixed(2) : null,
       fL: s.feet[0] && { p: r3(s.feet[0].tracked), pl: s.feet[0].planted, lift: +s.feet[0].lift.toFixed(3), sp: +s.feet[0].speed.toFixed(2), st: s.feet[0].state },
       fR: s.feet[1] && { p: r3(s.feet[1].tracked), pl: s.feet[1].planted, lift: +s.feet[1].lift.toFixed(3), sp: +s.feet[1].speed.toFixed(2), st: s.feet[1].state },
       vis: { la: v(27), ra: v(28), lh: v(23), rh: v(24) } });

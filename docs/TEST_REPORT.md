@@ -69,11 +69,11 @@ Only measured results. Synthetic and rendered-avatar results are **not** human a
 - The Stage 4 human gate (V2 human acceptance) is still open.
 
 ### Automated (final run)
-- `tsc --noEmit` and `npm run lint` are clean. `npx vitest run`: 24 files, 458 tests pass. New in this stage:
+- `tsc --noEmit` and `npm run lint` are clean. `npx vitest run`: 24 files, 461 tests pass (after the review follow-up below). New in this stage:
   - `pitchIndicator` (19, written by Codex from a contract)
   - `rootTracking` (16)
   - `retarget` (12)
-  - `motionV3Batting` (12)
+  - `motionV3Batting` (15)
   - `bodyFeetIdentity` (15, written by Codex from a contract)
 - `npm run build` passes. Playwright e2e passes 3 of 3.
 - The Codex-written contract suites found 6 real defects, all fixed:
@@ -96,6 +96,15 @@ Only measured results. Synthetic and rendered-avatar results are **not** human a
 - Raw torso-depth noise was 7 cm per frame at the median (p90 35 cm). After a median of 3 and filtering, root depth changes by 1 cm per frame at the median.
 - MediaPipe placed an ankle at knee height with visibility 0.9. A plausibility gate (an ankle must be at least 0.35 m below the hip) now rejects that.
 - Front foot: tracked in 51 of 91 poses, planted in 14. Back foot, side-on: tracked in 25 of 91, never planted, so it falls back to the bat-driven stance.
+
+### Independent review follow-up (real inference, still and moving avatar clips)
+- Still clip: 0 identity rejections. The bat root moved 0 cm sideways and 0.9 cm vertically. In depth it first spread 28 cm, then 25 cm (shoulder and pelvis channels released independently), then 13.6 cm after the lean-vector restructure and the sticky deadband. The cause of the remaining depth noise is torso-length depth noise of about ±5 %. Because of this, **Full body tracking is now opt-in (beta); the default is Bat only (V2)**.
+- Hips flickering at the frame edge (synthetic test) cost 52 of 79 bat frames through the identity gate. Fixed by comparing scale like-for-like; body on now equals body off.
+- New tests:
+  - stumping through the tracked body: out of the crease gives stumped, in ground does not
+  - turning only the head gives no gesture
+  - hips flickering costs no bat frames
+- Full suite: 461 tests pass.
 
 ### Performance
 See `docs/PERFORMANCE_REPORT.md`. Body tracking costs 0.2 ms per frame, with no measurable change to pose rate, inference, FPS or heap.

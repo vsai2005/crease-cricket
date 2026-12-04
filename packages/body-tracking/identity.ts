@@ -26,7 +26,10 @@ const CANDIDATE_MS = 900;
 /** After this absence (ms) a returning body is matched on scale only (it may come back anywhere in view). */
 const ABSENT_MS = 1500;
 
-interface Obs { x: number; y: number; torso: number; t: number }
+/** Position = shoulder midpoint (always available when observed). Torso scale comes from the hips when visible
+ * ('hips') or from the nose ('nose'); scales of different kinds are never compared with each other (hips flickering
+ * at the frame edge otherwise looked like a scale jump: measured 52 of 79 frames lost). */
+interface Obs { x: number; y: number; torso: number; t: number; kind: 'hips' | 'nose' }
 
 export class IdentityGate {
   state: IdentityState = 'searching';
@@ -35,7 +38,7 @@ export class IdentityGate {
   private candidate: Obs | null = null;
   private candidateSince = -Infinity;
   rejected = 0;
-  reset() { this.state = 'searching'; this.ref = this.last = this.candidate = null; this.candidateSince = -Infinity; this.rejected = 0; }
+  reset() { this.state = 'searching'; this.ref = this.last = this.candidate = null; this.lastKind = {}; this.candidateSince = -Infinity; this.rejected = 0; }
   /** The player confirms the current body is them (button / key). */
   confirm() { if (this.candidate) this.lock(this.candidate); this.state = 'locked'; this.candidate = null; }
 
@@ -46,24 +49,27 @@ export class IdentityGate {
     const sm = { x: (ls.x + rs.x) / 2, y: (ls.y + rs.y) / 2 };
     if (lh.v >= MIN_VISIBILITY && rh.v >= MIN_VISIBILITY) {
       const hm = { x: (lh.x + rh.x) / 2, y: (lh.y + rh.y) / 2 };
-      return { x: hm.x, y: hm.y, torso: Math.hypot(sm.x - hm.x, sm.y - hm.y), t: frame.timestamp };
+      return { x: sm.x, y: sm.y, torso: Math.hypot(sm.x - hm.x, sm.y - hm.y), t: frame.timestamp, kind: 'hips' };
     }
     const nose = landmark(frame, 0);
     if (nose.v < MIN_VISIBILITY) return null;
-    const torso = Math.hypot(sm.x - nose.x, sm.y - nose.y) * 3.1;
-    return { x: sm.x, y: sm.y + torso, torso, t: frame.timestamp };
+    return { x: sm.x, y: sm.y, torso: Math.hypot(sm.x - nose.x, sm.y - nose.y) * 3.1, t: frame.timestamp, kind: 'nose' };
   }
 
-  private lock(o: Obs) { this.ref = o; this.last = o; this.state = 'locked'; }
+  /** Last accepted observation of each scale kind (scale is only compared like-for-like). */
+  private lastKind: Partial<Record<Obs['kind'], Obs>> = {};
+  private lock(o: Obs) { this.ref = o; this.last = o; this.lastKind = { [o.kind]: o }; this.state = 'locked'; }
 
   private continuous(a: Obs, b: Obs): IdentityResult['reason'] | null {
     // The allowance grows with elapsed time only up to 200 ms: otherwise, while another body is being rejected, the
     // window would keep widening until it accepted them (found by tests/bodyFeetIdentity.test.ts).
     const dt = Math.min(0.2, Math.max(0, (b.t - a.t) / 1000));
-    const jump = Math.hypot(b.x - a.x, b.y - a.y) / a.torso;
+    const ref = this.lastKind[b.kind] && a === this.last ? this.lastKind[b.kind]! : a;
+    const jump = Math.hypot(b.x - a.x, b.y - a.y) / ref.torso;
     if (jump > JUMP_BASE + JUMP_RATE * dt) return 'jump';
-    const sr = b.torso / a.torso;
-    if (Math.abs(Math.log(sr)) > Math.log(1 + SCALE_BASE + SCALE_RATE * dt)) return 'scale';
+    if (ref.kind !== b.kind) return null;
+    const sdt = Math.min(0.2, Math.max(0, (b.t - ref.t) / 1000));
+    if (Math.abs(Math.log(b.torso / ref.torso)) > Math.log(1 + SCALE_BASE + SCALE_RATE * sdt)) return 'scale';
     return null;
   }
 
@@ -74,7 +80,7 @@ export class IdentityGate {
     const gap = o.t - this.last.t;
     const why = gap > ABSENT_MS ? this.returning(o) : this.continuous(this.last, o);
     if (!why) {
-      this.last = o; this.candidate = null; this.state = 'locked';
+      this.last = o; this.lastKind[o.kind] = o; this.candidate = null; this.state = 'locked';
       return { accept: true, state: this.state };
     }
     this.rejected++;
@@ -87,6 +93,7 @@ export class IdentityGate {
 
   /** A body appearing after an absence is accepted if its scale (distance / size) matches the locked player's. */
   private returning(o: Obs): IdentityResult['reason'] | null {
-    return Math.abs(Math.log(o.torso / this.last!.torso)) > Math.log(1.3) ? 'scale' : null;
+    const same = this.lastKind[o.kind];
+    return same && Math.abs(Math.log(o.torso / same.torso)) > Math.log(1.3) ? 'scale' : null;
   }
 }

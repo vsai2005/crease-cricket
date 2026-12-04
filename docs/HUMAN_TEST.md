@@ -31,7 +31,7 @@ Automated tests only cover synthetic 3D people and a rendered avatar. **Stage 5 
 
 ## Setup
 1. On the laptop: `npm run mobile` (build + HTTPS preview on port 45174). On the MacBook Air (same Wi-Fi): open `https://<laptop-ip>:45174` and accept the local certificate warning once. Inference runs on the device that opens the page.
-2. Quick match or Practice → Control mode **Camera · air batting**. Under **Settings**, check that **Body tracking = Full body**. Stand 2.5–3.5 m from the camera, with your whole body in view (Full framing) if you can.
+2. Quick match or Practice → Control mode **Camera · air batting**. Under **Settings**, set **Body tracking = Full body (beta)**. The default is Bat only. Then enable the camera. Stand 2.5–3.5 m from the camera, with your whole body in view (Full framing) if you can.
 3. Free-bat practice opens the **Motion Lab** (skeleton, joint confidence, root and feet map, bat collider). Use it for checks 1–12, then a Quick match for 13–20.
 
 ## Checks (pass/fail + notes)

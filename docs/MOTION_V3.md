@@ -42,7 +42,8 @@ Measured correction: in V2 the body scale is frozen during swings and deliveries
 
 ## Modes and settings
 
-- **Body tracking**: `Full body` (default, `balanced`) or `Lightweight · bat only` (`off` = exact V2 behaviour; recommended for slow devices). Set it in Settings or with the URL parameter `?body=off|balanced`. The choice is stored in `localStorage` (`crease.body`). An `enhanced` level with extra models was **not** added: no measurement justified the extra inference (see Model selection).
+- **Body tracking**: `Bat only` (**default**, `off` = exact V2 behaviour) or `Full body (beta)` (`balanced`). Set it in Settings or with the URL parameter `?body=off|balanced`. The choice is stored in `localStorage` (`crease.bodyMode`).
+  - **Why it is off by default:** on real MediaPipe inference of a perfectly still (rendered) body, sideways bat drift was 0 cm and vertical 0.9 cm. Depth, however, re-settled twice in 16 s, by up to about 13 cm, because torso-length depth noise is about ±5 % of the distance. That exceeds the 1–2 cm stationary bar, so Full body stays opt-in until the human test confirms it feels right. An `enhanced` level with extra models was **not** added: no measurement justified the extra inference (see Model selection).
 - Compact framing (legs out of view): root, torso and head still track, and the feet fall back to the bat-driven stance.
 - Easy/Natural, sensitivity, handedness, Compact/Full and free-bat practice are unchanged.
 
@@ -64,20 +65,20 @@ The sequence: enable the camera → detect the player → V2 auto-calibration (s
 |---|---|---|---|
 | Bat grip / direction (V2, unchanged) | 1.6, 0.5 / 1.2, 0.4 | – | – |
 | Root pelvis x, y | 1.0, 0.8 | 12 mm | 3 / 2 m/s |
-| Root pelvis z (depth) | 0.7, 0.6 (after a median of 3) | 30 mm | 2.5 m/s |
-| Shoulder offset (bat) x, y / z | 1.4, 0.8 / 1.0, 0.6 | 15 / 30 mm | 4 / 3 m/s |
+| Root pelvis z (depth) | 0.6, 0.5 (after a median of 5) | **sticky** 10 cm | 2.5 m/s |
+| Lean vector (shoulders − pelvis; bat = pelvis + lean) x, y / z | 1.4, 0.8 / 0.8, 0.5 (z from median-of-5 relative z × 0.6) | 15 mm / sticky 6 cm | 4 / 3 m/s |
 | Hip / shoulder yaw | 1.2, 0.5 / 1.6, 0.6 | 2° | 400 / 500 °/s |
 | Lean | 1.2, 0.5 | 1.5° | 250 °/s |
 | Head yaw / pitch / roll | 1.4, 0.6 | 2° | 500 / 300 / 300 °/s |
 | Foot position (for speed) | 2.0, 0.4 | – | – |
 
-The slew time step is capped at 50 ms, so after a tracking gap the output catches up at the normal rate instead of jumping. Batting responsiveness is unchanged: the bat filters are V2's.
+A **sticky** deadband holds its output until the filtered input leaves the band. It then follows the input fully, with no lasting lag offset, and settles again only once the input stops changing. The slew time step is capped at 50 ms, so after a tracking gap the output catches up at the normal rate instead of jumping. Batting responsiveness is unchanged: the bat filters are V2's.
 
 ## Confidence and tracking states
 
 - Landmark visibility of 0.5 or more is reliable (V2's `MIN_VISIBILITY`); ankles need 0.55. A bat sample is trusted at 0.6 or more (V2's `TRUST_MIN`). **Untrusted samples can never create contact**, and that is tested with the root placing the bat in the ball's line.
 - `JointTrack` gives every channel one of four states: **tracked**; **estimated** (hidden for less than 250 ms, last value held); **unavailable** (less than 1000 ms, confidence falling); **lost**. There is no forward prediction: a held value is the last reliable one.
-- Identity: a frame whose hip midpoint jumps more than 0.35 + 5·dt torso lengths (dt capped at 0.2 s), or whose torso scale changes more than 12 % + 80 %·dt, is rejected. A rejected frame cannot move the bat. If another body stays in view for 900 ms while the player is absent, the game asks for **Confirm (C)**. There is no face recognition, and nothing is stored beyond the session.
+- Identity: a frame whose shoulder midpoint jumps more than 0.35 + 5·dt torso lengths (dt capped at 0.2 s), or whose torso scale changes more than 12 % + 80 %·dt, is rejected. Scale is compared only like-for-like: hip-based with hip-based, nose-based with nose-based. Hips flickering at the frame edge used to cost 52 of 79 bat frames; a test now checks that body on equals body off. Measured on real inference of a one-person video: 0 rejected frames in 115 + 94 poses. A rejected frame cannot move the bat. If another body stays in view for 900 ms while the player is absent, the game asks for **Confirm (C)**. There is no face recognition, and nothing is stored beyond the session.
 - Tracking loss pauses play through the existing V2 status and watchdog. Short gaps do not ask for recalibration.
 
 ## Limitations (honest list)

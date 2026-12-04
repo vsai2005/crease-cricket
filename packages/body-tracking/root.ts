@@ -19,7 +19,7 @@
  * camera or body size scales the estimate, it does not change its direction. These are ESTIMATES, not measurements.
  */
 import type { PoseFrame } from '../motion-sdk/index.ts';
-import { landmark, MIN_VISIBILITY, type Vec3 } from '../bat-tracking/index.ts';
+import { DEPTH_TRUST, landmark, MIN_VISIBILITY, type Vec3 } from '../bat-tracking/index.ts';
 import { clamp, JointTrack, SlowChannel, type TrackState } from './track.ts';
 
 export const TORSO_M = 0.5;
@@ -63,17 +63,24 @@ export class RootEstimator {
   private refFrames: Raw[] = [];
   private px = new SlowChannel(1.0, 0.8, 0.012, 3.0);
   private py = new SlowChannel(1.0, 0.8, 0.012, 2.0);
-  private pz = new SlowChannel(0.7, 0.6, 0.03, 2.5);
+  // Depth: sticky 10 cm deadband. Real MediaPipe torso-length noise on a still body was +/-5 % of distance (about
+  // +/-0.17 m at 3.2 m) and a 3 cm backlash deadband let the batter shuffle by 20 cm.
+  private pz = new SlowChannel(0.6, 0.5, 0.1, 2.5, true);
   // Shoulder channels drive the bat offset: the deadband keeps a stationary player's bat identical to Motion V2
   // (measured: 8 mm deadband let 1.2 cm of landmark noise through; 15 mm holds it under 1 cm).
+  // The shoulders are pelvis + a separately filtered LEAN vector (shoulder midpoint minus pelvis, relative to the
+  // reference). Filtering shoulders and pelvis independently let one channel's deadband release without the other,
+  // and the bat (which follows the shoulders) jumped by the difference: measured 25 cm of depth spread on a still body.
   private sx = new SlowChannel(1.4, 0.8, 0.015, 4.0);
   private sy = new SlowChannel(1.4, 0.8, 0.015, 4.0);
-  private sz = new SlowChannel(1.0, 0.6, 0.03, 3.0);
+  private sz = new SlowChannel(0.8, 0.5, 0.06, 3.0, true);
   private track = new JointTrack<Raw>();
   private fit: { u: number; y: number }[] = [];
-  /** Last raw distances: a median of 3 rejects single-frame spikes (measured on real MediaPipe output from a rendered
-   * avatar: frame-to-frame distance change median 7 cm, p90 35 cm) at the cost of about one frame of depth lag. */
+  /** Last raw distances: a median of 5 rejects spikes (measured on real MediaPipe output from a rendered avatar:
+   * frame-to-frame distance change median 7 cm, p90 35 cm) at the cost of about two frames of depth lag. */
   private zs: number[] = [];
+  /** Same spike filter for the shoulder-vs-hip relative depth (MediaPipe z), which also moves the bat. */
+  private dzs: number[] = [];
   /** Raw camera model of the current frame (null when the body was not measured this frame). */
   private cur: { s: number; hz: number; hm: Vec3; a: number } | null = null;
   private horizon: { yh: number; K: number } | null = null;
@@ -84,7 +91,7 @@ export class RootEstimator {
   constructor(vfovDeg = DEFAULT_VFOV_DEG) { this.f = 0.5 / Math.tan(vfovDeg * Math.PI / 360); }
 
   reset() {
-    this.ref = null; this.refFrames = []; this.fit = []; this.zs = []; this.horizon = null; this.last = null; this.track.reset();
+    this.ref = null; this.refFrames = []; this.fit = []; this.zs = []; this.dzs = []; this.horizon = null; this.last = null; this.track.reset();
     for (const c of [this.px, this.py, this.pz, this.sx, this.sy, this.sz]) c.reset();
   }
   /** Re-centre: the player's current position becomes the reference (no character jump: outputs snap to 0). */
@@ -117,9 +124,10 @@ export class RootEstimator {
     const pelvis = tracked
       ? { x: this.px.update(live.x - r.x, t), y: this.py.update(yOf(live) - yOf(r), t), z: this.pz.update(live.z - r.z, t) }
       : { x: this.px.value, y: this.py.value, z: this.pz.value };
-    const shoulders = tracked
-      ? { x: this.sx.update(live.sx - r.sx, t), y: this.sy.update(syOf(live) - syOf(r), t), z: this.sz.update(live.sz - r.sz, t) }
+    const lean = tracked
+      ? { x: this.sx.update((live.sx - live.x) - (r.sx - r.x), t), y: this.sy.update((syOf(live) - yOf(live)) - (syOf(r) - yOf(r)), t), z: this.sz.update((live.sz - live.z) - (r.sz - r.z), t) }
       : { x: this.sx.value, y: this.sy.value, z: this.sz.value };
+    const shoulders = { x: pelvis.x + lean.x, y: pelvis.y + lean.y, z: pelvis.z + lean.z };
     const edge = this.edgeOf(frame, live);
     return this.last = {
       t, pelvis, shoulders, distance: live.z, scale: live.s, stableScale: this.f / Math.max(0.3, r.z + pelvis.z), confidence: this.track.confidence, state: this.track.state,
@@ -156,12 +164,14 @@ export class RootEstimator {
       const g = this.horizon;
       if (g && fy - g.yh > 0.05) { const zg = g.K / (fy - g.yh); if (zg > 0.5 && zg < 8) { z = 0.65 * zg + 0.35 * zTorso; cue = 'torso+ground'; } }
     }
-    this.zs.push(z); if (this.zs.length > 3) this.zs.shift();
+    this.zs.push(z); if (this.zs.length > 5) this.zs.shift();
     z = [...this.zs].sort((p, q) => p - q)[Math.floor(this.zs.length / 2)];
     const s = this.f / z;
     const x = (hm.x - 0.5 * a) / s;
     // Shoulder midpoint: pelvis plus the measured torso vector (image xy / s; depth from relative z, bounded).
-    const sx = x + tx / s, sz = z + dz / s;
+    this.dzs.push(dz); if (this.dzs.length > 5) this.dzs.shift();
+    const dzm = [...this.dzs].sort((p, q) => p - q)[Math.floor(this.dzs.length / 2)];
+    const sx = x + tx / s, sz = z + dzm / s * DEPTH_TRUST;
     const conf = Math.min(ls.v, rs.v, lh.v, rh.v);
     this.cur = { s, hz: z, hm: { x: hm.x, y: hm.y, z: hm.z }, a };
     return { x, hy: hm.y, ty, z, sx, sz, s, conf, cue };

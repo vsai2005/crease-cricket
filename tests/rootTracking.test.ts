@@ -64,7 +64,9 @@ describe('Motion V3 root position (synthetic pinhole, NOT real-camera accuracy)'
   it('leaning toward the camera moves the shoulders, not the root (perspective-corrected torso)', () => {
     const r = run({ leanFwdDeg: 30 }, { from: { yawDeg: 0 } }).last;
     expect(Math.abs(r.pelvis.z)).toBeLessThan(0.04);
-    expect(r.shoulders.z).toBeLessThan(-0.15);
+    // True shoulder shift is -0.25 m; MediaPipe's relative z is down-weighted (DEPTH_TRUST 0.6, as in V2) because it
+    // is noisy on real inference, so about 60 % of it is expected.
+    expect(r.shoulders.z).toBeLessThan(-0.1);
   });
 
   it('camera distance changes are perspective-compensated: lateral metres do not depend on distance', () => {

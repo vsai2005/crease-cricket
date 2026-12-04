@@ -41,8 +41,14 @@ export class SlowChannel {
   private f: OneEuro;
   private out: number | null = null;
   private t = -Infinity;
-  constructor(minCutoff: number, beta: number, private deadband: number, private maxRate: number) { this.f = new OneEuro(minCutoff, beta); }
-  reset() { this.f.reset(); this.out = null; this.t = -Infinity; }
+  private moving = false;
+  /**
+   * @param sticky Sticky deadband (for noisy channels such as monocular depth): the output holds while the filtered
+   *   input stays within +/-deadband, then follows it fully (no lasting lag offset) until it settles within a quarter
+   *   of the deadband. The default backlash deadband trails real movement by the deadband.
+   */
+  constructor(minCutoff: number, beta: number, private deadband: number, private maxRate: number, private sticky = false) { this.f = new OneEuro(minCutoff, beta); }
+  reset() { this.f.reset(); this.out = null; this.t = -Infinity; this.moving = false; }
   get value() { return this.out ?? 0; }
   /** Snap to a value immediately (reference changes, recovery after a long gap). */
   snap(v: number, tMs: number) { this.f.reset(); this.f.filter(v, tMs); this.out = v; this.t = tMs; }
@@ -53,7 +59,11 @@ export class SlowChannel {
     // dt capped at 50 ms: after a tracking gap the output catches up at the normal rate instead of jumping.
     const dt = Math.min(0.05, Math.max(0, (tMs - this.t) / 1000)); this.t = tMs;
     let target = this.out;
-    if (x > this.out + this.deadband) target = x - this.deadband;
+    if (this.sticky) {
+      if (!this.moving && Math.abs(x - this.out) > this.deadband) this.moving = true;
+      // Settle only when caught up AND the input has stopped changing (otherwise a step stops part-way).
+      if (this.moving) { target = x; if (Math.abs(x - this.out) < this.deadband * 0.25 && Math.abs(this.f.derivative) < this.deadband) this.moving = false; }
+    } else if (x > this.out + this.deadband) target = x - this.deadband;
     else if (x < this.out - this.deadband) target = x + this.deadband;
     const step = this.maxRate * dt;
     this.out += Math.max(-step, Math.min(step, target - this.out));

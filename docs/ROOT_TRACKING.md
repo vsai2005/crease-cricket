@@ -11,7 +11,7 @@ Image units are image heights, with x multiplied by the aspect ratio. A body at 
 | Quantity | Estimate | Not fooled by |
 |---|---|---|
 | Lateral X | (hip-mid x − image centre) / s. Exact for a pinhole camera at any distance. | Distance changes |
-| Depth Z (torso) | f · 0.5 m / torso image length. The torso vector is rebuilt in perspective from the shoulder–hip relative z (a point dz nearer looks (1 + dz/f)× further from the centre), then a median of 3 rejects spikes. | Turning, knee-bend crouching, leaning toward or away from the camera |
+| Depth Z (torso) | f · 0.5 m / torso image length. The torso vector is rebuilt in perspective from the shoulder–hip relative z (a point dz nearer looks (1 + dz/f)× further from the centre), then a median of 5 rejects spikes. | Turning, knee-bend crouching, leaning toward or away from the camera |
 | Depth Z (ground) | Planted ankle image height follows y = yh + K / Z. The horizon yh and constant K are learned online by regressing planted-ankle y on 1/Z_torso over calm, upright frames. The fit is trusted after 20 samples spanning at least 0.25 m of depth. Blended 65 % ground and 35 % torso. | Leaning, crouching |
 | Height Y | −(hip-mid y − yh) / s relative to the reference. The reference is recomputed with the **current** horizon, so learning the horizon cannot shift the height. | Stepping (once the horizon is learned) |
 | Shoulder offset (for the bat) | Pelvis plus the perspective-corrected torso vector | – |
@@ -32,12 +32,17 @@ Offsets from the reference, in camera-frame metres: `pelvis`, `shoulders`, the `
 | 0.4 m lateral | 0.39 m |
 | 0.25 m crouch | y −0.24 m, depth 0.007 m |
 | Turn from side-on to facing the camera | < 1 cm translation |
-| 30° lean toward the camera (facing it) | pelvis 0.00 m, shoulders z −0.22 m |
+| 30° lean toward the camera (facing it) | pelvis 0.00 m; shoulders z about −0.15 m (the true shift is −0.25 m; relative z is down-weighted to 0.6) |
 | Mirrored feed after unmirror | identical to the raw feed |
 | A one-frame jump of 1.8 m | moved < 15 cm (slew limit) |
 | 62° vfov camera, 0.5 m step | about −0.6 m (scale error, direction kept) |
 
-Real MediaPipe output from a rendered avatar (`tools/v3trace.mjs`): raw distance changed by a median of 7 cm per frame (p90 35 cm). After filtering, the root depth changes by a median of 1 cm per frame (p90 10.6 cm, which includes a real 0.5 m camera dolly).
+Real MediaPipe output from a rendered avatar (`tools/v3trace.mjs`):
+- Raw distance on a still body ranged 3.03–3.38 m (about ±5 %).
+- During a swing it ranged 2.73–3.70 m, because the torso leans and shortens, and MediaPipe's relative z only partly corrects for that.
+- After a median of 5 and a **sticky** 10 cm deadband, a still body's bat offset showed 0 cm sideways and 0.9 cm vertical spread. Depth re-settled twice in 16 s by up to about 13 cm.
+- The bat offset is built as pelvis + a separately filtered lean vector. Filtering the shoulders and pelvis independently had produced 25 cm of depth spread on the bat.
+- These depth figures are the reason Full body is opt-in (beta).
 
 ## Limitations
 

@@ -155,4 +155,45 @@ describe('Motion V3 batting regression (synthetic replay, NOT real-human accurac
       expect(cmds, JSON.stringify(to)).toEqual([]);
     }
   });
+
+  // ---- Identity gate must not drop frames when the hips flicker at the frame edge (Compact framing) ----
+  it('hips flickering in and out of view do not cost bat frames (body on vs off)', () => {
+    const frames = sequence([{ t: 0, spec: PERSON }, { t: 600, spec: PERSON }, { t: 1300, spec: { ...PERSON, x: 0.2 } }, { t: 2600, spec: { ...PERSON, x: 0.2 } }], 30, {}, { noise: 0.002 })
+      .map((f, i) => { if (i % 3 !== 0) return f; const l = new Float32Array(f.landmarks); l[23 * 4 + 3] = 0.1; l[24 * 4 + 3] = 0.1; return { ...f, landmarks: l }; });
+    const count = (body: 'off' | 'balanced') => { const tr = new FreeTracker({ hand: 'right', movement: 'compact', control: 'natural', body }); return frames.filter(f => tr.push(f).pose).length; };
+    expect(count('balanced')).toBe(count('off'));
+  });
+
+  // ---- Crease rules from the tracked body (engine.batSample body argument) ----
+  function stumpingRun(ground: number) {
+    for (let seed = 1; seed < 40; seed++) {
+      const g = new CricketGame({ seed, difficulty: 'club', bowler: 'offspin', batControl: 'live' }); g.start();
+      let s = g.getSnapshot();
+      for (let i = 0; i < 2400 && s.phase !== 'result'; i++) {
+        g.update(1 / 120); s = g.getSnapshot();
+        // Bat well away from the line (a clean miss); the body is set at the given crease position.
+        if (i % 4 === 0) g.batSample({ x: -1.6, y: 1.0, z: 9.3 }, { x: -1.6, y: 0.2, z: 9.3 }, 0, true, { x: -0.65, z: ground - 0.12, ground });
+      }
+      const r = s.lastResult;
+      // Need a delivery that beats the bat AND the stumps (no bowled / LBW / byes): try another seed otherwise.
+      if (!r || r.dismissal === 'bowled' || r.dismissal === 'lbw' || (!r.wicket && r.outcome !== 'dot')) continue;
+      if (r) return { stumped: r.dismissal === 'stumped', ground: s.runners?.[0].ground, dismissal: r.dismissal };
+    }
+    return null;
+  }
+  it('stepping out of the crease (tracked body) allows a stumping; staying in ground does not', () => {
+    const out = stumpingRun(8.2), inn = stumpingRun(9.8);
+    expect(inn?.stumped, JSON.stringify(inn)).toBe(false);
+    expect(out?.stumped, JSON.stringify(out)).toBe(true);
+  });
+
+  it('turning only the head is not a field-inspection (or any) gesture', () => {
+    const face = { ...PERSON, yawDeg: 0 };
+    for (const headYawDeg of [60, -60]) {
+      const frames = sequence([{ t: 0, spec: face }, { t: 600, spec: face }, { t: 1100, spec: { ...face, headYawDeg } }, { t: 2600, spec: { ...face, headYawDeg } }], 30);
+      const g = new GestureRecognizer({ handedness: 'right' });
+      expect(frames.map(f => g.update(f, 'pre-delivery')).filter(Boolean)).toEqual([]);
+    }
+  });
 });
+

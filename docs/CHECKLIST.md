@@ -45,4 +45,5 @@ See docs/TEST_REPORT.md. Live-camera accuracy, latency and 30-min stability are 
 - [x] G Pitch marker: exact first-bounce prediction, ring only, lifetime rules, full toss, Auto/On/Off + visibility (`PITCH_INDICATOR.md`)
 - [x] H Motion Lab overlays in free-bat practice, extended diagnostics, real-inference measurements (`PERFORMANCE_REPORT.md`)
 - [x] I Docs, HUMAN_TEST protocol, HTTPS preview server ready
+- [x] Review follow-up: Full body is opt-in (beta) after the real-inference stationary depth measurement; identity like-for-like fix; stumping and head-turn tests
 - [ ] Stage 5 human acceptance on laptop + MacBook Air (`HUMAN_TEST.md`, Stage 5 section): needs a person

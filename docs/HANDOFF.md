@@ -19,7 +19,7 @@ Motion SDK V2 (2026-12-04): camera play uses packages/motion/free.ts (FreeMotion
 ## Stage 5 (Motion V3 + pitch indicator): implementation complete 2026-12-04, human gate open
 Baseline tag `stage5-baseline`. Codex (gpt-6.2-sol, high, `-s workspace-write`) was used at the user's request for contract-written tests and two doc drafts. Every Codex diff was reviewed and stayed confined to its files.
 Read docs/MOTION_V3.md first, then ROOT_TRACKING, FULL_BODY_RETARGETING, FOOT_LOCKING, PITCH_INDICATOR and PERFORMANCE_REPORT.
-Body tracking: setting or `?body=off|balanced` (default balanced); FreeTracker option `body`. Dev globals: `window.__motion`, `window.__arena`.
+Body tracking: setting or `?body=off|balanced` (**default off**; Full body is beta because real-inference depth re-settles by up to 13 cm on a still body); FreeTracker option `body`. Dev globals: `window.__motion`, `window.__arena`.
 Probes:
 - `tools/makeavatarvideo.mjs <out.y4m>`: privacy-safe fake camera; never commit the video
 - `tools/v3perf.mjs <y4m>` with `BODY=off|balanced`, against the HTTPS preview on :45174
