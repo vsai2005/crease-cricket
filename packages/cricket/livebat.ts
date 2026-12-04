@@ -134,18 +134,27 @@ export function angularVelocity(a: BatSample, b: BatSample): Point {
   return mul(axis, angle / (s * dt));
 }
 
+/** Bat speed (m/s, perpendicular to the blade at the sweet spot) over which the face turns from the bowler to the
+ * direction of motion. */
+export const FACE_BLEND = [0.5, 4] as const;
 /**
- * Estimated face normal: perpendicular to the bat axis, leading the bat's motion at the sweet spot when the bat moves
- * (> 1.5 m/s), otherwise facing the bowler (-z). This is an estimate: the pose model does not measure bat roll.
+ * Estimated face normal: perpendicular to the bat axis. A still or slowly moving bat faces the bowler (-z); a swinging
+ * bat faces its direction of motion at the sweet spot; in between the two blend smoothly. (It switched abruptly at
+ * 1.5 m/s, so a push at 1.4 or 1.6 m/s sent the ball in very different directions.) An estimate: the pose model does
+ * not measure bat roll.
  */
 export function estimateFace(dir: Point, sweetVelocity: Point): Point {
   const perp = sub(sweetVelocity, mul(dir, dot(sweetVelocity, dir)));
-  if (len(perp) > 1.5) return norm(perp);
+  const sp = len(perp);
   const toward = v(0, 0, -1);
-  const f = sub(toward, mul(dir, dot(toward, dir)));
-  if (len(f) > 1e-3) return norm(f);
-  const side = v(1, 0, 0);
-  return norm(sub(side, mul(dir, dot(side, dir))));
+  let still = sub(toward, mul(dir, dot(toward, dir)));
+  if (len(still) <= 1e-3) { const side = v(1, 0, 0); still = sub(side, mul(dir, dot(side, dir))); }
+  still = norm(still);
+  if (sp < 1e-6) return still;
+  const k = clamp((sp - FACE_BLEND[0]) / (FACE_BLEND[1] - FACE_BLEND[0]), 0, 1), w = k * k * (3 - 2 * k);
+  const blended = add(mul(still, 1 - w), mul(perp, w / sp));
+  // Opposite directions (pulling the bat back toward the keeper) would cancel: then the motion decides.
+  return len(blended) > 1e-3 ? norm(blended) : norm(perp);
 }
 
 export interface BatFrame { grip: Point; dir: Point; face: Point }

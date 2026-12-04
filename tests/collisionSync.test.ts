@@ -66,3 +66,15 @@ describe('bat timeline across consecutive deliveries', () => {
     expect(contacts).toEqual([true, true, true]);
   });
 });
+
+describe('bat face estimate', () => {
+  it('turns smoothly from facing the bowler (still bat) to the direction of motion (swing): no jump at any speed', async () => {
+    const { estimateFace } = await import('../packages/cricket/livebat');
+    const dir = { x: 0, y: -0.94, z: 0.34 }; const n = Math.hypot(dir.x, dir.y, dir.z); dir.x /= n; dir.y /= n; dir.z /= n;
+    const faceAt = (s: number) => estimateFace(dir, { x: s, y: 0, z: 0 }); // moving sideways (a leg-side glance)
+    let prev = faceAt(0);
+    expect(prev.z).toBeLessThan(-0.9); // still: faces the bowler
+    for (let s = 0.1; s <= 6; s += 0.1) { const f = faceAt(s); const ang = Math.acos(Math.min(1, prev.x * f.x + prev.y * f.y + prev.z * f.z)) * 180 / Math.PI; expect(ang, `${s.toFixed(1)} m/s`).toBeLessThan(6); prev = f; }
+    expect(prev.x).toBeGreaterThan(0.99); // fast: faces the motion
+  });
+});
