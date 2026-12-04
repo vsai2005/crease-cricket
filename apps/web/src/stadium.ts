@@ -266,14 +266,25 @@ export class Stadium {
     const geo=new THREE.SphereGeometry(.2,5,4),mat=new THREE.MeshStandardMaterial({roughness:1});
     const crowd=new THREE.InstancedMesh(geo,mat,1152);const dummy=new THREE.Object3D();let idx=0;
     const crowdColors = ['#b7956e', '#bcb6a8', '#214e88', '#172435'].map(color => new THREE.Color(color));
+    // Spectators sit on the stands: drop each seat onto the stand geometry beyond the rope (the stands start ~70.6 m out;
+    // a fixed 53-61 m ring used to float over the outfield, inside the 64 x 70 m rope where deep fielders stand).
+    const stands:THREE.Object3D[]=[stadium.scene];
+    this.scene.updateMatrixWorld(true);
+    const ray=new THREE.Raycaster(),down=new THREE.Vector3(0,-1,0),from=new THREE.Vector3();
     for(let section=0;section<48;section++)for(let row=0;row<4;row++)for(let seat=0;seat<6;seat++){
-      const a=section*Math.PI/24+(seat-2.5)*.018,r=53+row*2.7;dummy.position.set(Math.sin(a)*r,2.65+row*1.35,Math.cos(a)*r);dummy.scale.set(1,1.5,1);dummy.updateMatrix();crowd.setMatrixAt(idx,dummy.matrix);crowd.setColorAt(idx,crowdColors[idx%4]);idx++;
-    }this.scene.add(crowd);
+      const a=section*Math.PI/24+(seat-2.5)*.018,k=1.14+row*0.045,x=Math.sin(a)*64*k,z=Math.cos(a)*70*k;
+      ray.set(from.set(x,40,z),down);ray.far=40;const hit=ray.intersectObjects(stands,true).find(h=>h.point.y>1.5&&h.point.y<30&&Math.hypot(h.point.x/64,h.point.z/70)>1.05);
+      dummy.position.set(x,hit?hit.point.y+.55:-50,z);dummy.scale.set(1,1.5,1);dummy.updateMatrix();crowd.setMatrixAt(idx,dummy.matrix);crowd.setColorAt(idx,crowdColors[idx%4]);idx++;
+    }this.crowd=crowd;this.scene.add(crowd);
   }
   private quality='balanced';private budget=false;
-  setQuality(quality:string) {this.quality=quality;this.renderer.shadowMap.enabled=quality!=='low'&&!(this.budget&&!this.renderKnobs.shadow);this.resize();}
+  setQuality(quality:string) {this.quality=quality;this.renderer.shadowMap.enabled=quality!=='low'&&!(this.budget&&!this.renderKnobs.shadow);if(this.crowd)this.crowd.visible=!this.budget||this.tierCrowd;this.resize();}
   /** Camera batting shares the GPU with pose detection: render at reduced resolution while it is on. */
   setCameraBudget(on:boolean){if(on===this.budget)return;this.budget=on;this.setQuality(this.quality);}
+  /** Hardware-adaptive camera-play render tier (adaptive.ts): render scale, shadows and spectators. */
+  setRenderTier(t:{scale:number;shadows:boolean;crowd:boolean}){this.renderKnobs={...this.renderKnobs,scale:t.scale,shadow:t.shadows};this.tierCrowd=t.crowd;this.setQuality(this.quality);}
+  private crowd?:THREE.InstancedMesh;
+  private tierCrowd=true;
   setBallVisibility(mode: BallVisibilityMode) {
     if (mode === this.ballVisibilityMode) return;
     const needsResize = mode === 'natural' || this.ballVisibilityMode === 'natural';

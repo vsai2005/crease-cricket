@@ -18,6 +18,7 @@ import type { PoseFrame } from '../../../packages/motion-sdk/index';
 import { logEvent, recording } from './motionLog';
 import { GameAudio } from './audio';
 import { Commentator } from './commentary';
+import { AdaptiveRender } from './adaptive';
 import { verdictLabel, type BatVerdict } from '../../../packages/cricket';
 import { ReplayRecorder, ReplayPlayer } from './replay';
 import { GestureRecognizer, type GestureState } from '../../../packages/gestures';
@@ -123,7 +124,10 @@ function App(){
   if(s.phase==='bowling'&&s.stage==='runup'&&s.time<(s.releaseTime??RELEASE_TIME)-Engine.COMMIT_BEFORE_RELEASE)return 'pre-delivery';
   return s.phase==='bowling'?'delivery':s.phase==='flight'?'in-play':'other';
  }
+ /** Last pose time fed to the gesture recognizer: a long gap means a partial hold must not carry over. */
+ const gestureT=useRef(-Infinity);
  function handleGesture(frame:PoseFrame){
+  if(frame.timestamp-gestureT.current>400)gestures.current.reset();gestureT.current=frame.timestamp;
   const st=gestureState();const cmd=gestures.current.update(frame,st);const p=gestures.current.pending;
   setGestureHint(p&&st!=='delivery'&&st!=='in-play'?`${p.candidate}${p.sector?' '+p.sector:''} ${Math.round(p.progress*100)}%`:'');
   if(!cmd)return;
@@ -138,8 +142,12 @@ function App(){
    // the list is capped, so a running count would skip or repeat events.
    const seen=new Set<string>();
    const budgetOn=new URLSearchParams(location.search).get('budget')!=='0';
-   // Stage 6 measurement knob: camera-play render frame-rate cap (?rfps=, default 30).
-   const renderFps=Math.min(60,Math.max(10,Number(new URLSearchParams(location.search).get('rfps')??30)||30));
+   // Camera-play render frame-rate cap: from the adaptive render tier (adaptive.ts), or fixed by ?rfps= for measurement.
+   const rq=new URLSearchParams(location.search);
+   let renderFps=Math.min(60,Math.max(10,Number(rq.get('rfps')??30)||30));
+   // Hardware-adaptive render (camera play): off when a render knob is fixed in the URL or ?adapt=0.
+   const adaptOn=rq.get('adapt')!=='0'&&!rq.has('rscale')&&!rq.has('rshadow')&&!rq.has('rfps');
+   const adaptive=new AdaptiveRender();let adaptAcc=0,adaptResults=-1;if(import.meta.env.DEV)(window as unknown as {__adaptive:AdaptiveRender}).__adaptive=adaptive;
    try{arena.current=new Stadium(host.current);if(import.meta.env.DEV)(window as unknown as {__arena:Stadium}).__arena=arena.current;arena.current.ready.then(()=>{if(alive)setLoaded(true);}).catch(e=>setError(`3D asset load failed: ${e.message}`));}catch(e){setError(`WebGL is unavailable: ${String(e)}`);return;}
    createCricketGame({seed:2026,difficulty:'practice',target:18}).then(g=>{if(alive&&screenRef.current==='lobby')engine.current=g;}).catch(e=>setError(`Physics initialization failed: ${String(e)}`));
    const frame=(now:number)=>{if(!alive)return;telemetry.current.recordFrame(now-last);const dt=Math.min((now-last)/1000,.05);last=now;
@@ -184,6 +192,13 @@ function App(){
     // measured: inference ~72 -> ~42 ms and ~7 -> ~19 poses/s in game; docs/MOTION_OPTIMIZATION.md).
     const camPlay=inputRef.current==='camera'&&screenRef.current==='play'&&budgetOn;
     arena.current?.setCameraBudget(camPlay);
+    // Once a second: accepted poses and p95 sample age from the motion pipeline drive the render tier.
+    if(camPlay&&adaptOn&&motion.current){adaptAcc+=dt;if(adaptAcc>=1){const st=motion.current.stats;
+      if(adaptResults>=0){const n=st.results-adaptResults,ages=st.ages.slice(-Math.max(3,n)).sort((x,y)=>x-y);
+        const t=adaptive.update({posesPerSec:n/adaptAcc,ageP95Ms:ages.length?ages[Math.floor(ages.length*.95)]:0},now);
+        if(t){arena.current?.setRenderTier(t);renderFps=t.fps;logEvent({type:'render-tier',tier:t.name});}}
+      adaptResults=st.results;adaptAcc=0;}}
+    else{adaptAcc=0;adaptResults=-1;}
     let drawSnap=s;
     if(player.current.active&&arena.current){const fr=player.current.step(dt);if(fr){drawSnap=fr.snap;arena.current.replaying=true;arena.current.setLiveBat(fr.bat);}else{arena.current.replaying=false;setReplaying(false);}}
     else if(arena.current)arena.current.replaying=false;
@@ -206,7 +221,9 @@ function App(){
   if(!video.current)return;
   motion.current?.stop();
   const m=new FreeMotionController({
-   onDiagnostic:d=>{poseCount.current++;frameRef.current=d.frame;handleGesture(d.frame);if(import.meta.env.DEV)(window as unknown as {__lastPose:unknown}).__lastPose={frame:d.frame,stale:!!d.stale,age:d.frameAgeMs};telemetry.current.recordInference(d);if(recording.on&&d.frame.landmarks.length)logEvent({type:'pose',capture:Math.round(d.frame.timestamp),age:Math.round(d.frameAgeMs),lm:Array.from(d.frame.landmarks,v=>Math.round(v*1000)/1000)});},
+   // Stale results (older than the pipeline's age limit) never drive gestures (Stage 7 audit P1): only fresh poses can
+   // hold or ready the bowler or inspect the field.
+   onDiagnostic:d=>{poseCount.current++;frameRef.current=d.frame;if(!d.stale)handleGesture(d.frame);if(import.meta.env.DEV)(window as unknown as {__lastPose:unknown}).__lastPose={frame:d.frame,stale:!!d.stale,age:d.frameAgeMs};telemetry.current.recordInference(d);if(recording.on&&d.frame.landmarks.length)logEvent({type:'pose',capture:Math.round(d.frame.timestamp),age:Math.round(d.frameAgeMs),lm:Array.from(d.frame.landmarks,v=>Math.round(v*1000)/1000)});},
    onBat:(pose,ageMs,body)=>{
     batPoseRef.current=pose;
     // Physics gets every real pose at its capture time (latency compensated); untrusted poses cannot create contact.

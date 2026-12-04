@@ -30,7 +30,7 @@ const out = await p.evaluate((s0) => {
     gapMs: { p50: pct(gaps, .5), p95: pct(gaps, .95), max: pct(gaps, 1), over300: +(gaps.filter(g => g > 300).length / Math.max(1, gaps.length)).toFixed(3) },
     skewMediaMs: { p50: pct(tail(s.skewMedia ?? []), .5), p95: pct(tail(s.skewMedia ?? []), .95), max: pct(tail(s.skewMedia ?? []), 1) },
     skewCallbackMs: { p50: pct(tail(s.skewCallback ?? []), .5), p95: pct(tail(s.skewCallback ?? []), .95), max: pct(tail(s.skewCallback ?? []), 1) },
-    renderFps: window.__arena?.fps ?? null,
+    renderFps: window.__arena?.fps ?? null, tier: window.__adaptive?.tier?.name ?? null,
     heapMB: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null,
   };
 }, s0);
