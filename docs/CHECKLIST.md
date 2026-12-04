@@ -54,3 +54,17 @@ See docs/TEST_REPORT.md. Live-camera accuracy, latency and 30-min stability are 
 - [x] 5.2 Bat filter lag fixed (measured), classification never hits (Easy fallback removed), tracking-loss teleport blocked (explicit loss markers; 0.6 s stall cap); single walk-back timer survives replays and pauses; backlift never triggers stop, rejected-sample reasons and a tracking-loss note, graze energy gain and exit clamp fixed, chord interpolation kept (measured); `batting52` 21 tests + stress, `batFilter` 2 tests (`BATTING_REFINEMENT.md`, `BAT_CONTACT.md`)
 - [x] Small landscape screens: the HUD no longer hides the bowler or the release area; pitch marker checked in camera play (desktop + phone)
 - [ ] Human acceptance of 5.1 / 5.2 (`HUMAN_TEST.md`, last section): needs a person
+
+## Stages 5.3 + 6: motion accuracy, full-body stability, latency (2026-12-04)
+- [x] A Baseline tag `stage6-baseline`. Measurements re-verified and labelled by input category (synthetic / rendered-avatar camera / human = none)
+- [x] 5.3 Root depth: cause found (single-cue torso-length noise, slow wander, swing distortion); evidence-gated depth; still-body spread 17.4 cm → 0.000 m (real inference, 2 × 30 s); real steps followed; swings ignored (`ROOT_TRACKING.md`); commit 98cc6c6
+- [x] 5.3 Feet: release needs 12 cm of real movement; visibility hysteresis; front foot planted 278/299 (was 200/304); hidden back foot no longer flickers (`FOOT_LOCKING.md`)
+- [x] 6 Profiling: the bottleneck is GPU contention with game rendering (inference 31–36 ms alone vs 72–82 ms in game); the legacy loop idled and discarded finished poses (`MOTION_OPTIMIZATION.md`)
+- [x] 6 Latest-frame capture loop, pipeline counters, MSAA off and 0.5 camera-play render scale: about 7 → 19 poses/s, inference about 77 → 42 ms, age about 100 → 78 ms, render 30 fps; commit 4bbf79f
+- [x] 6 Model / backend benchmarks: lite GPU kept; full, heavy and CPU measured and rejected; MoveNet, RTMPose and Hand Landmarker reasoned and not adopted (`MODEL_BENCHMARKS.md`)
+- [x] 6 Full-body p95 regression: not reproduced in alternated runs (documented)
+- [x] 6 Fast-swing agreement versus pose rate (simulation): 89.6 % at 7 Hz → 98.8–99.0 % at 15–20 Hz
+- [x] 6 Presentation prediction measured and rejected; three-sample interpolation still rejected
+- [x] 30-minute automated soak: no errors, heap stable (57 → 59 MB), −7 % pose rate over 30 min on a hot machine (`PERFORMANCE_REPORT.md`)
+- [x] Revalidation after Stage 6: ground cue disabled (ankle noise), 1.0 s median confirmation, median-of-12 reference. Still-body depth 0.000 m in some runs and 0.165 m in others; ≤ 2 cm is **not** met in every run (`ROOT_TRACKING.md`)
+- [ ] Human acceptance of 5.3 / 6 on the MacBook Air and a phone (`HUMAN_TEST.md`, last section), including real-device performance and the optional high-speed latency film: needs a person

@@ -62,3 +62,44 @@ Batting path (Node, `performance.now`):
 Camera-mode render scale is 0.7. A screenshot confirmed the pitch marker is visible in camera play on desktop and on a 863×360 landscape phone (`tools/shootmarkercam.mjs`).
 
 The 35 ms inference target and true motion-to-display latency remain Stage 6 items. Nothing here claims they were met.
+
+## Stages 5.3 / 6 (2026-12-04)
+
+Details are in `MOTION_OPTIMIZATION.md`. Everything was measured on the dev laptop with the rendered-avatar fake camera and real MediaPipe inference. Nothing is from a person, the MacBook Air or a phone.
+
+### Before and after
+| Configuration | Poses/s | Inference p50 / p95 (ms) | Sample age p50 (ms) | Gaps > 300 ms | Render fps | Notes |
+|---|---|---|---|---|---|---|
+| Stage 5.2 baseline (legacy loop, MSAA, 0.7 scale), cool machine | 5.7–7.2 | 73–82 / 140–265 | 94–111 | 3.6–11 % | 23–27 | finished poses discarded: 7–15 per 20 s |
+| Stage 6 final, cool machine (6 runs) | 18.2–19.7 | 41.9–44.0 / 67–83 | 72.8–80.2 | ≤ 0.2 % | 29–30 | – |
+| Stage 5.2 settings, **hot machine, back-to-back A/B** (3 runs) | 5.1–5.6 | 84–86 / 268–299 | 118–125 | 8.3–13 % | 23–25 | – |
+| Stage 6 final, **hot machine, back-to-back A/B** (3 runs) | 9.7–10.0 | 72–73 / 117–252 | 140–146 | 1.8–2.6 % | 21–23 | sample age **20 ms worse** than legacy in this state |
+| Inference only, no game (lite GPU) | 23–28 | 31–36 / 43–54 | 44–63 | 0 % | – | the model meets ≤ 35 ms on its own |
+
+The same-state A/B is the fair comparison:
+- **Pose rate +80 % hot (+170 % cool).**
+- **Inference −15 % hot (−45 % cool).**
+- Long gaps and discarded poses largely removed.
+- **Sample age is a trade-off:** it improved about 20 % when cool but worsened by about 20 ms when hot. The latest-frame loop starts on a frame that waited during the previous inference. The `?fresh=1` knob trades about 30 % of the pose rate for about 15 ms less age.
+
+Absolute numbers vary about 2× with machine state, which is not thermally controlled: the same build measured about 19 and about 10 poses/s an hour apart.
+
+### Sustained run (`tools/soak.mjs`, 30 minutes, camera free-bat play, headed, hot machine)
+- **No page errors.**
+- **Heap stable:** 57 → 59 MB (range 50–79 MB, no growth trend).
+- **Render 26–28 fps.**
+- **Gradual decline, consistent with heat:** poses 8.9 → 8.3/s (−7 %) and inference p50 85 → 93 ms (+10 %), first 5 minutes vs last 5.
+- **94 finished poses discarded over 30 minutes** for exceeding the 450 ms age limit. Gaps over 300 ms averaged 16 per minute.
+
+This is an automated run, **not** a 30-minute human session.
+
+### Targets
+| Target | Status |
+|---|---|
+| Inference ≤ 35 ms | Met **without the game** (31–36 ms); **not met in game** (42 ms cool, 72 ms hot) |
+| ≥ 30 reliable poses/s | **Not met** (about 19 cool, about 10 hot). The camera supplies about 30 fps, and the GPU is shared with rendering |
+| Render ≥ 30 fps | 29–30 cool; 21–28 hot |
+| Motion-to-display p95 ≤ 115 ms | **Unmeasured** (needs the external film); software sample age p95 is 123–146 ms cool and 216–231 ms hot |
+| Fast-swing disagreement < 5 % (simulation) | About 1 % at 19 Hz and about 5 % at 10 Hz, from the simulation table. Depends on the achieved rate |
+| Stationary root ≤ 2 cm | See `ROOT_TRACKING.md`, Stage 6 revalidation |
+| Calibration ≤ 5 s | **Unmeasured** with a person |

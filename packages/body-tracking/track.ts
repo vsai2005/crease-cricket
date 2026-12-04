@@ -93,7 +93,9 @@ export class DepthGate {
   static readonly MIN_STEP = 0.15;
   static readonly SHAPE_TOL = { lean: 0.15, ratio: 0.25 };
   static readonly LARGE_PERSIST_MS = 300;
+  static readonly LONG_STEP = 0.08;
   private recentHist: { t: number; z: number }[] = [];
+  private longHist: { t: number; z: number }[] = [];
   private noiseHist: { t: number; r: number }[] = [];
   private out: number | null = null;
   private moving = false;
@@ -105,7 +107,7 @@ export class DepthGate {
   private largeSince = -Infinity;
   sigma = 0;
   constructor(private maxRate = 2.5) {}
-  reset() { this.recentHist = []; this.noiseHist = []; this.out = null; this.moving = false; this.lastEvidence = -Infinity; this.lastT = -Infinity; this.lastPoseChange = -Infinity; this.settledShape = null; this.medians = []; this.largeSince = -Infinity; this.sigma = 0; }
+  reset() { this.recentHist = []; this.longHist = []; this.noiseHist = []; this.out = null; this.moving = false; this.lastEvidence = -Infinity; this.lastT = -Infinity; this.lastPoseChange = -Infinity; this.settledShape = null; this.medians = []; this.largeSince = -Infinity; this.sigma = 0; }
   get value() { return this.out ?? 0; }
   get isMoving() { return this.moving; }
   snap(z: number, tMs: number) { this.recentHist = [{ t: tMs, z }]; this.out = z; this.moving = false; this.lastT = tMs; this.settledShape = null; }
@@ -114,7 +116,8 @@ export class DepthGate {
     if (poseChanging) this.lastPoseChange = tMs;
     const poseSettling = tMs - this.lastPoseChange < 400;
     const med = (v: number[]) => { const q = [...v].sort((a, b) => a - b); return q[q.length >> 1]; };
-    if (!poseSettling) { this.recentHist.push({ t: tMs, z }); }
+    if (!poseSettling) { this.recentHist.push({ t: tMs, z }); this.longHist.push({ t: tMs, z }); }
+    while (this.longHist.length > 1 && tMs - this.longHist[0].t > 1000) this.longHist.shift();
     while (this.recentHist.length > 1 && tMs - this.recentHist[0].t > 500) this.recentHist.shift();
     if (this.out === null) { if (this.recentHist.length) { this.out = med(this.recentHist.map(h => h.z)); this.settledShape = shape ?? null; } this.lastT = tMs; return this.value; }
     const dt = Math.min(0.05, Math.max(0, (tMs - this.lastT) / 1000)); this.lastT = tMs;
@@ -137,7 +140,10 @@ export class DepthGate {
     }
     // The change must PERSIST for LARGE_PERSIST_MS: on a still body a single 0.5 s median excursion once exceeded the
     // threshold (14 cm false move); a real step persists.
-    const large = Math.abs(recent - this.out) > DepthGate.MIN_STEP;
+    // The slow (1.0 s) median must also have moved by LONG_STEP: real-inference depth wanders ~+/-10 cm on a still body,
+    // so an output held at one extreme of the wander saw 0.5 s excursions above MIN_STEP (16.7 cm still spread, Stage 6).
+    const longMed = this.longHist.length >= 6 ? med(this.longHist.map(h => h.z)) : recent;
+    const large = Math.abs(recent - this.out) > DepthGate.MIN_STEP && Math.abs(longMed - this.out) > DepthGate.LONG_STEP;
     if (large && sameShape) { if (this.largeSince === -Infinity) this.largeSince = tMs; } else this.largeSince = -Infinity;
     const persistent = this.largeSince !== -Infinity && tMs - this.largeSince >= DepthGate.LARGE_PERSIST_MS;
     if (!this.moving && (stepping || persistent) && sameShape) { this.moving = true; this.lastEvidence = tMs; this.largeSince = -Infinity; }

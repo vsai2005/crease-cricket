@@ -82,3 +82,18 @@ Once moving, the output follows the median at up to 2.5 m/s until it is within 3
 
 ### Limits
 Without visible feet, depth changes **under 15 cm are not reproduced**, and depth follows real steps about 0.5–1 s late. Lateral and vertical movement are prompt. A stride taken *during* a recognised swing is picked up after the swing. The bat's lateral and vertical position never depend on the depth gate.
+
+### Stage 6 revalidation (final pipeline and render settings)
+Re-measuring after the Stage 6 pipeline changes exposed two problems:
+1. **The ground-plane cue had silently become active.** The Stage 5.3 foot fix planted the front foot most of the time, so the cue (65 % blend into depth, plus the learned horizon for height) started running on a front ankle that jitters about 11.5 cm per frame. The still clip showed 16.7 cm of depth spread, and the moving clip 0.35 m of vertical spread. **The cue is now off** (`GROUND_CUE = false` in `root.ts`). Height assumes a level camera, with a few cm of bias on forward and back steps.
+2. **Depth excursions from slow wander.** An extra condition was added: the 1.0 s median must also differ by **8 cm** (`LONG_STEP`), on top of the 0.5 s median's 15 cm. The root reference is now the **median of the first 12 frames** (it was the mean of 8), after a start-up transient put the reference about 20 cm off in one run.
+
+Final results, same clips, real inference:
+| Run | Depth spread | Notes |
+|---|---|---|
+| Still, run A (30 s, 297 poses) | **0.000 m** | – |
+| Still, run B (30 s, 288 poses) | 0.165 m | One move at 5.7 s and a partial return at 12.0 s. Raw distance wandered slowly between 3.21 and 3.40 m |
+| Moving clip (30 s) | dolly followed as about 0.47–0.50 m; **all swings ignored**; vertical spread 0.075 m | – |
+| Synthetic 0.5 m step | onset under 1.2 s (`tests/rootStability53.test.ts`) | – |
+
+**Honest status:** the ≤ 2 cm target is met in some still runs, but not in every run. Slow monocular-depth wander of about ±10 cm cannot be told apart from a slow 15 cm step using one cue. Further threshold increases would delay real steps past about 1.2 s. **Recommended next step:** add a second, independent depth cue, such as reliable visible feet (once ankle noise is solved) or a head-size cue. Full body stays **beta and off by default**. The bat's lateral and vertical position, which decide most contacts, are unaffected (lateral spread 0.000–0.004 m).

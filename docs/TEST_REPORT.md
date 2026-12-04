@@ -142,3 +142,25 @@ See `docs/PERFORMANCE_REPORT.md`. Body tracking costs 0.2 ms per frame, with no 
 - The end-of-over 15.9 m background snap was fixed.
 - The 0.3 s gap cap was replaced, because it would have rejected 3–18 % of real intervals (see `BAT_CONTACT.md`).
 - Bat filter beta settled at 3 / 2.5 after a real-inference stationary check.
+
+## Stages 5.3 / 6 (2026-12-04)
+- **Final run:**
+  - `tsc` and lint clean
+  - vitest 31 files, **537 tests** pass (Stage 5.2 ended at 506)
+  - build passes (precache still 43 assets; benchmark models excluded)
+  - Playwright e2e 3 of 3
+- **New tests:** `rootStability53` (11) and `stage6Pipeline` (20, by Codex from a contract; 1 contract correction, a gentle forward-defensive push emits no swing event in Full + Natural, which predates this work and does not affect contact).
+- **Input categories:**
+  - every timing and root-stability result came from the rendered-avatar fake camera with real MediaPipe inference on the dev laptop
+  - the fast-swing study and the unit tests are synthetic
+  - **no human or MacBook Air or phone data exists**
+- **Measured results:**
+  - in-game pose rate about 7 → about 19/s (cool) and 5.4 → 9.9/s (hot, same-state A/B)
+  - inference about 77 → 42 ms (cool) and 85 → 72 ms (hot)
+  - sample age −20 % (cool) and +20 ms (hot)
+  - render 30 fps
+  - 30-minute soak: no leak
+  - root depth: still-body spread 17.4 cm → 0.000 m in some runs and 0.165 m in others
+  - the full-body p95 regression was not reproduced
+- **Rejected experiments:** listed in `MOTION_OPTIMIZATION.md` §7 and `ROOT_TRACKING.md`.
+- **Not done:** human acceptance, real-device (MacBook Air, phone) measurements, true motion-to-display latency (external film), Firefox and Safari testing (only Chrome/Chromium was tested).

@@ -63,9 +63,9 @@ The sequence: enable the camera → detect the player → V2 auto-calibration (s
 
 | Channel | One Euro (min cutoff, beta) | Deadband | Max rate |
 |---|---|---|---|
-| Bat grip / direction (V2, unchanged) | 1.6, 0.5 / 1.2, 0.4 | – | – |
+| Bat grip / direction | 1.6, **3** / 1.2, **2.5** (Stage 5.2; was 0.5 / 0.4) | – | – |
 | Root pelvis x, y | 1.0, 0.8 | 12 mm | 3 / 2 m/s |
-| Root pelvis z (depth) | 0.6, 0.5 (after a median of 5) | **sticky** 10 cm | 2.5 m/s |
+| Root pelvis z (depth) | Stage 5.3 **evidence-gated** (`DepthGate`): moves only on a 15 cm change in the 0.5 s median that lasts 300 ms, with a matching torso shape and no swing; see `ROOT_TRACKING.md` | – | 2.5 m/s |
 | Lean vector (shoulders − pelvis; bat = pelvis + lean) x, y / z | 1.4, 0.8 / 0.8, 0.5 (z from median-of-5 relative z × 0.6) | 15 mm / sticky 6 cm | 4 / 3 m/s |
 | Hip / shoulder yaw | 1.2, 0.5 / 1.6, 0.6 | 2° | 400 / 500 °/s |
 | Lean | 1.2, 0.5 | 1.5° | 250 °/s |
@@ -90,3 +90,10 @@ A **sticky** deadband holds its output until the filtered input leaves the band.
 - Running between wickets stays automatic. Physical movement only applies near the crease, within `PLAY_SPACE` (x ±1.0 m, z −1.3…+0.45 m, crouch ≤ 0.55 m).
 - The camera cannot detect furniture or other obstacles. The edge warning only reports the camera's field of view.
 - No real-human accuracy, latency or stability figure exists yet. All results so far are synthetic or from a rendered avatar.
+
+## Stage 5.3 / 6 updates
+- Root depth is evidence-gated: still-body spread 17.4 cm → 0.000 m on real inference. See `ROOT_TRACKING.md`.
+- Feet need 12 cm of real movement to release, and visibility ≥ 0.7 to be (re)acquired. See `FOOT_LOCKING.md`.
+- Capture uses a latest-frame loop, and camera play renders without MSAA at 0.5 scale: about 19 poses/s in game on the dev laptop (was about 7). See `MOTION_OPTIMIZATION.md`.
+- The full-body inference p95 difference was not reproduced in controlled runs.
+- Full body remains **opt-in (beta)** until human acceptance.

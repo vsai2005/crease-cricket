@@ -23,6 +23,10 @@ import { DEPTH_TRUST, landmark, MIN_VISIBILITY, type Vec3 } from '../bat-trackin
 import { clamp, DepthGate, JointTrack, SlowChannel, type TorsoShape, type TrackState } from './track.ts';
 
 export const TORSO_M = 0.5;
+/** Ground-plane cue (planted-ankle height): OFF. Measured in Stage 6 on real inference: once feet were planted most of
+ * the time (Stage 5.3 foot fix) the cue became active, and the front ankle's ~11.5 cm frame-to-frame jitter then drove
+ * root depth (16.7 cm still-body spread) and height (0.35 m vertical spread on the moving clip). */
+export const GROUND_CUE = false;
 export const DEFAULT_VFOV_DEG = 50;
 /** Correction for torso foreshortening from MediaPipe's relative z is limited to this factor (z is noisy). */
 const MAX_LEAN_CORRECTION = 1.6;
@@ -117,8 +121,10 @@ export class RootEstimator {
     if (!this.ref) {
       if (!raw) return this.last = null;
       this.refFrames.push(raw);
-      if (this.refFrames.length < 8) return this.last = null;
-      const n = this.refFrames.length, avg = (k: keyof Raw) => this.refFrames.reduce((s, r) => s + (r[k] as number), 0) / n;
+      // Reference from the MEDIAN of the first 12 frames: a mean of 8 let start-up transients put the reference off by
+      // ~20 cm on real inference, corrected once ~0.5 s later (a visible jump right after calibration).
+      if (this.refFrames.length < 12) return this.last = null;
+      const avg = (k: keyof Raw) => { const v = this.refFrames.map(r => r[k] as number).sort((a, b) => a - b); return v[v.length >> 1]; };
       this.ref = { x: avg('x'), hy: avg('hy'), ty: avg('ty'), z: avg('z'), sx: avg('sx'), sz: avg('sz'), s: avg('s'), conf: 1, cue: 'torso' };
       for (const c of [this.px, this.py, this.pz, this.sx, this.sy, this.sz]) c.snap(0, t);
     }
@@ -164,7 +170,7 @@ export class RootEstimator {
     const feet = [planted[0] && la.v >= 0.6 ? la.y : NaN, planted[1] && ra.v >= 0.6 ? ra.y : NaN].filter(Number.isFinite);
     const upright = Math.abs(sm.x - hm.x) < 0.2 * l2 && Math.abs(dz) < 0.25 * l2;
     let z = zTorso, cue: RootCue = 'torso';
-    if (feet.length) {
+    if (feet.length && GROUND_CUE) {
       const fy = feet.reduce((s, y) => s + y, 0) / feet.length;
       if (upright && !this.frozen) this.learnGround(1 / zTorso, fy);
       const g = this.horizon;

@@ -44,3 +44,24 @@ Next:
 - tune the run-up, settle time and readable pace from real play
 - Stage 5.3: root-depth stabilisation
 - Stage 6: pose rate and latency, which bound fast-swing accuracy (about 1 in 10 outcomes differ from ground truth at 7 poses/s)
+
+## Stages 5.3 / 6 (2026-12-04): implemented, human gate open
+Tags: `stage6-baseline` (before). Commits: `98cc6c6` (5.3), `4bbf79f` (6), plus the documentation commit.
+Read `MOTION_OPTIMIZATION.md`, `MODEL_BENCHMARKS.md`, `LATENCY_ARCHITECTURE.md`, `ROOT_TRACKING.md` (Stage 5.3 section) and `MOTION_BENCHMARKS.md`.
+Key code:
+- `LatestFrameGate` (`packages/motion-core`)
+- `FreeMotionController.watchFrames` and `stats` (`packages/motion/free.ts`)
+- `DepthGate` (`packages/body-tracking/track.ts`)
+- Stadium render knobs (`renderKnobs`)
+- pose-engine options (`urlEngineOptions`)
+Benchmark-only models: `public/models/pose_landmarker_{full,heavy}.task`. They are gitignored and excluded from the PWA. Re-download them from storage.googleapis.com/mediapipe-models if needed.
+Measuring:
+1. Generate the avatar clips: `tools/makeavatarvideo.mjs`, with `STILL=1` for the still clip.
+2. Start the dev server: `npx vite --host 127.0.0.1 --port 45173`.
+3. Run `HEADED=1 node tools/pipeprobe.mjs <clip> 20 "<query>"` or `tools/posebench.mjs`.
+Do not edit app source while a probe runs: Vite's hot reload reloads the page.
+Next:
+- Human test on the MacBook Air and a phone, recording the Pipeline diagnostics row.
+- Stage 7: choose the render scale, model and delegate per device from measured pose rate. The knobs already exist.
+- A fresh-frame or latency trade-off, if human feel prefers lower age over rate.
+- Root depth below 15 cm needs better evidence (visible feet or a second depth cue).

@@ -97,3 +97,35 @@ Setup is as for Stage 5: `npm run mobile` on the laptop, then open `https://<lap
 | 22 | Compare with the previous version (tag `stage5.1-baseline`) | Better / same / worse, and why |
 
 When a ball you expected to hit is not hit, read the result line. If it says **TRACKING LOST DURING THE BALL**, the camera lost your hands; that is not a timing miss. Report specific defects with the mode, speed, shot and what you saw. Nothing here is marked accepted until a person completes it.
+
+---
+
+# Stages 5.3 + 6 acceptance: motion accuracy, full-body stability and latency — NOT YET RUN
+
+Every Stage 6 number so far comes from a **rendered avatar** on the dev laptop. This test is the first real-person, real-camera, real-device check. The setup is as before: `npm run mobile` on the laptop, then `https://<laptop-ip>:45174` on the MacBook Air (then a phone). Open **Diagnostics** (the "Diag" button) and keep it open for steps 2–4 and 30: its **Pipeline** row shows camera fps, poses/s, inference p50/p95, sample age and the largest gap.
+
+| # | Do | Record |
+|---|----|--------|
+| 1 | Open the game on the MacBook Air | – |
+| 2 | Enable the camera | Seconds until "Loading the pose model" ends (initialisation) |
+| 3 | Stand in view | Seconds from model loaded to "Ready" (calibration; target ≤ 5 s) |
+| 4 | Stand naturally for 30 s (Full body (beta) **on**) | Does the batter drift or shuffle? Diagnostics: poses/s, inference p50/p95, sample age |
+| 5 | Hold the bat still | Does the bat shake? |
+| 6 | Move the bat slowly | Smooth? |
+| 7 | Fast swing | Does the bat keep up? |
+| 8 | Stop a swing midway | Stops where you stop? |
+| 9–14 | Defensive block, straight drive, cover drive, pull, scoop (Quick match, Easy) | Contact when the visible bat meets the ball? |
+| 15–18 | Step forward, back, sideways, diagonally (Full body on) | The batter follows (forward and back follow with about half a second of delay and ignore steps under about 15 cm) |
+| 19 | Crouch | Lowers; no forward or back jump |
+| 20 | Rotate the torso | Turns; no forward or back jump |
+| 21–22 | Tilt and turn the head | Head follows; nothing else moves |
+| 23 | Sideways batting stance | The front foot is planted and stable; the hidden back foot holds a natural stance |
+| 24 | Stop-bowler gesture | Bowler stops |
+| 25 | Pitch marker (Easy) | One ring, gone after the bounce |
+| 26 | Different speeds (Practice, Club, Pro) | Playable? |
+| 27 | Compare Bat only with Full body (beta) | Which feels better? |
+| 28 | Compare with the baseline build (`git checkout stage6-baseline`, then build) or with `?pipeline=legacy&aa=1&rscale=0.7` (the old capture loop and render settings) | More responsive? |
+| 29 | Repeat 4–14 on a phone | Poses/s on the phone |
+| 30 | Play for 30 minutes | Poses/s and heap at the start and the end; any slowdown |
+
+**Optional, with your approval:** measure true motion-to-display latency. Film yourself and the screen together with a phone at 120 or 240 fps. Make sharp movements (clap, bat flick, step), count the frames from your movement to the on-screen response, and repeat 10 times each for slow and fast movement. The frame interval (8.3 ms at 120 fps) is the measurement resolution. The diagnostics show *software* timing only.
