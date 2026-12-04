@@ -1616,8 +1616,11 @@ export class CricketGame {
       if (d < 2.5) return Math.max(0, 0.2 - since); // at the stumps: just break them
       return Math.max(0, 0.35 - since) + RELEASE + this.throwFlight(f, f, end) + BREAK;
     }
-    if (w.throwInfo) {
-      const p = w.ball.position, v = Math.hypot(w.ball.velocity.x, w.ball.velocity.z) || 10;
+    // A throw still carrying: it arrives at its speed. A throw that fell short and is rolling slowly is a loose ball
+    // (the plan below: nearest fielder, pickup, throw). Dividing by its crawl speed gave 9-150 s and sent the batters
+    // through for runs that ended in run-outs.
+    if (w.throwInfo && Math.hypot(w.ball.velocity.x, w.ball.velocity.z) > 8) {
+      const p = w.ball.position, v = Math.hypot(w.ball.velocity.x, w.ball.velocity.z);
       if (w.throwInfo.end === end) return dist(p.x, p.z) / v + BREAK;
       return dist(p.x, p.z) / v + 0.6 + (2 * WICKET_Z) / 22 + BREAK; // receiver gathers, relays to the other end
     }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { advanceBall, ballAt } from '../packages/cricket/physics';
-import { PITCHES } from '../packages/cricket/surfaces';
+import { OUTFIELDS, PITCHES } from '../packages/cricket/surfaces';
 import { CricketGame } from '../packages/cricket';
 
 /** One ball model for bowling, batting and fielding: wind (air-relative aerodynamics) and pitch conditions. */
@@ -34,8 +34,14 @@ describe('ball environment', () => {
 });
 
 describe('outfield sliding and rolling', () => {
+  it('outfield roll: a 25 m/s rolling ball stops after 65-85 m on a standard outfield (provisional), further on fast', () => {
+    const dist = (of: keyof typeof OUTFIELDS, v: number) => { const b = ballAt({ x: 0, y: 0.036, z: 0 }, { x: 0, y: 0, z: v }); b.grounded = true; b.spin.x = v / 0.036; b.outfield = OUTFIELDS[of]; for (let i = 0; i < 120 * 60 && !b.stopped; i++) advanceBall(b, 1 / 120, true); return b.position.z; };
+    const std = dist('standard', 25);
+    expect(std).toBeGreaterThan(65); expect(std).toBeLessThan(85);
+    expect(dist('fast', 25)).toBeGreaterThan(std); expect(dist('slow', 25)).toBeLessThan(std);
+  });
   it('a ball landing without spin skids, then rolls at ~5/7 of its speed (solid sphere); a rolling ball does not skid', () => {
-    const skid = ballAt({ x: 0, y: 0.036, z: 0 }, { x: 0, y: 0, z: 20 }); skid.grounded = true;
+    const skid = ballAt({ x: 0, y: 0.036, z: 0 }, { x: 0, y: 0, z: 20 }); skid.grounded = true; skid.outfield = { ...OUTFIELDS.standard, grassDrag: 0 }; // solid-sphere physics only (the skid runs onto the outfield)
     let rolledAt = -1;
     for (let i = 0; i < 1200 && rolledAt < 0; i++) { advanceBall(skid, 1 / 120, true); if (Math.abs(skid.velocity.z - skid.spin.x * 0.036) < 0.06) rolledAt = skid.velocity.z; }
     expect(rolledAt).toBeGreaterThan(20 * 5 / 7 * 0.85); expect(rolledAt).toBeLessThan(20 * 5 / 7 * 1.02);

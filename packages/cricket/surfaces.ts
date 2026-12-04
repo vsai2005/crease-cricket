@@ -17,6 +17,13 @@ export interface SurfaceProfile {
   roughness: number;
   /** Lateral seam movement scale off the pitch (m/s of sideways velocity per unit seam kick at 35 m/s). */
   seamResponse: number;
+  /** Speed-proportional grass resistance (1/s): deceleration += grassDrag * speed. Turf testing (DIN 18035-7, ISSS
+   * ball-roll notes) finds a rolling ball's deceleration on grass grows with speed, so a constant rolling coefficient
+   * set for slow balls let fast ones run far too far (25 m/s: 129 m on the standard outfield). PROVISIONAL calibration
+   * (no published cricket-outfield deceleration curve was found): a 25 m/s rolling ball stops after ~70-80 m on a
+   * standard outfield (a firm drive along the ground reaches a 60-65 m rope, a softer one does not); slow balls keep
+   * the previous rolling coefficient. */
+  grassDrag?: number;
 }
 
 export const PITCHES = {
@@ -31,9 +38,9 @@ export const PITCHES = {
 } as const satisfies Record<string, SurfaceProfile>;
 
 export const OUTFIELDS = {
-  standard: { name: 'Standard outfield', restitution: 0.35, friction: 0.45, rolling: 0.11, spinTransfer: 0.5, roughness: 0.05, seamResponse: 0 },
-  fast: { name: 'Fast outfield', restitution: 0.38, friction: 0.38, rolling: 0.075, spinTransfer: 0.5, roughness: 0.03, seamResponse: 0 },
-  slow: { name: 'Slow outfield', restitution: 0.3, friction: 0.55, rolling: 0.16, spinTransfer: 0.5, roughness: 0.08, seamResponse: 0 },
+  standard: { name: 'Standard outfield', restitution: 0.35, friction: 0.45, rolling: 0.11, spinTransfer: 0.5, roughness: 0.05, seamResponse: 0, grassDrag: 0.13 },
+  fast: { name: 'Fast outfield', restitution: 0.38, friction: 0.38, rolling: 0.075, spinTransfer: 0.5, roughness: 0.03, seamResponse: 0, grassDrag: 0.09 },
+  slow: { name: 'Slow outfield', restitution: 0.3, friction: 0.55, rolling: 0.16, spinTransfer: 0.5, roughness: 0.08, seamResponse: 0, grassDrag: 0.19 },
 } as const satisfies Record<string, SurfaceProfile>;
 
 export type PitchKind = keyof typeof PITCHES;
