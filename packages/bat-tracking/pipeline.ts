@@ -1,4 +1,5 @@
 import type { Handedness, MovementMode, PoseFrame } from '../motion-sdk/index.ts';
+import { BodyTracker, toWorld, type BodyMode, type BodyState } from '../body-tracking/index.ts';
 import { AutoCalibration, BatTracker, bodyFrame, ScaleTracker, type BatPose, type BodyFrame, type ControlMode } from './index.ts';
 import { SwingIntent, type NaturalSwingEvent } from './swing.ts';
 
@@ -12,8 +13,16 @@ export function unmirror(frame: PoseFrame): PoseFrame {
   return { ...frame, landmarks: l };
 }
 
-export interface TrackerOptions { hand: Handedness; movement: MovementMode; control: ControlMode; mirrored?: boolean; sensitivity?: number }
-export interface TrackerOutput { body: BodyFrame | null; pose: BatPose | null; event: NaturalSwingEvent | null }
+export interface TrackerOptions {
+  hand: Handedness; movement: MovementMode; control: ControlMode; mirrored?: boolean; sensitivity?: number;
+  /** Motion V3 full-body tracking ('off' = exact V2 behaviour). */
+  body?: BodyMode;
+}
+export interface TrackerOutput {
+  body: BodyFrame | null; pose: BatPose | null; event: NaturalSwingEvent | null;
+  /** Motion V3 full-body state (null when body tracking is off). */
+  full: BodyState | null;
+}
 
 /** All V2 stages in order: normalise -> bat pose -> auto calibration -> swing intent. Deterministic for replay. */
 export class FreeTracker {
@@ -21,22 +30,42 @@ export class FreeTracker {
   readonly bat = new BatTracker();
   readonly calibration = new AutoCalibration();
   readonly intent: SwingIntent;
+  readonly fullBody = new BodyTracker();
   /** Set while a delivery is live: freezes baseline/scale learning so sensitivity cannot drift mid-ball. */
   frozen = false;
+  /** Body mode: root-estimator scale when the body scale was last learned (see push). */
+  private rootScaleRef: number | null = null;
   constructor(public options: TrackerOptions) {
     this.intent = new SwingIntent(options.movement, options.control);
     this.intent.sensitivity = options.sensitivity ?? 1;
   }
-  reset() { this.scale.reset(); this.bat.reset(); this.calibration.reset(); this.intent.reset(); }
+  reset() { this.scale.reset(); this.bat.reset(); this.calibration.reset(); this.intent.reset(); this.fullBody.reset(); this.rootScaleRef = null; }
 
   push(raw: PoseFrame): TrackerOutput {
     const frame = this.options.mirrored ? unmirror(raw) : raw;
+    let full: BodyState | null = null;
+    if (this.options.body === 'balanced') {
+      this.fullBody.frozen = this.frozen;
+      full = this.fullBody.update(frame);
+      // Not the active player (another person / a jump no one can make): this frame cannot move the bat.
+      if (!full.identity.accept) return { body: null, pose: null, event: null, full };
+    }
     const swinging = this.intent.swinging;
-    const scale = this.scale.update(frame, swinging || this.frozen);
+    const hold = swinging || this.frozen;
+    let scale = this.scale.update(frame, hold);
+    // Body mode: the body scale is frozen during swings and live deliveries (so a crouch or lean cannot change it), but
+    // then a real step toward / away from the camera would inflate / shrink the body-relative grip (measured: ~12 cm
+    // of bat drop for a 0.5 m step). The root estimator's scale is crouch-, turn- and lean-corrected, so its ratio
+    // since the freeze corrects only the distance change.
+    if (full?.root && scale !== null) {
+      if (!hold || this.rootScaleRef === null) this.rootScaleRef = full.root.stableScale;
+      else scale *= Math.min(1.4, Math.max(0.7, full.root.stableScale / this.rootScaleRef));
+    }
     const body = bodyFrame(frame, this.options.hand, scale);
     const pose = body ? this.bat.update(frame, body) : null;
+    if (pose && full) { const w = toWorld(full); if (w) pose.root = w.bat; }
     this.calibration.push(body, pose, { swinging, frozen: this.frozen });
     const event = pose && this.calibration.ready ? this.intent.push(pose) : null;
-    return { body, pose, event };
+    return { body, pose, event, full };
   }
 }

@@ -168,6 +168,11 @@ export interface BatPose {
   tipSpeed: number;
   /** Hands actually seen this pose (a briefly hidden hand is held from its last offset). */
   handsSeen: 0 | 1 | 2;
+  /**
+   * Motion V3 only: world-metre displacement of the shoulder midpoint (the point `grip` is relative to) from the
+   * player's reference position, from the same camera frame. batToWorld adds it exactly once. Absent in V2 mode.
+   */
+  root?: Vec3;
 }
 export const TRUST_MIN = 0.6;
 /** Bat length in torso lengths (0.86 m bat / ~0.5 m torso). */
@@ -327,7 +332,11 @@ export function batToWorld(pose: BatPose, opts: { hand: Handedness; mode: Contro
   const K = BODY_TO_METRES * gain;
   // Keep the grip inside a plausible reach envelope around the batter (joint limits for the character).
   const gx = clamp(rel.x * K, -0.75, 0.85), gy = clamp(rel.y * K, -0.75, 1.0), gz = clamp(rel.z * K, -0.5, 0.6);
-  const grip = v3(NEUTRAL_GRIP_WORLD.x * hs + gx * hs, Math.max(0.18, NEUTRAL_GRIP_WORLD.y + gy), NEUTRAL_GRIP_WORLD.z - gz);
+  // Root (Motion V3): the player's own movement through the play space, added after the reach clamp so the clamp
+  // cannot cancel a step. Already in world axes (independent of batting hand), so no handedness flip here.
+  const r = pose.root;
+  const rx = r && Number.isFinite(r.x) ? r.x : 0, ry = r && Number.isFinite(r.y) ? r.y : 0, rz = r && Number.isFinite(r.z) ? r.z : 0;
+  const grip = v3(NEUTRAL_GRIP_WORLD.x * hs + gx * hs + rx, Math.max(0.18, NEUTRAL_GRIP_WORLD.y + gy + ry), NEUTRAL_GRIP_WORLD.z - gz + rz);
   let dir = norm(v3(pose.dir.x * hs, pose.dir.y, -pose.dir.z));
   // The bat cannot go through the ground: tilt it toward horizontal (keeping the grip) so the toe stays above the turf.
   const minY = (0.02 - grip.y) / BAT_LENGTH_M;
