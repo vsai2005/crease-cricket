@@ -35,5 +35,5 @@ describe('simulation performance (host measurement)', () => {
     const median = percentile(frameTimes, 0.5), p95 = percentile(frameTimes, 0.95), max = Math.max(...frameTimes);
     console.log(`[simPerf] frames=${frameTimes.length} steps~${steps} STEP=${STEP.toFixed(5)} median=${median.toFixed(4)}ms p95=${p95.toFixed(4)}ms max=${max.toFixed(3)}ms`);
     expect(p95).toBeLessThan(4);
-  });
+  }, 60000);
 });

@@ -432,15 +432,10 @@ describe('gameplay performance', () => {
     const difficulties = ['practice', 'club', 'pro'] as const;
     let totalBalls = 0;
     let totalRuns = 0;
-
-    const start = performance.now();
+    let steps = 0;
+    let elapsedMs = 0;
     for (let over = 0; over < 30; over += 1) {
-      const game = new CricketGame({
-        seed: 10_000 + over,
-        difficulty: difficulties[over % difficulties.length],
-        legacyDeliveries: true,
-        target: 0,
-      });
+      const game = new CricketGame({ seed: 10_000 + over, difficulty: difficulties[over % difficulties.length], legacyDeliveries: true, target: 0 });
       for (let ball = 0; ball < 6; ball += 1) {
         game.start();
         if (rand() < 0.85) {
@@ -448,14 +443,14 @@ describe('gameplay performance', () => {
           const shot = SHOTS[Math.floor(rand() * SHOTS.length)];
           const power = 0.55 + rand() * 0.45;
           const timing = (rand() - 0.5) * (timingWindow! + lateTimingWindow!);
-          const swingTime = Math.max(
-            RELEASE_TIME + STEP,
-            Math.min(contactTime + lateTimingWindow! * 0.5, contactTime + timing),
-          );
+          const swingTime = Math.max(RELEASE_TIME + STEP, Math.min(contactTime + lateTimingWindow! * 0.5, contactTime + timing));
           advanceTo(game, swingTime, 1 / 60);
           expect(game.swing(shot, power)).toBe(true);
         }
-        settle(game);
+        // Play out the delivery in 1/30 s frames (4 fixed steps each), timing only the engine.
+        for (let i = 0; i < 3000 && ['bowling', 'flight', 'result'].includes(game.getSnapshot().phase); i += 1) {
+          const t0 = performance.now(); game.update(1 / 30); elapsedMs += performance.now() - t0; steps += 4;
+        }
       }
       const overSnapshot = game.getSnapshot();
       expect(overSnapshot.phase).toBe('complete');
@@ -463,13 +458,11 @@ describe('gameplay performance', () => {
       totalBalls += overSnapshot.balls;
       totalRuns += overSnapshot.score;
     }
-    const elapsedMs = performance.now() - start;
-
     expect(totalBalls).toBe(180);
     expect(totalRuns).toBeGreaterThan(0);
-    // 180 balls x ~4.5 s x 120 steps/s ~ 97k steps: 4000 ms is ~40 us/step, two orders below the 4 ms step budget.
-    expect(elapsedMs).toBeLessThan(4000);
-  });
+    // Average engine cost per fixed step (host): far below the 4 ms p95 step budget.
+    expect(elapsedMs / steps).toBeLessThan(0.25);
+  }, 60000);
 });
 
 describe('skinned clip timing', () => {

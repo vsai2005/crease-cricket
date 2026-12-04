@@ -70,7 +70,7 @@ export interface GameEvent { t: number; type: GameEventType; fielder?: number; e
 
 export interface FielderView {
   id: number; position: string; role: Fielder['role']; x: number; z: number; vx: number; vz: number; facing: number;
-  state: Fielder['state']; hasBall: boolean; homeX: number; homeZ: number; targetX: number; targetZ: number; action: Fielder['lastAction'];
+  state: Fielder['state']; stateTime: number; hasBall: boolean; homeX: number; homeZ: number; targetX: number; targetZ: number; action: Fielder['lastAction'];
 }
 export interface RunnerView { id: number; x: number; z: number; v: number; state: Runner['state']; ground: number; target: Runner['target']; striker: boolean }
 export interface ContactDetail {
@@ -429,6 +429,27 @@ export class CricketGame {
     if (!active(this.phase)) this.remainder = 0;
   }
 
+  /** Latest point in the run-up at which the batter can still stop the bowler (s before release). */
+  static readonly COMMIT_BEFORE_RELEASE = 0.25;
+
+  /**
+   * Stop the bowler (batter not ready). Allowed only during the run-up before the commitment point; the ball stays in
+   * the bowler's hand, no delivery is consumed and the score is unchanged. Returns true when the run-up was stopped.
+   */
+  holdBowler(): boolean {
+    const w = this.world;
+    if (this.phase !== 'bowling' || w.stage !== 'runup') return false;
+    if (w.tick * STEP + this.remainder > RELEASE_TIME - CricketGame.COMMIT_BEFORE_RELEASE) return false;
+    this.deliveryCount = Math.max(0, this.deliveryCount - 1);
+    const fielders = w.fielders;
+    this.world = this.freshWorld();
+    this.world.fielders = fielders.map(f => ({ ...f, state: f.role === 'keeper' ? 'keep' : 'ready', stateTime: 0 }));
+    this.delivery = null;
+    this.phase = 'ready';
+    this.remainder = 0;
+    return true;
+  }
+
   /** Manual running control: 'run' asks for (another) run, 'stop' refuses / sends the batters back. */
   callRun(call: 'run' | 'stop'): void { this.manualRun = call; }
 
@@ -530,7 +551,7 @@ export class CricketGame {
       launchVelocity: w.launchVelocity ? { ...w.launchVelocity } : null,
       batControl: this.batControl,
       liveContact: w.liveContact ? { ...w.liveContact, point: { ...w.liveContact.point } } : null,
-      fielders: w.fielders.map(f => ({ id: f.id, position: f.position, role: f.role, x: f.x, z: f.z, vx: f.vx, vz: f.vz, facing: f.facing, state: f.state, hasBall: f.hasBall, homeX: f.homeX, homeZ: f.homeZ, targetX: f.targetX, targetZ: f.targetZ, action: f.lastAction })),
+      fielders: w.fielders.map(f => ({ id: f.id, position: f.position, role: f.role, x: f.x, z: f.z, vx: f.vx, vz: f.vz, facing: f.facing, state: f.state, stateTime: f.stateTime, hasBall: f.hasBall, homeX: f.homeX, homeZ: f.homeZ, targetX: f.targetX, targetZ: f.targetZ, action: f.lastAction })),
       runners: w.runners.map(r => ({ id: r.id, x: r.x, z: r.z, v: r.v, state: r.state, ground: r.ground, target: r.target, striker: r.id === 0 })),
       events: w.events.map(e => ({ ...e })),
       delivery: d ? { bowler: d.bowler.name, variation: d.variation, length: d.length, speedKmh: Math.round(Math.hypot(d.velocity.x, d.velocity.y, d.velocity.z) * 3.6), pitch: w.pitchPoint ? { ...w.pitchPoint } : null, release: { ...d.release }, freeHit: this.innings.freeHitNext } : null,
