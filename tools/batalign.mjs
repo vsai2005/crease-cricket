@@ -21,17 +21,22 @@ await p.evaluate(() => {
       a.scene.updateMatrixWorld(true);
       // Drawn bat: blade axis = pivot -Y; collider: blade box +Y is "toward the grip" (setFromUnitVectors(Y, -dir)).
       const axisDrawn = new V(0, -1, 0).applyQuaternion(a.batPivot.getWorldQuaternion(new a.batPivot.quaternion.constructor())).normalize();
-      const axisCol = new V(0, -1, 0).applyQuaternion(d.blade.quaternion).normalize();
+      // Reference: the authoritative playout bat (the physics samples interpolated as the collision sweep does), when
+      // present; else the newest physics sample drawn by the collider overlay.
+      const pb = window.__playoutBat;
+      const axisCol = pb ? new V(pb.tip.x - pb.grip.x, pb.tip.y - pb.grip.y, pb.tip.z - pb.grip.z).normalize() : new V(0, -1, 0).applyQuaternion(d.blade.quaternion).normalize();
       // Project every drawn-bat vertex onto the collider's axis (from the collider's grip point): along-axis extent
       // should match BAT_GEOMETRY (handleTop -0.12 .. toe 0.84 m) and the perpendicular centroid offset should be ~0.
-      const grip = d.handle.position.clone().addScaledVector(axisCol, -(0.19 - 0.12) / 2);
+      const grip = pb ? new V(pb.grip.x, pb.grip.y, pb.grip.z) : d.handle.position.clone().addScaledVector(axisCol, -(0.19 - 0.12) / 2);
+      // Smoothness: did the drawn bat's toe move since the previous probe frame?
+      const toe = grip.clone().addScaledVector(axisCol, 0.84); const moved = window.__lastToe ? toe.distanceTo(window.__lastToe) : 0; window.__lastToe = toe.clone();
       let amin = Infinity, amax = -Infinity, perp = new V(), cnt = 0; const v = new V();
       bat.traverse(o => { if (!o.isMesh) return; const pos = o.geometry.attributes.position; for (let i = 0; i < pos.count; i += 3) { v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld).sub(grip); const al = v.dot(axisCol); amin = Math.min(amin, al); amax = Math.max(amax, al); perp.add(v.addScaledVector(axisCol, -al)); cnt++; } });
       perp.multiplyScalar(1 / Math.max(1, cnt));
       const n2 = document.getElementById('game-state');
       // Class: what the drawn bat is (replay of a recorded ball, the tracked live bat, or an animated bat in hand).
       const cls = a.replaying ? 'replay' : a.wasLive ? 'live' : 'animated';
-      out.push({ cls, phase: n2.dataset.phase, dist: perp.length(), amin, amax, ang: Math.acos(Math.min(1, Math.abs(axisDrawn.dot(axisCol)))) * 180 / Math.PI });
+      out.push({ cls, moved, phase: n2.dataset.phase, dist: perp.length(), amin, amax, ang: Math.acos(Math.min(1, Math.abs(axisDrawn.dot(axisCol)))) * 180 / Math.PI });
     }
     // Batting verdicts shown in camera play, and the result line (which names tracking loss and the rejected samples).
     const fl = document.querySelector('.verdict-flash')?.textContent, ph = document.getElementById('game-state').dataset.phase;
@@ -49,6 +54,7 @@ const q = (a, k) => { const s = [...a].sort((x, y) => x - y); return s.length ? 
 for (const ph of ['ready', 'bowling', 'flight', 'result'].flatMap(p => ['live', 'replay', 'animated'].map(c => p + '/' + c))) {
   const x = r.filter(o => o.phase + '/' + o.cls === ph); if (!x.length) continue;
   console.log(`${ph}: drawn bat along collider axis ${q(x.map(o => o.amin), .5).toFixed(3)}..${q(x.map(o => o.amax), .5).toFixed(3)} m (collider -0.120..0.840)`);
+  const mv = x.filter(o => o.moved > 0.002).length; console.log(`${ph}: drawn bat moved on ${(mv / x.length * 100).toFixed(0)}% of probe frames`);
   console.log(`${ph}: n=${x.length} perpendicular offset median ${(q(x.map(o => o.dist), .5) * 100).toFixed(1)} cm p95 ${(q(x.map(o => o.dist), .95) * 100).toFixed(1)} cm | axis median ${q(x.map(o => o.ang), .5).toFixed(1)}° p95 ${q(x.map(o => o.ang), .95).toFixed(1)}°`);
 }
 const vv = await p.evaluate(() => window.__verdicts);

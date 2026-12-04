@@ -20,6 +20,7 @@ import { GameAudio } from './audio';
 import { Commentator } from './commentary';
 import { AdaptiveRender } from './adaptive';
 import { EngineClock } from './engineClock';
+import { BatPlayout } from '../../../packages/cricket/playout';
 import { verdictLabel, type BatVerdict } from '../../../packages/cricket';
 import { ReplayRecorder, ReplayPlayer } from './replay';
 import { GestureRecognizer, type GestureState } from '../../../packages/gestures';
@@ -127,6 +128,8 @@ function App(){
   if(s.phase==='bowling'&&s.stage==='runup'&&s.time<(s.releaseTime??RELEASE_TIME)-Engine.COMMIT_BEFORE_RELEASE)return 'pre-delivery';
   return s.phase==='bowling'?'delivery':s.phase==='flight'?'in-play':'other';
  }
+ /** Authoritative drawn bat in play: the physics' own samples, interpolated (playout.ts). */
+ const batPlayout=useRef(new BatPlayout());
  /** Wall-clock -> engine-timeline mapping for camera samples. */
  const engineClock=useRef(new EngineClock());
  function engineLag(ageMs:number){const lag=engineClock.current.lagOf(performance.now()-ageMs);return lag??ageMs/1000;}
@@ -185,8 +188,13 @@ function App(){
     if(screenRef.current==='play'&&s.phase==='ready'&&autoRef.current&&canBowl()&&!blocked){auto.current+=dt;if(auto.current>=settle){engine.current.start();auto.current=0;}}else auto.current=0;
     if(inputRef.current==='camera'&&motion.current){
       // Render-rate bat: bounded extrapolation of the latest tracked pose, mapped with the same transform as the physics bat.
+      // In play the drawn bat is the authoritative bat playout (packages/cricket/playout.ts): the samples the physics
+      // received, interpolated exactly as the collision sweep does, at a playout time just behind the newest sample.
+      // Camera setup (no physics yet) shows the latest pose.
       const pose=motion.current.sampleBat(now),o=liveOpts.current;
-      const wb=pose&&(screenRef.current==='play'||screenRef.current==='camera')?batToWorld(pose,{hand:o.hand,mode:o.control,movement:o.movement,sensitivity:o.sensitivity,neutral:motion.current.neutral}):null;
+      const played=screenRef.current==='play'?batPlayout.current.sample(now):null;
+      const wb=played?{grip:played.grip,tip:played.tip}:pose&&(screenRef.current==='play'||screenRef.current==='camera')?batToWorld(pose,{hand:o.hand,mode:o.control,movement:o.movement,sensitivity:o.sensitivity,neutral:motion.current.neutral}):null;
+      if(import.meta.env.DEV)(window as unknown as {__playoutBat:unknown}).__playoutBat=played;
       lastWorldBat.current=wb;if(!player.current.active)arena.current?.setLiveBat(wb);
       const bw=wb&&!player.current.active?motion.current.bodyWorld:null;arena.current?.setLiveBody(bw);
       const edge=bw?.nearEdge?bw.edge:null;if(edge!==edgeRef.current){edgeRef.current=edge;setEdgeHint(edge);}
@@ -235,7 +243,8 @@ function App(){
     // Physics gets every real pose at its capture time (latency compensated); untrusted poses cannot create contact.
     // The capture time is converted onto the engine's timeline (engineClock.ts): the wall-clock age misplaced samples
     // whenever the engine clock lagged the wall (long frames, pauses).
-    if(screenRef.current==='play'){const o=liveOpts.current;const w=batToWorld(pose,{hand:o.hand,mode:o.control,movement:o.movement,sensitivity:o.sensitivity,neutral:m.neutral});engine.current.batSample(w.grip,w.tip,engineLag(ageMs),pose.trusted,engineBody(body,o.hand));}
+    if(screenRef.current==='play'){const o=liveOpts.current;const w=batToWorld(pose,{hand:o.hand,mode:o.control,movement:o.movement,sensitivity:o.sensitivity,neutral:m.neutral});engine.current.batSample(w.grip,w.tip,engineLag(ageMs),pose.trusted,engineBody(body,o.hand));
+      const nowMs=performance.now();if(pose.trusted)batPlayout.current.push(nowMs-ageMs,w.grip,w.tip,nowMs);}
    },
    onBatLost:ageMs=>{if(screenRef.current==='play')engine.current.batLost(engineLag(ageMs));},
    onSwing:e=>{
