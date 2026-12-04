@@ -44,6 +44,11 @@ function mergeSkinned(root: THREE.Object3D) {
 /** Skinned character posed procedurally each frame by the IK rig (no free-running clips). */
 class Actor {
   readonly rig: HumanRig;
+  /** Ground distance run (m) and the last root position: the run cycle advances with distance, so feet do not slide. */
+  stride = 0;
+  private lastX = NaN; private lastZ = NaN;
+  /** Accumulate the distance the root moved on the ground since the last call (bounded: a teleport/reset adds 0). */
+  travel(): number { const p = this.root.position, d = Number.isFinite(this.lastX) ? Math.hypot(p.x - this.lastX, p.z - this.lastZ) : 0; this.lastX = p.x; this.lastZ = p.z; if (d < 2) this.stride += d; return this.stride; }
   constructor(readonly root: THREE.Object3D) {
     this.rig = new HumanRig(root);
     root.traverse(o => { if (o instanceof THREE.SkinnedMesh) { o.frustumCulled = false; o.castShadow = true; o.receiveShadow = true; } });
@@ -550,7 +555,7 @@ export class Stadium {
 
   private poseFielderActor(actor:Actor,a:FielderView,s:GameSnapshot,i:number,isBowler:boolean){
     const root=actor.root;
-    root.position.set(a.x,0,a.z);root.rotation.y=a.facing;
+    root.position.set(a.x,0,a.z);root.rotation.y=a.facing;const stride=actor.travel();
     const speed=Math.hypot(a.vx,a.vz);
     const ballNear=Math.hypot(s.ball.x-a.x,s.ball.z-a.z)<2.2;
     const out=s.phase==='result'?s.lastResult?.outcome:undefined;
@@ -564,7 +569,9 @@ export class Stadium {
       return;
     }
     root.rotation.z=0;
-    if(speed>1.2){poseFielderRun(actor.rig,this.idleClock*Math.max(0.5,speed/6));return;}
+    // Run cycle from distance (poseFielderRun covers ~1.8 m per cycle: phase = distance / 4.68, as for the bowler's run-up).
+    // It advanced with time x speed / 6, i.e. 2.3 m of ground per 1.8 m of stride: the feet slid ~28 % at every speed.
+    if(speed>1.2){poseFielderRun(actor.rig,stride/4.68);return;}
     if(isBowler||(this.frame+i)%3===0)poseFielder(actor.rig,this.idleClock+i*.9,s.stage==='delivery'||a.role==='keeper'?1:0);
   }
 
