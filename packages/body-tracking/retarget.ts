@@ -12,6 +12,7 @@
  */
 import type { PoseFrame } from '../motion-sdk/index.ts';
 import { landmark, MIN_VISIBILITY, type Vec3 } from '../bat-tracking/index.ts';
+import type { RootEstimator } from './root.ts';
 import { clamp, JointTrack, SlowChannel, type TrackState } from './track.ts';
 
 export const LIMITS = {
@@ -48,6 +49,8 @@ class YawChannel {
   }
 }
 
+type HeadAngles = Pick<Orientation['head'], 'yaw' | 'pitch' | 'roll' | 'confidence'>;
+
 export class OrientationEstimator {
   private hips = new YawChannel(1.2, 0.5, 2, 400);
   private shoulders = new YawChannel(1.6, 0.6, 2, 500);
@@ -56,7 +59,7 @@ export class OrientationEstimator {
   private hYaw = new SlowChannel(1.4, 0.6, 2, 500);
   private hPitch = new SlowChannel(1.4, 0.6, 2, 300);
   private hRoll = new SlowChannel(1.4, 0.6, 2, 300);
-  private headTrack = new JointTrack<{ yaw: number; pitch: number; roll: number }>();
+  private headTrack = new JointTrack<HeadAngles>();
   private bodyTrack = new JointTrack<number>();
   private neutral: { pitch: number; roll: number; n: number } = { pitch: 0, roll: 0, n: 0 };
   last: Orientation | null = null;
@@ -65,16 +68,22 @@ export class OrientationEstimator {
     this.headTrack.reset(); this.bodyTrack.reset(); this.neutral = { pitch: 0, roll: 0, n: 0 }; this.last = null;
   }
 
-  /** @param scale image units per metre (from the root estimator) */
-  update(frame: PoseFrame, scale: number | null): Orientation | null {
+  /** Use the leveled root projection when calibrated, with the existing image-relative fallback. */
+  update(frame: PoseFrame, scale: number | null, root?: RootEstimator): Orientation | null {
     const t = frame.timestamp;
-    if (!scale || !(scale > 0) || !frame.landmarks || frame.landmarks.length < 33 * 4) return this.hold(t);
+    if (!scale || !(scale > 0) || frame.landmarks.length < 33 * 4) return this.hold(t);
     const L = (id: number) => landmark(frame, id);
     const ls = L(11), rs = L(12), lh = L(23), rh = L(24);
-    const m = (p: { x: number; y: number; z: number }) => ({ x: p.x / scale, y: -p.y / scale, z: p.z / scale });
-    const bodyOk = ls.v >= MIN_VISIBILITY && rs.v >= MIN_VISIBILITY && lh.v >= MIN_VISIBILITY && rh.v >= MIN_VISIBILITY;
-    this.bodyTrack.update(bodyOk ? 1 : null, bodyOk ? Math.min(ls.v, rs.v, lh.v, rh.v) : 0, t);
-    if (!bodyOk) return this.hold(t);
+    const m = (p: Vec3): Vec3 => {
+      const measured = root?.hasCameraPitch ? root.toCamera(p, 1) : null;
+      if (measured) return measured;
+      const fallback = { x: p.x / scale, y: -p.y / scale, z: p.z / scale };
+      return root ? root.toLevelVector(fallback) : fallback;
+    };
+    const shouldersOk = ls.v >= MIN_VISIBILITY && rs.v >= MIN_VISIBILITY;
+    const bodyOk = shouldersOk && lh.v >= MIN_VISIBILITY && rh.v >= MIN_VISIBILITY;
+    if (!bodyOk) return this.hold(t, shouldersOk && this.last ? this.headAngles(frame, m, this.last.shouldersYaw) : null);
+    this.bodyTrack.update(1, Math.min(ls.v, rs.v, lh.v, rh.v), t);
     const S = [m(ls), m(rs)], Hh = [m(lh), m(rh)];
     const hipsYaw = this.hips.update(lineYaw(Hh[0], Hh[1]), t);
     let shouldersYaw = this.shoulders.update(lineYaw(S[0], S[1]), t);
@@ -88,45 +97,93 @@ export class OrientationEstimator {
     const fwdC = u.x * Math.sin(psi) - u.z * Math.cos(psi), leftC = u.x * Math.cos(psi) + u.z * Math.sin(psi);
     const leanFwd = clamp(this.fwd.update(Math.atan2(fwdC, Math.max(1e-3, u.y)) * R2D, t), LIMITS.leanFwd[0], LIMITS.leanFwd[1]);
     const leanSide = clamp(this.side.update(Math.atan2(leftC, Math.max(1e-3, u.y)) * R2D, t), LIMITS.leanSide[0], LIMITS.leanSide[1]);
-    // Head.
-    const head = this.headAngles(frame, scale, shouldersYaw);
-    const hv = this.headTrack.update(head, head ? 0.9 : 0, t);
-    let hy = this.hYaw.value, hp = this.hPitch.value, hr = this.hRoll.value;
-    if (head && this.headTrack.state === 'tracked') {
-      if (this.neutral.n < 15 && Math.abs(head.yaw) < 25) { const n = ++this.neutral.n; this.neutral.pitch += (head.pitch - this.neutral.pitch) / n; this.neutral.roll += (head.roll - this.neutral.roll) / n; }
-      hy = this.hYaw.update(head.yaw, t); hp = this.hPitch.update(head.pitch - this.neutral.pitch, t); hr = this.hRoll.update(head.roll - this.neutral.roll, t);
-    } else if (!hv || this.headTrack.state === 'lost') { hy = this.hYaw.update(0, t); hp = this.hPitch.update(0, t); hr = this.hRoll.update(0, t); }
-    const o: Orientation = {
+    return this.last = {
       hipsYaw, shouldersYaw, twist, leanFwd, leanSide,
-      head: { yaw: clamp(hy, -LIMITS.headYaw, LIMITS.headYaw), pitch: clamp(hp, LIMITS.headPitch[0], LIMITS.headPitch[1]), roll: clamp(hr, -LIMITS.headRoll, LIMITS.headRoll), state: this.headTrack.state, confidence: this.headTrack.confidence },
+      head: this.updateHead(this.headAngles(frame, m, shouldersYaw), t),
       state: 'tracked', confidence: this.bodyTrack.confidence,
     };
-    return this.last = o;
   }
 
-  private hold(t: number): Orientation | null {
+  private hold(t: number, head: HeadAngles | null = null): Orientation | null {
     this.bodyTrack.update(null, 0, t);
     if (!this.last) return null;
-    return this.last = { ...this.last, state: this.bodyTrack.state, confidence: this.bodyTrack.confidence };
+    return this.last = { ...this.last, head: this.updateHead(head, t), state: this.bodyTrack.state, confidence: this.bodyTrack.confidence };
   }
 
-  /** Head angles relative to the shoulders (yaw) and absolute (pitch, roll), or null when the head is not reliable. */
-  private headAngles(frame: PoseFrame, scale: number, shouldersYaw: number): { yaw: number; pitch: number; roll: number } | null {
+  private updateHead(head: HeadAngles | null, t: number): Orientation['head'] {
+    const sample = this.headTrack.update(head, head?.confidence ?? 0, t);
+    let hy = this.hYaw.value, hp = this.hPitch.value, hr = this.hRoll.value;
+    if (head) {
+      if (this.neutral.n < 15 && head.confidence >= .65 && Math.abs(head.yaw) < 25) {
+        const n = ++this.neutral.n;
+        this.neutral.pitch += (head.pitch - this.neutral.pitch) / n;
+        this.neutral.roll += (head.roll - this.neutral.roll) / n;
+      }
+      hy = this.hYaw.update(head.yaw, t);
+      hp = this.hPitch.update(head.pitch - this.neutral.pitch, t);
+      hr = this.hRoll.update(head.roll - this.neutral.roll, t);
+    } else if (!sample || this.headTrack.state === 'lost') {
+      hy = this.hYaw.update(0, t); hp = this.hPitch.update(0, t); hr = this.hRoll.update(0, t);
+    }
+    return { yaw: clamp(hy, -LIMITS.headYaw, LIMITS.headYaw), pitch: clamp(hp, LIMITS.headPitch[0], LIMITS.headPitch[1]),
+      roll: clamp(hr, -LIMITS.headRoll, LIMITS.headRoll), state: this.headTrack.state, confidence: this.headTrack.confidence };
+  }
+
+  private headAngles(frame: PoseFrame, project: (p: Vec3) => Vec3, shouldersYaw: number): HeadAngles | null {
     const L = (id: number) => landmark(frame, id);
-    const m = (p: { x: number; y: number; z: number }) => ({ x: p.x / scale, y: -p.y / scale, z: p.z / scale });
     const nose = L(0), le = L(7), re = L(8), ley = L(2), rey = L(5);
     if (nose.v < MIN_VISIBILITY) return null;
-    let pair: [ReturnType<typeof m>, ReturnType<typeof m>] | null = null;
-    if (le.v >= MIN_VISIBILITY && re.v >= MIN_VISIBILITY) pair = [m(le), m(re)];
-    else if (ley.v >= MIN_VISIBILITY && rey.v >= MIN_VISIBILITY) pair = [m(ley), m(rey)];
-    if (!pair) return null;
-    const [l, r] = pair, n = m(nose);
+    const pair = Math.min(le.v, re.v) >= MIN_VISIBILITY ? [le, re] : [ley, rey];
+    const confidence = Math.min(nose.v, pair[0].v, pair[1].v);
+    if (confidence < MIN_VISIBILITY) return null;
+    const [l, r] = pair.map(project), n = project(nose);
     const yaw = wrapDeg(lineYaw(l, r) - shouldersYaw);
     const mid = { x: (l.x + r.x) / 2, y: (l.y + r.y) / 2, z: (l.z + r.z) / 2 };
     const fwdLen = Math.hypot(n.x - mid.x, n.z - mid.z);
     const pitch = Math.atan2(-(n.y - mid.y), Math.max(1e-3, fwdLen)) * R2D;
     const roll = Math.atan2(-(l.y - r.y), Math.max(1e-3, Math.hypot(l.x - r.x, l.z - r.z))) * R2D;
-    return { yaw, pitch, roll };
+    return { yaw, pitch, roll, confidence };
+  }
+}
+
+interface BodyProjection {
+  t: number;
+  x: number; y: number;
+  ux: number; uy: number;
+  length: number;
+  arms: number[];
+}
+
+/**
+ * Detect a coherent image translation, scale or roll with quiet arms in torso coordinates. This can be
+ * camera movement or whole-body repositioning. It is evidence against a swing label, not against bat contact.
+ */
+export class BodyProjectionTracker {
+  private history: BodyProjection[] = [];
+  reset() { this.history.length = 0; }
+
+  update(frame: PoseFrame): boolean {
+    const [ls, rs, lh, rh, le, re, lw, rw] = [11, 12, 23, 24, 13, 14, 15, 16].map(id => landmark(frame, id));
+    if (Math.min(ls.v, rs.v, lh.v, rh.v, le.v, re.v, lw.v, rw.v) < 0.65) { this.reset(); return false; }
+    const x = (ls.x + rs.x) * 0.5, y = (ls.y + rs.y) * 0.5;
+    const dx = x - (lh.x + rh.x) * 0.5, dy = y - (lh.y + rh.y) * 0.5;
+    const length = Math.hypot(dx, dy), t = frame.timestamp;
+    if (length < 0.025) { this.reset(); return false; }
+    const ux = dx / length, uy = dy / length;
+    const last = this.history.at(-1);
+    if (last && t <= last.t) this.reset();
+    while (this.history.length && t - this.history[0].t > 300) this.history.shift();
+    const previous = this.history[0];
+    const arms = [le, re, lw, rw].flatMap(p => {
+      const ax = (p.x - x) / length, ay = (p.y - y) / length;
+      return [ax * uy - ay * ux, ax * ux + ay * uy];
+    });
+    this.history.push({ t, x, y, ux, uy, length, arms });
+    if (!previous || t - previous.t < 65 || this.history.length < 3) return false;
+    const moved = Math.hypot(x - previous.x, y - previous.y) > previous.length * 0.13
+      || Math.abs(Math.log(length / previous.length)) > 0.06
+      || Math.abs(ux * previous.uy - uy * previous.ux) > 0.12;
+    return moved && arms.every((v, i) => Math.abs(v - previous.arms[i]) < 0.095);
   }
 }
 

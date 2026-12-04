@@ -5,8 +5,7 @@
  *         -> foot contact / foot lock -> body + head orientation -> wrists
  *         -> toWorld(): ONE mapping into game-world offsets used by the character, the bat and the engine.
  *
- * The bat pipeline (packages/bat-tracking) is unchanged and does not wait for anything here: FreeTracker runs this
- * after the bat pose, and the only coupling is `BatPose.root` (a world offset added once in batToWorld).
+ * The bat receives one world offset through BatPose.root. Coherent whole-body image motion only guards swing labels.
  *
  * Frames: camera frame x = camera right, y = up, z = away from the camera. The camera stands at the bowler's end, so
  * game world x = -camera x, world z = +camera z (away from the bowler), y = y. This is the same for both batting hands
@@ -16,9 +15,9 @@ import type { PoseFrame } from '../motion-sdk/index.ts';
 import { DEPTH_TRUST, landmark, MIN_VISIBILITY, type Vec3 } from '../bat-tracking/index.ts';
 import { FootTracker, type FootState } from './feet.ts';
 import { IdentityGate, type IdentityResult } from './identity.ts';
-import { OrientationEstimator, type Orientation } from './retarget.ts';
+import { BodyProjectionTracker, OrientationEstimator, type Orientation } from './retarget.ts';
 import { RootEstimator, type RootSample } from './root.ts';
-import { clamp, JointTrack, type TrackState } from './track.ts';
+import { clamp, JointTrack, SlowChannel, type TrackState } from './track.ts';
 
 export { RootEstimator, type RootSample } from './root.ts';
 export { FootTracker, type FootState } from './feet.ts';
@@ -42,6 +41,8 @@ export interface BodyState {
   weight: number | null;
   /** Software processing time for this frame (ms), excluding pose inference. */
   processMs: number;
+  /** Coherent image movement with the arms still relative to the torso. */
+  repositioning?: boolean;
 }
 
 export class BodyTracker {
@@ -50,10 +51,12 @@ export class BodyTracker {
   readonly feet = new FootTracker();
   readonly orientation = new OrientationEstimator();
   private wristTracks: [JointTrack<Vec3>, JointTrack<Vec3>] = [new JointTrack(), new JointTrack()];
+  private projection = new BodyProjectionTracker();
+  private support = new SlowChannel(3, 0.5, 0, 8);
   last: BodyState | null = null;
   set frozen(v: boolean) { this.root.frozen = v; }
 
-  reset() { this.identity.reset(); this.root.reset(); this.feet.reset(); this.orientation.reset(); this.wristTracks.forEach(w => w.reset()); this.last = null; }
+  reset() { this.identity.reset(); this.root.reset(); this.feet.reset(); this.orientation.reset(); this.projection.reset(); this.support.reset(); this.wristTracks.forEach(w => w.reset()); this.last = null; }
 
   /** @param batBusy the bat is swinging (from the bat tracker): root depth holds (see DepthGate). */
   update(frame: PoseFrame, batBusy = false): BodyState {
@@ -62,22 +65,29 @@ export class BodyTracker {
     const identity = this.identity.update(frame);
     if (!identity.accept) {
       // Another body (or nobody): nothing here moves. Holds age into 'estimated' / 'lost' on the next accepted frame.
-      return this.last = { ...(this.last ?? empty(t)), t, identity, processMs: performance.now() - t0 };
+      this.projection.reset();
+      return this.last = { ...(this.last ?? empty(t)), t, identity, repositioning: false, processMs: performance.now() - t0 };
     }
     // Foot-stepping evidence is not passed (see DepthGate): the hidden back foot made it unreliable on real inference.
-    const root = this.root.update(frame, this.feet.planted, false, batBusy);
+    const repositioning = this.projection.update(frame);
+    const wasCalibrated = this.root.calibrated;
+    const root = this.root.update(frame, this.feet.planted, false, batBusy && !repositioning);
+    if (!wasCalibrated && root) { this.feet.reset(); this.support.reset(); }
     const feet = this.feet.update(frame, this.root);
-    const orientation = this.orientation.update(frame, root?.scale ?? null);
+    const orientation = this.orientation.update(frame, root?.scale ?? null, this.root);
     const wrists = this.wristsOf(frame, root?.scale ?? null);
     let weight: number | null = null;
-    if (root && feet[0] && feet[1]) {
+    if (root && feet[0] && feet[1] && feet.every(f => f && (f.state === 'tracked' || f.state === 'estimated'))) {
       const a = feet[0].position, b = feet[1].position, p = root.pelvis;
       const dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz;
-      weight = L2 > 1e-4 ? clamp(((p.x - a.x) * dx + (p.z - a.z) * dz) / L2, 0, 1) : 0.5;
+      if (feet[0].planted !== feet[1].planted) weight = feet[0].planted ? 0 : 1;
+      else if (feet[0].planted && L2 > 1e-4) weight = clamp(((p.x - a.x) * dx + (p.z - a.z) * dz) / L2, 0, 1);
     }
+    if (weight !== null) weight = this.support.update(weight, t);
+    else this.support.reset();
     return this.last = {
       t, identity, root, orientation, feet, wrists, wristStates: [this.wristTracks[0].state, this.wristTracks[1].state], weight,
-      processMs: performance.now() - t0,
+      repositioning, processMs: performance.now() - t0,
     };
   }
 
@@ -88,7 +98,12 @@ export class BodyTracker {
     const sm = { x: (ls.x + rs.x) / 2, y: (ls.y + rs.y) / 2, z: (ls.z + rs.z) / 2 };
     return ([15, 16] as const).map((id, i) => {
       const w = landmark(frame, id);
-      const v = ok && w.v >= MIN_VISIBILITY ? { x: (w.x - sm.x) / scale!, y: -(w.y - sm.y) / scale!, z: clamp((w.z - sm.z) / scale! * DEPTH_TRUST, -0.8, 0.8) } : null;
+      if (!ok || w.v < MIN_VISIBILITY) return this.wristTracks[i].update(null, 0, t);
+      const point = this.root.hasCameraPitch ? this.root.toCamera(w, DEPTH_TRUST) : null;
+      const shoulder = this.root.hasCameraPitch ? this.root.toCamera(sm, DEPTH_TRUST) : null;
+      const v = point && shoulder
+        ? { x: point.x - shoulder.x, y: point.y - shoulder.y, z: point.z - shoulder.z }
+        : { x: (w.x - sm.x) / scale!, y: -(w.y - sm.y) / scale!, z: clamp((w.z - sm.z) / scale! * DEPTH_TRUST, -0.8, 0.8) };
       return this.wristTracks[i].update(v, w.v, t);
     }) as [Vec3 | null, Vec3 | null];
   }
@@ -123,6 +138,9 @@ export interface WorldBody {
   /** Foot positions as world offsets from the stance spot (y = lift above the turf), or null (not tracked). */
   feet: [Vec3 | null, Vec3 | null];
   planted: [boolean, boolean];
+  /** Retargeting weight for each foot. Briefly occluded contacts hold before yielding to the stance. */
+  footInfluence?: [number, number];
+  footHeading?: [number | undefined, number | undefined];
   /** Wrists relative to the shoulder midpoint in world axes (m), or null. */
   wrists: [Vec3 | null, Vec3 | null];
   confidence: number;
@@ -148,14 +166,22 @@ export function toWorld(s: BodyState | null): WorldBody | null {
     z: root.z + clamp(sw.z - pw.z, -0.5, 0.5),
   };
   const o = s.orientation;
-  const feet = s.feet.map(f => f && f.state !== 'lost' ? { x: clamp(-f.position.x, root.x - 0.8, root.x + 0.8), y: Math.max(0, f.lift), z: clamp(f.position.z, root.z - 0.8, root.z + 0.8) } : null) as [Vec3 | null, Vec3 | null];
+  const feet = s.feet.map(f => f && f.state !== 'lost' ? {
+    x: clamp(-f.position.x, root.x - 0.8, root.x + 0.8), y: f.planted ? 0 : f.lift,
+    z: clamp(f.position.z, root.z - 0.8, root.z + 0.8),
+  } : null) as WorldBody['feet'];
+  const influence = (f: FootState | null) => !f || f.state === 'lost' ? 0
+    : f.state === 'unavailable' ? clamp(f.confidence / 0.55, 0, 1) : f.recoveryInfluence ?? 1;
   return {
     root, bat, drop,
     hipsTurn: (o?.hipsYaw ?? 0) * D2R, shouldersTurn: (o?.shouldersYaw ?? 0) * D2R,
     leanFwd: (o?.leanFwd ?? 0) * D2R, leanSide: (o?.leanSide ?? 0) * D2R,
     headYaw: ((o?.shouldersYaw ?? 0) + (o?.head.yaw ?? 0)) * D2R, headPitch: (o?.head.pitch ?? 0) * D2R, headRoll: (o?.head.roll ?? 0) * D2R,
-    feet, planted: [!!s.feet[0]?.planted, !!s.feet[1]?.planted],
-    wrists: s.wrists.map(w => w ? toWorldAxes(w) : null) as [Vec3 | null, Vec3 | null],
+    feet, planted: [!!feet[0] && !!s.feet[0]?.planted, !!feet[1] && !!s.feet[1]?.planted],
+    footInfluence: [influence(s.feet[0]), influence(s.feet[1])],
+    footHeading: [s.feet[0]?.heading, s.feet[1]?.heading],
+    wrists: s.wrists.map((w, i) => w && s.wristStates[i] !== 'lost' && s.wristStates[i] !== 'unavailable'
+      ? toWorldAxes(w) : null) as WorldBody['wrists'],
     confidence: r.confidence, state: r.state, nearEdge: r.nearEdge, edge: r.edge,
   };
 }

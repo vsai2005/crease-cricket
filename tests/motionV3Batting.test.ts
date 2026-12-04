@@ -3,7 +3,7 @@ import { CricketGame, type GameSnapshot } from '../packages/cricket';
 import { batToWorld, type BatPose, type Vec3 } from '../packages/bat-tracking';
 import { FreeTracker } from '../packages/bat-tracking/pipeline';
 import { SHOT_PATHS, shotFrames, type BodySpec } from '../packages/bat-tracking/synthetic';
-import { sequence, type PersonSpec } from '../packages/body-tracking/synthetic3d';
+import { renderPerson, sequence, type PersonSpec } from '../packages/body-tracking/synthetic3d';
 import { GestureRecognizer } from '../packages/gestures';
 
 // Motion V3 batting regression. Synthetic replay only: proves the composition and code paths, NOT real-human accuracy.
@@ -92,6 +92,35 @@ describe('Motion V3 batting regression (synthetic replay, NOT real-human accurac
     expect(f.dz).toBeLessThan(-0.4);
     expect(Math.abs(f.dx)).toBeLessThan(0.03); // was 0.07 m before the frozen-scale correction
     expect(Math.abs(f.dy)).toBeLessThan(0.07); // was 0.13 m; residual is camera tilt (horizon not learned while frozen)
+  });
+
+  it('rejects a coherent camera shift as swing intent while retaining the bat pose and timestamp', () => {
+    const tracker = new FreeTracker({ hand: 'right', movement: 'full', control: 'natural', body: 'balanced' });
+    let guarded = 0;
+    const labels = [];
+    for (let i = 0; i < 102; i++) {
+      const timestamp = 1000 + i * 1000 / 30;
+      const progress = Math.max(0, Math.min(1, (i - 45) / 9));
+      const frame = renderPerson(timestamp, PERSON);
+      for (let j = 0; j < frame.landmarks.length; j += 4) {
+        frame.landmarks[j] += 0.13 * progress;
+        frame.landmarks[j + 1] -= 0.025 * progress;
+      }
+      // A camera move can perturb the inferred hand depth while image-plane articulation stays constant.
+      for (const id of [15, 16, 17, 18, 19, 20]) {
+        const pulse = i >= 46 && i < 59 ? Math.sin((i - 46) * Math.PI / 13) : 0;
+        frame.landmarks[id * 4 + 2] -= 0.5 * pulse;
+      }
+      const result = tracker.push(frame);
+      if (result.full?.repositioning) {
+        guarded++;
+        expect(result.pose?.timestamp).toBe(timestamp);
+        expect(result.pose?.trusted).toBe(true);
+      }
+      if (result.event) labels.push(result.event.shot);
+    }
+    expect(guarded).toBeGreaterThan(3);
+    expect(labels).toEqual([]);
   });
 
   // ---- Engine contact with root movement ----

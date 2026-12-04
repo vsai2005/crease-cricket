@@ -69,7 +69,10 @@ export class FreeTracker {
     const pose = body ? this.bat.update(frame, body) : null;
     if (pose && full) { const w = toWorld(full); if (w) pose.root = w.bat; }
     this.calibration.push(body, pose, { swinging, frozen: this.frozen });
-    const event = pose && this.calibration.ready ? this.intent.push(pose) : null;
+    // Full-body retargeting can recognize coherent image motion. Keep the tracked pose and its
+    // timestamp for contact, while preventing that motion from arming a swing label.
+    if (full?.repositioning) this.intent.reset();
+    const event = pose && this.calibration.ready && !full?.repositioning ? this.intent.push(pose) : null;
     return { body, pose, event, full };
   }
 }

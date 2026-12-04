@@ -34,14 +34,33 @@ describe('Motion V3 root position (synthetic pinhole, NOT real-camera accuracy)'
     expect(Math.abs(run({ z: 2.1 }, level).last.pelvis.x)).toBeLessThan(0.02);
   });
 
-  it('a pitched camera scales the step (ground cue assumes a level camera) but keeps its direction and stillness', () => {
-    // Documented limit: the ground-contact cue's step size assumes a level camera. A 6 degree pitch reads a 0.5 m step
-    // 17-30 % large here. (On real inference the torso-only estimate overstated a 20 cm step as 41-45 cm; the two-cue
-    // estimate read ~26 cm. Learning the horizon from the torso cue was tried and rejected: it inherited that error.)
-    const fwd = run({ z: 2.1 }).last.pelvis.z, back = run({ z: 3.1 }).last.pelvis.z;
-    expect(fwd).toBeLessThan(-0.45); expect(fwd).toBeGreaterThan(-0.68);
-    expect(back).toBeGreaterThan(0.45); expect(back).toBeLessThan(0.68);
-    expect(Math.abs(run({}).last.pelvis.z)).toBeLessThan(0.02);
+  it.each([
+    { tiltDeg: -6, height: 0.7, aspect: 4 / 3 },
+    { tiltDeg: 6, height: 1.1, aspect: 4 / 3 },
+    { tiltDeg: 12, height: 1.35, aspect: 4 / 3 },
+    { tiltDeg: 22, height: 1.35, aspect: 9 / 16 },
+  ])('estimates level depth for a pitched camera at $tiltDeg degrees', cam => {
+    const fwd = run({ z: 2.1 }, { cam }).last;
+    const back = run({ z: 3.1 }, { cam }).last;
+    expect(fwd.horizon).not.toBeNull();
+    expect(Math.abs(fwd.pelvis.z + 0.5)).toBeLessThan(0.035);
+    expect(Math.abs(back.pelvis.z - 0.5)).toBeLessThan(0.035);
+    expect(Math.abs(fwd.pelvis.y)).toBeLessThan(0.025);
+  });
+
+  it.each([-0.1, 0.1])('follows a %s m depth step combined with lateral travel at a low pose rate', dz => {
+    const goal = { ...BASE, x: 0.23, z: BASE.z + dz };
+    const frames = sequence([
+      { t: 0, spec: BASE }, { t: 1400, spec: BASE }, { t: 1900, spec: goal },
+      { t: 3450, spec: goal }, { t: 3900, spec: BASE }, { t: 5600, spec: BASE },
+    ], 10, { tiltDeg: 12, height: 1.35 }, { noise: 0.002 });
+    const root = new RootEstimator();
+    const rows = frames.flatMap(frame => { const r = root.update(frame); return r ? [r] : []; });
+    const hold = rows.find(r => r.t >= 2750)!;
+    expect(Math.abs(hold.pelvis.z - dz)).toBeLessThan(0.025);
+    expect(Math.abs(hold.pelvis.x - goal.x)).toBeLessThan(0.025);
+    expect(rows.find(r => r.pelvis.z * Math.sign(dz) > 0.045)!.t - 1400).toBeLessThan(1000);
+    expect(Math.abs(rows.at(-1)!.pelvis.z)).toBeLessThan(0.035);
   });
 
   it('left / right steps move the root laterally (camera right = +x), without depth change', () => {

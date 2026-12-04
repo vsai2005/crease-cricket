@@ -106,24 +106,25 @@ export class DepthGate {
   private medians: { t: number; m: number }[] = [];
   private largeSince = -Infinity;
   /** Second, independent cue (ground contact, see RootEstimator), last 0.5 s. */
-  private footHist: { t: number; z: number }[] = [];
+  private footHist: { t: number; z: number; torso: number }[] = [];
   private fusedSince = -Infinity;
   private fusedTarget = 0;
   private lastFootT = -Infinity;
+  private lastNoiseUpdate = -Infinity;
   private fusedMove = false;
   sigma = 0;
   constructor(private maxRate = 2.5) {}
-  reset() { this.lastFootT = -Infinity; this.footHist = []; this.fusedSince = -Infinity; this.fusedMove = false; this.recentHist = []; this.longHist = []; this.noiseHist = []; this.out = null; this.moving = false; this.lastEvidence = -Infinity; this.lastT = -Infinity; this.lastPoseChange = -Infinity; this.settledShape = null; this.medians = []; this.largeSince = -Infinity; this.sigma = 0; }
+  reset() { this.lastFootT = -Infinity; this.lastNoiseUpdate = -Infinity; this.footHist = []; this.fusedSince = -Infinity; this.fusedMove = false; this.recentHist = []; this.longHist = []; this.noiseHist = []; this.out = null; this.moving = false; this.lastEvidence = -Infinity; this.lastT = -Infinity; this.lastPoseChange = -Infinity; this.settledShape = null; this.medians = []; this.largeSince = -Infinity; this.sigma = 0; }
   get value() { return this.out ?? 0; }
   get isMoving() { return this.moving; }
-  snap(z: number, tMs: number) { this.recentHist = [{ t: tMs, z }]; this.footHist = []; this.out = z; this.moving = false; this.fusedMove = false; this.lastT = tMs; this.settledShape = null; }
+  snap(z: number, tMs: number) { this.reset(); this.recentHist = [{ t: tMs, z }]; this.out = z; this.lastT = tMs; }
   /** Fused (two-cue) step: both cues beyond these (m) in the same direction, their mean beyond FUSED_STEP, for
    * FUSED_PERSIST_MS. Measured on real inference (still / 10-20 cm step clips). */
   static readonly FOOT_GRACE_MS = 3000;
   /** Two estimates of the same depth further apart than this (m) mean the ground cue misread (a foot at the frame edge,
    * a mis-detected toe): measured +0.4 to +1.9 m ground readings against -0.1 to -0.4 m on the torso. Not used. */
   static readonly CUE_AGREE = 0.35;
-  static readonly FUSED = { torso: 0.06, foot: 0.05, step: 0.07, persistMs: 200, footWeight: 0.7 };
+  static readonly FUSED = { torso: 0.055, foot: 0.05, step: 0.07, persistMs: 120, footWeight: 0.78, windowMs: 280 };
   /**
    * @param foot optional second depth cue (same units and reference as `z`): NaN while unsteady this frame, undefined
    *   when not in view. Without it the gate behaves exactly as in Stage 5.3 (torso cue only, 15 cm step threshold).
@@ -133,10 +134,10 @@ export class DepthGate {
     if (poseChanging) this.lastPoseChange = tMs;
     const poseSettling = tMs - this.lastPoseChange < 400;
     const med = (v: number[]) => { const q = [...v].sort((a, b) => a - b); return q[q.length >> 1]; };
-    if (!poseSettling) { this.recentHist.push({ t: tMs, z }); this.longHist.push({ t: tMs, z }); if (foot !== undefined && Number.isFinite(foot) && Math.abs(foot - z) < DepthGate.CUE_AGREE) this.footHist.push({ t: tMs, z: foot }); }
+    if (!poseSettling) { this.recentHist.push({ t: tMs, z }); this.longHist.push({ t: tMs, z }); if (foot !== undefined && Number.isFinite(foot) && Math.abs(foot - z) < DepthGate.CUE_AGREE) this.footHist.push({ t: tMs, z: foot, torso: z }); }
     while (this.longHist.length > 1 && tMs - this.longHist[0].t > 1000) this.longHist.shift();
     while (this.recentHist.length > 1 && tMs - this.recentHist[0].t > 500) this.recentHist.shift();
-    while (this.footHist.length && tMs - this.footHist[0].t > 500) this.footHist.shift();
+    while (this.footHist.length && tMs - this.footHist[0].t > DepthGate.FUSED.windowMs) this.footHist.shift();
     if (this.out === null) { if (this.recentHist.length) { this.out = med(this.recentHist.map(h => h.z)); this.settledShape = shape ?? null; } this.lastT = tMs; return this.value; }
     const dt = Math.min(0.05, Math.max(0, (tMs - this.lastT) / 1000)); this.lastT = tMs;
     // Decisions need a real median: after a hold (swing / pose change) the 0.5 s window refills first. With only 1-2
@@ -153,7 +154,11 @@ export class DepthGate {
       // inflating sigma to 0.11-0.37 m and blocking real steps; frame-difference sigma underestimated the slow wander.
       this.noiseHist.push({ t: tMs, r: z - this.out });
       while (this.noiseHist.length > 1 && tMs - this.noiseHist[0].t > 6000) this.noiseHist.shift();
-      if (this.noiseHist.length >= 8) { const rs = this.noiseHist.map(n => n.r), m = med(rs); this.sigma = 1.4826 * med(rs.map(v => Math.abs(v - m))); }
+      if (this.noiseHist.length >= 8 && tMs - this.lastNoiseUpdate >= 250) {
+        this.lastNoiseUpdate = tMs;
+        const rs = this.noiseHist.map(n => n.r), m = med(rs);
+        this.sigma = 1.4826 * med(rs.map(v => Math.abs(v - m)));
+      }
       if (shape && sameShape && this.settledShape) this.settledShape = { lean: this.settledShape.lean * 0.97 + shape.lean * 0.03, ratio: this.settledShape.ratio * 0.97 + shape.ratio * 0.03 };
     }
     // Two-cue path. Both cues are offsets from the same calibration, so each is an estimate of the depth offset. A step
@@ -161,14 +166,16 @@ export class DepthGate {
     // can move it (measured on a still body: the two cues never agreed by more than 3.2 cm; the torso cue alone wandered
     // 13-15 cm). The step size comes mostly from the ground cue (FUSED.footWeight): it is geometric, while the torso
     // length also changes with posture (measured: a 20 cm step read 20 cm on the ground cue, 25-34 cm on the torso).
-    const footOk = this.footHist.length >= 3;
+    const footOk = this.footHist.length >= 2 && tMs - this.footHist.at(-1)!.t < 180;
     if (footOk) this.lastFootT = tMs;
     // No foot in view at all (hidden, or below the image after stepping toward the camera): the torso rule applies at
     // once; the grace below is only for a briefly unsteady contact point.
     if (foot === undefined) this.lastFootT = -Infinity;
     const recentF = footOk ? med(this.footHist.map(h => h.z)) : NaN;
     if (footOk && !this.moving) {
-      const w = DepthGate.FUSED.footWeight, fused = w * recentF + (1 - w) * recent, eT = recent - this.out, eF = recentF - this.out, eU = fused - this.out;
+      const torso = med(this.footHist.map(h => h.torso));
+      const w = DepthGate.FUSED.footWeight, fused = w * recentF + (1 - w) * torso;
+      const eT = torso - this.out, eF = recentF - this.out, eU = fused - this.out;
       const agree = Math.sign(eT) === Math.sign(eF) && Math.abs(eT) > DepthGate.FUSED.torso && Math.abs(eF) > DepthGate.FUSED.foot && Math.abs(eU) > DepthGate.FUSED.step;
       if (this.fusedMove) this.fusedTarget = fused;
       if (agree && sameShape) { if (this.fusedSince === -Infinity) this.fusedSince = tMs; } else this.fusedSince = -Infinity;
@@ -181,6 +188,7 @@ export class DepthGate {
       }
       return this.out;
     }
+    this.fusedSince = -Infinity;
     if (this.fusedMove) {
       // The second cue dropped out mid-move: finish at its last two-cue target (the torso alone overstates steps).
       const step = this.maxRate * dt;
@@ -196,7 +204,7 @@ export class DepthGate {
     // threshold (14 cm false move); a real step persists.
     // The slow (1.0 s) median must also have moved by LONG_STEP: real-inference depth wanders ~+/-10 cm on a still body,
     // so an output held at one extreme of the wander saw 0.5 s excursions above MIN_STEP (16.7 cm still spread, Stage 6).
-        const longMed = this.longHist.length >= 6 ? med(this.longHist.map(h => h.z)) : recent;
+    const longMed = this.longHist.length >= 6 ? med(this.longHist.map(h => h.z)) : recent;
     const large = Math.abs(recent - this.out) > DepthGate.MIN_STEP && Math.abs(longMed - this.out) > DepthGate.LONG_STEP;
     if (large && sameShape) { if (this.largeSince === -Infinity) this.largeSince = tMs; } else this.largeSince = -Infinity;
     const persistent = this.largeSince !== -Infinity && tMs - this.largeSince >= DepthGate.LARGE_PERSIST_MS;

@@ -4,35 +4,25 @@
  *
  * Pinhole model, image units = image heights (x multiplied by the aspect ratio, as in bat-tracking's `landmark`):
  *   a body at distance Z appears with s = f / Z image units per metre, f = 0.5 / tan(vfov / 2).
- * Cues
- *   - Depth (torso): Z_t = f * TORSO_M / torsoImage. torsoImage is the shoulder-mid to hip-mid length, corrected for
- *     leaning toward/away from the camera with MediaPipe's relative z (bounded). Turning (yaw) and knee-bend crouching
- *     do not change it, so a rotation or a crouch cannot read as a step.
- *   - Depth (ground, when the feet are visible and planted): the image height of planted ankles follows
- *     y = yh + K / Z (camera above the floor). yh (horizon) and K are learned online by regressing planted-ankle y on
- *     1 / Z_t over calm, upright frames; once the fit spans enough depth it is blended in. Leaning and crouching do not
- *     move planted feet, so this cue also resists bending.
- *   - Lateral: X = (x - cx) / s, exact for a pinhole camera whatever the distance (perspective-compensated).
- *   - Vertical (pelvis): Y = -(y - yh) / s relative to the reference: crouching lowers it; it does not change depth.
- * Output is relative to a reference set at calibration, then deadbanded, slew-limited and confidence-gated.
- * The assumed torso length (0.5 m) and field of view (50 deg vertical, typical webcam) set the metric scale: a different
- * camera or body size scales the estimate, it does not change its direction. These are ESTIMATES, not measurements.
+ * Torso length estimates optical depth. A stable foot contact supplies an independent ground-ray estimate.
+ * Calibration uses the torso and both legs to estimate camera pitch when they agree. All positions are then
+ * expressed along camera-right, level-up and level-forward axes. The assumed torso length and FOV still set
+ * the approximate metric scale.
  */
 import type { PoseFrame } from '../motion-sdk/index.ts';
 import { DEPTH_TRUST, landmark, MIN_VISIBILITY, type Vec3 } from '../bat-tracking/index.ts';
 import { clamp, DepthGate, JointTrack, SlowChannel, type TorsoShape, type TrackState } from './track.ts';
 
 export const TORSO_M = 0.5;
-/** Ground-plane cue (planted-ankle height): OFF. Measured in Stage 6 on real inference: once feet were planted most of
- * the time (Stage 5.3 foot fix) the cue became active, and the front ankle's ~11.5 cm frame-to-frame jitter then drove
- * root depth (16.7 cm still-body spread) and height (0.35 m vertical spread on the moving clip). */
-export const GROUND_CUE = false;
 export const DEFAULT_VFOV_DEG = 50;
-/** Correction for torso foreshortening from MediaPipe's relative z is limited to this factor (z is noisy). */
 const MAX_LEAN_CORRECTION = 1.6;
-/** Ground-cue fit: minimum depth span (m) and samples before it is trusted. */
-const GROUND_MIN_SPAN = 0.25;
-const GROUND_MIN_SAMPLES = 20;
+const MAX_PITCH = 34 * Math.PI / 180;
+const PITCH_AGREEMENT = 7 * Math.PI / 180;
+const PITCH_SPREAD = 6 * Math.PI / 180;
+const CONTACTS = [[31, 29, 27], [32, 30, 28]] as const;
+type ContactReading = { id: number; y: number; opticalZ: number };
+type GroundAnchor = { id: number; ray: number; distance: number; heights: number[] };
+const median = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1];
 
 export type RootCue = 'torso' | 'torso+ground' | 'hold';
 export interface RootSample {
@@ -59,7 +49,7 @@ export interface RootSample {
 
 /** Raw per-frame measurement. Vertical positions are kept as image values (hy, ty) and converted with the CURRENT
  * horizon for both the live frame and the reference, so learning the horizon later cannot shift the height. */
-interface Raw { x: number; hy: number; ty: number; z: number; sx: number; sz: number; s: number; conf: number; cue: RootCue; poseChanging?: boolean; shape?: TorsoShape;
+interface Raw { x: number; hy: number; ty: number; z: number; sx: number; sz: number; s: number; conf: number; pitch?: number; poseChanging?: boolean; shape?: TorsoShape; contacts?: ContactReading[];
   /** Ground-contact image height of the feet (5-frame median): NaN while the contact point is unsteady, undefined when no
    * foot is in view (hidden, or below the bottom of the image). */
   fy: number | undefined }
@@ -86,13 +76,13 @@ export class RootEstimator {
   private sy = new SlowChannel(1.4, 0.8, 0.015, 4.0);
   private sz = new SlowChannel(0.8, 0.5, 0.06, 3.0, true);
   private track = new JointTrack<Raw>();
-  private fit: { u: number; y: number }[] = [];
   /** Last raw distances: a median of 5 rejects spikes (measured on real MediaPipe output from a rendered avatar:
    * frame-to-frame distance change median 7 cm, p90 35 cm) at the cost of about two frames of depth lag. */
   private zs: number[] = [];
   /** Ground-contact heights (planted feet) for the 5-frame median of the second depth cue. */
   private fys: number[] = [];
   /** Ground-contact reference: image height and torso depth when it was taken (null until a planted foot was seen). */
+  private groundAnchors: GroundAnchor[] = [];
   private footRef: { fy: number; z: number } | null = null;
   /** Same spike filter for the shoulder-vs-hip relative depth (MediaPipe z), which also moves the bat. */
   private dzs: number[] = [];
@@ -102,7 +92,9 @@ export class RootEstimator {
   static readonly POSE_RATE = { lean: 0.6, ratio: 0.8 };
   /** Raw camera model of the current frame (null when the body was not measured this frame). */
   private cur: { s: number; hz: number; hm: Vec3; a: number } | null = null;
-  private horizon: { yh: number; K: number } | null = null;
+  private sinPitch = 0;
+  private cosPitch = 1;
+  private pitchCalibrated = false;
   last: RootSample | null = null;
   /** Frozen while a delivery is live: the reference never moves mid-ball. */
   frozen = false;
@@ -110,22 +102,33 @@ export class RootEstimator {
   constructor(vfovDeg = DEFAULT_VFOV_DEG) { this.f = 0.5 / Math.tan(vfovDeg * Math.PI / 360); }
 
   reset() {
-    this.ref = null; this.refFrames = []; this.fit = []; this.zs = []; this.fys = []; this.footRef = null; this.dzs = []; this.shape = null; this.horizon = null; this.last = null; this.track.reset();
+    this.ref = null; this.refFrames = []; this.zs = []; this.fys = []; this.groundAnchors = []; this.footRef = null; this.dzs = []; this.shape = null; this.cur = null; this.setPitch([]); this.last = null; this.track.reset();
     for (const c of [this.px, this.py, this.pz, this.sx, this.sy, this.sz]) c.reset();
   }
   /** Re-centre: the player's current position becomes the reference (no character jump: outputs snap to 0). */
-  recenter() { this.ref = null; this.refFrames = []; this.footRef = null; }
+  recenter() {
+    this.ref = null; this.refFrames = []; this.groundAnchors = []; this.footRef = null;
+    this.zs = []; this.dzs = []; this.fys = []; this.shape = null; this.setPitch([]);
+  }
   get calibrated() { return this.ref !== null; }
-  get groundFit() { return this.horizon; }
+  get hasCameraPitch() { return this.pitchCalibrated && this.cur !== null; }
+  private get horizon() { return this.pitchCalibrated ? 0.5 - this.f * this.sinPitch / this.cosPitch : null; }
+  get groundFit() {
+    const yh = this.horizon;
+    if (yh === null) return null;
+    const anchor = this.groundAnchors[0];
+    const height = anchor ? anchor.distance / anchor.ray : this.footRef ? this.footRef.z / this.groundRay(this.footRef.fy) : null;
+    return height === null ? null : { yh, K: this.f * height / this.cosPitch };
+  }
 
   /**
-   * @param planted which ankles are planted (from FootTracker); enables the ground cue.
+   * The planted flags are supplied by existing callers. The ground cue checks contact steadiness directly.
    * @param stepping a tracked foot is moving (from FootTracker): evidence that depth may really be changing.
    */
-  update(frame: PoseFrame, planted: [boolean, boolean] = [false, false], stepping = false, hold = false): RootSample | null {
+  update(frame: PoseFrame, _planted: [boolean, boolean] = [false, false], stepping = false, hold = false): RootSample | null {
     const t = frame.timestamp;
     this.cur = null;
-    const raw = this.measure(frame, planted);
+    const raw = this.measure(frame);
     const held = this.track.update(raw, raw?.conf ?? 0, t);
     if (!held) return this.last = null;
     if (!this.ref) {
@@ -136,56 +139,144 @@ export class RootEstimator {
       // Reference from the MEDIAN of the first 12 frames: a mean of 8 let start-up transients put the reference off by
       // ~20 cm on real inference, corrected once ~0.5 s later (a visible jump right after calibration).
       if (this.refFrames.length < 12) return this.last = null;
-      const avg = (k: keyof Raw) => { const v = this.refFrames.map(r => r[k] as number).sort((a, b) => a - b); return v[v.length >> 1]; };
-      this.ref = { x: avg('x'), hy: avg('hy'), ty: avg('ty'), z: avg('z'), sx: avg('sx'), sz: avg('sz'), s: avg('s'), conf: 1, cue: 'torso', fy: NaN };
-      const fys = this.refFrames.map(q => q.fy).filter((v): v is number => v !== undefined && Number.isFinite(v)).sort((a, b) => a - b);
-      this.footRef = fys.length >= 6 ? { fy: fys[fys.length >> 1], z: this.ref.z } : null;
+      this.setPitch(this.refFrames.flatMap(q => q.pitch === undefined ? [] : [q.pitch]));
+      const mid = (k: 'x' | 'hy' | 'ty' | 'z' | 'sx' | 'sz' | 's') => median(this.refFrames.map(q => q[k]));
+      this.ref = { x: mid('x'), hy: mid('hy'), ty: mid('ty'), z: mid('z'), sx: mid('sx'), sz: mid('sz'), s: mid('s'), conf: 1, fy: NaN };
+      const fys = this.refFrames.map(q => q.fy).filter((v): v is number => v !== undefined && Number.isFinite(v));
+      const refY = this.opticalY(this.ref);
+      this.footRef = fys.length >= 6 ? { fy: median(fys), z: this.levelZ(refY, this.ref.z) } : null;
+      this.calibrateContacts();
+      this.refFrames = [];
       for (const c of [this.px, this.py, this.pz, this.sx, this.sy, this.sz]) c.snap(0, t);
     }
     const r = this.ref, live = raw ?? held;
     const tracked = this.track.state === 'tracked';
-    const yh = this.horizon?.yh ?? 0.5;
-    const yOf = (q: Raw) => -(q.hy - yh) / q.s, syOf = (q: Raw) => yOf(q) - q.ty / q.s;
-    // While estimated / unavailable the last reliable position is held (no prediction); 'lost' keeps it too, flagged.
+    const liveY = this.opticalY(live), refY = this.opticalY(r);
+    const zRef = this.levelZ(refY, r.z);
+    const ground = footRel(this.footDepth(frame, raw, zRef), zRef);
     const pelvis = tracked
-      ? { x: this.px.update(live.x - r.x, t), y: this.py.update(yOf(live) - yOf(r), t), z: this.pz.update(live.z - r.z, t, stepping, hold || !!raw?.poseChanging, raw?.shape, footRel(this.footDepth(raw), r.z)) }
+      ? {
+        x: this.px.update(live.x - r.x, t),
+        y: this.py.update(this.levelY(liveY - refY, live.z - r.z), t),
+        z: this.pz.update(this.levelZ(liveY, live.z) - zRef, t, stepping, hold || !!raw?.poseChanging, raw?.shape, ground),
+      }
       : { x: this.px.value, y: this.py.value, z: this.pz.value };
+    const torsoY = -live.ty / live.s + r.ty / r.s;
+    const torsoZ = (live.sz - live.z) - (r.sz - r.z);
     const lean = tracked
-      ? { x: this.sx.update((live.sx - live.x) - (r.sx - r.x), t), y: this.sy.update((syOf(live) - yOf(live)) - (syOf(r) - yOf(r)), t), z: this.sz.update((live.sz - live.z) - (r.sz - r.z), t) }
+      ? {
+        x: this.sx.update((live.sx - live.x) - (r.sx - r.x), t),
+        y: this.sy.update(this.levelY(torsoY, torsoZ), t),
+        z: this.sz.update(this.levelZ(torsoY, torsoZ) * DEPTH_TRUST, t),
+      }
       : { x: this.sx.value, y: this.sy.value, z: this.sz.value };
     const shoulders = { x: pelvis.x + lean.x, y: pelvis.y + lean.y, z: pelvis.z + lean.z };
     const edge = this.edgeOf(frame, live);
     return this.last = {
-      t, pelvis, shoulders, distance: live.z, scale: live.s, stableScale: this.f / Math.max(0.3, r.z + pelvis.z), confidence: this.track.confidence, state: this.track.state,
-      cue: tracked ? live.cue : 'hold', nearEdge: edge !== null, edge, calibrated: true, horizon: this.horizon?.yh ?? null,
+      t, pelvis, shoulders, distance: live.z, scale: live.s, stableScale: this.f / Math.max(0.3, r.z + this.cosPitch * pelvis.z - this.sinPitch * pelvis.y), confidence: this.track.confidence, state: this.track.state,
+      cue: !tracked ? 'hold' : Number.isFinite(ground) ? 'torso+ground' : 'torso',
+      nearEdge: edge !== null, edge, calibrated: true, horizon: this.horizon,
     };
   }
 
-  /**
-   * Second, independent depth cue: where the standing feet touch the ground in the image. For a camera at height H
-   * above the floor, a ground point at distance Z appears at y = yh + f H / Z (yh = horizon), so
-   *   Z = Zref (yref - yh) / (y - yh)
-   * from the reference pair taken while standing still. It needs no body-size assumption and does not change when the
-   * player swings, crouches, leans or turns (planted feet do not move), unlike the torso length. The horizon is not
-   * known: a level camera (yh = image centre) is assumed, which scales the size of a step (a camera pitched down a few
-   * degrees reads steps ~20-30 % large) but never makes a still player move. When the cue is used: a visible foot below
-   * the image centre and above the bottom edge whose contact point has been steady over the last 5 frames. Measured on real inference of a still body: 5-frame-median
-   * sd 3.9 cm, correlation with the torso cue 0.16.
-   */
-  private footDepth(raw: Raw | null): number | undefined {
-    if (!raw || raw.fy === undefined) return undefined;
-    if (!Number.isFinite(raw.fy)) return NaN;
-    if (!this.footRef) { if (this.ref && !this.frozen) this.footRef = { fy: raw.fy, z: this.ref.z + this.pz.value }; return NaN; }
-    if (!(raw.fy > 0)) return NaN;
-    const yh = this.horizon?.yh ?? 0.5, d = raw.fy! - yh, d0 = this.footRef.fy - yh;
-    if (!(d > 0.04) || !(d0 > 0.04)) return NaN;
-    return this.footRef.z * d0 / d;
+  private opticalY(q: Raw) { return (0.5 - q.hy) / q.s; }
+  private levelY(y: number, z: number) { return y * this.cosPitch - z * this.sinPitch; }
+  private levelZ(y: number, z: number) { return y * this.sinPitch + z * this.cosPitch; }
+  /** Apply the calibrated orientation even when the current frame has no reliable pelvis depth. */
+  toLevelVector(p: Vec3): Vec3 { return { x: p.x, y: this.levelY(p.y, p.z), z: this.levelZ(p.y, p.z) }; }
+
+  private setPitch(samples: number[]) {
+    const mid = median(samples);
+    this.pitchCalibrated = samples.length >= 8 && samples.at(-3)! - samples[2] < PITCH_SPREAD;
+    const pitch = this.pitchCalibrated ? mid : 0;
+    this.sinPitch = Math.sin(pitch);
+    this.cosPitch = Math.cos(pitch);
   }
 
-  private measure(frame: PoseFrame, planted: [boolean, boolean]): Raw | null {
+  /**
+   * Height of the camera above the floor cancels in the ratio of the two ground-ray intersections.
+   * Intersect in level coordinates: dividing by image height offset alone overstates a step when the camera tilts.
+   */
+  private groundRay(y: number): number {
+    const v = (0.5 - y) / this.f;
+    const down = this.sinPitch - v * this.cosPitch;
+    return down > 0.04 ? (this.cosPitch + v * this.sinPitch) / down : NaN;
+  }
+
+  private calibrateContacts() {
+    if (!this.pitchCalibrated) return;
+    for (const shoe of CONTACTS) {
+      for (const id of shoe) {
+        const points = this.refFrames.flatMap(q => q.contacts?.filter(p => p.id === id) ?? []);
+        if (points.length < 8) continue;
+        const y = median(points.map(p => p.y));
+        const z = median(points.map(p => p.opticalZ));
+        const ray = this.groundRay(y);
+        if (!Number.isFinite(ray)) continue;
+        const distance = this.levelZ((0.5 - y) * z / this.f, z);
+        if (!Number.isFinite(distance) || distance <= 0) continue;
+        this.groundAnchors.push({ id, ray, distance, heights: [y] });
+        break;
+      }
+    }
+  }
+
+  private footDepth(frame: PoseFrame, raw: Raw | null, refZ: number): number | undefined {
+    if (raw && this.groundAnchors.length) {
+      let visible = false, sum = 0, count = 0;
+      for (const anchor of this.groundAnchors) {
+        const p = landmark(frame, anchor.id), ray = this.groundRay(p.y);
+        if (p.v < 0.6 || p.y >= 0.985 || !Number.isFinite(ray)) { anchor.heights.length = 0; continue; }
+        visible = true;
+        const y = anchor.heights;
+        y.push(p.y); if (y.length > 3) y.shift();
+        if (y.length < 2 || Math.max(...y) - Math.min(...y) > 0.025) continue;
+        const stable = y.length === 2 ? (y[0] + y[1]) / 2 : median([...y]);
+        sum += anchor.distance * (this.groundRay(stable) / anchor.ray - 1);
+        count++;
+      }
+      return count ? refZ + sum / count : visible ? NaN : undefined;
+    }
+    if (!raw || raw.fy === undefined) return undefined;
+    const ray = this.groundRay(raw.fy);
+    if (!Number.isFinite(ray)) return NaN;
+    if (!this.footRef) {
+      if (this.ref && !this.frozen) this.footRef = { fy: raw.fy, z: refZ + this.pz.value };
+      return NaN;
+    }
+    return this.footRef.z * ray / this.groundRay(this.footRef.fy);
+  }
+
+  /** Check the torso's apparent up against a confident support leg, or the midpoint of both legs. */
+  private measurePitch(frame: PoseFrame, hip: Vec3, torsoX: number, torsoY: number, torsoZ: number): number | undefined {
+    if (!(torsoY > 0) || Math.abs(torsoX) > 0.23 * torsoY) return;
+    const left = landmark(frame, 27), right = landmark(frame, 28);
+    const usable = (p: typeof left) => p.v >= 0.7 && p.y > 0 && p.y < 0.995;
+    const leftOk = usable(left), rightOk = usable(right);
+    if (!leftOk && !rightOk) return;
+    const y = (p: typeof left) => (0.5 - p.y) * (1 + (p.z - hip.z) / this.f);
+    let legY: number, legZ: number, tolerance = PITCH_AGREEMENT;
+    if (leftOk && rightOk) {
+      legY = 0.5 - hip.y - (y(left) + y(right)) / 2;
+      legZ = hip.z - (left.z + right.z) / 2;
+    } else {
+      const support = leftOk ? left : right;
+      const joint = landmark(frame, leftOk ? 23 : 24);
+      if (Math.min(support.v, joint.v) < 0.8) return;
+      legY = y(joint) - y(support);
+      legZ = joint.z - support.z;
+      tolerance *= 0.6;
+    }
+    if (legY < 0.45 * torsoY || Math.hypot(legY, legZ) < 1.3 * Math.hypot(torsoY, torsoZ)) return;
+    const torso = Math.atan2(-torsoZ, torsoY), legs = Math.atan2(-legZ, legY);
+    if (Math.abs(torso) <= MAX_PITCH && Math.abs(torso - legs) < tolerance) return (torso + legs) / 2;
+  }
+
+  private measure(frame: PoseFrame): Raw | null {
     if (!frame.landmarks || frame.landmarks.length < 33 * 4) return null;
     const ls = landmark(frame, 11), rs = landmark(frame, 12), lh = landmark(frame, 23), rh = landmark(frame, 24);
-    if (ls.v < MIN_VISIBILITY || rs.v < MIN_VISIBILITY || lh.v < MIN_VISIBILITY || rh.v < MIN_VISIBILITY) return null;
+    if (ls.v < MIN_VISIBILITY || rs.v < MIN_VISIBILITY || lh.v < MIN_VISIBILITY || rh.v < MIN_VISIBILITY
+      || ![ls.z, rs.z, lh.z, rh.z].every(Number.isFinite)) return null;
     const a = frame.aspectRatio > 0 ? frame.aspectRatio : 4 / 3;
     const sm = { x: (ls.x + rs.x) / 2, y: (ls.y + rs.y) / 2, z: (ls.z + rs.z) / 2 };
     const hm = { x: (lh.x + rh.x) / 2, y: (lh.y + rh.y) / 2, z: (lh.z + rh.z) / 2 };
@@ -200,25 +291,14 @@ export class RootEstimator {
     const tx = (sm.x - cx) * k - (hm.x - cx), ty = (sm.y - cy) * k - (hm.y - cy);
     const torsoImg = Math.min(Math.hypot(tx, ty, dz), l2 * MAX_LEAN_CORRECTION);
     const zTorso = this.f * TORSO_M / torsoImg;
-    // Ground cue from planted, visible ankles.
-    const la = landmark(frame, 27), ra = landmark(frame, 28);
-    const feet = [planted[0] && la.v >= 0.6 ? la.y : NaN, planted[1] && ra.v >= 0.6 ? ra.y : NaN].filter(Number.isFinite);
-    const upright = Math.abs(sm.x - hm.x) < 0.2 * l2 && Math.abs(dz) < 0.25 * l2;
-    let z = zTorso, cue: RootCue = 'torso';
-    if (feet.length && GROUND_CUE) {
-      const fy = feet.reduce((s, y) => s + y, 0) / feet.length;
-      if (upright && !this.frozen) this.learnGround(1 / zTorso, fy);
-      const g = this.horizon;
-      if (g && fy - g.yh > 0.05) { const zg = g.K / (fy - g.yh); if (zg > 0.5 && zg < 8) { z = 0.65 * zg + 0.35 * zTorso; cue = 'torso+ground'; } }
-    }
-    this.zs.push(z); if (this.zs.length > 5) this.zs.shift();
-    z = [...this.zs].sort((p, q) => p - q)[Math.floor(this.zs.length / 2)];
+    this.zs.push(zTorso); if (this.zs.length > 5) this.zs.shift();
+    const z = median([...this.zs]);
     const s = this.f / z;
     const x = (hm.x - 0.5 * a) / s;
     // Shoulder midpoint: pelvis plus the measured torso vector (image xy / s; depth from relative z, bounded).
     this.dzs.push(dz); if (this.dzs.length > 5) this.dzs.shift();
     const dzm = [...this.dzs].sort((p, q) => p - q)[Math.floor(this.dzs.length / 2)];
-    const sx = x + tx / s, sz = z + dzm / s * DEPTH_TRUST;
+    const sx = x + tx / s, sz = z + dzm / s;
     const conf = Math.min(ls.v, rs.v, lh.v, rh.v);
     this.cur = { s, hz: z, hm: { x: hm.x, y: hm.y, z: hm.z }, a };
     // Pose-change gate: torso lean angle in the image and shoulder width relative to torso length. A translation keeps
@@ -234,46 +314,42 @@ export class RootEstimator {
     // decided by its own steadiness below, not the foot tracker's plant state: that re-plants only after a dwell, which
     // delayed the return from a 20 cm step by 2.7 s (0.96 s without it), with no false movement on still recordings.
     let fy = NaN;
-    for (const id of [27, 28, 29, 30, 31, 32]) { const q = landmark(frame, id); if (q.v >= 0.5 && q.y > 0.55 && q.y < 0.985 && !(q.y <= fy)) fy = q.y; }
+    const pitch = this.ref ? undefined : this.measurePitch(frame, hm, tx, -ty, dz);
+    const horizon = this.horizon ?? 0.5 - this.f * Math.tan(pitch ?? 0);
+    if (!this.groundAnchors.length) for (const id of [27, 28, 29, 30, 31, 32]) {
+      const q = landmark(frame, id);
+      if (q.v >= 0.5 && q.y > horizon + 0.05 && q.y < 0.985 && !(q.y <= fy)) fy = q.y;
+    }
     if (Number.isFinite(fy)) { this.fys.push(fy); if (this.fys.length > 5) this.fys.shift(); } else this.fys = [];
     const footInView = Number.isFinite(fy);
     // Usable only while the contact point is steady: a foot near the frame edge, half hidden or swapping between ankle,
     // heel and toe jumps by several cm of image height (measured on the moving clip: 0.55-0.89 between frames).
     const fyMed = this.fys.length >= 3 && Math.max(...this.fys) - Math.min(...this.fys) < 0.03 ? [...this.fys].sort((p, q) => p - q)[this.fys.length >> 1] : NaN;
-    // The horizon is NOT learned from the torso cue here: on real inference the torso cue's step gain was off by 60-100 %
-    // (posture, a reference taken mid-swing), and a horizon fitted to it made the ground cue read a 20 cm step as 43 cm.
-    // A level camera is assumed instead (a 6 degree pitch reads a 0.5 m step as ~0.58 m; see tests/rootTracking).
-    return { x, hy: hm.y, ty, z, sx, sz, s, conf, cue, poseChanging, shape: { lean, ratio }, fy: footInView ? fyMed : undefined };
+    const contacts = pitch === undefined ? undefined : CONTACTS.flatMap(shoe => shoe.flatMap(id => {
+      const q = landmark(frame, id);
+      return q.v >= 0.7 && q.y > horizon + 0.05 && q.y < 0.96 ? [{ id, y: q.y, opticalZ: z + (q.z - hm.z) / s }] : [];
+    }));
+    return { x, hy: hm.y, ty, z, sx, sz, s, conf, contacts, pitch, poseChanging, shape: { lean, ratio }, fy: footInView ? fyMed : undefined };
   }
 
   /**
-   * Map an image landmark of THIS frame (aspect-scaled x, y; MediaPipe relative z) to camera-frame metres relative to
-   * the reference pelvis, with the same raw camera model as the root (no filter lag), so a body point and the root are
-   * in one consistent frame. Depth uses the relative z down-weighted by `depthTrust` and bounded. Null if unmeasured.
+   * Map a landmark in the current frame into the same leveled axes as the pelvis. Trust relative depth
+   * only for the joint offset. Absolute depth comes from the shared camera model.
    */
   toCamera(p: { x: number; y: number; z: number }, depthTrust = 0.6): Vec3 | null {
     const c = this.cur, r = this.ref;
-    if (!c || !r) return null;
-    const yh = this.horizon?.yh ?? 0.5;
-    const refY = -(r.hy - yh) / r.s;
-    return { x: (p.x - 0.5 * c.a) / c.s - r.x, y: -(p.y - yh) / c.s - refY, z: c.hz + clamp((p.z - c.hm.z) / c.s * depthTrust, -0.7, 0.7) - r.z };
-  }
-
-  private learnGround(u: number, y: number) {
-    this.fit.push({ u, y }); if (this.fit.length > 90) this.fit.shift();
-    if (this.fit.length < GROUND_MIN_SAMPLES) return;
-    const n = this.fit.length, mu = this.fit.reduce((s, p) => s + p.u, 0) / n, my = this.fit.reduce((s, p) => s + p.y, 0) / n;
-    let suu = 0, suy = 0, umin = Infinity, umax = -Infinity;
-    for (const p of this.fit) { suu += (p.u - mu) ** 2; suy += (p.u - mu) * (p.y - my); umin = Math.min(umin, p.u); umax = Math.max(umax, p.u); }
-    // Require a real spread of distances (1/Z span) before trusting the fit.
-    if (!(suu > 0) || 1 / umin - 1 / umax < GROUND_MIN_SPAN) return;
-    const K = suy / suu, yh = my - K * mu;
-    // Physically plausible fits only: K = f * camera height, so the camera must be 0.4-2.5 m above the floor, and the
-    // horizon within ~18 degrees of the image centre. The torso cue it is fitted against can overstate steps (posture,
-    // a reference taken mid-swing): on one recording that produced a 0.15 m camera height, which is rejected, so the
-    // level-camera default stays. (Synthetic 6 degree camera at 1.1 m: learned 1.10 m and a horizon within 0.002.)
-    const camH = K / this.f;
-    if (camH > 0.4 && camH < 2.5 && Math.abs(yh - 0.5) < 0.35) this.horizon = { yh, K };
+    if (!c || !r || !Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z)) return null;
+    const ry = this.opticalY(r), hipY = (0.5 - c.hm.y) / c.s;
+    const dz = clamp((p.z - c.hm.z) / c.s, -1.2, 1.2);
+    const z = c.hz + dz;
+    const y = (0.5 - p.y) * (this.pitchCalibrated ? z / this.f : 1 / c.s);
+    const hipZ = this.levelZ(hipY, c.hz);
+    const x = this.pitchCalibrated ? (p.x - 0.5 * c.a) * z / this.f : (p.x - 0.5 * c.a) / c.s;
+    return {
+      x: x - r.x,
+      y: this.levelY(y, z) - this.levelY(ry, r.z),
+      z: hipZ + clamp((this.levelZ(y, z) - hipZ) * depthTrust, -0.7, 0.7) - this.levelZ(ry, r.z),
+    };
   }
 
   private edgeOf(frame: PoseFrame, r: Raw): RootSample['edge'] {
