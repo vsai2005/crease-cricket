@@ -27,3 +27,20 @@ Probes:
 - `tools/shootmarker.mjs`, against the dev server on :45173
 Environment gotcha: OneDrive can turn synced files into cloud reparse points. Playwright then reports "No tests found" for `tests/e2e/game.spec.ts`. Fix: copy the file out and back in (identical bytes).
 Next: the human test (HUMAN_TEST.md, Stage 5 section). Then tune the thresholds from real recordings: foot speed, depth noise, identity jump.
+
+## Stages 5.1 / 5.2 (2026-12-04): implemented, human gate open
+Baseline tag `stage5.1-baseline`. Read `docs/BOWLING_REFINEMENT.md`, `BATTING_REFINEMENT.md` and `BAT_CONTACT.md`.
+Key knobs:
+- `RUN_UPS` and `bowlingTimeline` (`packages/cricket/bowling.ts`)
+- engine options `readablePace` and `runup`
+- `BALL_GAP` (`main.tsx`)
+- `MAX_SWEEP_GAP` (engine)
+- bat filter beta in `BatTracker`
+Probes:
+- `tools/shootbowl.mjs` (bowler timeline, jumps)
+- `tools/shootmarkercam.mjs <y4m>` (marker in camera play, desktop + phone)
+Next:
+- the human test
+- tune the run-up, settle time and readable pace from real play
+- Stage 5.3: root-depth stabilisation
+- Stage 6: pose rate and latency, which bound fast-swing accuracy (about 1 in 10 outcomes differ from ground truth at 7 poses/s)

@@ -47,3 +47,10 @@ See docs/TEST_REPORT.md. Live-camera accuracy, latency and 30-min stability are 
 - [x] I Docs, HUMAN_TEST protocol, HTTPS preview server ready
 - [x] Review follow-up: Full body is opt-in (beta) after the real-inference stationary depth measurement; identity like-for-like fix; stumping and head-turn tests
 - [ ] Stage 5 human acceptance on laptop + MacBook Air (`HUMAN_TEST.md`, Stage 5 section): needs a person
+
+## Stages 5.1 / 5.2: bowling and batting refinement (2026-12-04)
+- [x] A Baseline tag `stage5.1-baseline`; bowling timing and speeds measured; causes identified (`BOWLING_REFINEMENT.md`)
+- [x] 5.1 Run-up per bowler style, readable pace (Easy camera), walk-back + settle setting, release synchronisation, no teleports, stop window 2.5–3.3 s, bowling diagnostics; `bowling51` 17 tests; commit 231b268
+- [x] 5.2 Bat filter lag fixed (measured), classification never hits (Easy fallback removed), tracking-gap teleport blocked (0.3 s), rejected-sample reasons and a tracking-loss note, graze energy gain and exit clamp fixed, chord interpolation kept (measured); `batting52` 21 tests + stress, `batFilter` 2 tests (`BATTING_REFINEMENT.md`, `BAT_CONTACT.md`)
+- [x] Small landscape screens: the HUD no longer hides the bowler or the release area; pitch marker checked in camera play (desktop + phone)
+- [ ] Human acceptance of 5.1 / 5.2 (`HUMAN_TEST.md`, last section): needs a person

@@ -124,7 +124,7 @@ export type GameSnapshot = {
   batters?: InningsState['batters'];
   result?: InningsState['result'];
   /** Debug: recent physics bat samples (sample time, grip, toe) and the free-ball prediction used by fielders. */
-  debug?: { bat: { t: number; grip: Point; tip: Point; trusted: boolean }[]; path: Point[]; plans: { fielder: number; x: number; z: number; t: number; catchable: boolean; dive: boolean }[] };
+  debug?: { bat: { t: number; grip: Point; tip: Point; trusted: boolean }[]; rejects?: Record<BatRejectReason, number>; path: Point[]; plans: { fielder: number; x: number; z: number; t: number; catchable: boolean; dive: boolean }[] };
   overs?: number;
   freeHit?: boolean;
 };
@@ -179,6 +179,11 @@ const LIVE_GRACE = 0.2;
 const LIVE_HISTORY = 0.6;
 /** Largest camera delay the engine will compensate (seconds). Older samples are rejected. */
 const MAX_INPUT_LAG = 0.5;
+/** Longest interval between two bat samples that may be swept for contact (s). Beyond it the bat's path is unknown
+ * (tracking gap): sweeping straight across would let a recovering bat "teleport" through the ball. 0.3 s allows two
+ * missed poses at ~7 poses/s; it is not an Easy-mode allowance. */
+export const MAX_SWEEP_GAP = 0.3;
+export type BatRejectReason = 'untrusted' | 'stale' | 'gap' | 'before-release' | 'out-of-order';
 const PLAN_INTERVAL = 1 / 15;
 const MAX_PLAY_SECONDS = 40;
 const BOWLER_WICKET_CENTER = { x: 0, y: WICKET_HEIGHT / 2, z: -WICKET_Z };
@@ -321,6 +326,8 @@ export class CricketGame {
   private deliveryCount = 0;
   /** Optional shot label from the motion classifier, recorded with live hits for feedback only. */
   liveShot: Shot = 'straight';
+  /** Bat samples rejected for contact during the current delivery, by reason (tracking loss vs a genuine miss). */
+  private rejects: Record<BatRejectReason, number> = { untrusted: 0, stale: 0, gap: 0, 'before-release': 0, 'out-of-order': 0 };
   /** Pitch indicator on/off (visual aid only). Takes effect from the next release. */
   pitchIndicator: boolean;
   private readonly predictBall = ballAt({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });
@@ -441,6 +448,7 @@ export class CricketGame {
     this.deliveryCount += 1;
     this.remainder = 0;
     this.resultClock = 0;
+    this.rejects = { untrusted: 0, stale: 0, gap: 0, 'before-release': 0, 'out-of-order': 0 };
     this.ballHistory = [];
     this.checkpoints = [];
     this.predicted = [];
@@ -604,6 +612,7 @@ export class CricketGame {
       freeHit: this.innings.freeHitNext,
       debug: {
         bat: this.batSamples.slice(-4).map(s => ({ t: s.t, grip: { ...s.grip }, tip: { ...s.tip }, trusted: s.trusted })),
+        rejects: { ...this.rejects },
         path: this.predicted.filter((_, i) => i % 3 === 0).map(s => ({ x: s.x, y: s.y, z: s.z })),
         plans: this.plans.filter(p => p.feasible).map(p => ({ fielder: p.fielder, x: p.x, z: p.z, t: p.t, catchable: p.catchable, dive: p.dive })),
       },
@@ -869,7 +878,7 @@ export class CricketGame {
     if (!valid) return;
     const sample: BatSample = { t: now - lag, grip: { ...grip }, tip: { ...tip }, trusted: trusted && okLag };
     const prev = this.batSamples.at(-1);
-    if (prev && sample.t <= prev.t) return; // duplicate / out-of-order
+    if (prev && sample.t <= prev.t) { this.rejects['out-of-order']++; return; } // duplicate / out-of-order
     this.batSamples.push(sample);
     if (this.batSamples.length > 32) this.batSamples.shift();
     if (body && [body.x, body.z, body.ground].every(Number.isFinite)) {
@@ -885,7 +894,10 @@ export class CricketGame {
       w.strikerBody.z += (Math.max(9.0, Math.min(10.1, grip.z + 0.38)) - w.strikerBody.z) * k;
     }
     if (!prev || this.phase !== 'bowling' && this.phase !== 'flight') return;
-    if (sample.t < w.releasedT || w.releasedT < 0) return; // samples from before this delivery's release
+    if (sample.t < w.releasedT || w.releasedT < 0) { this.rejects['before-release']++; return; } // before this delivery's release
+    if (!okLag) this.rejects.stale++;
+    else if (!sample.trusted || !prev.trusted) this.rejects.untrusted++;
+    if (sample.t - prev.t > MAX_SWEEP_GAP) { this.rejects.gap++; return; } // tracking gap: the path between is unknown
     this.hitWicketCheck(sample);
     // A pending (not yet final) unstruck outcome can still be overturned by an earlier, late-arriving contact.
     if (w.batTouched || w.stroke || w.stage === 'dead' || w.stage === 'result') return;

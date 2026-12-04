@@ -292,8 +292,8 @@ export class Stadium {
     if(!this.pitchRing){
       // Flat ring + soft fill, drawn just above the turf, never casting shadows or hiding the ball (ball radius 3.6 cm).
       const g=new THREE.Group();
-      const ring=new THREE.Mesh(new THREE.RingGeometry(.15,.21,48),new THREE.MeshBasicMaterial({color:'#fff3a8',transparent:true,opacity:.9,depthWrite:false}));
-      const fill=new THREE.Mesh(new THREE.CircleGeometry(.15,32),new THREE.MeshBasicMaterial({color:'#ffd84a',transparent:true,opacity:.22,depthWrite:false}));
+      const ring=new THREE.Mesh(new THREE.RingGeometry(.16,.24,48),new THREE.MeshBasicMaterial({color:'#fff3a8',transparent:true,opacity:.9,depthWrite:false}));
+      const fill=new THREE.Mesh(new THREE.CircleGeometry(.16,32),new THREE.MeshBasicMaterial({color:'#ffd84a',transparent:true,opacity:.32,depthWrite:false}));
       ring.name='PitchMarkerRing';fill.name='PitchMarkerFill';
       this.pitchRing=ring;this.pitchMarker=g;g.name='PitchMarker';g.add(ring,fill);g.rotation.x=-Math.PI/2;ring.renderOrder=2;fill.renderOrder=2;
       this.scene.add(g);

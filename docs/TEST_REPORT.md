@@ -113,3 +113,24 @@ See `docs/PERFORMANCE_REPORT.md`. Body tracking costs 0.2 ms per frame, with no 
 - Human acceptance (`docs/HUMAN_TEST.md`, Stage 5 section).
 - Real-GPU frame times. True motion-to-display latency. Calibration time with a person. A 30-minute stability run.
 - No automated 30-minute stability run was performed in this stage.
+
+## Stages 5.1 / 5.2: bowling and batting refinement (2026-12-04)
+- Final run:
+  - `tsc` and lint clean
+  - vitest 27 files, **501 tests** pass (Stage 5 ended at 461)
+  - build passes; Playwright e2e 3 of 3
+- New tests:
+  - `bowling51` (17, Codex): found 2 engine issues, plus 1 contract correction for the fixed step
+  - `batting52` (21 including the stress run, Codex): found 2 physics defects, plus 2 contract corrections
+  - `batFilter` (2)
+- Existing rewind tests were changed to an integer sample index, because their floating-point loop boundary flipped at later absolute times. Their expectations are unchanged.
+- Measured before → after:
+  - release 0.72 s → 3.56 s (club) after start
+  - stop-bowler window 0.47 s → 3.3 s
+  - minimum gap between balls 2.6 s → about 5–6 s (walk back + Normal settle)
+  - Easy camera Club median 118 → 100 km/h
+  - bat-tip swing lag 17.5 → 6.5 cm at 7 poses/s
+  - tracking-gap phantom hit (450 ms) → none
+  - graze bat-frame energy gain ×1.40 → ×1.00
+- Ball physics after release is bit-identical to `stage5.1-baseline` (run-up rounded to whole steps; 1e-14 m).
+- Not done: human acceptance; frame-by-frame contact stepping in the Motion Lab; real-GPU and true end-to-end latency figures.

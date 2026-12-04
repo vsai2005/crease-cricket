@@ -38,4 +38,27 @@ Conclusion: body tracking costs about **0.2 ms per frame**. Pose rate, inference
 
 ## Stability
 
-No 30-minute automated stability run was done in this stage. The body buffers are bounded: root reference 8 frames, ground fit 90 samples, 3-sample depth median, and per-channel filters with no growth. The heap stayed at 33–35 MB across the runs above. A 30-minute human run remains in `HUMAN_TEST.md`.
+No 30-minute automated stability run was done in this stage. The body buffers are bounded: root reference 8 frames, ground fit 90 samples, 5-sample depth median, and per-channel filters with no growth. The heap stayed at 33–35 MB across the runs above. A 30-minute human run remains in `HUMAN_TEST.md`.
+
+## Stages 5.1 / 5.2 (2026-12-04)
+
+Same laptop and headless Chrome against the production HTTPS preview. The fake camera is the **still** avatar clip (`STILL=1 tools/makeavatarvideo.mjs`), so these runs are not like-for-like with the Stage 5 table above, which used the moving clip. The dev server was also running.
+
+| Run | Body | Poses/s | Inference median / p95 (ms) | Camera→pose (ms) | Render FPS (cap 30) | Body (ms/frame) | Heap (MB) |
+|---|---|---|---|---|---|---|---|
+| 1 | off | 7.3 | 91 / 172 | 111 | 29 | – | 33 |
+| 2 | balanced | 8.4 | 97 / 272 | 117 | 28 | 0.3 | 33 |
+| 3 | off | 7.7 | 91 / 194 | 112 | 30 | – | 34 |
+| 4 | balanced | 7.5 | 102 / 265 | 125 | 28 | 0.2 | 33 |
+
+Medians match Stage 5. In both runs with body tracking on, the inference p95 was higher, but the body processing itself takes only 0.2–0.3 ms. This is recorded as observed and not explained; it needs a repeat on a quiet machine.
+
+Batting path (Node, `performance.now`):
+- Bat pipeline per pose: 0.024 ms median / 0.087 p95 (body off); 0.061 / 0.159 (body on). The Stage 5.2 filter change has no cost.
+- Collision sweep per bat sample: 0.86 ms median / 1.39 ms p95.
+- Engine step (1/60 s, live): 0.045 ms median / 0.66 ms p95.
+- Pitch prediction: unchanged (0.13 ms per release).
+
+Camera-mode render scale is 0.7. A screenshot confirmed the pitch marker is visible in camera play on desktop and on a 863×360 landscape phone (`tools/shootmarkercam.mjs`).
+
+The 35 ms inference target and true motion-to-display latency remain Stage 6 items. Nothing here claims they were met.

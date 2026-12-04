@@ -14,7 +14,7 @@ const SHOTS = ['none', 'straight', 'cover', 'pull', 'sweep', 'defend', 'loft'];
 const ms = (v: number | null | undefined) => (v == null ? '–' : v.toFixed(0));
 
 /** On-screen motion diagnostics: recognised shot, tracking confidence, latency, FPS; logs swings + 5 s summaries locally. */
-export function MotionDiag({ telemetry, status, fps, last, intendedRef, extra, poseCount, bat, contact, body, pitch }: {
+export function MotionDiag({ telemetry, status, fps, last, intendedRef, extra, poseCount, bat, contact, body, pitch, rejects }: {
   telemetry: ReturnType<typeof createLocalTelemetry>;
   status: { state: string; confidence: number; calibration: number; message: string; backend?: string; delegate?: string };
   fps: number; last: LastSwing; intendedRef: React.MutableRefObject<string>; extra: Record<string, unknown>; poseCount: React.MutableRefObject<number>; bat?: React.MutableRefObject<BatPose | null>; contact?: LiveContact | null;
@@ -22,6 +22,8 @@ export function MotionDiag({ telemetry, status, fps, last, intendedRef, extra, p
   body?: () => BodyState | null;
   /** Pitch indicator: predicted and actual first bounce (simulation values). */
   pitch?: { predicted: P3 | null; actual: P3 | null };
+  /** Bat samples the engine rejected for contact this delivery, by reason. */
+  rejects?: Record<string, number>;
 }) {
   const rate = useRef({ count: 0, at: performance.now(), perSec: 0 });
   const [tick, setTick] = useState(0), [open, setOpen] = useState(false), [intended, setIntended] = useState('none');
@@ -60,6 +62,7 @@ export function MotionDiag({ telemetry, status, fps, last, intendedRef, extra, p
           <div>Bat sample age <b>{bat?.current ? f0(performance.now() - bat.current.timestamp) : '–'} ms</b> · bat root offset (world) {p3(bat?.current?.root)}</div>
         </>; })()}
       {pitch && (pitch.predicted || pitch.actual) && <div>Pitch: predicted <b>{p3(pitch.predicted)}</b> · actual <b>{p3(pitch.actual)}</b>{pitch.predicted && pitch.actual ? ` · error ${(Math.hypot(pitch.predicted.x - pitch.actual.x, pitch.predicted.z - pitch.actual.z) * 100).toFixed(1)} cm (simulation)` : ''}</div>}
+      {rejects && Object.values(rejects).some(n => n > 0) && <div>Bat samples not used this ball: {Object.entries(rejects).filter(([, n]) => n > 0).map(([k, n]) => `${k} ${n}`).join(' · ')}</div>}
       {contact && <div>Contact: <b>{contact.quality}</b> at x{contact.point.x.toFixed(2)} y{contact.point.y.toFixed(2)} z{contact.point.z.toFixed(2)} · bat {contact.batSpeed.toFixed(1)} m/s → ball {contact.exitSpeed.toFixed(1)} m/s</div>}
       <div>Shot: <b>{last ? `${last.shot.toUpperCase()}${last.confidence !== undefined ? ` (${Math.round(last.confidence * 100)}%)` : ''}` : '–'}</b>{last ? ` · pwr ${last.power.toFixed(2)} · dir ${last.direction.toFixed(2)}` : ''}</div>
       <div>FPS game <b>{fps}</b></div>

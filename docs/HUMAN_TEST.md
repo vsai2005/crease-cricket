@@ -68,3 +68,32 @@ Automated tests only cover synthetic 3D people and a rendered avatar. **Stage 5 
 - A 30-minute session: FPS stays at least 30, no memory growth (diagnostics), no stale or frozen batter.
 
 Record the results in `docs/TEST_REPORT.md`, with the device, browser, lighting and distance. Do not mark Stage 5 accepted from synthetic results.
+
+---
+
+# Stages 5.1 + 5.2 acceptance: bowling and batting refinement — NOT YET RUN
+
+Setup is as for Stage 5: `npm run mobile` on the laptop, then open `https://<laptop-ip>:45174` on the MacBook Air or phone. Use Camera · air batting. Settings → **Time between balls = Normal**. For the comparison in step 22, the previous build is tag `stage5.1-baseline`.
+
+| # | Do | Note (pass / fail + what you saw) |
+|---|----|------|
+| 1 | Start **Easy** mode (Control mode Easy). Quick match, Club | |
+| 2 | Watch the bowler before the ball: they stand at the top of the mark | Enough time to get ready? |
+| 3 | Watch the run-up | Readable? Too long / short? Any sliding or jumping? |
+| 4 | Watch the bowling action | Does it look connected to the run-up? |
+| 5 | Watch the release | Does the ball leave the hand, not appear from nowhere? |
+| 6 | Judge the incoming ball | Enough time to react? (Easy uses a slower pace band) |
+| 7 | Pitch marker (Settings → Ball pitch marker = Auto) | One ring at the bounce; gone after the bounce |
+| 8–12 | Straight drive, cover drive, pull, defensive block, scoop | Contact when the visible bat meets the ball? Direction follows the bat? |
+| 13 | Partial swing (start a drive, stop half-way) | A miss unless the bat is in the line |
+| 14 | Stop a swing mid-way in the ball's line | Should block |
+| 15 | Hold the bat still in the line | Should block softly, without a fast swing |
+| 16 | Try to edge it (bat angled, ball near the edge) | Edge sound; ball deflects |
+| 17 | Different speeds: Practice, Club, Pro | Each readable and fair for its level? |
+| 18 | Spin: Settings is not needed. Spin appears in Practice / Club bowlers' variations; the physics diagnostics (`?physdiag=1`) show the bowler type | Slower, turning |
+| 19 | Stop the bowler (hand up, or **H**) during the run-up | Bowler stops; no ball counted; ready again with **G** |
+| 20 | Repeat 8–16 in **Natural** mode | Normal pace; no assistance |
+| 21 | Repeat a few with **Full body (beta)** on | Batting still works while you step |
+| 22 | Compare with the previous version (tag `stage5.1-baseline`) | Better / same / worse, and why |
+
+When a ball you expected to hit is not hit, read the result line. If it says **TRACKING LOST DURING THE BALL**, the camera lost your hands; that is not a timing miss. Report specific defects with the mode, speed, shot and what you saw. Nothing here is marked accepted until a person completes it.

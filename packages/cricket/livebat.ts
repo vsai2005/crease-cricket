@@ -340,12 +340,13 @@ export function respond(hit: LiveHit, ballVelocity: Point, ballSpin: Point = v(0
       const inertia = 0.4 * BALL_MASS * BALL_RADIUS * BALL_RADIUS;
       spin = add(spin, mul(cross(r, mul(tHat, -jt)), 1 / inertia));
     }
-  } else {
-    // Already separating along the normal (e.g. a trailing graze): only a light deflection from the bat's motion.
-    velocity = add(velocity, mul(n, Math.max(0, dot(hit.batVelocity, n) - vn) * 0.5));
   }
+  // Already separating along the normal (vn >= 0, e.g. a trailing graze): no impulse. Stage 5.2: the old "light
+  // deflection" pushed a separating ball and could raise its speed relative to the bat (x1.40 measured by the
+  // batting52 stress test), which a contact cannot do.
   const speed = len(velocity);
-  if (speed > MAX_EXIT_SPEED) velocity = mul(velocity, MAX_EXIT_SPEED / speed);
+  // Clamp with a hair of margin so rounding cannot leave the result a few ulps above the cap.
+  if (speed > MAX_EXIT_SPEED) velocity = mul(velocity, (MAX_EXIT_SPEED * (1 - 1e-12)) / speed);
   const spinMag = len(spin);
   if (spinMag > 300) spin = mul(spin, 300 / spinMag); // ~2900 rpm cap: well above anything a bat imparts
   const clean = hit.region === 'sweet-spot' || hit.region === 'lower-blade';
