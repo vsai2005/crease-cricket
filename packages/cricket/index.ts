@@ -216,7 +216,7 @@ class Rng {
   }
 }
 
-interface ThrowInfo { thrower: number; end: 'striker' | 'bowler'; receiver: number; direct: boolean; t: number }
+interface ThrowInfo { thrower: number; end: 'striker' | 'bowler'; receiver: number; direct: boolean; t: number; /** Thrown to a relay fielder, not to the stumps. */ relay?: boolean }
 
 /** Everything that changes during a delivery; cloned for rewind checkpoints. */
 interface World {
@@ -342,6 +342,9 @@ export class CricketGame {
   private predicted: PredictedSample[] = [];
   private plans: InterceptPlan[] = [];
   private readonly scratch: Ball = ballAt({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });
+  private readonly throwScratch: Ball = ballAt({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });
+  /** Beyond this distance from the stumps (m) a throw goes through a relay fielder. */
+  static readonly RELAY_DIST = 45;
   private readonly scratch2: Ball = ballAt({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });
   private manualRun: 'run' | 'stop' | null = null;
   private displayOffset: Point = { x: 0, y: 0, z: 0 };
@@ -1298,7 +1301,8 @@ export class CricketGame {
     let bestEnd: 'striker' | 'bowler' = 'striker', bestMargin = Infinity;
     for (const end of ends) {
       const stumps = end === 'striker' ? WICKET_Z : -WICKET_Z;
-      const flight = Math.hypot(f.x, f.z - stumps) / f.params.throwSpeed + 0.25;
+      void stumps;
+      const flight = this.throwFlight(f, f, end) + 0.25;
       let margin = Infinity;
       for (const r of w.runners) {
         if (r.state === 'out') continue;
@@ -1312,9 +1316,17 @@ export class CricketGame {
       if (f.role === 'keeper' || f.role === 'bowler' || this.nearStumps(f)) { f.state = 'ready'; f.stateTime = 0; return; }
       bestEnd = Math.hypot(f.x, f.z - WICKET_Z) <= Math.hypot(f.x, f.z + WICKET_Z) + 15 ? 'striker' : 'bowler';
     }
-    const receiver = w.fielders.find(o => o.id !== f.id && (bestEnd === 'striker' ? o.role === 'keeper' : o.role === 'bowler'))
-      ?? w.fielders.filter(o => o.id !== f.id).sort((a, b) => Math.hypot(a.x, a.z - (bestEnd === 'striker' ? WICKET_Z : -WICKET_Z)) - Math.hypot(b.x, b.z - (bestEnd === 'striker' ? WICKET_Z : -WICKET_Z)))[0];
     const stumpsZ = bestEnd === 'striker' ? WICKET_Z : -WICKET_Z;
+    // Long throw from the deep: relay through the infielder who can reach a point on the line ~45 % of the way in.
+    const relay = this.relayFor(f, bestEnd);
+    if (relay) {
+      w.throwInfo = { thrower: f.id, end: bestEnd, receiver: relay.fielder.id, direct: false, t: time, relay: true };
+      f.state = 'throw'; f.stateTime = 0;
+      const r = relay.fielder; r.state = 'intercept'; r.targetX = relay.x; r.targetZ = relay.z; r.runThrough = false;
+      return;
+    }
+    const receiver = w.fielders.find(o => o.id !== f.id && (bestEnd === 'striker' ? o.role === 'keeper' : o.role === 'bowler'))
+      ?? w.fielders.filter(o => o.id !== f.id).sort((a, b) => Math.hypot(a.x, a.z - stumpsZ) - Math.hypot(b.x, b.z - stumpsZ))[0];
     const receiverHome = receiver ? Math.hypot(receiver.x, receiver.z - stumpsZ) < 2.2 : false;
     // Go for the direct hit when it is close, nobody is at the stumps yet, and the fielder is within range.
     const direct = Number.isFinite(bestMargin) && bestMargin > -0.4 && (!receiverHome || bestMargin < 0.25) && Math.hypot(f.x, f.z - stumpsZ) < 28;
@@ -1330,6 +1342,36 @@ export class CricketGame {
     if (receiver) { receiver.state = 'cover-stumps'; receiver.targetX = (bestEnd === 'striker' ? 0.4 : -0.5) * this.hand; receiver.targetZ = stumpsZ + (bestEnd === 'striker' ? 0.6 : -0.6); }
   }
 
+  /** Throw flight time (s) from a point to an end's stumps: the solved arc with drag, or a relay beyond RELAY_DIST. */
+  private throwFlight(f: Fielder | null, from: { x: number; z: number }, end: 'striker' | 'bowler'): number {
+    const sz = end === 'striker' ? WICKET_Z : -WICKET_Z, speed = f?.params.throwSpeed ?? 27;
+    const d = Math.hypot(from.x, from.z - sz);
+    const leg = (a: { x: number; z: number }, b: { x: number; z: number }, v: number) => solveThrow({ x: a.x, y: 1.85, z: a.z }, { x: b.x, y: 0.6, z: b.z }, v, this.throwScratch).flightTime;
+    if (d <= CricketGame.RELAY_DIST) return leg(from, { x: 0, z: sz }, speed);
+    const k = Math.min(32, Math.max(22, d * 0.45)) / d, p = { x: from.x * k, z: sz + (from.z - sz) * k };
+    return leg(from, p, speed) + 0.45 + leg(p, { x: 0, z: sz }, 27);
+  }
+
+  /** Relay fielder for a long throw: an outfielder (not the thrower, keeper or bowler) who reaches the relay point soonest. */
+  private relayFor(f: Fielder, end: 'striker' | 'bowler'): { fielder: Fielder; x: number; z: number } | null {
+    const w = this.world, sz = end === 'striker' ? WICKET_Z : -WICKET_Z;
+    const d = Math.hypot(f.x, f.z - sz);
+    if (d <= CricketGame.RELAY_DIST) return null;
+    const k = Math.min(32, Math.max(22, d * 0.45)) / d, x = f.x * k, z = sz + (f.z - sz) * k;
+    let best: Fielder | null = null, bt = Infinity;
+    for (const o of w.fielders) {
+      if (o.id === f.id || o.role !== 'fielder' || o.hasBall) continue;
+      const t = timeToReach(o, x, z, 0);
+      if (t < bt) { bt = t; best = o; }
+    }
+    // Only if the relay man can be in place by the time the first leg arrives.
+    return best && bt <= this.throwFlightLeg(f, x, z) + 0.6 ? { fielder: best, x, z } : null;
+  }
+
+  private throwFlightLeg(f: Fielder, x: number, z: number): number {
+    return 0.25 + solveThrow({ x: f.x, y: 1.85, z: f.z }, { x, y: 1.4, z }, f.params.throwSpeed, this.throwScratch).flightTime;
+  }
+
   private releaseThrow(f: Fielder, time: number): void {
     const w = this.world, ti = w.throwInfo;
     if (!ti) { f.state = 'ready'; return; }
@@ -1337,7 +1379,7 @@ export class CricketGame {
     const receiver = ti.receiver >= 0 ? w.fielders[ti.receiver] : null;
     const target = ti.direct || !receiver
       ? { x: 0, y: 0.42, z: stumpsZ }
-      : { x: receiver.x, y: 1.0, z: receiver.z };
+      : ti.relay ? { x: receiver.targetX, y: 1.4, z: receiver.targetZ } : { x: receiver.x, y: 1.0, z: receiver.z };
     const release = { x: f.x + Math.sin(f.facing) * 0.25, y: 1.85, z: f.z + Math.cos(f.facing) * 0.25 };
     const sol = solveThrow(release, target, f.params.throwSpeed, this.scratch);
     // Accuracy: seeded angular and speed error.
@@ -1353,7 +1395,7 @@ export class CricketGame {
     w.fielderTouched = true;
     w.throwInfo = { ...ti, t: time };
     w.nextPlanT = time + 0.3;
-    this.event({ type: 'throw', fielder: f.id, end: ti.end, x: release.x, y: release.y, z: release.z, value: Math.hypot(v.x, v.y, v.z), detail: ti.direct ? 'direct' : 'to receiver' });
+    this.event({ type: 'throw', fielder: f.id, end: ti.end, x: release.x, y: release.y, z: release.z, value: Math.hypot(v.x, v.y, v.z), detail: ti.direct ? 'direct' : ti.relay ? 'relay' : 'to receiver' });
   }
 
   private tryBreakWicket(f: Fielder, time: number): void {
@@ -1514,7 +1556,7 @@ export class CricketGame {
     if (w.held >= 0) {
       const f = w.fielders[w.held], since = time - w.heldSinceT, d = dist(f.x, f.z);
       if (d < 2.5) return Math.max(0, 0.2 - since); // at the stumps: just break them
-      return Math.max(0, 0.35 - since) + RELEASE + d / (f.params.throwSpeed * 0.9) + BREAK;
+      return Math.max(0, 0.35 - since) + RELEASE + this.throwFlight(f, f, end) + BREAK;
     }
     if (w.throwInfo) {
       const p = w.ball.position, v = Math.hypot(w.ball.velocity.x, w.ball.velocity.z) || 10;
@@ -1532,7 +1574,7 @@ export class CricketGame {
     const arrive = p.feasible ? Math.max(0, p.t - time) : timeToReach(f, p.x, p.z, 0);
     const pickup = p.catchable ? 0.15 : 0.4;
     const d = dist(p.x, p.z);
-    return arrive + pickup + (d < 2.5 ? 0 : RELEASE + d / (f.params.throwSpeed * 0.9)) + BREAK;
+    return arrive + pickup + (d < 2.5 ? 0 : RELEASE + this.throwFlight(f, p, end)) + BREAK;
   }
 
   /**
@@ -1577,7 +1619,7 @@ export class CricketGame {
     const chasing = this.target > 0;
     const ballsLeft = this.innings.config.overs * this.innings.config.ballsPerOver - this.innings.legalBalls;
     const need = this.target - this.innings.runs - w.runsCompleted;
-    const caution = chasing && need > ballsLeft * 1.5 ? 0.1 : 0.35;
+    const caution = chasing && need > ballsLeft * 1.5 ? 0.2 : 0.5;
     const judgement = (this.rand() + this.rand() + this.rand() - 1.5) * 0.35;
     return this.runMargin(time, true) + judgement > caution;
   }

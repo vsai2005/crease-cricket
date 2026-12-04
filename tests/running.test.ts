@@ -38,3 +38,18 @@ describe('running between the wickets', () => {
     expect(runOuts / n).toBeLessThan(0.05);
   }, 60000);
 });
+
+describe('relay throws', () => {
+  it('long throws from the deep go through a relay fielder (the ground is 64 x 70 m)', () => {
+    let relays = 0, longDirect = 0;
+    for (let seed = 1; seed <= 120 && relays === 0; seed++) {
+      const s = play(seed, true);
+      for (const e of s.events ?? []) if (e.type === 'throw') {
+        if (e.detail === 'relay') relays++;
+        else if (Math.hypot(e.x!, e.z! - (e.end === 'striker' ? 10.06 : -10.06)) > 55 && e.detail === 'direct') longDirect++;
+      }
+    }
+    expect(relays).toBeGreaterThan(0);
+    expect(longDirect).toBe(0);
+  }, 60000);
+});
