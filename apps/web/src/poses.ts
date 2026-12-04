@@ -271,6 +271,8 @@ export function batQuatFromBlade(blade: THREE.Vector3): THREE.Quaternion {
  * grip, the batter crouches for low hands and strides for forward hands. Both hands hold one handle reference.
  * Live input always wins over canned shot clips.
  */
+const liveState = new WeakMap<HumanRig, { turn: number; at: number; rate: number }>();
+
 export function poseBatterLive(rig: HumanRig, grip: THREE.Vector3, blade: THREE.Vector3, hand: 'left' | 'right'): { batQuat: THREE.Quaternion; topSide: 'l' | 'r' } {
   const h = hand === 'left' ? -1 : 1;
   const leg = THREE.MathUtils.clamp(grip.x * h, -0.8, 0.8); // + toward the leg side
@@ -287,10 +289,40 @@ export function poseBatterLive(rig: HumanRig, grip: THREE.Vector3, blade: THREE.
     footYawL: h * (frontL ? -62 : -88) * D2R, footYawR: h * (frontL ? -88 : -62) * D2R,
     headYaw: THREE.MathUtils.clamp(-(-55 + leg * 95) * D2R * h * 0.8, -1.2, 1.2), headPitch: 0.12 + Math.max(0, low) * 0.2,
   };
-  applyBody(rig, body);
-  const batQuat = batQuatFromBlade(blade);
   const topSide: 'l' | 'r' = frontL ? 'l' : 'r', bottomSide: 'l' | 'r' = frontL ? 'r' : 'l';
   const bottom = grip.clone().addScaledVector(blade.clone().normalize(), 0.15);
+  // Coordinated swing: the shoulders open as the blade comes through toward the leg side, and the hips lead them
+  // (kinematic sequence: pelvis rotation runs ahead of the thorax in the downswing), from the turn's rate.
+  const bl = blade.clone().normalize(), through = THREE.MathUtils.clamp(-bl.x * h * Math.hypot(bl.x, bl.z), -1, 1);
+  body.turn = THREE.MathUtils.clamp(body.turn / D2R / h + through * 40, -85, 70) * D2R * h;
+  const now = performance.now(), st = liveState.get(rig) ?? { turn: body.turn, at: now, rate: 0 };
+  const dt = Math.min(0.1, Math.max(1e-3, (now - st.at) / 1000));
+  st.rate += ((body.turn - st.turn) / dt - st.rate) * Math.min(1, dt * 12); st.turn = body.turn; st.at = now; liveState.set(rig, st);
+  body.hipTurn = THREE.MathUtils.clamp(body.turn * 0.55 + THREE.MathUtils.clamp(st.rate * 0.07, -0.35, 0.35), -1.2, 1.2);
+  body.headYaw = THREE.MathUtils.clamp(-body.turn * 0.8, -1.2, 1.2);
+  // Reach solve: the bat is measured and never moves to fit the body, so the BODY moves to the bat. While a hand
+  // target is beyond 92 % of its arm's length, shift the pelvis toward it (lateral / forward), lean and crouch.
+  // Bounded pelvis offset; the feet take a short step after a large hip shift so the legs are not stretched.
+  const sh = new THREE.Vector3(), d = new THREE.Vector3();
+  for (let it = 0; it < 4; it++) {
+    applyBody(rig, body);
+    if (it === 3) break;
+    let worst = 0; const move = new THREE.Vector3();
+    for (const [side, target] of [[topSide, grip], [bottomSide, bottom]] as const) {
+      rig.b(`upperarm_${side}`).getWorldPosition(sh); rig.root.worldToLocal(sh);
+      d.copy(target).sub(sh);
+      const ex = d.length() - rig.limbLength(side, 'arm') * 0.92;
+      if (ex > worst) { worst = ex; move.copy(d).normalize().multiplyScalar(ex); }
+    }
+    if (worst < 0.005) break;
+    body.side = THREE.MathUtils.clamp((body.side ?? 0) + move.x, -0.35, 0.35);
+    body.shift = THREE.MathUtils.clamp(body.shift + move.z * 0.8, -0.25, 0.4);
+    if (move.y < 0) { body.drop = THREE.MathUtils.clamp(body.drop - move.y * 0.6, 0.02, 0.6); body.lean = THREE.MathUtils.clamp(body.lean - move.y * 0.9, -0.1, 0.75); }
+    const stepX = (body.side ?? 0) * 0.5, stepZ = Math.max(0, body.shift - 0.15) * 0.6;
+    body.footL = V(stepX, FOOT_Y, (frontL ? 0.3 + stride + stepZ : -0.2));
+    body.footR = V(stepX, FOOT_Y, (frontL ? -0.2 : 0.3 + stride + stepZ));
+  }
+  const batQuat = batQuatFromBlade(blade);
   const wrap = V(0, 0, 1).applyQuaternion(batQuat);
   applyArms(rig, [{ side: topSide, pos: grip, fingers: wrap }, { side: bottomSide, pos: bottom, fingers: wrap }]);
   rig.grip('l', 1); rig.grip('r', 1);

@@ -476,8 +476,12 @@ export class Stadium {
       }else if(this.liveBat&&!this.debug){
         // Live batting: the bat sits exactly where the physics bat is; the batter steps so the hands stay reachable.
         const w=this.liveBat,h=this.hand==='left'?-1:1,root=this.batter.root,k=Math.min(1,this.lastDt*6);
-        root.position.x+=(THREE.MathUtils.clamp(w.grip.x-h*0.42,-1.4,1.4)-root.position.x)*k;
-        root.position.z+=(THREE.MathUtils.clamp(w.grip.z+0.38,9.0,10.1)-root.position.z)*k;
+        // Feet stay planted at the guard while the hands are within reach (the body turns, leans and shifts to the bat:
+        // poseBatterLive's reach solve); beyond a 0.3 m dead zone the batter steps (footwork), so the body can turn.
+        const dz=(v:number,z:number)=>Math.sign(v)*Math.max(0,Math.abs(v)-z);
+        const tx=-.65*h+dz(w.grip.x-h*0.42+.65*h,.3),tz=9.5+dz(w.grip.z+0.38-9.5,.3);
+        root.position.x+=(THREE.MathUtils.clamp(tx,-1.4,1.4)-root.position.x)*k;
+        root.position.z+=(THREE.MathUtils.clamp(tz,9.0,10.1)-root.position.z)*k;
         root.rotation.y=Math.PI;root.updateMatrixWorld(true);
         const g=root.worldToLocal(this.tmpA.set(w.grip.x,w.grip.y,w.grip.z)).clone(),tip=root.worldToLocal(this.tmpB.set(w.tip.x,w.tip.y,w.tip.z)).clone();
         const {batQuat}=poseBatterLive(this.batter.rig,g,tip.sub(g).normalize(),this.hand);

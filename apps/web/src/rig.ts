@@ -97,6 +97,12 @@ export class HumanRig {
     this.curl(`thumb_03_${side}`, axis, sg * a * 0.5);
   }
 
+  /** Upper + lower limb length (m), from the rest skeleton. */
+  limbLength(side: Side, limb: 'arm' | 'leg'): number {
+    const [a, m] = limb === 'arm' ? [`upperarm_${side}`, `lowerarm_${side}`] : [`thigh_${side}`, `calf_${side}`];
+    return this.lens.get(a)! + this.lens.get(m)!;
+  }
+
   /** Move the pelvis to its rest position plus a character-frame offset. */
   offsetPelvis(offsetChar: THREE.Vector3) {
     const pelvis = this.b('pelvis');
@@ -160,12 +166,14 @@ export type BodyPose = {
    * toward the character's left (radians) and head roll (+ = left ear down). Omitted = previous behaviour. */
   hipTurn?: number;
   sideLean?: number;
+  /** Lateral pelvis offset (character frame x, m): the reach solve moves the hips toward the hands. */
+  side?: number;
   headRoll?: number;
 };
 
 export function applyBody(rig: HumanRig, p: BodyPose) {
   rig.reset();
-  rig.offsetPelvis(new THREE.Vector3(0, -p.drop, p.shift));
+  rig.offsetPelvis(new THREE.Vector3(p.side ?? 0, -p.drop, p.shift));
   // Spread torso turn across pelvis and spine; accumulate so children keep their parent's turn.
   const shares: [string, number][] = [['pelvis', 0.35], ['spine_01', 0.2], ['spine_02', 0.2], ['spine_03', 0.25]];
   // With a separate hip turn the pelvis takes it whole and the spine carries the remaining twist (0.3/0.3/0.4).
