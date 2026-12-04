@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CricketGame } from '../packages/cricket';
 import {
-  BAT_GEOMETRY, MAX_BAT_SPEED, MAX_EXIT_SPEED, batAt, closestOnBat, respond, sweepContact,
+  BAT_GEOMETRY, MAX_BAT_SPEED, MAX_EXIT_SPEED, batAt, closestOnBat, lateralOffset, respond, sweepContact,
   type BallSample, type BatSample,
 } from '../packages/cricket/livebat';
 
@@ -178,6 +178,15 @@ describe('impact physics', () => {
     expect(edged.quality).toBe('edge');
     // The edge keeps much of the ball's original direction (toward the keeper / slips) instead of reversing it.
     expect(edged.velocity.z).toBeGreaterThan(middled.velocity.z);
+  });
+  it('an off-centre hit across the face twists the bat: less effective mass, slower exit than a middled one', () => {
+    const tcx = 1, swing = (dx: number) => sweepContact(vertical(tcx - 0.05, at, 0.66, { x: dx, y: 0, z: 0.5 }), vertical(tcx + 0.05, at, 0.66, { x: dx, y: 0, z: -0.5 }), ballPath(at, tcx))!;
+    const mid = swing(0), off = swing(0.04);
+    expect(off.region).not.toMatch(/edge/);
+    expect(lateralOffset(mid)).toBeLessThan(0.005); expect(lateralOffset(off)).toBeGreaterThan(0.03);
+    const vm = respond(mid, { x: 0, y: 0, z: 30 }), vo = respond(off, { x: 0, y: 0, z: 30 });
+    expect(vo.effectiveMass).toBeLessThan(vm.effectiveMass * 0.75);
+    expect(Math.hypot(vo.velocity.x, vo.velocity.y, vo.velocity.z)).toBeLessThan(Math.hypot(vm.velocity.x, vm.velocity.y, vm.velocity.z) * 0.95);
   });
   it('closestOnBat is consistent with the blade box', () => {
     const frame = { grip: { x: 0, y: 1, z: 9 }, dir: { x: 0, y: -1, z: 0 }, face: { x: 0, y: 0, z: -1 } };

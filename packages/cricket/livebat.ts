@@ -319,10 +319,26 @@ export function restitutionAt(region: ContactRegion, along: number): number {
   return e;
 }
 
-/** Effective bat mass at a point `along` the bat from the grip (kg): free rigid body, Cross's 1/Me = 1/M + b^2/I. */
-export function effectiveBatMass(along: number): number {
+/** Moment of inertia of the bat about its long axis (kg m^2): a 1.2 kg blade 108 x ~50 mm treated as a rectangular
+ * section, m (w^2 + d^2) / 12 = 1.2 (0.108^2 + 0.05^2) / 12 ~ 0.0014 (estimate; not a measured bat). */
+export const BAT_INERTIA_LONG = 0.0014;
+
+/**
+ * Effective bat mass at a point `along` the bat from the grip and `lateral` metres across the face from the long axis
+ * (kg): free rigid body, Cross's 1/Me = 1/M + b^2/I + c^2/I_long. An off-centre hit across the face also twists the
+ * bat about its long axis, so it gives less: at 4 cm from the centre line the sweet-spot effective mass falls from
+ * ~0.72 to ~0.40 kg (a mishit toward the edge loses pace without any scripted penalty).
+ */
+export function effectiveBatMass(along: number, lateral = 0): number {
   const b = along - BAT_CM_ALONG;
-  return 1 / (1 / BAT_MASS + (b * b) / BAT_INERTIA_CM);
+  return 1 / (1 / BAT_MASS + (b * b) / BAT_INERTIA_CM + (lateral * lateral) / BAT_INERTIA_LONG);
+}
+
+/** Distance across the face (m) of a contact from the bat's long axis (perpendicular to the axis and the normal). */
+export function lateralOffset(hit: Pick<LiveHit, 'surface' | 'grip' | 'axis' | 'along' | 'normal'>): number {
+  const r = sub(hit.surface, add(hit.grip, mul(hit.axis, hit.along)));
+  const rn = dot(r, hit.normal), ra = dot(r, hit.axis);
+  return Math.min(BAT_GEOMETRY.halfWidth, Math.sqrt(Math.max(0, dot(r, r) - rn * rn - ra * ra)));
 }
 
 /** Apparent COR of a still bat at a point (rebound / incident speed, normal impact): e_A = (e - m/Me) / (1 + m/Me). */
@@ -350,7 +366,7 @@ export interface ImpactResult {
 export function respond(hit: LiveHit, ballVelocity: Point, ballSpin: Point = v(0, 0, 0), timingQuality: LiveQuality = 'good'): ImpactResult {
   const n = hit.normal;
   const e = restitutionAt(hit.region, hit.along);
-  const mEff = effectiveBatMass(hit.along);
+  const mEff = effectiveBatMass(hit.along, hit.region === 'handle' ? 0 : lateralOffset(hit));
   const reduced = 1 / (1 / BALL_MASS + 1 / mEff);
   const r = mul(n, -BALL_RADIUS); // ball centre -> contact point
   const ballPoint = add(ballVelocity, cross(ballSpin, r));
