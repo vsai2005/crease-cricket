@@ -15,7 +15,8 @@ import { SHOT_PROFILES, type ContactQuality, type Handedness, type Shot } from '
 import type { Point } from './physics';
 
 export interface StrokeTemplate {
-  /** Bat speed at the contact point for a full-power stroke (m/s). Elite power hitting ~33-35 m/s. */
+  /** Bat speed at the contact point for a full-power stroke (m/s). With the impact calibrated to Rod Cross's apparent
+   * COR (v_out = e_A v_in + (1 + e_A) v_bat) these give the same exit speeds as before calibration (x0.78). */
   speed: number;
   /** Bat path elevation at contact (deg, + rising). */
   swingElev: number;
@@ -28,14 +29,14 @@ export interface StrokeTemplate {
 }
 
 export const STROKES: Record<Shot, StrokeTemplate> = {
-  straight: { speed: 27, swingElev: 4, faceElev: -6, height: 0.35, crossBat: false },
-  cover: { speed: 27, swingElev: 4, faceElev: -4, height: 0.4, crossBat: false },
-  pull: { speed: 31, swingElev: 10, faceElev: 14, height: 1.05, crossBat: true },
-  sweep: { speed: 22, swingElev: 2, faceElev: 1, height: 0.3, crossBat: true },
+  straight: { speed: 21, swingElev: 4, faceElev: -6, height: 0.35, crossBat: false },
+  cover: { speed: 21, swingElev: 4, faceElev: -4, height: 0.4, crossBat: false },
+  pull: { speed: 24, swingElev: 10, faceElev: 14, height: 1.05, crossBat: true },
+  sweep: { speed: 17, swingElev: 2, faceElev: 1, height: 0.3, crossBat: true },
   defend: { speed: 1.2, swingElev: -4, faceElev: -14, height: 0.6, crossBat: false },
   // Drives and the lofted drive are played to a full ball, just after the bounce (half-volley height ~0.3 m): a ball still
   // rising off a good length is met higher on the bat, the face opening under it (less carry, more height).
-  loft: { speed: 31, swingElev: 20, faceElev: 24, height: 0.3, crossBat: false },
+  loft: { speed: 23, swingElev: 20, faceElev: 24, height: 0.3, crossBat: false },
 };
 
 const D2R = Math.PI / 180;

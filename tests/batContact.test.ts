@@ -114,7 +114,8 @@ describe('impact physics', () => {
   it('a stationary defensive bat stops the ball: slow rebound back toward the bowler', () => {
     const { res } = swingHit(0.66, { x: 0, y: 0, z: 0 });
     expect(res.velocity.z).toBeLessThan(0.5);
-    expect(len(res.velocity)).toBeLessThan(8);
+    // A still bat returns e_A of the incoming speed: ~0.2-0.3 at the sweet spot (Rod Cross), so ~8 m/s from ~30 m/s.
+    expect(len(res.velocity)).toBeLessThan(9.5);
   });
   it('the sweet spot gives the strongest shot; toe, upper blade and handle are weaker', () => {
     const swing = { x: 0, y: 0, z: -14 };

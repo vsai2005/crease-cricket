@@ -74,13 +74,26 @@ export const BLADE_START = BAT_GEOMETRY.shoulder / BAT_GEOMETRY.toe;
 export const MAX_BAT_SPEED = 35;
 /** Upper bound on the ball's exit speed (m/s); elite hitting peaks near 45 m/s. */
 export const MAX_EXIT_SPEED = 46;
-/** Peak bat-ball coefficient of restitution at the sweet spot (published cricket values ~0.4-0.5). */
-export const RESTITUTION = 0.48;
+/**
+ * Intrinsic ball-on-blade coefficient of restitution in the sweet zone. Rod Cross (physics.sydney.edu.au/~cross/
+ * cricket.html): a cricket ball on a rigid plate rebounds with COR 0.58; on a blade, vibration takes more energy away
+ * from the node region (about 150 mm from the toe), so 0.55 there, falling toward the shoulder.
+ */
+export const RESTITUTION = 0.55;
 /** Contact assistance (Easy mode) widens the effective bat by at most this much (m). */
 export const MAX_ASSIST = 0.2;
 export const BALL_MASS = 0.16;
-/** Bat moment of inertia about the hands (kg m^2), including some hand/arm coupling. */
-export const BAT_INERTIA_GRIP = 0.21;
+/**
+ * Free-bat rigid body (Rod Cross, BAT-BALL-COLLISIONS: 1/Me = 1/M + b^2/I_cm, b = impact distance from the centre of
+ * mass; the 1 ms contact is too short for the grip to matter): mass, centre of mass along the bat from the grip, moment
+ * of inertia about the centre of mass. Chosen so the apparent COR of a still bat (e_A, rebound / incident speed)
+ * matches Cross's measurements: ~0.1 near the toe, ~0.3 halfway up the blade, ~0.2 for a typical impact (a 100 km/h
+ * ball rebounds ~20 km/h). The former pivot-about-the-hands model (I/d^2) gave e_A ~0.11 at the sweet spot, ~0.03 mid-
+ * blade and below zero near the toe.
+ */
+export const BAT_MASS = 1.2;
+export const BAT_CM_ALONG = 0.42;
+export const BAT_INERTIA_CM = 0.104;
 const FRICTION = 0.35;
 /** Largest spatial step allowed between collision tests (m). */
 const SWEEP_RESOLUTION = 0.012;
@@ -299,15 +312,23 @@ export type LiveQuality = 'edge' | 'good' | 'perfect';
 export function restitutionAt(region: ContactRegion, along: number): number {
   if (region === 'handle') return 0.12;
   const g = BAT_GEOMETRY;
-  let e = Math.max(0.18, RESTITUTION * Math.exp(-(((along - g.sweetCentre) / 0.24) ** 2)));
+  // Continuous: highest in the sweet zone, losing up to 35 % toward the shoulder / splice (blade vibration).
+  let e = Math.max(0.18, RESTITUTION * (1 - 0.35 * Math.min(1, ((along - g.sweetCentre) / 0.35) ** 2)));
   if (region === 'inside-edge' || region === 'outside-edge') e *= 0.7;
   if (region === 'back') e *= 0.6;
   return e;
 }
 
-/** Effective bat mass at a distance from the hands (kg): I / d^2, bounded. */
+/** Effective bat mass at a point `along` the bat from the grip (kg): free rigid body, Cross's 1/Me = 1/M + b^2/I. */
 export function effectiveBatMass(along: number): number {
-  return clamp(BAT_INERTIA_GRIP / Math.max(0.05, along) ** 2, 0.3, 2);
+  const b = along - BAT_CM_ALONG;
+  return 1 / (1 / BAT_MASS + (b * b) / BAT_INERTIA_CM);
+}
+
+/** Apparent COR of a still bat at a point (rebound / incident speed, normal impact): e_A = (e - m/Me) / (1 + m/Me). */
+export function apparentCor(region: ContactRegion, along: number): number {
+  const r = BALL_MASS / effectiveBatMass(along);
+  return (restitutionAt(region, along) - r) / (1 + r);
 }
 
 export interface ImpactResult {
