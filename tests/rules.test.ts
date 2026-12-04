@@ -200,7 +200,8 @@ describe('running, boundaries, and extras', () => {
   it('takes the greater completed bat runs when they exceed the boundary', () => {
     const { state, summary } = deliver(createInnings(), { batTouched: true, runsCompleted: 5, boundary: 4 });
     expect(summary).toMatchObject({ boundary: 4, runsToBatter: 5, totalRuns: 5 });
-    expect(state).toMatchObject({ striker: 0, nonStriker: 1 });
+    // Law 19.7.4: runs exceeding the allowance replace it for Law 18.12.2: five runs, so the batters change ends.
+    expect(state).toMatchObject({ striker: 1, nonStriker: 0 });
   });
 
   it('counts an unhit six as four byes without charging the bowler', () => {

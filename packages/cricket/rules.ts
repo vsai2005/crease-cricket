@@ -139,12 +139,14 @@ function scoreDelivery(
   const boundary = event.boundary === 6 && !batTouched ? 4 : event.boundary;
   let running = dismissal && dismissal !== 'run-out' ? 0 : event.runsCompleted;
   // Law 19.7: a boundary scores the allowance or the runs completed plus the run in progress if the batters have
-  // crossed, whichever is greater; the batters return to their original ends.
+  // crossed, whichever is greater. 19.7.4: when those runs exceed the allowance "they shall replace the boundary
+  // allowance for the purposes of Law 18.12.2", so the batters' ends follow those runs; otherwise they return to the
+  // ends they started from.
   // Law 19.8: a boundary from an overthrow scores the allowance PLUS the runs completed and the run in progress if the
   // batters had crossed at the instant of the throw; the ends follow those runs.
   let ends = boundary ? 0 : running;
   if (boundary && event.overthrow) { running = boundary + event.overthrow.runs; ends = event.overthrow.runs; }
-  else if (boundary) { const r = running + (event.crossedAtBoundary ? 1 : 0); if (r > boundary) running = r; }
+  else if (boundary) { const r = running + (event.crossedAtBoundary ? 1 : 0); if (r > boundary) { running = r; ends = r; } }
 
   const credited = Math.max(boundary, running);
   if (wide) {

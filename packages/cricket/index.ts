@@ -1594,9 +1594,20 @@ export class CricketGame {
     // Heading over the rope with nobody able to stop it: the predicted ball path itself reaches the rope. (The fallback
     // plan point is always pulled inside the rope, so testing it read every ball still rolling at the end of the
     // prediction near the bigger rope as a certain boundary: margins of ~26 s, then an abort 0.2 s later.)
-    const last = this.predicted.at(-1);
-    if (!p.feasible && last && beyondRope(last.x, last.z)) return 30;
     const f = w.fielders[w.primary];
+    if (!p.feasible) {
+      // The predicted path crosses the rope: a boundary only if no fielder can get to the crossing point in time.
+      // (Returning "boundary" whenever the path reached the rope was 24-28 s too optimistic in plays where a fielder
+      // ran the ball down: measured median, the main cause of run-outs.) Otherwise: chase to it, pick up, throw.
+      const cross = this.predicted.find(q => beyondRope(q.x, q.z));
+      if (cross) {
+        let best = Infinity, bf: Fielder | null = null;
+        for (const o of w.fielders) { if (o.hasBall) continue; const tt = timeToReach(o, cross.x, cross.z, 0); if (tt < best) { best = tt; bf = o; } }
+        if (!bf || best > cross.t - time + 0.3) return 30;
+        const q = { x: cross.x * 0.97, z: cross.z * 0.97 };
+        return best + 0.4 + RELEASE + this.throwFlight(bf, q, end) + BREAK;
+      }
+    }
     const arrive = p.feasible ? Math.max(0, p.t - time) : timeToReach(f, p.x, p.z, 0);
     const pickup = p.catchable ? 0.15 : 0.4;
     const d = dist(p.x, p.z);
