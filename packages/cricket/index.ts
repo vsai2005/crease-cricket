@@ -167,6 +167,8 @@ export type CricketOptions = {
   readablePace?: boolean;
   /** Bowler run-up (default 'natural'). 'none' keeps the pre-5.1 timeline (release RELEASE_TIME after start). */
   runup?: 'natural' | 'none';
+  /** Wind (m/s, world x / z; default calm). Drag, swing and Magnus act on the ball's velocity relative to the air. */
+  wind?: { x: number; z: number };
 };
 
 /** The pitch marker is shown only for a first bounce in front of this z (m): a ball reaching it unpitched is an
@@ -315,6 +317,7 @@ export class CricketGame {
   private readonly assist: number;
   private readonly swingAssist: boolean;
   private autoRun: boolean;
+  private readonly wind: Point;
   private readonly legacy: boolean;
   private readonly options: CricketOptions;
   private bowler: BowlerProfile;
@@ -366,6 +369,7 @@ export class CricketGame {
     this.assist = Math.max(0, Math.min(0.2, options.assist ?? 0));
     this.swingAssist = options.swingAssist === true;
     this.autoRun = options.autoRun !== false;
+    this.wind = { x: options.wind?.x ?? 0, y: 0, z: options.wind?.z ?? 0 };
     this.legacy = options.legacyDeliveries === true;
     this.pitchIndicator = options.pitchIndicator !== false;
     const chosen = bowlerFor(this.difficulty, options.bowler);
@@ -412,7 +416,7 @@ export class CricketGame {
     const fielders = makeField(this.presetFor(), this.handedness, this.keeperDistance());
     const release = this.bowlerRelease();
     return {
-      tick: 0, stage: 'between', ball: ballAt(release, { x: 0, y: 0, z: 0 }), prevBall: { ...release }, held: -2,
+      tick: 0, stage: 'between', ball: Object.assign(ballAt(release, { x: 0, y: 0, z: 0 }), { wind: { ...this.wind } }), prevBall: { ...release }, held: -2,
       fielders, runners: makeRunners(this.handedness), rng: (this.seed ^ 0x5f3759df) | 0,
       batTouched: false, bodyTouched: false, fielderTouched: false, bouncesAtBat: 0, possessed: false, contactT: -1, passedT: -1, releasedT: -1,
       wide: false, noBall: false, calls: [], pitchPoint: null, pitchPrediction: null, lbw: null, dismissal: null, boundary: 0,
@@ -462,7 +466,7 @@ export class CricketGame {
       };
       w.ball.pitch = PITCHES.flat;
     } else {
-      this.delivery = solveDelivery(plan, pitch, outfield, roughSeed, this.timeline.release);
+      this.delivery = solveDelivery(plan, pitch, outfield, roughSeed, this.timeline.release, this.wind);
     }
     const d = this.delivery;
     this.releaseT = this.legacy ? RELEASE_TIME : this.timeline.release;

@@ -221,8 +221,10 @@ function movement(v: Variation, b: BowlerProfile, speed: number, random: () => n
 }
 
 /** Turn a plan's target into release velocity by shooting through the real ball model. */
-export function solveDelivery(plan: DeliveryPlan, pitch: SurfaceProfile, outfield: SurfaceProfile, roughSeed = 0x2545f491, releaseTime = RELEASE_TIME): SolvedDelivery {
+export function solveDelivery(plan: DeliveryPlan, pitch: SurfaceProfile, outfield: SurfaceProfile, roughSeed = 0x2545f491, releaseTime = RELEASE_TIME, wind?: Point): SolvedDelivery {
   const sim = ballAt(plan.release, { x: 0, y: 0, z: plan.speed });
+  // The bowler aims with the wind (the solver shoots through the same air the real ball flies through).
+  if (wind) { sim.wind.x = wind.x; sim.wind.y = wind.y; sim.wind.z = wind.z; }
   const fullToss = plan.length === 'full-toss';
   const targetZ = fullToss ? STRIKER_CREASE_Z : WICKET_Z - plan.targetDistance;
   const prepare = (yaw: number, pitchAngle: number) => {

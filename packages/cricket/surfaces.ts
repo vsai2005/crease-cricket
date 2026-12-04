@@ -25,6 +25,9 @@ export const PITCHES = {
   green: { name: 'Green pitch', restitution: 0.53, friction: 0.26, rolling: 0.07, spinTransfer: 0.6, roughness: 0.06, seamResponse: 0.9 },
   flat: { name: 'Flat batting pitch', restitution: 0.55, friction: 0.24, rolling: 0.05, spinTransfer: 0.65, roughness: 0.02, seamResponse: 0.3 },
   slow: { name: 'Slow pitch', restitution: 0.45, friction: 0.3, rolling: 0.07, spinTransfer: 0.85, roughness: 0.07, seamResponse: 0.4 },
+  // Damp: moisture under the surface: the ball skids and stops (low, slower bounce), grips and seams most, turns
+  // moderately; variable where the top is drying.
+  damp: { name: 'Damp pitch', restitution: 0.43, friction: 0.33, rolling: 0.08, spinTransfer: 0.75, roughness: 0.09, seamResponse: 1.0 },
 } as const satisfies Record<string, SurfaceProfile>;
 
 export const OUTFIELDS = {

@@ -54,6 +54,8 @@ export type Ball = {
   outfield: SurfaceProfile;
   /** True once the ball stopped completely. */
   stopped: boolean;
+  /** Air velocity (wind, m/s). Drag, Magnus lift and swing act on the ball's velocity RELATIVE to the air. */
+  wind: Point;
 };
 
 export type Delivery = {
@@ -147,6 +149,7 @@ export function ballAt(
     pitch: PITCHES.flat,
     outfield: OUTFIELDS.standard,
     stopped: false,
+    wind: { x: 0, y: 0, z: 0 },
   };
 }
 
@@ -159,6 +162,7 @@ export function copyBall(out: Ball, src: Ball): Ball {
   out.grounded = src.grounded; out.bounces = src.bounces; out.swing = src.swing; out.pitchDeviation = src.pitchDeviation;
   out.seamAngle = src.seamAngle; out.wear = src.wear; out.seamKick = src.seamKick; out.roughSeed = src.roughSeed;
   out.pitch = src.pitch; out.outfield = src.outfield; out.stopped = src.stopped;
+  copyPoint(out.wind, src.wind);
   return out;
 }
 
@@ -227,7 +231,9 @@ export function swingCoefficient(seamAngle: number, speed: number, wear: number)
 
 const acc = { x: 0, y: 0, z: 0 };
 /** Aerodynamic + gravity acceleration for a ball state (written into `acc`). */
-function airAcceleration(ball: Ball, vx: number, vy: number, vz: number): Point {
+function airAcceleration(ball: Ball, gvx: number, gvy: number, gvz: number): Point {
+  // Aerodynamic forces depend on the velocity relative to the air (wind); gravity does not.
+  const vx = gvx - ball.wind.x, vy = gvy - ball.wind.y, vz = gvz - ball.wind.z;
   const speed = Math.hypot(vx, vy, vz);
   const drag = -DRAG_FACTOR * speed;
   acc.x = drag * vx; acc.y = drag * vy - BALL_PHYSICS.gravity; acc.z = drag * vz;
