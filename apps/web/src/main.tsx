@@ -165,7 +165,7 @@ function App(){
     const p0=performance.now();engine.current.update(dt);const pm=performance.now()-p0;physMs.current.push(pm);if(physMs.current.length>240)physMs.current.shift();
     const s=engine.current.getSnapshot();engineClock.current.record(performance.now(),s.time);
     // Authoritative events -> audio (never the other way round).
-    const evs=s.events??[];if(!evs.length)seen.clear();
+    const evs=s.events??[];if(!evs.length)seen.clear();if(import.meta.env.DEV)(window as unknown as {__events:unknown}).__events=evs;
     for(const e of evs){const k=`${e.t.toFixed(4)}|${e.type}|${e.detail??''}|${e.fielder??''}`;if(seen.has(k))continue;seen.add(k);
      gameAudio.current.play(e);if(screenRef.current==='play'&&!player.current.active)commentary.current?.onEvent(e,s);
      if(e.type==='verdict'&&screenRef.current==='play'){const v=s.verdict&&s.verdict.kind===e.detail?s.verdict:{kind:e.detail as BatVerdict,timing:e.value??null};showFlash(verdictLabel(v),v.kind);}}

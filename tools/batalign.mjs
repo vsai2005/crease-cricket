@@ -38,6 +38,20 @@ await p.evaluate(() => {
       const cls = a.replaying ? 'replay' : a.wasLive ? (pb && pb.inferredMs > 0 ? 'inferred' : 'measured') : 'animated';
       out.push({ cls, moved, phase: n2.dataset.phase, dist: perp.length(), amin, amax, ang: Math.acos(Math.min(1, Math.abs(axisDrawn.dot(axisCol)))) * 180 / Math.PI });
     }
+    // Contact alignment: per frame the drawn ball and the drawn blade segment (grip -> toe); every engine bat contact
+    // (authoritative point, measured bat) is matched afterwards to the frame where the drawn ball was nearest to it.
+    if (bat) {
+      const ax = new V(0, -1, 0).applyQuaternion(a.batPivot.getWorldQuaternion(new a.batPivot.quaternion.constructor())).normalize();
+      const g = a.batPivot.position.clone().addScaledVector(ax, -0.06);
+      (window.__frames ??= []).push({ t: performance.now(), ball: a.ball.position.clone(), g, ax });
+      if (window.__frames.length > 600) window.__frames.shift();
+    }
+    for (const e of window.__events ?? []) if (e.type === 'bat' && !(window.__seenBat ??= new Set()).has(e)) {
+      window.__seenBat.add(e); const P = new V(e.x, e.y, e.z), now = performance.now();
+      let best = null; for (const f of window.__frames ?? []) { if (now - f.t > 700) continue; const db = f.ball.distanceTo(P); if (!best || db < best.db) best = { db, f }; }
+      if (best) { const f = best.f, along = Math.max(-0.12, Math.min(0.84, P.clone().sub(f.g).dot(f.ax))), seg = f.g.clone().addScaledVector(f.ax, along).distanceTo(P);
+        (window.__contacts ??= []).push({ ballGap: best.db, batGap: seg, lagMs: now - f.t }); }
+    }
     // Batting verdicts shown in camera play, and the result line (which names tracking loss and the rejected samples).
     const fl = document.querySelector('.verdict-flash')?.textContent, ph = document.getElementById('game-state').dataset.phase;
     const v = window.__verdicts ??= { flashes: [], results: [], last: '', lastPh: '' };
@@ -57,6 +71,9 @@ for (const ph of ['ready', 'bowling', 'flight', 'result'].flatMap(p => ['measure
   const mv = x.filter(o => o.moved > 0.002).length; console.log(`${ph}: drawn bat moved on ${(mv / x.length * 100).toFixed(0)}% of probe frames`);
   console.log(`${ph}: n=${x.length} perpendicular offset median ${(q(x.map(o => o.dist), .5) * 100).toFixed(1)} cm p95 ${(q(x.map(o => o.dist), .95) * 100).toFixed(1)} cm | axis median ${q(x.map(o => o.ang), .5).toFixed(1)}° p95 ${q(x.map(o => o.ang), .95).toFixed(1)}°`);
 }
+const cs = await p.evaluate(() => window.__contacts ?? []);
+console.log(`contacts: ${cs.length}` + (cs.length ? ` | drawn blade axis to the engine contact point (frame where the drawn ball was nearest): median ${(q(cs.map(c => c.batGap), .5) * 100).toFixed(1)} cm max ${(Math.max(...cs.map(c => c.batGap)) * 100).toFixed(1)} cm | drawn ball there ${(q(cs.map(c => c.ballGap), .5) * 100).toFixed(1)} cm | contact shown ${q(cs.map(c => c.lagMs), .5).toFixed(0)} ms after that frame` : ''));
+console.log('contact rows:', JSON.stringify(cs.map(c => [+(c.batGap * 100).toFixed(1), +(c.ballGap * 100).toFixed(1), Math.round(c.lagMs)])));
 const vv = await p.evaluate(() => window.__verdicts);
 console.log('verdict flashes:', JSON.stringify(vv?.flashes));
 console.log('result lines:', JSON.stringify(vv?.results));
