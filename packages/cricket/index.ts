@@ -253,6 +253,11 @@ interface World {
   runDecisionT: number;
   /** Next in-run reassessment time. */
   runCheckT: number;
+  /** Law 19.7: the batters had crossed on a run in progress when the boundary was scored. */
+  crossedAtBoundary: boolean;
+  /** Law 19.8: runs completed at the instant of the last throw plus the run in progress if crossed then; null once a
+   * fielder holds the ball again (a boundary is an overthrow only if it came from that throw). */
+  throwRuns: number | null;
   runsDeclined: boolean;
   throwInfo: ThrowInfo | null;
   broken: { striker: boolean; bowler: boolean };
@@ -423,7 +428,7 @@ export class CricketGame {
       fielders, runners: makeRunners(this.handedness), rng: (this.seed ^ 0x5f3759df) | 0,
       batTouched: false, bodyTouched: false, fielderTouched: false, bouncesAtBat: 0, possessed: false, contactT: -1, passedT: -1, releasedT: -1,
       wide: false, noBall: false, calls: [], pitchPoint: null, pitchPrediction: null, lbw: null, dismissal: null, boundary: 0,
-      runsCompleted: 0, runActive: false, runDecisionT: 0, runCheckT: 0, runsDeclined: false, throwInfo: null,
+      runsCompleted: 0, runActive: false, runDecisionT: 0, runCheckT: 0, crossedAtBoundary: false, throwRuns: null, runsDeclined: false, throwInfo: null,
       broken: { striker: false, bowler: false }, deadT: -1, deadReason: '', primary: -1, primaryT: Infinity, secondary: -1,
       nextPlanT: 0, heldSinceT: -1, events: [], strikerBody: { x: -0.65 * this.hand, z: 9.5 },
       stroke: null, contactQuality: null, shot: 'straight', launchVelocity: null, liveContact: null, contact: null,
@@ -871,6 +876,7 @@ export class CricketGame {
     if (w.held < 0 && beyondRope(to.x, to.z) && w.stage !== 'dead') {
       const airborne = w.batTouched && w.ball.bounces === w.bouncesAtBat && !w.fielderTouched;
       w.boundary = airborne ? 6 : 4;
+      w.crossedAtBoundary = this.crossed();
       this.event({ type: 'boundary', x: to.x, y: to.y, z: to.z, value: w.boundary });
       this.makeDead(airborne ? 'six' : 'four');
     }
@@ -1268,7 +1274,7 @@ export class CricketGame {
       copyPoint(w.ball.position, at);
       w.fielderTouched = true;
       if (ok) {
-        f.hasBall = true; w.held = f.id; w.heldSinceT = time; w.possessed = true;
+        f.hasBall = true; w.held = f.id; w.heldSinceT = time; w.possessed = true; w.throwRuns = null;
         f.state = catching ? 'catch' : 'collect'; f.stateTime = 0; f.lastAction = catching ? 'caught' : 'collected';
         if (w.throwInfo) w.throwInfo = null;
         if (f.role === 'keeper' && !w.batTouched) w.keeperCollectedT = time;
@@ -1389,6 +1395,7 @@ export class CricketGame {
     const c = Math.cos(yaw), s = Math.sin(yaw);
     const v = { x: (sol.velocity.x * c - sol.velocity.z * s) * speedK, y: sol.velocity.y * speedK, z: (sol.velocity.x * s + sol.velocity.z * c) * speedK };
     f.hasBall = false; w.held = -1; f.lastAction = 'threw';
+    w.throwRuns = w.runsCompleted + (this.crossed() ? 1 : 0);
     resetBall(w.ball, release, v);
     w.ball.pitch = PITCHES[this.pitchKind]; w.ball.outfield = OUTFIELDS[this.outfieldKind];
     copyPoint(w.prevBall, release);
@@ -1541,6 +1548,15 @@ export class CricketGame {
     }
   }
 
+  /** The batters have crossed on the run in progress (the one heading for the bowler's end is past the other). */
+  private crossed(): boolean {
+    const w = this.world;
+    if (!w.runActive) return false;
+    const toBowler = w.runners.find(r => r.state !== 'out' && r.target === 'bowler' && r.state === 'running');
+    const toStriker = w.runners.find(r => r.state !== 'out' && r.target === 'striker' && r.state === 'running');
+    return !!toBowler && !!toStriker && toBowler.z < toStriker.z;
+  }
+
   private nearStumps(f: Fielder): boolean { return Math.hypot(f.x, f.z - WICKET_Z) < 3 || Math.hypot(f.x, f.z + WICKET_Z) < 3; }
 
   /**
@@ -1671,6 +1687,8 @@ export class CricketGame {
       legByeAttempt: w.strokeAttempted,
       runsCompleted: w.runsCompleted,
       boundary: w.boundary,
+      crossedAtBoundary: w.crossedAtBoundary,
+      overthrow: w.boundary && w.throwRuns !== null ? { runs: w.throwRuns } : undefined,
       dismissal: dismissal ? { kind: dismissal.kind, batter: dismissal.runner === 0 ? 'striker' : 'non-striker', brokenEnd: dismissal.kind === 'run-out' ? this.brokenEndForReducer(dismissal.runner) : undefined } : undefined,
     };
     const { state, summary } = applyDelivery(this.innings, event);

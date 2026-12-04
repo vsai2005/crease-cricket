@@ -26,6 +26,11 @@ export interface DeliveryEvent {
   legByeAttempt?: boolean;
   runsCompleted: number;
   boundary: 0 | 4 | 6;
+  /** Law 19.7: the batters had crossed on a run in progress when the boundary was scored. */
+  crossedAtBoundary?: boolean;
+  /** Law 19.8: the boundary came from an overthrow; `runs` = runs completed at the instant of the throw plus the run
+   * in progress if the batters had crossed then. */
+  overthrow?: { runs: number };
   dismissal?: { kind: Dismissal; batter: 'striker' | 'non-striker'; brokenEnd?: End };
 }
 
@@ -69,7 +74,7 @@ export interface DeliverySummary {
   inningsComplete: boolean;
 }
 
-type DeliveryRuns = Pick<DeliverySummary, 'runsToBatter' | 'extras' | 'extraType' | 'boundary'>;
+type DeliveryRuns = Pick<DeliverySummary, 'runsToBatter' | 'extras' | 'extraType' | 'boundary'> & { /** Runs that decide the batters' ends (odd: they change ends). */ ends: number };
 
 const extraKeys = {
   wide: 'wides',
@@ -132,32 +137,40 @@ function scoreDelivery(
 ): DeliveryRuns {
   const batTouched = !wide && event.batTouched;
   const boundary = event.boundary === 6 && !batTouched ? 4 : event.boundary;
-  const running = dismissal && dismissal !== 'run-out' ? 0 : event.runsCompleted;
+  let running = dismissal && dismissal !== 'run-out' ? 0 : event.runsCompleted;
+  // Law 19.7: a boundary scores the allowance or the runs completed plus the run in progress if the batters have
+  // crossed, whichever is greater; the batters return to their original ends.
+  // Law 19.8: a boundary from an overthrow scores the allowance PLUS the runs completed and the run in progress if the
+  // batters had crossed at the instant of the throw; the ends follow those runs.
+  let ends = boundary ? 0 : running;
+  if (boundary && event.overthrow) { running = boundary + event.overthrow.runs; ends = event.overthrow.runs; }
+  else if (boundary) { const r = running + (event.crossedAtBoundary ? 1 : 0); if (r > boundary) running = r; }
 
+  const credited = Math.max(boundary, running);
   if (wide) {
-    return { runsToBatter: 0, extras: config.wideRuns + (boundary || running), extraType: 'wide', boundary };
+    return { runsToBatter: 0, extras: config.wideRuns + credited, extraType: 'wide', boundary, ends };
   }
   if (noBall) {
-    const runs = batTouched ? Math.max(boundary, running) : boundary || running;
     return {
-      runsToBatter: batTouched ? runs : 0,
-      extras: config.noBallRuns + (batTouched ? 0 : runs),
+      runsToBatter: batTouched ? credited : 0,
+      extras: config.noBallRuns + (batTouched ? 0 : credited),
       extraType: 'no-ball',
       boundary,
+      ends,
     };
   }
   if (batTouched) {
-    return { runsToBatter: Math.max(boundary, running), extras: 0, extraType: null, boundary };
+    return { runsToBatter: credited, extras: 0, extraType: null, boundary, ends };
   }
   if (event.bodyTouched && !event.legByeAttempt) {
-    return { runsToBatter: 0, extras: 0, extraType: null, boundary: 0 };
+    return { runsToBatter: 0, extras: 0, extraType: null, boundary: 0, ends: 0 };
   }
-  const extras = boundary || running;
   return {
     runsToBatter: 0,
-    extras,
-    extraType: extras === 0 ? null : event.bodyTouched ? 'leg-bye' : 'bye',
+    extras: credited,
+    extraType: credited === 0 ? null : event.bodyTouched ? 'leg-bye' : 'bye',
     boundary,
+    ends,
   };
 }
 
@@ -197,8 +210,7 @@ export function applyDelivery(
   let striker = state.striker;
   let nonStriker = state.nonStriker;
   // Only a run-out uses the ends reached by crossing on a wicket delivery.
-  if ((!acceptedDismissal || acceptedDismissal.kind === 'run-out') &&
-      event.boundary === 0 && event.runsCompleted % 2 === 1) {
+  if ((!acceptedDismissal || acceptedDismissal.kind === 'run-out') && scoring.ends % 2 === 1) {
     [striker, nonStriker] = [nonStriker, striker];
   }
   let dismissal: DeliverySummary['dismissal'] = null;

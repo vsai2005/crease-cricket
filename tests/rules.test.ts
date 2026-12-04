@@ -382,3 +382,15 @@ describe('reducer inputs and cumulative state', () => {
     expect(state.log.at(-1)).toMatchObject({ overComplete: true, inningsComplete: true });
   });
 });
+
+describe('Law 19 boundary runs', () => {
+  it('19.7: the run in progress counts toward the greater total when the batters have crossed', () => {
+    const { summary } = deliver(createInnings(), { batTouched: true, runsCompleted: 4, boundary: 4, crossedAtBoundary: true });
+    expect(summary).toMatchObject({ boundary: 4, runsToBatter: 5 });
+  });
+  it('19.8: an overthrow to the boundary scores the allowance PLUS the runs (completed + crossed at the throw)', () => {
+    const { state, summary } = deliver(createInnings(), { batTouched: true, runsCompleted: 2, boundary: 4, overthrow: { runs: 3 } });
+    expect(summary).toMatchObject({ boundary: 4, runsToBatter: 7 });
+    expect(state).toMatchObject({ striker: 1, nonStriker: 0 }); // three runs: the batters change ends
+  });
+});
