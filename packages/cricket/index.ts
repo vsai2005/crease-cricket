@@ -13,7 +13,7 @@ import {
   type Difficulty,
 } from './config';
 import {
-  advanceBall, ballAt, castAnalyticWicket, castBox, copyBall, copyPoint, createDelivery, mixPoint, resetBall, sanitizeBall,
+  advanceBall, ballAt, castAnalyticWicket, castBox, copyBall, copyPoint, createDelivery, mixPoint, predictFirstBounce, resetBall, sanitizeBall,
   WICKET_CENTER, WICKET_EXTENTS, wicketInRange,
   type Ball, type Point, type Quat, type WicketCast,
 } from './physics';
@@ -109,6 +109,10 @@ export type GameSnapshot = {
   runners?: RunnerView[];
   events?: GameEvent[];
   delivery?: { bowler: string; variation: Variation; length: LengthKind; speedKmh: number; pitch: Point | null; release: Point; freeHit: boolean } | null;
+  /** Predicted first bounce of the current delivery (diagnostics; null for a full toss or before release). */
+  pitchPrediction?: Point | null;
+  /** Pitch indicator marker to draw now (null = no marker). Visual aid only. */
+  pitchMarker?: Point | null;
   calls?: string[];
   contact?: ContactDetail | null;
   lbw?: LbwDecision | null;
@@ -147,7 +151,13 @@ export type CricketOptions = {
   autoRun?: boolean;
   /** Legacy generator for deliveries (tests and keyboard baseline). Default false: physics bowling AI. */
   legacyDeliveries?: boolean;
+  /** Ball pitch indicator (visual aid only; default true). Never changes the ball, scoring or random state. */
+  pitchIndicator?: boolean;
 };
+
+/** The pitch marker is shown only for a first bounce in front of this z (m): a ball reaching it unpitched is an
+ * incoming full toss at the batter, so no marker. The striker's stumps are at WICKET_Z; the batter stands ~9.2-9.6. */
+export const PITCH_MARKER_MAX_Z = WICKET_Z - 0.25;
 
 export type LiveContact = { time: number; point: Point; batSpeed: number; quality: LiveQuality; exitSpeed: number; region?: ContactRegion };
 
@@ -206,6 +216,8 @@ interface World {
   noBall: boolean;
   calls: string[];
   pitchPoint: Point | null;
+  /** Predicted first bounce, computed once at release from the real ball state (null: full toss / no prediction). */
+  pitchPrediction: Point | null;
   lbw: LbwDecision | null;
   dismissal: { kind: Dismissal; runner: 0 | 1; end: 'striker' | 'bowler'; reason: string } | null;
   boundary: 0 | 4 | 6;
@@ -247,6 +259,7 @@ function cloneWorld(w: World): World {
     runners: [{ ...w.runners[0] }, { ...w.runners[1] }],
     calls: [...w.calls],
     pitchPoint: w.pitchPoint ? { ...w.pitchPoint } : null,
+    pitchPrediction: w.pitchPrediction ? { ...w.pitchPrediction } : null,
     broken: { ...w.broken },
     events: [...w.events],
     strikerBody: { ...w.strikerBody },
@@ -298,6 +311,9 @@ export class CricketGame {
   private deliveryCount = 0;
   /** Optional shot label from the motion classifier, recorded with live hits for feedback only. */
   liveShot: Shot = 'straight';
+  /** Pitch indicator on/off (visual aid only). Takes effect from the next release. */
+  pitchIndicator: boolean;
+  private readonly predictBall = ballAt({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });
 
   constructor(options: CricketOptions = {}, castWicket?: WicketCast) {
     this.options = options;
@@ -315,6 +331,7 @@ export class CricketGame {
     this.swingAssist = options.swingAssist === true;
     this.autoRun = options.autoRun !== false;
     this.legacy = options.legacyDeliveries === true;
+    this.pitchIndicator = options.pitchIndicator !== false;
     this.bowler = bowlerFor(this.difficulty, options.bowler);
     this.pitchKind = options.pitch && PITCHES[options.pitch] ? options.pitch : (this.bowler.style === 'pace' ? 'flat' : 'dry');
     this.outfieldKind = options.outfield && OUTFIELDS[options.outfield] ? options.outfield : 'standard';
@@ -352,7 +369,7 @@ export class CricketGame {
       tick: 0, stage: 'between', ball: ballAt(release, { x: 0, y: 0, z: 0 }), prevBall: { ...release }, held: -2,
       fielders, runners: makeRunners(this.handedness), rng: (this.seed ^ 0x5f3759df) | 0,
       batTouched: false, bodyTouched: false, fielderTouched: false, bouncesAtBat: 0, contactT: -1, passedT: -1, releasedT: -1,
-      wide: false, noBall: false, calls: [], pitchPoint: null, lbw: null, dismissal: null, boundary: 0,
+      wide: false, noBall: false, calls: [], pitchPoint: null, pitchPrediction: null, lbw: null, dismissal: null, boundary: 0,
       runsCompleted: 0, runActive: false, runDecisionT: 0, runsDeclined: false, throwInfo: null,
       broken: { striker: false, bowler: false }, deadT: -1, deadReason: '', primary: -1, primaryT: Infinity, secondary: -1,
       nextPlanT: 0, heldSinceT: -1, events: [], strikerBody: { x: -0.65 * this.hand, z: 9.5 },
@@ -554,6 +571,8 @@ export class CricketGame {
       fielders: w.fielders.map(f => ({ id: f.id, position: f.position, role: f.role, x: f.x, z: f.z, vx: f.vx, vz: f.vz, facing: f.facing, state: f.state, stateTime: f.stateTime, hasBall: f.hasBall, homeX: f.homeX, homeZ: f.homeZ, targetX: f.targetX, targetZ: f.targetZ, action: f.lastAction })),
       runners: w.runners.map(r => ({ id: r.id, x: r.x, z: r.z, v: r.v, state: r.state, ground: r.ground, target: r.target, striker: r.id === 0 })),
       events: w.events.map(e => ({ ...e })),
+      pitchPrediction: w.pitchPrediction ? { ...w.pitchPrediction } : null,
+      pitchMarker: this.pitchMarker(),
       delivery: d ? { bowler: d.bowler.name, variation: d.variation, length: d.length, speedKmh: Math.round(Math.hypot(d.velocity.x, d.velocity.y, d.velocity.z) * 3.6), pitch: w.pitchPoint ? { ...w.pitchPoint } : null, release: { ...d.release }, freeHit: this.innings.freeHitNext } : null,
       calls: [...w.calls],
       contact: w.contact ? { ...w.contact } : null,
@@ -571,6 +590,18 @@ export class CricketGame {
         plans: this.plans.filter(p => p.feasible).map(p => ({ fielder: p.fielder, x: p.x, z: p.z, t: p.t, catchable: p.catchable, dive: p.dive })),
       },
     };
+  }
+
+  /**
+   * The visible pitch marker: the predicted first bounce, from release until the ball pitches, is struck or touches the
+   * batter, or the delivery ends. Null for a full toss, when disabled, and between deliveries.
+   */
+  private pitchMarker(): Point | null {
+    const w = this.world;
+    if (!this.pitchIndicator || !w.pitchPrediction || w.stage !== 'delivery') return null;
+    if (w.pitchPoint || w.ball.bounces > 0 || w.batTouched || w.bodyTouched || w.held >= 0) return null;
+    if (this.phase !== 'bowling' && this.phase !== 'flight') return null;
+    return { ...w.pitchPrediction };
   }
 
   private getSwingProgress(time: number): number {
@@ -638,6 +669,9 @@ export class CricketGame {
     const after = time - RELEASE_TIME;
     if (after > 1e-9) { advanceBall(w.ball, after, true); this.recordBall(time); }
     else this.recordBall(time);
+    // Pitch indicator: step an independent copy on the engine's own schedule (next update advances one full STEP).
+    // Always computed (diagnostics: predicted vs actual); the indicator setting only controls the visible marker.
+    w.pitchPrediction = predictFirstBounce(w.ball, STEP, STEP, PITCH_MARKER_MAX_Z, 400, this.predictBall);
   }
 
   private bowlerSide(): number { return this.bowler.arm === 'right' ? 1 : -1; }

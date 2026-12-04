@@ -397,6 +397,27 @@ export function advanceBall(ball: Ball, seconds: number, _onPitch = true, bounce
   return bouncePoint;
 }
 
+/**
+ * Predict the first ground contact of a ball in flight (pitch indicator). An independent copy of `ball` is stepped with
+ * the authoritative integrator (`advanceBall`: gravity, drag, swing, spin and seam forces) using the caller's step
+ * schedule: `firstStep` seconds, then `step` seconds per step. `ball` itself is never modified and no random state is
+ * read. Returns null when the copy reaches `maxZ` (an incoming full toss reaching the batter), stops, or runs out of the
+ * step budget without pitching. `scratch` avoids an allocation per call.
+ */
+export function predictFirstBounce(ball: Ball, firstStep: number, step: number, maxZ: number, maxSteps = 400, scratch?: Ball): Point | null {
+  if (ball.bounces > 0 || ball.grounded || ball.stopped) return null;
+  const probe = copyBall(scratch && scratch !== ball ? scratch : ballAt(ball.position, ball.velocity), ball);
+  const out: Point = { x: 0, y: 0, z: 0 };
+  let seconds = firstStep > 0 ? firstStep : step;
+  for (let i = 0; i < maxSteps; i++) {
+    const b = advanceBall(probe, seconds, true, out);
+    if (b) return b.z < maxZ ? b : null;
+    if (probe.position.z >= maxZ || probe.stopped || !Number.isFinite(probe.position.z)) return null;
+    seconds = step;
+  }
+  return null;
+}
+
 /** Rotate the orientation quaternion by the spin over `seconds` (keeps the visible seam in step with the physics). */
 function integrateOrientation(ball: Ball, seconds: number): void {
   const w = ball.spin, q = ball.orientation;
