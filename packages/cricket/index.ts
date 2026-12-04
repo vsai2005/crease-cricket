@@ -476,6 +476,10 @@ export class CricketGame {
     this.resultClock = 0;
     this.rejects = { untrusted: 0, stale: 0, gap: 0, lost: 0, 'before-release': 0, 'out-of-order': 0, implausible: 0 };
     this.ballHistory = [];
+    // Each delivery restarts the world clock at 0 (fresh world), so bat samples from the previous timeline must go:
+    // kept, they were all "out of order" until the clock passed the previous ball's end (~5-10 s), i.e. through the
+    // whole contact window, so in camera play only an innings' first ball could ever register contact.
+    this.batSamples = [];
     this.checkpoints = [];
     this.predicted = [];
     this.plans = [];
@@ -1617,11 +1621,16 @@ export class CricketGame {
    * positions change; no ball, scoring or random state is touched.
    */
   private settleField(dt: number): void {
-    const fs = this.world.fielders;
-    if (fs.every(f => Math.hypot(f.x - f.homeX, f.z - f.homeZ) < 0.05 && Math.hypot(f.vx, f.vz) < 0.05)) { this.remainder = 0; return; }
+    const w = this.world, fs = w.fielders;
+    // The world clock keeps running between deliveries. Bat samples are stamped "engine now - capture age"; with the
+    // clock stopped, successive samples got non-increasing times and were rejected as out of order, so the engine's bat
+    // (pads, crease, collider overlay) went stale between balls while the drawn bat kept tracking (measured: 3.5 cm
+    // median, 17 cm p95 apart between deliveries vs 0.1 cm during them).
     this.remainder += Math.min(dt, 0.25);
     while (this.remainder + EPSILON >= STEP) {
       this.remainder = Math.max(0, this.remainder - STEP);
+      w.tick += 1;
+      if (fs.every(f => Math.hypot(f.x - f.homeX, f.z - f.homeZ) < 0.05 && Math.hypot(f.vx, f.vz) < 0.05)) continue;
       for (const f of fs) { if (f.state !== 'keep' && f.state !== 'bowl') f.state = 'return'; f.targetX = f.homeX; f.targetZ = f.homeZ; f.runThrough = false; moveFielder(f, fs, STEP, 6); }
     }
   }

@@ -198,25 +198,12 @@ function pushBatPose(tracker: BatTracker, timestamp: number, grip: Vec3, visibil
 }
 
 describe('BatTracker.sampleAt', () => {
-  it('visible bat eases toward the latest pose without overshooting it (no extrapolation)', () => {
-    // Measured on real-inference swing recordings: linear extrapolation overshot decelerating swings (tip error vs the
-    // real-time position 23-30 cm median at 50 ms ahead) while a short ease was 16-26 cm and stays smooth.
+  it('visible bat is exactly the latest tracked pose (the collider pose): no smoothing, no extrapolation', () => {
     const tracker = new BatTracker();
     pushBatPose(tracker, 1000, STANCE_GRIP);
-    expect(tracker.sampleAt(1050)).not.toBeNull(); // the shown bat starts at the latest pose
     const last = pushBatPose(tracker, 1100, { x: 0.2, y: -0.8, z: 0.5 });
-    const before = tracker.sampleAt(1105)!.grip;
-    const axes = ['x', 'y', 'z'] as const;
-    const dist = (p: typeof before) => Math.hypot(...axes.map(a => p[a] - last.grip[a]));
-    let prev = dist(before);
-    for (let t = 1110; t <= 1300; t += 10) {
-      const d = dist(tracker.sampleAt(t)!.grip);
-      expect(d).toBeLessThanOrEqual(prev + 1e-12); // approaches monotonically, never passes the latest pose
-      prev = d;
-    }
-    expect(prev).toBeLessThan(1e-3); // converged after ~6 time constants
-    // A long gap (> 250 ms between renders) shows the latest pose directly.
-    expect(dist(tracker.sampleAt(1700)!.grip)).toBeLessThan(1e-9);
+    for (const t of [1100, 1110, 1150, 1400]) expect(tracker.sampleAt(t)).toBe(tracker.latest);
+    expect(tracker.latest!.grip).toEqual(last.grip);
   });
 
   it('holds the grip when only one pose has been seen', () => {

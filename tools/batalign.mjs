@@ -29,7 +29,9 @@ await p.evaluate(() => {
       bat.traverse(o => { if (!o.isMesh) return; const pos = o.geometry.attributes.position; for (let i = 0; i < pos.count; i += 3) { v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld).sub(grip); const al = v.dot(axisCol); amin = Math.min(amin, al); amax = Math.max(amax, al); perp.add(v.addScaledVector(axisCol, -al)); cnt++; } });
       perp.multiplyScalar(1 / Math.max(1, cnt));
       const n2 = document.getElementById('game-state');
-      out.push({ phase: n2.dataset.phase, dist: perp.length(), amin, amax, ang: Math.acos(Math.min(1, Math.abs(axisDrawn.dot(axisCol)))) * 180 / Math.PI });
+      // Class: what the drawn bat is (replay of a recorded ball, the tracked live bat, or an animated bat in hand).
+      const cls = a.replaying ? 'replay' : a.wasLive ? 'live' : 'animated';
+      out.push({ cls, phase: n2.dataset.phase, dist: perp.length(), amin, amax, ang: Math.acos(Math.min(1, Math.abs(axisDrawn.dot(axisCol)))) * 180 / Math.PI });
     }
     // Batting verdicts shown in camera play, and the result line (which names tracking loss and the rejected samples).
     const fl = document.querySelector('.verdict-flash')?.textContent, ph = document.getElementById('game-state').dataset.phase;
@@ -44,8 +46,8 @@ await p.evaluate(() => {
 await p.waitForTimeout(secs * 1000);
 const r = await p.evaluate(() => window.__align);
 const q = (a, k) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.min(s.length - 1, Math.floor(s.length * k))] : NaN; };
-for (const ph of ['ready', 'bowling', 'flight', 'result']) {
-  const x = r.filter(o => o.phase === ph); if (!x.length) continue;
+for (const ph of ['ready', 'bowling', 'flight', 'result'].flatMap(p => ['live', 'replay', 'animated'].map(c => p + '/' + c))) {
+  const x = r.filter(o => o.phase + '/' + o.cls === ph); if (!x.length) continue;
   console.log(`${ph}: drawn bat along collider axis ${q(x.map(o => o.amin), .5).toFixed(3)}..${q(x.map(o => o.amax), .5).toFixed(3)} m (collider -0.120..0.840)`);
   console.log(`${ph}: n=${x.length} perpendicular offset median ${(q(x.map(o => o.dist), .5) * 100).toFixed(1)} cm p95 ${(q(x.map(o => o.dist), .95) * 100).toFixed(1)} cm | axis median ${q(x.map(o => o.ang), .5).toFixed(1)}° p95 ${q(x.map(o => o.ang), .95).toFixed(1)}°`);
 }

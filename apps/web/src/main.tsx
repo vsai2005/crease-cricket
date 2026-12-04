@@ -19,6 +19,7 @@ import { logEvent, recording } from './motionLog';
 import { GameAudio } from './audio';
 import { Commentator } from './commentary';
 import { AdaptiveRender } from './adaptive';
+import { EngineClock } from './engineClock';
 import { verdictLabel, type BatVerdict } from '../../../packages/cricket';
 import { ReplayRecorder, ReplayPlayer } from './replay';
 import { GestureRecognizer, type GestureState } from '../../../packages/gestures';
@@ -124,6 +125,9 @@ function App(){
   if(s.phase==='bowling'&&s.stage==='runup'&&s.time<(s.releaseTime??RELEASE_TIME)-Engine.COMMIT_BEFORE_RELEASE)return 'pre-delivery';
   return s.phase==='bowling'?'delivery':s.phase==='flight'?'in-play':'other';
  }
+ /** Wall-clock -> engine-timeline mapping for camera samples. */
+ const engineClock=useRef(new EngineClock());
+ function engineLag(ageMs:number){const lag=engineClock.current.lagOf(performance.now()-ageMs);return lag??ageMs/1000;}
  /** Last pose time fed to the gesture recognizer: a long gap means a partial hold must not carry over. */
  const gestureT=useRef(-Infinity);
  function handleGesture(frame:PoseFrame){
@@ -152,7 +156,7 @@ function App(){
    createCricketGame({seed:2026,difficulty:'practice',target:18}).then(g=>{if(alive&&screenRef.current==='lobby')engine.current=g;}).catch(e=>setError(`Physics initialization failed: ${String(e)}`));
    const frame=(now:number)=>{if(!alive)return;telemetry.current.recordFrame(now-last);const dt=Math.min((now-last)/1000,.05);last=now;
     const p0=performance.now();engine.current.update(dt);const pm=performance.now()-p0;physMs.current.push(pm);if(physMs.current.length>240)physMs.current.shift();
-    const s=engine.current.getSnapshot();
+    const s=engine.current.getSnapshot();engineClock.current.record(performance.now(),s.time);
     // Authoritative events -> audio (never the other way round).
     const evs=s.events??[];if(!evs.length)seen.clear();
     for(const e of evs){const k=`${e.t.toFixed(4)}|${e.type}|${e.detail??''}|${e.fielder??''}`;if(seen.has(k))continue;seen.add(k);
@@ -227,9 +231,11 @@ function App(){
    onBat:(pose,ageMs,body)=>{
     batPoseRef.current=pose;
     // Physics gets every real pose at its capture time (latency compensated); untrusted poses cannot create contact.
-    if(screenRef.current==='play'){const o=liveOpts.current;const w=batToWorld(pose,{hand:o.hand,mode:o.control,movement:o.movement,sensitivity:o.sensitivity,neutral:m.neutral});engine.current.batSample(w.grip,w.tip,ageMs/1000,pose.trusted,engineBody(body,o.hand));}
+    // The capture time is converted onto the engine's timeline (engineClock.ts): the wall-clock age misplaced samples
+    // whenever the engine clock lagged the wall (long frames, pauses).
+    if(screenRef.current==='play'){const o=liveOpts.current;const w=batToWorld(pose,{hand:o.hand,mode:o.control,movement:o.movement,sensitivity:o.sensitivity,neutral:m.neutral});engine.current.batSample(w.grip,w.tip,engineLag(ageMs),pose.trusted,engineBody(body,o.hand));}
    },
-   onBatLost:ageMs=>{if(screenRef.current==='play')engine.current.batLost(ageMs/1000);},
+   onBatLost:ageMs=>{if(screenRef.current==='play')engine.current.batLost(engineLag(ageMs));},
    onSwing:e=>{
     const accepted=screenRef.current==='play'&&readyRef.current;
     logEvent({type:'swing',shot:e.shot,confidence:e.confidence,power:+e.power.toFixed(2),peakSpeed:+e.peakSpeed.toFixed(2),excursion:+(e.excursion??0).toFixed(2),dur:Math.round(e.endTime-e.startTime),intended:intendedRef.current,screen:screenRef.current,accepted});

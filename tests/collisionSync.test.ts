@@ -43,3 +43,26 @@ describe('drawn ball = authoritative ball (no presentation lag)', () => {
     expect(finish(g).liveContact).toBeTruthy();
   });
 });
+
+describe('bat timeline across consecutive deliveries', () => {
+  it('every ball of an innings can be hit in camera play (bat samples are not rejected after the first delivery)', () => {
+    // Regression: bat samples survived into the next delivery while the world clock restarted at 0, so every new sample
+    // was "out of order" through the whole contact window: only the first ball of an innings could register contact.
+    const g = new CricketGame({ seed: 5, difficulty: 'club', batControl: 'live', overs: 2, wickets: 10, target: 500 });
+    const contacts: boolean[] = [];
+    for (let d = 0; d < 3; d++) {
+      g.start();
+      for (let i = 0; i < 1200 && !['result', 'ready', 'complete'].includes(g.getSnapshot().phase); i++) {
+        g.update(1 / 60);
+        const b = g.getSnapshot().ball;
+        // A still bat held across the ball's line at the batting crease (x, y follow the incoming ball).
+        g.batSample({ x: b.x, y: b.y + 0.55, z: 8.6 }, { x: b.x, y: b.y - 0.3, z: 8.6 });
+      }
+      contacts.push(!!g.getSnapshot().liveContact);
+      expect(g.getSnapshot().debug?.rejects?.['out-of-order'], `delivery ${d}`).toBe(0);
+      for (let i = 0; i < 1200 && !['ready', 'complete'].includes(g.getSnapshot().phase); i++) g.update(1 / 30);
+      for (let i = 0; i < 90; i++) { g.update(1 / 30); g.batSample({ x: -0.6, y: 1, z: 9 }, { x: -0.6, y: 0.2, z: 9.3 }); }
+    }
+    expect(contacts).toEqual([true, true, true]);
+  });
+});
