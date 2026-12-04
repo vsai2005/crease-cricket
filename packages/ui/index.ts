@@ -10,6 +10,8 @@ interface Settings {
   autoBowl: boolean;
   /** Spoken commentary (browser speech synthesis, on device). */
   commentary: boolean;
+  /** Automatic running between the wickets (off: Manual Running with the Run / Stay controls). */
+  autoRun: boolean;
 }
 
 interface SettingsStore extends Settings {
@@ -18,9 +20,10 @@ interface SettingsStore extends Settings {
   setLarge(large: boolean): void;
   setAutoBowl(autoBowl: boolean): void;
   setCommentary(commentary: boolean): void;
+  setAutoRun(autoRun: boolean): void;
 }
 
-const defaults: Settings = { sound: true, quality: 'balanced', large: false, autoBowl: true, commentary: true };
+const defaults: Settings = { sound: true, quality: 'balanced', large: false, autoBowl: true, commentary: true, autoRun: true };
 
 export const useSettingsStore = create<SettingsStore>()(persist((set) => ({
   ...defaults,
@@ -29,10 +32,11 @@ export const useSettingsStore = create<SettingsStore>()(persist((set) => ({
   setLarge: (large) => set({ large }),
   setAutoBowl: (autoBowl) => set({ autoBowl }),
   setCommentary: (commentary) => set({ commentary }),
+  setAutoRun: (autoRun) => set({ autoRun }),
 }), {
   name: 'crease-settings',
   storage: createJSONStorage(() => localStorage),
-  partialize: ({ sound, quality, large, autoBowl, commentary }) => ({ sound, quality, large, autoBowl, commentary }),
+  partialize: ({ sound, quality, large, autoBowl, commentary, autoRun }) => ({ sound, quality, large, autoBowl, commentary, autoRun }),
   merge: (persisted, current) => {
     const saved = persisted as Partial<Settings> | undefined;
     return {
@@ -42,6 +46,7 @@ export const useSettingsStore = create<SettingsStore>()(persist((set) => ({
       large: typeof saved?.large === 'boolean' ? saved.large : current.large,
       autoBowl: typeof saved?.autoBowl === 'boolean' ? saved.autoBowl : current.autoBowl,
       commentary: typeof saved?.commentary === 'boolean' ? saved.commentary : current.commentary,
+      autoRun: typeof saved?.autoRun === 'boolean' ? saved.autoRun : current.autoRun,
     };
   },
 }));

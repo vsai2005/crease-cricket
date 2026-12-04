@@ -249,6 +249,8 @@ interface World {
   runsCompleted: number;
   runActive: boolean;
   runDecisionT: number;
+  /** Next in-run reassessment time. */
+  runCheckT: number;
   runsDeclined: boolean;
   throwInfo: ThrowInfo | null;
   broken: { striker: boolean; bowler: boolean };
@@ -312,7 +314,7 @@ export class CricketGame {
   private readonly batControl: 'classic' | 'live';
   private readonly assist: number;
   private readonly swingAssist: boolean;
-  private readonly autoRun: boolean;
+  private autoRun: boolean;
   private readonly legacy: boolean;
   private readonly options: CricketOptions;
   private bowler: BowlerProfile;
@@ -414,7 +416,7 @@ export class CricketGame {
       fielders, runners: makeRunners(this.handedness), rng: (this.seed ^ 0x5f3759df) | 0,
       batTouched: false, bodyTouched: false, fielderTouched: false, bouncesAtBat: 0, possessed: false, contactT: -1, passedT: -1, releasedT: -1,
       wide: false, noBall: false, calls: [], pitchPoint: null, pitchPrediction: null, lbw: null, dismissal: null, boundary: 0,
-      runsCompleted: 0, runActive: false, runDecisionT: 0, runsDeclined: false, throwInfo: null,
+      runsCompleted: 0, runActive: false, runDecisionT: 0, runCheckT: 0, runsDeclined: false, throwInfo: null,
       broken: { striker: false, bowler: false }, deadT: -1, deadReason: '', primary: -1, primaryT: Infinity, secondary: -1,
       nextPlanT: 0, heldSinceT: -1, events: [], strikerBody: { x: -0.65 * this.hand, z: 9.5 },
       stroke: null, contactQuality: null, shot: 'straight', launchVelocity: null, liveContact: null, contact: null,
@@ -526,6 +528,9 @@ export class CricketGame {
 
   /** Manual running control: 'run' asks for (another) run, 'stop' refuses / sends the batters back. */
   callRun(call: 'run' | 'stop'): void { this.manualRun = call; }
+  /** Auto Running (default) or Manual Running (only callRun starts or stops runs). Takes effect at once. */
+  setAutoRun(on: boolean): void { this.autoRun = on; }
+  get autoRunning(): boolean { return this.autoRun; }
 
   /**
    * Classic (keyboard) stroke, or Easy-mode assistance in live mode.
@@ -1434,7 +1439,9 @@ export class CricketGame {
     const time = w.tick * STEP;
     const [a, b] = w.runners;
     if (w.stage !== 'in-play' || w.dismissal) { stepRunner(a, dt); stepRunner(b, dt); return; }
-    const canStart = w.batTouched || (w.passedT >= 0 && time - w.passedT > 0.15);
+    // Batters watch the ball off the bat before calling (and the bowler is still in follow-through, not yet planned as a
+    // fielder): the first call comes 0.45 s after contact.
+    const canStart = w.batTouched ? time - w.contactT > 0.45 : (w.passedT >= 0 && time - w.passedT > 0.15);
     if (!w.runActive && canStart && time >= w.runDecisionT && !w.runsDeclined) {
       const want = this.wantRun(time);
       if (want) {
@@ -1447,11 +1454,23 @@ export class CricketGame {
         if (w.held >= 0 && this.nearStumps(w.fielders[w.held])) w.runsDeclined = true;
       }
     }
+    // Overthrow: the ball got away again (loose, moving, away from both sets of stumps): running is back on.
+    if (w.runsDeclined && w.held < 0 && Math.hypot(w.ball.velocity.x, w.ball.velocity.z) > 4
+      && Math.hypot(w.ball.position.x, w.ball.position.z - WICKET_Z) > 4 && Math.hypot(w.ball.position.x, w.ball.position.z + WICKET_Z) > 4) w.runsDeclined = false;
     const madeA = stepRunner(a, dt), madeB = stepRunner(b, dt);
     if (w.runActive) {
-      // Abort early if the run is hopeless.
-      const progress = Math.min(...w.runners.filter(r => r.state !== 'out').map(r => 1 - Math.abs(restZ(r.target) - r.z) / 18.5));
-      if ((this.manualRun === 'stop' || (progress < 0.35 && this.runMargin(time) < -1.0)) && a.state === 'running') {
+      // Reassess continuously (every 0.15 s): if the run now looks clearly lost (> 0.25 s short), turn back only early in
+      // the run and only when going back is clearly safer than going on; otherwise keep going and dive.
+      let turnBack = this.manualRun === 'stop';
+      if (!turnBack && this.autoRun && time >= w.runCheckT && a.state === 'running') {
+        w.runCheckT = time + 0.15;
+        const on = this.runMargin(time, false);
+        if (on < -0.25) {
+          const progress = Math.min(...w.runners.filter(r => r.state !== 'out').map(r => 1 - Math.abs(restZ(r.target) - r.z) / 18.5));
+          if (progress < 0.4 && this.backMargin(time) > on + 0.3) turnBack = true;
+        }
+      }
+      if (turnBack && a.state === 'running') {
         this.manualRun = null;
         for (const r of w.runners) { r.target = r.target === 'striker' ? 'bowler' : 'striker'; r.state = 'returning'; }
       }
@@ -1478,41 +1497,72 @@ export class CricketGame {
 
   private nearStumps(f: Fielder): boolean { return Math.hypot(f.x, f.z - WICKET_Z) < 3 || Math.hypot(f.x, f.z + WICKET_Z) < 3; }
 
-  /** Best-case time for the fielding side to get the ball to either wicket (s from now). */
-  private ballEta(time: number): number {
+  /**
+   * Earliest time (s from now) the fielding side can have the ball at one end's stumps, from where the ball really is:
+   * held (gather, release, throw), in a throw's flight, or still loose (the planned interception, a pickup that takes
+   * longer for a ball along the ground, then the throw). Breaking the wicket adds a moment at the stumps.
+   */
+  private etaToEnd(end: 'striker' | 'bowler', time: number): number {
     const w = this.world;
     if (w.stage !== 'in-play') return 0;
-    const toStumps = (x: number, z: number, speed: number) => Math.min(Math.hypot(x, z - WICKET_Z), Math.hypot(x, z + WICKET_Z)) / speed;
+    const sz = end === 'striker' ? WICKET_Z : -WICKET_Z, BREAK = 0.15, RELEASE = 0.25;
+    const dist = (x: number, z: number) => Math.hypot(x, z - sz);
     if (w.held >= 0) {
-      const f = w.fielders[w.held];
-      return Math.max(0, 0.45 - (time - w.heldSinceT)) + toStumps(f.x, f.z, f.params.throwSpeed * 0.9);
+      const f = w.fielders[w.held], since = time - w.heldSinceT, d = dist(f.x, f.z);
+      if (d < 2.5) return Math.max(0, 0.2 - since); // at the stumps: just break them
+      return Math.max(0, 0.35 - since) + RELEASE + d / (f.params.throwSpeed * 0.9) + BREAK;
     }
     if (w.throwInfo) {
       const p = w.ball.position, v = Math.hypot(w.ball.velocity.x, w.ball.velocity.z) || 10;
-      return Math.hypot(p.x, p.z - (w.throwInfo.end === 'striker' ? WICKET_Z : -WICKET_Z)) / v;
+      if (w.throwInfo.end === end) return dist(p.x, p.z) / v + BREAK;
+      return dist(p.x, p.z) / v + 0.6 + (2 * WICKET_Z) / 22 + BREAK; // receiver gathers, relays to the other end
     }
     const p = w.primary >= 0 ? this.plans[w.primary] : null;
     if (!p || !Number.isFinite(p.t)) return 30;
-    // Ball heading over the rope with nobody able to stop it: plenty of time.
-    if (!p.feasible && beyondRope(p.x, p.z, -2)) return 30;
+    // Heading over the rope with nobody able to stop it: the predicted ball path itself reaches the rope. (The fallback
+    // plan point is always pulled inside the rope, so testing it read every ball still rolling at the end of the
+    // prediction near the bigger rope as a certain boundary: margins of ~26 s, then an abort 0.2 s later.)
+    const last = this.predicted.at(-1);
+    if (!p.feasible && last && beyondRope(last.x, last.z)) return 30;
     const f = w.fielders[w.primary];
     const arrive = p.feasible ? Math.max(0, p.t - time) : timeToReach(f, p.x, p.z, 0);
-    return arrive + 0.5 + toStumps(p.x, p.z, f.params.throwSpeed * 0.9);
+    const pickup = p.catchable ? 0.15 : 0.4;
+    const d = dist(p.x, p.z);
+    return arrive + pickup + (d < 2.5 ? 0 : RELEASE + d / (f.params.throwSpeed * 0.9)) + BREAK;
   }
 
-  private runMargin(time: number): number {
+  /**
+   * Run-out margin (s): over both batters, the fielding side's time to that batter's end minus the batter's time to make
+   * ground there. `next` = for a run not yet started (both batters turn around; a standing start costs a moment).
+   */
+  private runMargin(time: number, next = !this.world.runActive): number {
     const w = this.world;
-    const eta = this.ballEta(time);
-    let worst = 0;
+    let worst = Infinity;
     for (const r of w.runners) {
       if (r.state === 'out') continue;
-      const next: 'striker' | 'bowler' = w.runActive ? r.target : (r.target === 'striker' ? 'bowler' : 'striker');
-      const fake = { ...r, target: next };
-      worst = Math.max(worst, timeToGround(fake, next) + (w.runActive ? 0 : 0.35));
+      const end: 'striker' | 'bowler' = next ? (r.target === 'striker' ? 'bowler' : 'striker') : r.target;
+      worst = Math.min(worst, this.etaToEnd(end, time) - (timeToGround({ ...r, target: end }, end) + (next ? 0.35 : 0)));
     }
-    return eta - worst;
+    return worst;
   }
 
+  /** Margin if the batters turned back now to the ends they just left. */
+  private backMargin(time: number): number {
+    const w = this.world;
+    let worst = Infinity;
+    for (const r of w.runners) {
+      if (r.state === 'out') continue;
+      const end: 'striker' | 'bowler' = r.target === 'striker' ? 'bowler' : 'striker';
+      worst = Math.min(worst, this.etaToEnd(end, time) - timeToGround({ ...r, target: end }, end));
+    }
+    return worst;
+  }
+
+  /**
+   * Should the batters take (another) run? Batters judge the margin with a small error (seeded, about 0.2 s), so a tight
+   * run can still end in a run-out: automatic running is good judgement, not guaranteed safety. Chasing a steep target
+   * accepts less margin.
+   */
   private wantRun(time: number): boolean {
     const w = this.world;
     if (this.manualRun === 'run') { this.manualRun = null; return true; }
@@ -1523,8 +1573,9 @@ export class CricketGame {
     const chasing = this.target > 0;
     const ballsLeft = this.innings.config.overs * this.innings.config.ballsPerOver - this.innings.legalBalls;
     const need = this.target - this.innings.runs - w.runsCompleted;
-    const margin = chasing && need > ballsLeft * 1.5 ? 0.25 : 0.7;
-    return this.runMargin(time) > margin;
+    const caution = chasing && need > ballsLeft * 1.5 ? 0.1 : 0.35;
+    const judgement = (this.rand() + this.rand() + this.rand() - 1.5) * 0.35;
+    return this.runMargin(time, true) + judgement > caution;
   }
 
   // ------------------------------------------------------------------------------------------------------------
