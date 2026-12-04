@@ -16,7 +16,14 @@ Session 3: catch/throw/dismissal/finger-grip added (apps/web/src/poses.ts poseCa
 
 Motion SDK V2 (2026-12-04): camera play uses packages/motion/free.ts (FreeMotionController) -> packages/bat-tracking (body frame, BatTracker, AutoCalibration, SwingIntent, batToWorld) -> engine batControl 'live' (packages/cricket/livebat.ts) and stadium setLiveBat/poseBatterLive. Legacy MotionController (stance pipeline) is kept for its tests only. URL knobs: ?delegate=cpu|gpu, ?budget=0, ?diag=0. Probes: tools/v2probe.mjs, tools/v2perf.mjs (need a y4m fake camera; never commit personal images).
 
-## Stage 5 (Motion V3 + pitch indicator) — in progress 2026-12-04
-Baseline tag `stage5-baseline`. Codex (gpt-6.2-sol, high, `-s workspace-write`) is used at the user's request for contract-written tests only (tests/pitchIndicator.test.ts, tests/bodyFeetIdentity.test.ts); every Codex diff is reviewed and confined to its file.
-Done + committed: engine pitch prediction (940a1a6); packages/body-tracking + BatPose.root + frozen-scale correction (fd58d6e). Body tracking is opt-in: FreeTracker option `body: 'balanced'` ('off' = exact V2).
-Next: FreeMotionController/main.tsx/stadium wiring (character retargeting, pitch marker ring, settings, engine striker body), diagnostics + Motion Lab overlays, docs (MOTION_V3, ROOT_TRACKING, FULL_BODY_RETARGETING, FOOT_LOCKING, PITCH_INDICATOR), measurements, human test protocol.
+## Stage 5 (Motion V3 + pitch indicator): implementation complete 2026-12-04, human gate open
+Baseline tag `stage5-baseline`. Codex (gpt-6.2-sol, high, `-s workspace-write`) was used at the user's request for contract-written tests and two doc drafts. Every Codex diff was reviewed and stayed confined to its files.
+Read docs/MOTION_V3.md first, then ROOT_TRACKING, FULL_BODY_RETARGETING, FOOT_LOCKING, PITCH_INDICATOR and PERFORMANCE_REPORT.
+Body tracking: setting or `?body=off|balanced` (default balanced); FreeTracker option `body`. Dev globals: `window.__motion`, `window.__arena`.
+Probes:
+- `tools/makeavatarvideo.mjs <out.y4m>`: privacy-safe fake camera; never commit the video
+- `tools/v3perf.mjs <y4m>` with `BODY=off|balanced`, against the HTTPS preview on :45174
+- `tools/v3trace.mjs <y4m>`, against the dev server on :45173
+- `tools/shootmarker.mjs`, against the dev server on :45173
+Environment gotcha: OneDrive can turn synced files into cloud reparse points. Playwright then reports "No tests found" for `tests/e2e/game.spec.ts`. Fix: copy the file out and back in (identical bytes).
+Next: the human test (HUMAN_TEST.md, Stage 5 section). Then tune the thresholds from real recordings: foot speed, depth noise, identity jump.

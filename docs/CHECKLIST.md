@@ -34,3 +34,15 @@ Multi-agent workflow stopped 2026-12-03: queue paused, watchdog killed and remov
 
 ## Known limitations
 See docs/TEST_REPORT.md. Live-camera accuracy, latency and 30-min stability are unmeasured. Colab not used.
+
+## Stage 5: Motion V3 full-body tracking + ball pitch marker (2026-12-04)
+- [x] A Baseline: tag `stage5-baseline`; 384 unit tests + 3 e2e green; Stage 4 doc gaps recorded in TEST_REPORT
+- [x] B Root tracking: lateral, forward/back, diagonal, crouch-safe and turn-safe depth, play-space mapping, edge warning (`ROOT_TRACKING.md`)
+- [x] C Retargeting: hips/shoulders yaw, twist, lean, crouch, head yaw/pitch/roll, joint limits (`FULL_BODY_RETARGETING.md`)
+- [x] D Ground fit, foot contact with hysteresis, foot lock, ankle plausibility (`FOOT_LOCKING.md`)
+- [x] E Tracking states, identity gate + Confirm, occlusion holds, smooth recovery
+- [x] F Bat + body in one transform (`BatPose.root`, added once); frozen-scale correction; V3 equals V2 when stationary (synthetic); contact while moving
+- [x] G Pitch marker: exact first-bounce prediction, ring only, lifetime rules, full toss, Auto/On/Off + visibility (`PITCH_INDICATOR.md`)
+- [x] H Motion Lab overlays in free-bat practice, extended diagnostics, real-inference measurements (`PERFORMANCE_REPORT.md`)
+- [x] I Docs, HUMAN_TEST protocol, HTTPS preview server ready
+- [ ] Stage 5 human acceptance on laptop + MacBook Air (`HUMAN_TEST.md`, Stage 5 section): needs a person

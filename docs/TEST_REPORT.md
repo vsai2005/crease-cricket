@@ -58,3 +58,49 @@ Only measured results. Nothing below validates live-camera accuracy.
 - Procedural IK animation: fingers do not wrap the bat; Run is a single ping-pong jog; throw uses one pickup+overarm motion.
 - Grille is simple runtime bars; kit still skin-tight/low-poly looking.
 - Colab not used; see docs/GPU_BUDGET.md.
+
+## Stage 5: Motion V3 full-body tracking and ball pitch marker (2026-12-04)
+
+Only measured results. Synthetic and rendered-avatar results are **not** human accuracy.
+
+### Stage 4 status found at the start
+- The Stage 4 code was present and committed, and its tests passed: 384 unit tests and 3 e2e tests at `stage5-baseline`.
+- Several Stage 4 documents named in the Stage 5 brief do not exist: `PHYSICS_V2.md`, `BAT_CONTACT.md`, `FIELDING_AI.md`, `CRICKET_RULES.md`, `DYNAMIC_CAMERA.md` and `NATURAL_GESTURES.md`. They were not reconstructed here.
+- The Stage 4 human gate (V2 human acceptance) is still open.
+
+### Automated (final run)
+- `tsc --noEmit` and `npm run lint` are clean. `npx vitest run`: 24 files, 458 tests pass. New in this stage:
+  - `pitchIndicator` (19, written by Codex from a contract)
+  - `rootTracking` (16)
+  - `retarget` (12)
+  - `motionV3Batting` (12)
+  - `bodyFeetIdentity` (15, written by Codex from a contract)
+- `npm run build` passes. Playwright e2e passes 3 of 3.
+- The Codex-written contract suites found 6 real defects, all fixed:
+  - the prediction was dropped when the indicator was off
+  - the predictor mutated the ball when it was passed as its own scratch
+  - feet released from landmark noise while standing still
+  - planted feet drifted 8.5 cm during a crouch
+  - the ground level ratcheted downward
+  - the identity window widened until it accepted a different person
+- My own regression tests found 3 more, all fixed:
+  - learning the horizon shifted the reference height (22 cm bat drop on a step)
+  - the frozen scale inflated the grip on a step
+  - the slew limit allowed a 22 cm root jump after a tracking gap
+
+### Pitch marker
+- Error between predicted and actual first bounce was **0 m** over 238 pitched simulated deliveries: yorker 30, full 54, good 119, short 28, bouncer 7, across 5 bowlers. Full tosses (2) showed no marker.
+- Browser check (`tools/shootmarker.mjs`, dev server): the ring was seen after release on 4 of 4 deliveries and never at the result. No page errors. The first version of the ring sat below the pitch surface and was invisible; it was raised to 3.2 cm and re-checked in a screenshot.
+
+### Body pipeline on real MediaPipe inference (rendered avatar, `tools/v3trace.mjs`)
+- Raw torso-depth noise was 7 cm per frame at the median (p90 35 cm). After a median of 3 and filtering, root depth changes by 1 cm per frame at the median.
+- MediaPipe placed an ankle at knee height with visibility 0.9. A plausibility gate (an ankle must be at least 0.35 m below the hip) now rejects that.
+- Front foot: tracked in 51 of 91 poses, planted in 14. Back foot, side-on: tracked in 25 of 91, never planted, so it falls back to the bat-driven stance.
+
+### Performance
+See `docs/PERFORMANCE_REPORT.md`. Body tracking costs 0.2 ms per frame, with no measurable change to pose rate, inference, FPS or heap.
+
+### Not done / not measured
+- Human acceptance (`docs/HUMAN_TEST.md`, Stage 5 section).
+- Real-GPU frame times. True motion-to-display latency. Calibration time with a person. A 30-minute stability run.
+- No automated 30-minute stability run was performed in this stage.
