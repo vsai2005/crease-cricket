@@ -9,6 +9,7 @@ import type { NaturalSwingEvent } from '../bat-tracking/swing.ts';
 import { adaptiveFrameAgeLimit, adaptiveTrackingTimeoutMs, FrameClock } from '../motion-core/index.ts';
 import type { Handedness, MotionDiagnostics, MotionState, MotionStatus, MovementMode } from '../motion-sdk/index.ts';
 import { createMainEngine, createPoseEngine, type PoseEngine } from '../pose-engine/index.ts';
+import { toWorld, type BodyMode, type BodyState, type WorldBody } from '../body-tracking/index.ts';
 import { cameraError, modelErrorCause } from './index.ts';
 
 export interface FreeMotionOptions {
@@ -19,12 +20,14 @@ export interface FreeMotionOptions {
   deviceId?: string;
   /** Set if the camera delivers a mirrored (selfie) image. Browser getUserMedia frames are normally not mirrored. */
   mirrored?: boolean;
+  /** Motion V3 full-body tracking ('off' = Motion V2 behaviour). */
+  body?: BodyMode;
 }
 export interface FreeStatus extends MotionStatus { hint?: CalibrationHint }
 export interface FreeMotionCallbacks {
   onStatus(status: FreeStatus): void;
   /** Every trusted or untrusted bat pose, with its capture age (ms) for latency compensation. */
-  onBat?(pose: BatPose, captureAgeMs: number): void;
+  onBat?(pose: BatPose, captureAgeMs: number, body: WorldBody | null): void;
   onSwing?(event: NaturalSwingEvent): void;
   onDiagnostic?(diagnostic: MotionDiagnostics): void;
 }
@@ -51,7 +54,7 @@ export class FreeMotionController {
   private confidence = 0;
 
   constructor(private readonly callbacks: FreeMotionCallbacks, options: FreeMotionOptions) {
-    this.tracker = new FreeTracker({ hand: options.handedness, movement: options.mode, control: options.control, mirrored: options.mirrored, sensitivity: options.sensitivity });
+    this.tracker = new FreeTracker({ hand: options.handedness, movement: options.mode, control: options.control, mirrored: options.mirrored, sensitivity: options.sensitivity, body: options.body ?? 'off' });
   }
 
   /** Freeze baseline learning while a delivery is live, so sensitivity cannot drift mid-ball. */
@@ -60,6 +63,14 @@ export class FreeMotionController {
   /** Bat pose for render time `tMs` (bounded extrapolation <= 50 ms). */
   sampleBat(tMs: number) { return this.tracker.bat.sampleAt(tMs); }
   get neutral() { return this.tracker.calibration.neutral; }
+  /** Motion V3: latest full-body state (null when body tracking is off). */
+  get body(): BodyState | null { return this.tracker.options.body === 'balanced' ? this.tracker.fullBody.last : null; }
+  /** Motion V3: latest body mapped to game-world offsets (the same mapping the bat and engine use). */
+  get bodyWorld(): WorldBody | null { return toWorld(this.body); }
+  /** The player confirms that the body now in view is them (after another person took the camera). */
+  confirmPlayer() { this.tracker.fullBody.identity.confirm(); }
+  /** Re-centre the play space on the player's current position. */
+  recenter() { this.tracker.fullBody.root.recenter(); }
 
   async start(video: HTMLVideoElement, options: Pick<FreeMotionOptions, 'deviceId'> = {}): Promise<void> {
     this.release();
@@ -178,8 +189,13 @@ export class FreeMotionController {
     this.callbacks.onDiagnostic?.({ frame: result.frame, inferenceMs: result.inferenceMs, frameAgeMs: age, droppedFrames: this.dropped, stale });
     if (stale) { this.dropped++; return; }
     const out = this.tracker.push(result.frame);
+    if (out.full?.identity.state === 'confirm') {
+      this.confidence = 0;
+      this.report('tracking-lost', 'Someone else is in view. Press Confirm (C) if that is you, or step back into your spot.');
+      return;
+    }
     this.confidence = out.pose?.confidence ?? 0;
-    if (out.pose) this.callbacks.onBat?.(out.pose, age);
+    if (out.pose) this.callbacks.onBat?.(out.pose, age, out.full ? toWorld(out.full) : null);
     if (out.pose?.trusted) this.lastGood = now;
     const c = this.tracker.calibration;
     if (!c.ready) { this.report('calibrating', c.hint === 'hands' ? 'Keep your hands visible.' : c.hint === 'step-in' ? 'Stand comfortably in view.' : 'Hold on…'); return; }

@@ -840,7 +840,7 @@ export class CricketGame {
    * placed at that past time and swept against the recorded ball path (latency compensation). Untrusted samples and
    * samples older than MAX_INPUT_LAG break the sweep (they can never create contact).
    */
-  batSample(grip: Point, tip: Point, lagSeconds = 0, trusted = true): void {
+  batSample(grip: Point, tip: Point, lagSeconds = 0, trusted = true, body?: { x: number; z: number; ground: number }): void {
     if (this.batControl !== 'live') return;
     const w = this.world;
     const now = w.tick * STEP + this.remainder;
@@ -853,10 +853,18 @@ export class CricketGame {
     if (prev && sample.t <= prev.t) return; // duplicate / out-of-order
     this.batSamples.push(sample);
     if (this.batSamples.length > 32) this.batSamples.shift();
-    // The striker's body follows the bat (same rule the renderer uses) -> pads move with the player.
-    const k = 0.5;
-    w.strikerBody.x += (Math.max(-1.4, Math.min(1.4, grip.x - this.hand * 0.42)) - w.strikerBody.x) * k;
-    w.strikerBody.z += (Math.max(9.0, Math.min(10.1, grip.z + 0.38)) - w.strikerBody.z) * k;
+    if (body && [body.x, body.z, body.ground].every(Number.isFinite)) {
+      // Motion V3: the tracked body position (pads, LBW) and, while the striker is set, the crease position (stumping).
+      w.strikerBody.x = Math.max(-1.4, Math.min(1.4, body.x));
+      w.strikerBody.z = Math.max(8.0, Math.min(10.6, body.z));
+      const r = w.runners[0];
+      if (r.state === 'set') { r.z = w.strikerBody.z; r.ground = Math.max(7.5, Math.min(10.6, body.ground)); }
+    } else {
+      // The striker's body follows the bat (same rule the renderer uses) -> pads move with the player.
+      const k = 0.5;
+      w.strikerBody.x += (Math.max(-1.4, Math.min(1.4, grip.x - this.hand * 0.42)) - w.strikerBody.x) * k;
+      w.strikerBody.z += (Math.max(9.0, Math.min(10.1, grip.z + 0.38)) - w.strikerBody.z) * k;
+    }
     if (!prev || this.phase !== 'bowling' && this.phase !== 'flight') return;
     if (sample.t < w.releasedT || w.releasedT < 0) return; // samples from before this delivery's release
     this.hitWicketCheck(sample);

@@ -15,3 +15,8 @@ Run e2e against a running dev server: `CRICKET_E2E_URL=http://127.0.0.1:45173 np
 Session 3: catch/throw/dismissal/finger-grip added (apps/web/src/poses.ts poseCatch/poseThrow/poseDismissed/poseFielderRun; rig.grip; stadium.ts updateFielding). Probes: tools/shoot8.mjs, shootgrip.mjs, playchase.mjs, playover.mjs (need `npx vite --host 127.0.0.1 --port 45173`).
 
 Motion SDK V2 (2026-12-04): camera play uses packages/motion/free.ts (FreeMotionController) -> packages/bat-tracking (body frame, BatTracker, AutoCalibration, SwingIntent, batToWorld) -> engine batControl 'live' (packages/cricket/livebat.ts) and stadium setLiveBat/poseBatterLive. Legacy MotionController (stance pipeline) is kept for its tests only. URL knobs: ?delegate=cpu|gpu, ?budget=0, ?diag=0. Probes: tools/v2probe.mjs, tools/v2perf.mjs (need a y4m fake camera; never commit personal images).
+
+## Stage 5 (Motion V3 + pitch indicator) — in progress 2026-12-04
+Baseline tag `stage5-baseline`. Codex (gpt-6.2-sol, high, `-s workspace-write`) is used at the user's request for contract-written tests only (tests/pitchIndicator.test.ts, tests/bodyFeetIdentity.test.ts); every Codex diff is reviewed and confined to its file.
+Done + committed: engine pitch prediction (940a1a6); packages/body-tracking + BatPose.root + frozen-scale correction (fd58d6e). Body tracking is opt-in: FreeTracker option `body: 'balanced'` ('off' = exact V2).
+Next: FreeMotionController/main.tsx/stadium wiring (character retargeting, pitch marker ring, settings, engine striker body), diagnostics + Motion Lab overlays, docs (MOTION_V3, ROOT_TRACKING, FULL_BODY_RETARGETING, FOOT_LOCKING, PITCH_INDICATOR), measurements, human test protocol.

@@ -3,16 +3,25 @@ import type { createLocalTelemetry } from '../../../packages/telemetry';
 import { clearLog, downloadLog, getLog, logEvent, recording } from './motionLog';
 import type { BatPose } from '../../../packages/bat-tracking';
 import type { LiveContact } from '../../../packages/cricket';
+import type { BodyState } from '../../../packages/body-tracking';
+
+type P3 = { x: number; y: number; z: number };
+const f2 = (v: number) => v.toFixed(2), f0 = (v: number) => v.toFixed(0);
+const p3 = (p: P3 | null | undefined) => p ? `${f2(p.x)}, ${f2(p.y)}, ${f2(p.z)}` : '–';
 
 export type LastSwing = { shot: string; power: number; direction: number; at: number; confidence?: number } | null;
 const SHOTS = ['none', 'straight', 'cover', 'pull', 'sweep', 'defend', 'loft'];
 const ms = (v: number | null | undefined) => (v == null ? '–' : v.toFixed(0));
 
 /** On-screen motion diagnostics: recognised shot, tracking confidence, latency, FPS; logs swings + 5 s summaries locally. */
-export function MotionDiag({ telemetry, status, fps, last, intendedRef, extra, poseCount, bat, contact }: {
+export function MotionDiag({ telemetry, status, fps, last, intendedRef, extra, poseCount, bat, contact, body, pitch }: {
   telemetry: ReturnType<typeof createLocalTelemetry>;
   status: { state: string; confidence: number; calibration: number; message: string; backend?: string; delegate?: string };
   fps: number; last: LastSwing; intendedRef: React.MutableRefObject<string>; extra: Record<string, unknown>; poseCount: React.MutableRefObject<number>; bat?: React.MutableRefObject<BatPose | null>; contact?: LiveContact | null;
+  /** Motion V3 body state getter (null when body tracking is off). */
+  body?: () => BodyState | null;
+  /** Pitch indicator: predicted and actual first bounce (simulation values). */
+  pitch?: { predicted: P3 | null; actual: P3 | null };
 }) {
   const rate = useRef({ count: 0, at: performance.now(), perSec: 0 });
   const [tick, setTick] = useState(0), [open, setOpen] = useState(false), [intended, setIntended] = useState('none');
@@ -40,6 +49,17 @@ export function MotionDiag({ telemetry, status, fps, last, intendedRef, extra, p
       <div>Engine: <b>{status.backend ?? 'not started'}{status.delegate ? ` · ${status.delegate}` : ''}</b> · poses <b>{rate.current.perSec.toFixed(1)}/s</b> (need ≥8 for shot type)</div>
       <div className="diag-msg">{status.message}</div>
       {bat?.current && <div>Body yaw <b>{bat.current.yawDeg.toFixed(0)}°</b> · bat grip u{bat.current.grip.x.toFixed(2)} v{bat.current.grip.y.toFixed(2)} d{bat.current.grip.z.toFixed(2)} · dir {bat.current.dir.x.toFixed(2)},{bat.current.dir.y.toFixed(2)},{bat.current.dir.z.toFixed(2)} (estimated) · tip speed {bat.current.tipSpeed.toFixed(1)} T/s · {bat.current.trusted ? 'trusted' : 'LOW CONFIDENCE'}</div>}
+      {(() => { const b = body?.(); if (!b) return <div>Body tracking: <b>off</b> (bat only)</div>; const r = b.root, o = b.orientation;
+        return <>
+          <div>Body {b.identity.state}{b.identity.accept ? '' : ` · frame rejected (${b.identity.reason})`} · process <b>{b.processMs.toFixed(2)} ms</b></div>
+          <div>Root (est., m, cam x/up/away) <b>{p3(r?.pelvis)}</b> · {r ? `${r.state} ${Math.round(r.confidence * 100)}% · cue ${r.cue} · dist ~${f2(r.distance)} m` : 'calibrating'}{r?.nearEdge ? ` · EDGE ${r.edge}` : ''}</div>
+          <div>Ground plane: {r?.horizon != null ? `learned (horizon y ${f2(r.horizon)})` : 'assumed (level camera)'}{o ? ` · hips ${f0(o.hipsYaw)}° shoulders ${f0(o.shouldersYaw)}° twist ${f0(o.twist)}° · lean fwd ${f0(o.leanFwd)}° side ${f0(o.leanSide)}°` : ''}</div>
+          <div>Head yaw {o ? f0(o.head.yaw) : '–'}° pitch {o ? f0(o.head.pitch) : '–'}° roll {o ? f0(o.head.roll) : '–'}° ({o?.head.state ?? '–'})</div>
+          <div>Feet L <b>{b.feet[0] ? (b.feet[0].planted ? 'planted' : 'moving') : 'not tracked'}</b>{b.feet[0] ? ` ${b.feet[0].state} lift ${(b.feet[0].lift * 100).toFixed(0)} cm` : ''} · R <b>{b.feet[1] ? (b.feet[1].planted ? 'planted' : 'moving') : 'not tracked'}</b>{b.feet[1] ? ` ${b.feet[1].state} lift ${(b.feet[1].lift * 100).toFixed(0)} cm` : ''}{b.weight !== null ? ` · weight L${Math.round((1 - b.weight) * 100)}/R${Math.round(b.weight * 100)}` : ''}</div>
+          <div>Wrists {b.wristStates.join(' / ')} · joint confidence: torso {o ? Math.round(o.confidence * 100) : 0}% head {o ? Math.round(o.head.confidence * 100) : 0}%</div>
+          <div>Bat sample age <b>{bat?.current ? f0(performance.now() - bat.current.timestamp) : '–'} ms</b> · bat root offset (world) {p3(bat?.current?.root)}</div>
+        </>; })()}
+      {pitch && (pitch.predicted || pitch.actual) && <div>Pitch: predicted <b>{p3(pitch.predicted)}</b> · actual <b>{p3(pitch.actual)}</b>{pitch.predicted && pitch.actual ? ` · error ${(Math.hypot(pitch.predicted.x - pitch.actual.x, pitch.predicted.z - pitch.actual.z) * 100).toFixed(1)} cm (simulation)` : ''}</div>}
       {contact && <div>Contact: <b>{contact.quality}</b> at x{contact.point.x.toFixed(2)} y{contact.point.y.toFixed(2)} z{contact.point.z.toFixed(2)} · bat {contact.batSpeed.toFixed(1)} m/s → ball {contact.exitSpeed.toFixed(1)} m/s</div>}
       <div>Shot: <b>{last ? `${last.shot.toUpperCase()}${last.confidence !== undefined ? ` (${Math.round(last.confidence * 100)}%)` : ''}` : '–'}</b>{last ? ` · pwr ${last.power.toFixed(2)} · dir ${last.direction.toFixed(2)}` : ''}</div>
       <div>FPS game <b>{fps}</b></div>

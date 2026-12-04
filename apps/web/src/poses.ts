@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Shot } from '../../../packages/cricket';
 import { BATTING_CONTACT_PROGRESS } from '../../../packages/animation';
-import { applyArms, applyBody, D2R, pitch, roll, yaw, type BodyPose, type HumanRig } from './rig';
+import { applyArms, applyBody, D2R, pitch, roll, yaw, type ArmTarget, type BodyPose, type HumanRig } from './rig';
 
 /**
  * Character frame: +Z forward (toward the bowler for the batter), +X character-left, -X character-right,
@@ -289,5 +289,53 @@ export function poseBatterLive(rig: HumanRig, grip: THREE.Vector3, blade: THREE.
   const wrap = V(0, 0, 1).applyQuaternion(batQuat);
   applyArms(rig, [{ side: topSide, pos: grip, fingers: wrap }, { side: bottomSide, pos: bottom, fingers: wrap }]);
   rig.grip('l', 1); rig.grip('r', 1);
+  return { batQuat, topSide };
+}
+
+// ---- Motion V3: full-body live batting --------------------------------------------------------------------------
+
+/** Tracked body, character frame (root faces the bowler). Angles in radians; feet are ankle targets (character frame). */
+export type LiveBody = {
+  hipsTurn: number; shouldersTurn: number; leanFwd: number; leanSide: number; drop: number;
+  headYaw: number; headPitch: number; headRoll: number;
+  /** Ankle targets in the character frame, or null to use the bat-driven stance (Compact framing: legs not visible). */
+  footL: THREE.Vector3 | null; footR: THREE.Vector3 | null;
+  /** Free (non-top) hand target in the character frame when the player has let go of the bat, else null. */
+  freeHand: THREE.Vector3 | null;
+};
+
+/**
+ * Full-body retargeting for live batting (Motion V3). The tracked body drives turn, lean, crouch, head and feet; the
+ * tracked bat drives the hands through arm IK. The bat transform is never changed here: if a limb cannot reach, the
+ * limb gives (IK clamps), not the bat. Joint limits are applied on the incoming values.
+ */
+export function poseBatterBody(rig: HumanRig, grip: THREE.Vector3, blade: THREE.Vector3, hand: 'left' | 'right', b: LiveBody): { batQuat: THREE.Quaternion; topSide: 'l' | 'r' } {
+  const h = hand === 'left' ? -1 : 1, frontL = h === 1;
+  const C = THREE.MathUtils.clamp;
+  const hipsTurn = C(b.hipsTurn, -2.0, 2.0);
+  const turn = hipsTurn + C(b.shouldersTurn - hipsTurn, -60 * D2R, 60 * D2R);
+  // Bat-driven stance feet (V2 rule) when the legs are not tracked.
+  const fwd = C(grip.z - 0.36, -0.4, 0.7), low = C(1.0 - grip.y, -0.8, 0.9);
+  const stride = C(fwd * 0.7 + Math.max(0, low) * 0.3, -0.05, 0.6);
+  const stance = (front: boolean) => V(0, FOOT_Y, front ? 0.3 + stride : -0.2);
+  const foot = (f: THREE.Vector3 | null, front: boolean) => f ? V(C(f.x, -0.8, 0.8), Math.max(FOOT_Y, f.y), C(f.z, -0.8, 0.9)) : stance(front);
+  const body: BodyPose = {
+    turn, hipTurn: hipsTurn,
+    lean: C(b.leanFwd, -25 * D2R, 65 * D2R), sideLean: C(b.leanSide, -35 * D2R, 35 * D2R),
+    drop: C(b.drop, 0, 0.55), shift: 0,
+    footL: foot(b.footL, frontL), footR: foot(b.footR, !frontL),
+    footYawL: h * (frontL ? -62 : -88) * D2R + (hipsTurn + 62 * D2R * h) * 0.5, footYawR: h * (frontL ? -88 : -62) * D2R + (hipsTurn + 62 * D2R * h) * 0.5,
+    headYaw: C(b.headYaw, turn - 80 * D2R, turn + 80 * D2R), headPitch: C(b.headPitch, -40 * D2R, 50 * D2R), headRoll: C(b.headRoll, -35 * D2R, 35 * D2R),
+  };
+  applyBody(rig, body);
+  const batQuat = batQuatFromBlade(blade);
+  const topSide: 'l' | 'r' = frontL ? 'l' : 'r', bottomSide: 'l' | 'r' = frontL ? 'r' : 'l';
+  const bottom = grip.clone().addScaledVector(blade.clone().normalize(), 0.15);
+  const wrap = V(0, 0, 1).applyQuaternion(batQuat);
+  const arms: ArmTarget[] = [{ side: topSide, pos: grip, fingers: wrap }];
+  if (b.freeHand) arms.push({ side: bottomSide, pos: b.freeHand, fingers: V(0, 1, 0) });
+  else arms.push({ side: bottomSide, pos: bottom, fingers: wrap });
+  applyArms(rig, arms);
+  rig.grip(topSide, 1); rig.grip(bottomSide, b.freeHand ? 0.15 : 1);
   return { batQuat, topSide };
 }

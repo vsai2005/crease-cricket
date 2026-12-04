@@ -49,6 +49,8 @@ export interface RootSample {
   nearEdge: boolean;
   edge: 'left' | 'right' | 'top' | 'bottom' | 'near' | 'far' | null;
   calibrated: boolean;
+  /** Ground-plane estimate: learned image horizon (null = not learned yet; a level camera is assumed). */
+  horizon: number | null;
 }
 
 /** Raw per-frame measurement. Vertical positions are kept as image values (hy, ty) and converted with the CURRENT
@@ -118,7 +120,7 @@ export class RootEstimator {
     const edge = this.edgeOf(frame, live);
     return this.last = {
       t, pelvis, shoulders, distance: live.z, scale: live.s, stableScale: this.f / Math.max(0.3, r.z + pelvis.z), confidence: this.track.confidence, state: this.track.state,
-      cue: tracked ? live.cue : 'hold', nearEdge: edge !== null, edge, calibrated: true,
+      cue: tracked ? live.cue : 'hold', nearEdge: edge !== null, edge, calibrated: true, horizon: this.horizon?.yh ?? null,
     };
   }
 

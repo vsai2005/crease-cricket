@@ -156,6 +156,11 @@ export type BodyPose = {
   /** Head yaw relative to the character frame (looks at the bowler when 0). */
   headYaw: number;
   headPitch: number;
+  /** Motion V3 (optional): pelvis turn separate from the shoulders (`turn` is then the shoulder turn), side lean
+   * toward the character's left (radians) and head roll (+ = left ear down). Omitted = previous behaviour. */
+  hipTurn?: number;
+  sideLean?: number;
+  headRoll?: number;
 };
 
 export function applyBody(rig: HumanRig, p: BodyPose) {
@@ -163,13 +168,18 @@ export function applyBody(rig: HumanRig, p: BodyPose) {
   rig.offsetPelvis(new THREE.Vector3(0, -p.drop, p.shift));
   // Spread torso turn across pelvis and spine; accumulate so children keep their parent's turn.
   const shares: [string, number][] = [['pelvis', 0.35], ['spine_01', 0.2], ['spine_02', 0.2], ['spine_03', 0.25]];
+  // With a separate hip turn the pelvis takes it whole and the spine carries the remaining twist (0.3/0.3/0.4).
+  const turnShare = (name: string, share: number) => p.hipTurn === undefined ? p.turn * share
+    : name === 'pelvis' ? p.hipTurn : (p.turn - p.hipTurn) * (name === 'spine_03' ? 0.4 : 0.3);
+  const side = -(p.sideLean ?? 0); // + lean to the character's left = negative roll about +Z
   let cum = new THREE.Quaternion();
   for (const [name, share] of shares) {
-    cum = cum.clone().multiply(yaw(p.turn * share)).multiply(pitch(p.lean * share));
+    cum = cum.clone().multiply(yaw(turnShare(name, share))).multiply(pitch(p.lean * share)).multiply(roll(side * (name === 'pelvis' ? 0 : share / 0.65)));
     rig.orient(name, cum);
   }
-  rig.orient('neck_01', yaw(p.headYaw * 0.4).multiply(pitch(p.headPitch * 0.4)));
-  rig.orient('Head', yaw(p.headYaw * 0.6).multiply(pitch(p.headPitch * 0.6)));
+  const hr = -(p.headRoll ?? 0);
+  rig.orient('neck_01', yaw(p.headYaw * 0.4).multiply(pitch(p.headPitch * 0.4)).multiply(roll(hr * 0.4)));
+  rig.orient('Head', yaw(p.headYaw * 0.6).multiply(pitch(p.headPitch * 0.6)).multiply(roll(hr * 0.6)));
   // Legs: planted feet, knees forward along the foot direction.
   for (const side of ['l', 'r'] as Side[]) {
     const foot = side === 'l' ? p.footL : p.footR, fy = side === 'l' ? p.footYawL : p.footYawR;

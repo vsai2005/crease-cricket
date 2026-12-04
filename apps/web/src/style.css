@@ -31,3 +31,11 @@ kbd{font-family:inherit;font-size:9px;opacity:.7;border:1px solid currentColor;p
 @media(max-width:900px){.shot-card{top:300px;min-width:170px;padding:12px}.shot-card b{font-size:18px}.interaction-bar{bottom:215px}.run-bar{bottom:215px}}
 @media(max-width:600px){.shot-card{display:none}.interaction-bar{right:4%;bottom:235px}.inspect-pad{grid-template-columns:repeat(3,28px)}.inspect-pad button{width:28px;height:28px}}
 .gesture-hint{position:absolute;right:4.5%;bottom:300px;z-index:5;background:#0b1426d9;border:1px solid var(--gold);color:var(--gold);padding:6px 12px;font-size:11px;letter-spacing:1px;text-transform:uppercase}
+
+/* Motion V3: gentle play-space edge warning and player-confirmation prompt */
+.edge-hint{position:fixed;left:50%;top:84px;transform:translateX(-50%);z-index:30;max-width:min(90vw,520px);padding:8px 14px;border-radius:10px;background:rgba(10,20,30,.78);color:#ffe9a8;font-size:14px;text-align:center;pointer-events:none}
+.edge-hint.confirm{pointer-events:auto;color:#fff;background:rgba(120,40,20,.88)}
+.edge-hint.confirm button{margin-left:10px;padding:4px 10px;border-radius:8px;border:0;background:#ffd27a;color:#201000;font-weight:600;cursor:pointer}
+.motion-lab{position:fixed;left:16px;top:84px;z-index:25;display:flex;flex-direction:column;gap:6px;max-width:260px;padding:12px 14px;border-radius:12px;background:rgba(8,16,26,.82);color:#e8f3ff;font-size:13px}
+.motion-lab b{letter-spacing:.12em;font-size:12px;color:#ffd27a}
+.motion-lab button{margin-top:4px;padding:6px 10px;border:0;border-radius:8px;background:#ffd27a;color:#201000;font-weight:600;cursor:pointer}

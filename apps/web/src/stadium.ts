@@ -6,7 +6,8 @@ import type { GameSnapshot, Shot, FielderView, RunnerView } from '../../../packa
 import { BALL_RADIUS, RELEASE_TIME, BAT_GEOMETRY } from '../../../packages/cricket';
 import { bowlingClipTime } from '../../../packages/animation';
 import { HumanRig } from './rig';
-import { poseBatter, poseBowler, poseFielder, poseCelebrate, poseRun, poseCatch, poseFielderRun, poseThrow, poseDismissed, poseBatterLive } from './poses';
+import { poseBatter, poseBowler, poseFielder, poseCelebrate, poseRun, poseCatch, poseFielderRun, poseThrow, poseDismissed, poseBatterLive, poseBatterBody, type LiveBody } from './poses';
+import type { WorldBody } from '../../../packages/body-tracking';
 import { CameraDirector } from './cameraDirector';
 
 /**
@@ -129,6 +130,13 @@ export class Stadium {
   /** Live tracked bat in world metres (same transform the physics uses); null = classic animation. */
   private liveBat: { grip: { x: number; y: number; z: number }; tip: { x: number; y: number; z: number } } | null = null;
   private wasLive = false;
+  /** Motion V3 tracked body (world offsets from the stance spot); null = V2 (body follows the bat). */
+  private liveBody: WorldBody | null = null;
+  /** Pitch indicator: one ring on the pitch at the predicted first bounce (no trajectory). */
+  private pitchRing?: THREE.Mesh;
+  private pitchMarker?: THREE.Group;
+  private pitchMarkerOn = false;
+  private pitchMarkerStyle: 'subtle' | 'bright' = 'bright';
   private resultClock = 0;
   private dismissBlend = 0;
   private lastDt = 0;
@@ -267,6 +275,29 @@ export class Stadium {
     head.add(g);
   }
   setLiveBat(bat:{grip:{x:number;y:number;z:number};tip:{x:number;y:number;z:number}}|null){this.liveBat=bat;}
+  setLiveBody(body:WorldBody|null){this.liveBody=body;}
+  /** Motion Lab: show the engine's bat collider (the exact physics shape) and the ball collider. */
+  setColliderDebug(on:boolean){if(on&&!this.diag){this.diag=new PhysicsDiagnostics();this.scene.add(this.diag.group);}if(this.diag)this.diag.group.visible=on||new URLSearchParams(location.search).get('physdiag')==='1';}
+  /** Pitch indicator visibility (visual aid only). */
+  setPitchMarker(on:boolean,style:'subtle'|'bright'='bright'){this.pitchMarkerOn=on;this.pitchMarkerStyle=style;}
+  private updatePitchRing(s:GameSnapshot){
+    if(!this.pitchRing){
+      // Flat ring + soft fill, drawn just above the turf, never casting shadows or hiding the ball (ball radius 3.6 cm).
+      const g=new THREE.Group();
+      const ring=new THREE.Mesh(new THREE.RingGeometry(.15,.21,48),new THREE.MeshBasicMaterial({color:'#fff3a8',transparent:true,opacity:.9,depthWrite:false}));
+      const fill=new THREE.Mesh(new THREE.CircleGeometry(.15,32),new THREE.MeshBasicMaterial({color:'#ffd84a',transparent:true,opacity:.22,depthWrite:false}));
+      ring.name='PitchMarkerRing';fill.name='PitchMarkerFill';
+      this.pitchRing=ring;this.pitchMarker=g;g.name='PitchMarker';g.add(ring,fill);g.rotation.x=-Math.PI/2;ring.renderOrder=2;fill.renderOrder=2;
+      this.scene.add(g);
+    }
+    const g=this.pitchMarker!,m=s.pitchMarker;
+    g.visible=this.pitchMarkerOn&&!!m&&!this.replaying&&!this.debug;
+    if(!g.visible||!m)return;
+    g.position.set(m.x,.032,m.z); // above the pitch strip and crease paint (y .025)
+    const bright=this.pitchMarkerStyle==='bright';
+    (this.pitchRing.material as THREE.MeshBasicMaterial).opacity=bright?.92:.5;
+    g.scale.setScalar(bright?1.15:.85);
+  }
   setHandedness(hand:'left'|'right'){this.hand=hand;if(this.batter)this.batter.root.position.x=hand==='left'?.65:-.65;}
   /** Field inspection: bearing in degrees (0 toward the bowler, +90 off side) or null to return to the batting view. */
   setInspect(bearing:number|null){this.director.inspectBearing=bearing;}
@@ -286,6 +317,7 @@ export class Stadium {
     this.idleClock+=dt;this.lastDt=dt;
     this.resultClock=s.phase==='result'?this.resultClock+dt:0;
     this.updateBails(s,dt);
+    this.updatePitchRing(s);
     this.poseAll(this.debug?.shot??s.shot,this.debug?.progress??s.swingProgress,s);
     this.diag?.update(s);
     if(this.debug){this.camera.position.set(...this.debug.pos);this.camera.lookAt(...this.debug.look);this.renderer.shadowMap.needsUpdate=true;this.renderer.render(this.scene,this.camera);return;}
@@ -356,6 +388,25 @@ export class Stadium {
         this.runClock=this.debug!.runT!;const {batQuat,topSide}=poseRun(this.batter.rig,this.runClock,this.hand);this.attachBat(this.batter,this.batPivot,batQuat,topSide);
       }else if(strikerRunning&&!this.debug){
         this.poseRunner(this.batter,this.batPivot,striker,false);this.wasLive=false;
+      }else if(this.liveBat&&this.liveBody&&!this.debug){
+        // Motion V3: the tracked body owns the batter (root, turn, lean, crouch, head, feet); the tracked bat owns the
+        // hands. The bat is never moved to fit the body.
+        const w=this.liveBat,b=this.liveBody,h=this.hand==='left'?-1:1,root=this.batter.root;
+        root.position.set(-.65*h+b.root.x,0,9.5+b.root.z);root.rotation.y=Math.PI;root.updateMatrixWorld(true);
+        const local=(x:number,y:number,z:number)=>root.worldToLocal(new THREE.Vector3(x,y,z));
+        const foot=(f:{x:number;y:number;z:number}|null)=>f?local(-.65*h+f.x,.105+f.y,9.5+f.z):null;
+        // Free hand: if the tracked wrists are far apart the bottom hand has let go of the bat -> follow its wrist.
+        const wl=b.wrists[0],wr=b.wrists[1];let freeHand:THREE.Vector3|null=null;
+        if(wl&&wr&&Math.hypot(wl.x-wr.x,wl.y-wr.y,wl.z-wr.z)>.32){
+          const free=h===1?wr:wl,sh=this.batter.rig.b('neck_01').getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0,-.08,0));
+          freeHand=root.worldToLocal(sh.add(new THREE.Vector3(free.x,free.y,free.z)));
+        }
+        const g=local(w.grip.x,w.grip.y,w.grip.z),tip=local(w.tip.x,w.tip.y,w.tip.z);
+        const lb:LiveBody={hipsTurn:b.hipsTurn,shouldersTurn:b.shouldersTurn,leanFwd:b.leanFwd,leanSide:b.leanSide,drop:b.drop,headYaw:b.headYaw,headPitch:b.headPitch,headRoll:b.headRoll,footL:foot(b.feet[0]),footR:foot(b.feet[1]),freeHand};
+        const {batQuat}=poseBatterBody(this.batter.rig,g,tip.sub(g).normalize(),this.hand,lb);
+        const q=this.batter.rig.toWorldQuat(batQuat);this.batPivot.quaternion.copy(q);
+        this.batPivot.position.set(w.grip.x,w.grip.y,w.grip.z).sub(new THREE.Vector3(0,.06,0).applyQuaternion(q));
+        this.wasLive=true;
       }else if(this.liveBat&&!this.debug){
         // Live batting: the bat sits exactly where the physics bat is; the batter steps so the hands stay reachable.
         const w=this.liveBat,h=this.hand==='left'?-1:1,root=this.batter.root,k=Math.min(1,this.lastDt*6);
