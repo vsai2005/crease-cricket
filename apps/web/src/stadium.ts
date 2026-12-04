@@ -11,6 +11,7 @@ import { HumanRig } from './rig';
 import { poseBatter, poseBowler, poseFielder, poseCelebrate, poseRun, poseCatch, poseFielderRun, poseThrow, poseDismissed, poseBatterLive, poseBatterBody, type LiveBody } from './poses';
 import type { WorldBody } from '../../../packages/body-tracking';
 import { CameraDirector } from './cameraDirector';
+import { BallVisibility, type BallVisibilityMode } from './ballVisibility';
 
 /**
  * glTF splits a character into one SkinnedMesh per primitive; Three updates the skeleton once per
@@ -121,7 +122,8 @@ export class Stadium {
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(47, 1, .1, 260);
   ball: THREE.Mesh;
-  private ballHalo: THREE.Sprite;
+  private readonly ballVisibility: BallVisibility;
+  private ballVisibilityMode: BallVisibilityMode = 'natural';
   batter?: Actor;
   nonStriker?: Actor;
   bowler?: Actor;
@@ -149,9 +151,7 @@ export class Stadium {
   private batPivot = new THREE.Group();
   private batPivot2 = new THREE.Group();
   ready: Promise<void>;
-  trail: THREE.Mesh[] = [];
   private observer: ResizeObserver;
-  private previousBall = new THREE.Vector3();
   private frame = 0;
   private elapsed = 0;
   fps = 0;
@@ -172,7 +172,6 @@ export class Stadium {
   /** Run-up distance travelled (drives the running cadence so the feet match the ground speed). */
   private bowlerStride = 0;
   private diag: PhysicsDiagnostics | null = null;
-  private seam?: THREE.Mesh;
   private tmpA = new THREE.Vector3();
   private tmpB = new THREE.Vector3();
   /** Replay mode: the snapshot is historical (no event side effects). */
@@ -185,7 +184,7 @@ export class Stadium {
     const rq = new URLSearchParams(location.search);
     this.renderKnobs = { aa: rq.get('aa') === '1', scale: Math.min(1, Math.max(0.3, Number(rq.get('rscale') ?? 0.5) || 0.5)), shadow: rq.get('rshadow') !== '0' };
     this.renderer = new THREE.WebGLRenderer({ antialias: this.renderKnobs.aa, powerPreference: 'low-power' });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+    this.ballVisibility = new BallVisibility(this.renderer, this.renderKnobs.aa);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.autoUpdate = false; // refreshed every other frame in draw()
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -205,23 +204,15 @@ export class Stadium {
     sun.shadow.camera.top = 35; sun.shadow.camera.bottom = -35; sun.shadow.normalBias = .04;
     this.scene.add(sun);
     const fill = new THREE.DirectionalLight('#93baff', 1.2); fill.position.set(30, 18, 20); this.scene.add(fill);
-    // True-size ball (the physics radius): what you see is what the bat can hit. A soft halo and the trail make it
-    // readable at distance without suggesting a bigger ball.
+    // The mesh, seam and shadow retain their physical scale in every graphics mode.
     this.ball = new THREE.Mesh(new THREE.SphereGeometry(BALL_RADIUS, 20, 14), new THREE.MeshStandardMaterial({ color: '#d8261c', roughness: .38, emissive: '#ba2406', emissiveIntensity: .45 }));
     this.ball.castShadow = true; this.scene.add(this.ball);
     const seam = new THREE.Mesh(new THREE.TorusGeometry(BALL_RADIUS * 1.005, BALL_RADIUS * 0.09, 6, 28), new THREE.MeshStandardMaterial({ color: '#f4eee0', roughness: .6 }));
-    this.ball.add(seam); this.seam = seam;
-    this.ballHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.haloTexture(), color: '#ffd3a0', transparent: true, opacity: .55, depthWrite: false, blending: THREE.AdditiveBlending }));
-    this.ballHalo.scale.setScalar(.26); this.scene.add(this.ballHalo);
-    for (let i=0;i<12;i++) {
-      const dot = new THREE.Mesh(new THREE.SphereGeometry(.03, 6, 4), new THREE.MeshBasicMaterial({ color:'#ffca65', transparent:true, opacity: (1-i/12)*.55 }));
-      this.trail.push(dot); this.scene.add(dot); dot.visible = false;
-    }
+    this.ball.add(seam);
     if (new URLSearchParams(location.search).get('physdiag') === '1') { this.diag = new PhysicsDiagnostics(); this.scene.add(this.diag.group); }
     this.ready = this.load();
     this.observer = new ResizeObserver(()=>this.resize()); this.observer.observe(host); this.resize();
   }
-  private haloTexture(){const cv=document.createElement('canvas');cv.width=cv.height=32;const g=cv.getContext('2d')!;const gr=g.createRadialGradient(16,16,0,16,16,16);gr.addColorStop(0,'rgba(255,255,255,.9)');gr.addColorStop(.35,'rgba(255,220,170,.35)');gr.addColorStop(1,'rgba(255,200,150,0)');g.fillStyle=gr;g.fillRect(0,0,32,32);const t=new THREE.CanvasTexture(cv);t.colorSpace=THREE.SRGBColorSpace;return t;}
   private async load() {
     const loader = new GLTFLoader();
     const [stadium, batterGltf, bowlerGltf, fielderGltf, fielderLod, equipment] = await Promise.all(['/assets/stadium.glb','/assets/batter.glb','/assets/bowler.glb','/assets/fielder.glb','/assets/fielder_lod.glb','/assets/equipment.glb'].map(p=>loader.loadAsync(p)));
@@ -233,6 +224,15 @@ export class Stadium {
       group.geometries.push(o.geometry.clone().applyMatrix4(o.matrixWorld));
     }});
     batches.forEach(group=>{const geometry=mergeGeometries(group.geometries);if(geometry){const mesh=new THREE.Mesh(geometry,group.material);mesh.name='stadium_batch'+(group.canopy?'_canopy':'');mesh.receiveShadow=true;mesh.castShadow=group.canopy;this.scene.add(mesh);}group.geometries.forEach(g=>g.dispose());});
+    for (const material of new Set([...batches.values()].map(group => group.material))) {
+      if (!(material instanceof THREE.MeshStandardMaterial)) continue;
+      if (material.name === 'Stadium_Pitch' || material.name === 'Stadium_Grass') {
+        material.color.multiplyScalar(.9);
+        material.normalScale.multiplyScalar(.55);
+      } else if (material.name === 'Stadium_SightScreen' || material.name === 'Stadium_SeatGold' || material.name === 'Stadium_SeatOrange') {
+        material.color.multiplyScalar(.82);
+      }
+    }
     stadium.scene.traverse(o=>{if(o instanceof THREE.Mesh)o.geometry.dispose();});
     // The 30-yard circle only: the boundary is the stadium's rope (packages/cricket/config BOUNDARY). A 43 m line used to
     // be painted here as the scoring boundary, ~20 m inside the visible rope.
@@ -265,15 +265,21 @@ export class Stadium {
     this.ball.castShadow=true;
     const geo=new THREE.SphereGeometry(.2,5,4),mat=new THREE.MeshStandardMaterial({roughness:1});
     const crowd=new THREE.InstancedMesh(geo,mat,1152);const dummy=new THREE.Object3D();let idx=0;
+    const crowdColors = ['#b7956e', '#bcb6a8', '#214e88', '#172435'].map(color => new THREE.Color(color));
     for(let section=0;section<48;section++)for(let row=0;row<4;row++)for(let seat=0;seat<6;seat++){
-      const a=section*Math.PI/24+(seat-2.5)*.018,r=53+row*2.7;dummy.position.set(Math.sin(a)*r,2.65+row*1.35,Math.cos(a)*r);dummy.scale.set(1,1.5,1);dummy.updateMatrix();crowd.setMatrixAt(idx,dummy.matrix);crowd.setColorAt(idx,new THREE.Color(['#d1a978','#e7e0cc','#214e88','#172435'][idx%4]));idx++;
+      const a=section*Math.PI/24+(seat-2.5)*.018,r=53+row*2.7;dummy.position.set(Math.sin(a)*r,2.65+row*1.35,Math.cos(a)*r);dummy.scale.set(1,1.5,1);dummy.updateMatrix();crowd.setMatrixAt(idx,dummy.matrix);crowd.setColorAt(idx,crowdColors[idx%4]);idx++;
     }this.scene.add(crowd);
   }
   private quality='balanced';private budget=false;
-  setQuality(quality:string) {this.quality=quality;this.applyPixelRatio();this.renderer.shadowMap.enabled=quality!=='low';this.resize();}
+  setQuality(quality:string) {this.quality=quality;this.renderer.shadowMap.enabled=quality!=='low'&&!(this.budget&&!this.renderKnobs.shadow);this.resize();}
   /** Camera batting shares the GPU with pose detection: render at reduced resolution while it is on. */
-  setCameraBudget(on:boolean){if(on===this.budget)return;this.budget=on;this.applyPixelRatio();this.renderer.shadowMap.enabled=this.quality!=='low'&&!(on&&!this.renderKnobs.shadow);this.resize();}
-  private applyPixelRatio(){const base=this.quality==='low'?1:Math.min(devicePixelRatio,1.5);this.renderer.setPixelRatio(this.budget?Math.max(0.3,base*this.renderKnobs.scale):base);}
+  setCameraBudget(on:boolean){if(on===this.budget)return;this.budget=on;this.setQuality(this.quality);}
+  setBallVisibility(mode: BallVisibilityMode) {
+    if (mode === this.ballVisibilityMode) return;
+    const needsResize = mode === 'natural' || this.ballVisibilityMode === 'natural';
+    this.ballVisibilityMode = mode;
+    if (needsResize) this.resize();
+  }
   private addSky(){
     const sky=new THREE.Mesh(new THREE.SphereGeometry(240,24,12),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,
       uniforms:{top:{value:new THREE.Color('#1c3a6e')},mid:{value:new THREE.Color('#7f9fc4')},low:{value:new THREE.Color('#f0b98a')}},
@@ -338,31 +344,36 @@ export class Stadium {
   setHandedness(hand:'left'|'right'){this.hand=hand;if(this.batter)this.batter.root.position.x=hand==='left'?.65:-.65;}
   /** Field inspection: bearing in degrees (0 toward the bowler, +90 off side) or null to return to the batting view. */
   setInspect(bearing:number|null){this.director.inspectBearing=bearing;}
-  private resize(){const {width,height}=this.host.getBoundingClientRect();if(!height)return;this.renderer.setSize(width,height);this.camera.aspect=width/height;this.camera.updateProjectionMatrix();}
+  private resize() {
+    const { width, height } = this.host.getBoundingClientRect();
+    if (!width || !height) return;
+    const base = this.quality === 'low' ? 1 : Math.min(devicePixelRatio, 1.5);
+    const stadiumPixelRatio = this.budget ? Math.max(.3, base * this.renderKnobs.scale) : base;
+    this.ballVisibility.resize(width, height, stadiumPixelRatio, this.ballVisibilityMode);
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+  }
 
   draw(s:GameSnapshot,dt:number,lobby:boolean){
     this.elapsed+=dt;this.frame++;if(this.elapsed>=1){this.fps=Math.round(this.frame/this.elapsed);this.elapsed=0;this.frame=0;}
     const inHand=!this.debug&&(s.phase==='ready'||s.phase==='complete'||s.stage==='runup');
     if(this.handBall)this.handBall.visible=inHand||(!!this.debug&&this.debug.outcome===undefined);
     this.ball.visible=!inHand&&!lobby;
-    this.ballHalo.visible=this.ball.visible&&!this.debug;
-    this.ball.position.set(s.ball.x,s.ball.y,s.ball.z);this.ballHalo.position.copy(this.ball.position);
+    this.ball.position.set(s.ball.x,s.ball.y,s.ball.z);
     if(s.ballOrientation)this.ball.quaternion.set(s.ballOrientation.x,s.ballOrientation.y,s.ballOrientation.z,s.ballOrientation.w);
-    const moving=(s.phase==='flight'||s.stage==='delivery')&&(s.ballHeld??-1)<0;
-    if(moving){for(let i=this.trail.length-1;i>0;i--)this.trail[i].position.copy(this.trail[i-1].position);this.trail[0].position.copy(this.previousBall);}
-    this.previousBall.copy(this.ball.position);this.trail.forEach(x=>x.visible=moving);
     this.idleClock+=dt;this.lastDt=dt;
     this.resultClock=s.phase==='result'?this.resultClock+dt:0;
     this.updateBails(s,dt);
     this.updatePitchRing(s);
     this.poseAll(this.debug?.shot??s.shot,this.debug?.progress??s.swingProgress,s);
     this.diag?.update(s);
-    if(this.debug){this.camera.position.set(...this.debug.pos);this.camera.lookAt(...this.debug.look);this.renderer.shadowMap.needsUpdate=true;this.renderer.render(this.scene,this.camera);return;}
-    const view=this.director.update(s,dt,{lobby,hand:this.hand,replay:this.replaying});
+    if(this.debug){this.camera.position.set(...this.debug.pos);this.camera.lookAt(...this.debug.look);this.renderer.shadowMap.needsUpdate=true;this.ballVisibility.draw(this.scene,this.camera,this.ball.position,this.ballVisibilityMode,false,false);return;}
+    const view=this.director.update(s,dt,{lobby,hand:this.hand,aspect:this.camera.aspect,replay:this.replaying});
     this.camera.position.copy(view.position);this.camera.lookAt(view.look);
     if(Math.abs(this.camera.fov-view.fov)>0.01){this.camera.fov=view.fov;this.camera.updateProjectionMatrix();}
     this.renderer.shadowMap.needsUpdate=(this.frame&1)===0;
-    this.renderer.render(this.scene,this.camera);
+    const showAid = this.ball.visible && (s.ballHeld ?? -1) < 0 && (s.stage === 'delivery' || s.stage === 'in-play');
+    this.ballVisibility.draw(this.scene, this.camera, this.ball.position, this.ballVisibilityMode, showAid, s.stage === 'delivery');
   }
 
   /** Bails react to authoritative wicket-broken events only; restored for the next delivery. */
@@ -544,5 +555,5 @@ export class Stadium {
     if(isBowler||(this.frame+i)%3===0)poseFielder(actor.rig,this.idleClock+i*.9,s.stage==='delivery'||a.role==='keeper'?1:0);
   }
 
-  dispose(){this.observer.disconnect();this.scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});this.renderer.dispose();this.renderer.domElement.remove();}
+  dispose(){this.observer.disconnect();this.scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});this.ballVisibility.dispose();this.renderer.dispose();this.renderer.domElement.remove();}
 }
