@@ -71,6 +71,26 @@ describe('Motion V3 orientation + retargeting data (synthetic, NOT real-human ac
     expect(bt.last!.wristStates[1]).toBe('lost');
   });
 
+  it('a rear foot holds its stance and fades out as occlusion persists', () => {
+    const tracker = new BodyTracker();
+    const cam = { tiltDeg: 12, height: 1.35 };
+    const worlds = Array.from({ length: 64 }, (_, i) => toWorld(tracker.update(renderPerson(
+      i * 40, BASE, cam, { hidden: i >= 26 && i < 56 ? [28, 30, 32] : [] },
+    ))));
+    const before = worlds[25]!;
+    const brieflyHidden = worlds[30]!;
+    expect(brieflyHidden.feet[1]).toEqual(before.feet[1]);
+    expect(brieflyHidden.footHeading?.[1]).toBe(before.footHeading?.[1]);
+    expect(brieflyHidden.planted[1]).toBe(true);
+    expect(brieflyHidden.feet[1]?.y).toBe(0);
+    expect(worlds[44]!.footInfluence?.[1]).toBeLessThan(0.6);
+    expect(worlds[55]!.feet[1]).toBeNull();
+    expect(worlds[55]!.planted[1]).toBe(false);
+    expect(worlds[56]!.footInfluence?.[1]).toBe(0);
+    expect(worlds.at(-1)!.footInfluence?.[1]).toBe(1);
+    expect(worlds.at(-1)!.feet[1]).toEqual(before.feet[1]);
+  });
+
   it('wrapDeg keeps angles continuous across +/-180', () => {
     expect(wrapDeg(190)).toBe(-170); expect(wrapDeg(-190)).toBe(170); expect(wrapDeg(540)).toBe(180);
   });

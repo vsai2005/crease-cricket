@@ -435,11 +435,13 @@ export class Stadium {
         // Free hand: if the tracked wrists are far apart the bottom hand has let go of the bat -> follow its wrist.
         const wl=b.wrists[0],wr=b.wrists[1];let freeHand:THREE.Vector3|null=null;
         if(wl&&wr&&Math.hypot(wl.x-wr.x,wl.y-wr.y,wl.z-wr.z)>.32){
-          const free=h===1?wr:wl,sh=this.batter.rig.b('neck_01').getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0,-.08,0));
-          freeHand=root.worldToLocal(sh.add(new THREE.Vector3(free.x,free.y,free.z)));
+          const free=h===1?wr:wl;
+          const top=h===1?wl:wr;
+          // Anchor the released hand to the current tracked grip, not the previous animated neck position.
+          freeHand=local(w.grip.x+free.x-top.x,w.grip.y+free.y-top.y,w.grip.z+free.z-top.z);
         }
         const g=local(w.grip.x,w.grip.y,w.grip.z),tip=local(w.tip.x,w.tip.y,w.tip.z);
-        const lb:LiveBody={hipsTurn:b.hipsTurn,shouldersTurn:b.shouldersTurn,leanFwd:b.leanFwd,leanSide:b.leanSide,drop:b.drop,headYaw:b.headYaw,headPitch:b.headPitch,headRoll:b.headRoll,footL:foot(b.feet[0]),footR:foot(b.feet[1]),freeHand};
+        const lb:LiveBody={hipsTurn:b.hipsTurn,shouldersTurn:b.shouldersTurn,leanFwd:b.leanFwd,leanSide:b.leanSide,drop:b.drop,headYaw:b.headYaw,headPitch:b.headPitch,headRoll:b.headRoll,footL:foot(b.feet[0]),footR:foot(b.feet[1]),footInfluence:b.footInfluence,footHeading:b.footHeading,freeHand};
         const {batQuat}=poseBatterBody(this.batter.rig,g,tip.sub(g).normalize(),this.hand,lb);
         const q=this.batter.rig.toWorldQuat(batQuat);this.batPivot.quaternion.copy(q);
         this.batPivot.position.set(w.grip.x,w.grip.y,w.grip.z).sub(new THREE.Vector3(0,.06,0).applyQuaternion(q));

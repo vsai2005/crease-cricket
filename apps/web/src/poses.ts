@@ -305,6 +305,8 @@ export type LiveBody = {
   headYaw: number; headPitch: number; headRoll: number;
   /** Ankle targets in the character frame, or null to use the bat-driven stance (Compact framing: legs not visible). */
   footL: THREE.Vector3 | null; footR: THREE.Vector3 | null;
+  footInfluence?: [number, number];
+  footHeading?: [number | undefined, number | undefined];
   /** Free (non-top) hand target in the character frame when the player has let go of the bat, else null. */
   freeHand: THREE.Vector3 | null;
 };
@@ -323,13 +325,23 @@ export function poseBatterBody(rig: HumanRig, grip: THREE.Vector3, blade: THREE.
   const fwd = C(grip.z - 0.36, -0.4, 0.7), low = C(1.0 - grip.y, -0.8, 0.9);
   const stride = C(fwd * 0.7 + Math.max(0, low) * 0.3, -0.05, 0.6);
   const stance = (front: boolean) => V(0, FOOT_Y, front ? 0.3 + stride : -0.2);
-  const foot = (f: THREE.Vector3 | null, front: boolean) => f ? V(C(f.x, -0.8, 0.8), Math.max(FOOT_Y, f.y), C(f.z, -0.8, 0.9)) : stance(front);
+  const foot = (f: THREE.Vector3 | null, front: boolean, influence = 1) => {
+    const neutral = stance(front);
+    return f ? neutral.lerp(V(C(f.x, -0.8, 0.8), Math.max(FOOT_Y, f.y), C(f.z, -0.8, 0.9)), influence) : neutral;
+  };
+  const footYaw = (heading: number | undefined, neutral: number, influence = 1) => {
+    if (heading === undefined) return neutral;
+    const delta = Math.atan2(Math.sin(heading - neutral), Math.cos(heading - neutral));
+    return neutral + delta * influence;
+  };
+  const stanceYaw = (front: boolean) => h * (front ? -62 : -88) * D2R + (hipsTurn + 62 * D2R * h) * 0.5;
   const body: BodyPose = {
     turn, hipTurn: hipsTurn,
     lean: C(b.leanFwd, -25 * D2R, 65 * D2R), sideLean: C(b.leanSide, -35 * D2R, 35 * D2R),
     drop: C(b.drop, 0, 0.55), shift: 0,
-    footL: foot(b.footL, frontL), footR: foot(b.footR, !frontL),
-    footYawL: h * (frontL ? -62 : -88) * D2R + (hipsTurn + 62 * D2R * h) * 0.5, footYawR: h * (frontL ? -88 : -62) * D2R + (hipsTurn + 62 * D2R * h) * 0.5,
+    footL: foot(b.footL, frontL, b.footInfluence?.[0]), footR: foot(b.footR, !frontL, b.footInfluence?.[1]),
+    footYawL: footYaw(b.footHeading?.[0], stanceYaw(frontL), b.footInfluence?.[0]),
+    footYawR: footYaw(b.footHeading?.[1], stanceYaw(!frontL), b.footInfluence?.[1]),
     headYaw: C(b.headYaw, turn - 80 * D2R, turn + 80 * D2R), headPitch: C(b.headPitch, -40 * D2R, 50 * D2R), headRoll: C(b.headRoll, -35 * D2R, 35 * D2R),
   };
   applyBody(rig, body);

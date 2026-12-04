@@ -45,8 +45,14 @@ export interface FootState {
   speed: number;
   state: TrackState;
   confidence: number;
+  /** Shoe heading in radians, 0 toward the camera. Undefined when heel and toe give no dependable axis. */
+  heading?: number;
+  /** Fade back from the stance after a prolonged tracking gap. */
+  recoveryInfluence?: number;
 }
 
+const FLOOR_DRIFT_LIMIT = 0.025;
+const RECOVERY_MS = 120;
 const v3 = (x = 0, y = 0, z = 0): Vec3 => ({ x, y, z });
 
 class Foot {
@@ -55,6 +61,11 @@ class Foot {
   private smooth = new OneEuro3(2.0, 0.4);
   private prev: { p: Vec3; t: number } | null = null;
   private ground: number | null = null;
+  private floorAtStart: number | null = null;
+  private recoveredAt = -Infinity;
+  private resumeFrom = 1;
+  private heading: number | undefined;
+  private headingCandidate?: number;
   private calm = -Infinity;
   private lock: Vec3 | null = null;
   private releasedAt = -Infinity;
@@ -66,12 +77,20 @@ class Foot {
   /** True when the last update had a reliable (not held) ankle. */
   get tracked() { return this.trackState === 'tracked'; }
   private get trackState() { return this.track.state; }
-  reset() { this.releaseVotes = 0; this.acquired = false; this.track.reset(); this.smooth.reset(); this.prev = null; this.ground = null; this.calm = -Infinity; this.lock = null; this.releasedFrom = null; this.planted = true; this.speed = 0; }
+  reset() { this.releaseVotes = 0; this.acquired = false; this.track.reset(); this.smooth.reset(); this.prev = null; this.ground = this.floorAtStart = null; this.recoveredAt = this.releasedAt = -Infinity; this.heading = this.headingCandidate = undefined; this.resumeFrom = 1; this.calm = -Infinity; this.lock = null; this.releasedFrom = null; this.planted = true; this.speed = 0; }
 
-  update(abs: Vec3 | null, conf: number, t: number): FootState | null {
+  update(abs: Vec3 | null, conf: number, t: number, heading?: number): FootState | null {
     // Visibility hysteresis: acquire at FOOT_ACQUIRE_VIS, keep down to FOOT_MIN_VIS (the caller already dropped < MIN).
     if (abs && !this.acquired && conf < FOOT_ACQUIRE_VIS) abs = null;
     this.acquired = abs !== null;
+    const recovering = abs !== null && this.track.state !== 'tracked' && this.track.value !== null;
+    if (recovering) {
+      this.recoveredAt = t;
+      this.resumeFrom = this.track.state === 'lost' ? 0
+        : this.track.state === 'unavailable' ? clamp(this.track.confidence / 0.55, 0, 1) : 1;
+      this.prev = null;
+      this.speed = 0;
+    }
     const held = this.track.update(abs, conf, t);
     if (!held) return null;
     const tracked = this.track.state === 'tracked';
@@ -83,28 +102,41 @@ class Foot {
       this.speed += (raw - this.speed) * Math.min(1, dt * 18); // ~55 ms smoothing
     }
     if (tracked) this.prev = { p: { ...p }, t };
+    if (!tracked || heading === undefined) this.headingCandidate = undefined;
+    else if (this.heading === undefined) {
+      if (this.headingCandidate !== undefined) {
+        const delta = Math.atan2(Math.sin(heading - this.headingCandidate), Math.cos(heading - this.headingCandidate));
+        if (Math.abs(delta) < 0.25) this.heading = this.headingCandidate + delta * 0.5;
+      }
+      this.headingCandidate = heading;
+    } else if (!this.planted) {
+      const delta = Math.atan2(Math.sin(heading - this.heading), Math.cos(heading - this.heading));
+      this.heading += delta * 0.3;
+    }
     this.ground ??= p.y;
+    this.floorAtStart ??= this.ground;
     const lift = Math.max(0, p.y - this.ground);
     if (this.planted) {
       const away = this.lock ? Math.hypot(p.x - this.lock.x, p.z - this.lock.z) : 0;
-      const wants = tracked && (lift > FOOT_LIFT_ON || (this.speed > FOOT_SPEED_ON && away > FOOT_RELEASE_DIST) || away > FOOT_RELEASE_DIST * 1.5);
+      const wants = tracked && t - this.recoveredAt >= RECOVERY_MS && (lift > FOOT_LIFT_ON || (this.speed > FOOT_SPEED_ON && away > FOOT_RELEASE_DIST) || away > FOOT_RELEASE_DIST * 1.5);
       this.releaseVotes = wants ? this.releaseVotes + 1 : 0;
       if (this.releaseVotes >= FOOT_RELEASE_FRAMES) {
         this.releaseVotes = 0;
         this.planted = false; this.releasedAt = t; this.releasedFrom = this.lock ? { ...this.lock } : { ...p }; this.lock = null; this.calm = -Infinity;
       }
-    } else if (tracked && lift < FOOT_LIFT_OFF && this.speed < FOOT_SPEED_OFF) {
+    } else if (tracked && lift < FOOT_LIFT_OFF && this.speed < FOOT_SPEED_OFF && t - this.recoveredAt >= RECOVERY_MS) {
       if (this.calm === -Infinity) this.calm = t;
       if (t - this.calm >= FOOT_DWELL_MS) {
         this.planted = true; this.lock = { ...p };
         // The ground is (re)learned only when a foot lands: blended with the previous level, constant while planted.
-        this.ground = this.ground + (p.y - this.ground) * 0.5;
+        const correction = clamp(p.y - this.ground, -0.02, 0.02) * 0.25;
+        this.ground = clamp(this.ground + correction, this.floorAtStart - FLOOR_DRIFT_LIMIT, this.floorAtStart + FLOOR_DRIFT_LIMIT);
       }
     } else this.calm = -Infinity;
     if (this.planted) {
       this.lock ??= { ...p };
       const d = Math.hypot(p.x - this.lock.x, p.z - this.lock.z);
-      if (tracked && d > FOOT_RELOCK_M) { const k = 0.2; this.lock = v3(this.lock.x + (p.x - this.lock.x) * k, this.lock.y, this.lock.z + (p.z - this.lock.z) * k); }
+      if (tracked && t - this.recoveredAt >= RECOVERY_MS && d > FOOT_RELOCK_M) { const k = 0.2; this.lock = v3(this.lock.x + (p.x - this.lock.x) * k, this.lock.y, this.lock.z + (p.z - this.lock.z) * k); }
     }
     let out: Vec3;
     if (this.planted && this.lock) out = { ...this.lock, y: this.ground };
@@ -113,7 +145,8 @@ class Foot {
       const from = this.releasedFrom ?? p;
       out = v3(from.x + (p.x - from.x) * k, Math.max(this.ground, from.y + (p.y - from.y) * k), from.z + (p.z - from.z) * k);
     }
-    return { position: out, tracked: { ...p }, planted: this.planted, lift, speed: this.speed, state: this.track.state, confidence: this.track.confidence };
+    return { position: out, tracked: { ...p }, planted: this.planted, lift: Math.max(0, out.y - this.ground), speed: this.speed, state: this.track.state, confidence: this.track.confidence, heading: this.heading,
+      recoveryInfluence: this.resumeFrom + (1 - this.resumeFrom) * clamp((t - this.recoveredAt) / 180, 0, 1) };
   }
 }
 
@@ -134,14 +167,33 @@ export class FootTracker {
     const t = frame.timestamp;
     const lh = landmark(frame, 23), rh = landmark(frame, 24);
     const hip = root.toCamera({ x: (lh.x + rh.x) / 2, y: (lh.y + rh.y) / 2, z: (lh.z + rh.z) / 2 }, DEPTH_TRUST);
-    const abs = (id: number): { p: Vec3; c: number } | null => {
+    const abs = (id: number, kneeId: number): { p: Vec3; c: number } | null => {
       const a = landmark(frame, id);
       if (a.v < FOOT_MIN_VIS) return null;
       const p = root.toCamera(a, DEPTH_TRUST);
       if (!p || (hip && hip.y - p.y < ANKLE_MIN_DROP)) return null;
+      // Use a confident knee only to reject implausible ankle observations. A missing or unreliable knee
+      // leaves the ankle path alone, and a missing ankle holds its last contact through the existing tracker.
+      const k = landmark(frame, kneeId);
+      if (k.v >= FOOT_ACQUIRE_VIS) {
+        const knee = root.toCamera(k, DEPTH_TRUST);
+        if (knee && (p.y > knee.y + 0.04 || Math.hypot(knee.x - p.x, knee.y - p.y, knee.z - p.z) > 0.85)) return null;
+      }
       return { p, c: a.v };
     };
-    const L = abs(27), R = abs(28);
-    return [this.left.update(L?.p ?? null, L?.c ?? 0, t), this.right.update(R?.p ?? null, R?.c ?? 0, t)];
+    const heading = (heelId: number, toeId: number): number | undefined => {
+      const heel = landmark(frame, heelId), toe = landmark(frame, toeId);
+      if (Math.min(heel.v, toe.v) < FOOT_ACQUIRE_VIS) return;
+      const back = root.toCamera(heel, DEPTH_TRUST), front = root.toCamera(toe, DEPTH_TRUST);
+      if (!back || !front) return;
+      const x = front.x - back.x, z = back.z - front.z;
+      const length = Math.hypot(x, z);
+      if (length >= 0.09 && length <= 0.34) return Math.atan2(x, z);
+    };
+    const L = abs(27, 25), R = abs(28, 26);
+    return [
+      this.left.update(L?.p ?? null, L?.c ?? 0, t, L ? heading(29, 31) : undefined),
+      this.right.update(R?.p ?? null, R?.c ?? 0, t, R ? heading(30, 32) : undefined),
+    ];
   }
 }
