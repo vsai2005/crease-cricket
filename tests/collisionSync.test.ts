@@ -78,3 +78,16 @@ describe('bat face estimate', () => {
     expect(prev.x).toBeGreaterThan(0.99); // fast: faces the motion
   });
 });
+
+describe('impossible acceleration', () => {
+  it('a one-frame tracking glitch out and back through the ball cannot hit it; a hard real swing still does', () => {
+    const { t, ball } = ballAtContact(4);
+    const g = new CricketGame({ seed: 4, difficulty: 'club', batControl: 'live' }); g.start();
+    // Bat held 0.6 m wide of the ball; one frame jumps onto the ball line (0.6 m in 33 ms = 18 m/s, under the chord
+    // limit) from rest and back: ~545 m/s^2 at the grip, beyond any real swing (hands peak ~100-200 m/s^2).
+    for (let k = 0; k <= 12; k++) { const tt = t - 0.2 + k / 30; step(g, tt); const b = batThrough(ball, k === 6 ? 0 : -0.6); g.batSample(b.grip, b.tip); }
+    const s = finish(g);
+    expect(s.liveContact).toBeNull();
+    expect(s.debug?.rejects?.implausible ?? 0).toBeGreaterThan(0);
+  });
+});

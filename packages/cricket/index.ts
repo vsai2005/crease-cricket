@@ -190,6 +190,9 @@ const LIVE_HISTORY = 0.6;
 const MAX_INPUT_LAG = 0.5;
 /** Fastest believable chord between two bat poses (m/s, grip or toe): elite bat-tip speeds are ~35-40 m/s. */
 export const MAX_CHORD_SPEED = 55;
+/** Largest believable grip (hands) acceleration (m/s^2): hands in a hard swing peak ~100-200 (the bat tip more, from
+ * rotation); tracking noise at 30 poses/s adds ~20-40. A one-frame jump of 0.6 m onto the ball line from rest is ~545. */
+export const MAX_GRIP_ACCEL = 450;
 /** Longest interval between two bat samples that may be swept for contact (s). Tracking LOSS is marked explicitly
  * (batLost(): an untrusted sample breaks the sweep), so this only catches pathological inference stalls. Real pose
  * intervals on the dev laptop: median 107-173 ms, p95 up to 532 ms, max 705 ms; a 0.3 s cap would have blocked
@@ -1017,6 +1020,13 @@ export class CricketGame {
       const dt = sample.t - prev.t;
       const v = Math.max(Math.hypot(tip.x - prev.tip.x, tip.y - prev.tip.y, tip.z - prev.tip.z), Math.hypot(grip.x - prev.grip.x, grip.y - prev.grip.y, grip.z - prev.grip.z)) / dt;
       if (v > MAX_CHORD_SPEED) { sample.trusted = false; implausible = true; }
+      // Impossible acceleration: the grip's velocity changing faster than any swing can (a tracking glitch out and back).
+      const pp = this.batSamples.length >= 2 ? this.batSamples[this.batSamples.length - 2] : null;
+      if (!implausible && pp && pp.trusted && prev.t > pp.t) {
+        const d1 = prev.t - pp.t, v1x = (prev.grip.x - pp.grip.x) / d1, v1y = (prev.grip.y - pp.grip.y) / d1, v1z = (prev.grip.z - pp.grip.z) / d1;
+        const v2x = (grip.x - prev.grip.x) / dt, v2y = (grip.y - prev.grip.y) / dt, v2z = (grip.z - prev.grip.z) / dt;
+        if (Math.hypot(v2x - v1x, v2y - v1y, v2z - v1z) / ((d1 + dt) / 2) > MAX_GRIP_ACCEL) { sample.trusted = false; implausible = true; }
+      }
     }
     if (prev && sample.t <= prev.t) { this.rejects['out-of-order']++; return; } // duplicate / out-of-order
     this.batSamples.push(sample);

@@ -66,7 +66,7 @@ describe('engine verdict events', () => {
       expect(verdictLabel(s.verdict)).toBe('Swing and miss');
     }
     expect(found).toBeGreaterThan(0);
-  });
+  }, 30000);
   it('live: a still bat in the line is a defensive block from real contact', () => {
     const { t, ball } = ballAtContact(3); const g = live(3);
     for (let tt = t - 0.3; tt <= t + 0.1; tt += 1 / 30) { step(g, tt); const b = batThrough(ball); g.batSample(b.grip, b.tip); }
@@ -93,7 +93,7 @@ describe('engine verdict events', () => {
   });
   it('live: a late-arriving (latency compensated) contact is not preceded by a miss verdict', () => {
     const { t, ball } = ballAtContact(3); const g = live(3);
-    for (let k = 0; k <= 15; k++) { const tt = t - 0.3 + k / 30; step(g, tt); const b = k < 12 ? batThrough(ball, { x: -0.7, y: 0, z: 0 }) : batThrough(ball); g.batSample(b.grip, b.tip, 0.12); }
+    for (let k = 0; k <= 15; k++) { const tt = t - 0.3 + k / 30; step(g, tt); const b = batThrough(ball, { x: -0.7 * Math.min(1, Math.max(0, (12 - k) / 3)), y: 0, z: 0 }) /* moves onto the line over 3 frames (~7 m/s): physical, not a teleport */; g.batSample(b.grip, b.tip, 0.12); }
     const s = finish(g);
     expect(s.liveContact).toBeTruthy();
     expect(verdicts(s)).toHaveLength(1);

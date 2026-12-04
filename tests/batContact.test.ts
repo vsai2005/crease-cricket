@@ -236,7 +236,9 @@ describe('engine contact rules', () => {
       const late = k >= 12;
       const b = late ? through(ball) : through(ball, 0); // samples at the ball only arrive late
       if (late && !shownBefore) shownBefore = g.getSnapshot().ball;
-      g.batSample(late ? b.grip : { ...b.grip, x: b.grip.x - 0.7 }, late ? b.tip : { ...b.tip, x: b.tip.x - 0.7 }, 0.12);
+      // Moves onto the ball line over the 3 frames before it (~7 m/s): physical, not a teleport (impossible-acceleration check).
+      const off = late ? 0 : -0.7 * Math.min(1, (12 - k) / 3);
+      g.batSample({ ...b.grip, x: b.grip.x + off }, { ...b.tip, x: b.tip.x + off }, 0.12);
       if (late && g.getSnapshot().liveContact) {
         const after = g.getSnapshot().ball;
         // Same frame: the displayed ball has not jumped (correction is blended).
