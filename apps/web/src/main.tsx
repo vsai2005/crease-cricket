@@ -168,7 +168,7 @@ function App(){
     const evs=s.events??[];if(!evs.length)seen.clear();
     for(const e of evs){const k=`${e.t.toFixed(4)}|${e.type}|${e.detail??''}|${e.fielder??''}`;if(seen.has(k))continue;seen.add(k);
      gameAudio.current.play(e);if(screenRef.current==='play'&&!player.current.active)commentary.current?.onEvent(e,s);
-     if(e.type==='verdict'&&screenRef.current==='play'){const v={kind:e.detail as BatVerdict,timing:e.value??null};showFlash(verdictLabel(v),v.kind);}}
+     if(e.type==='verdict'&&screenRef.current==='play'){const v=s.verdict&&s.verdict.kind===e.detail?s.verdict:{kind:e.detail as BatVerdict,timing:e.value??null};showFlash(verdictLabel(v),v.kind);}}
     if(s.history.length!==balls){balls=s.history.length;const r=s.lastResult;
       // Replays for boundaries, wickets and close calls (never re-simulated).
       if(r&&replaysRef.current&&(r.wicket||r.outcome==='four'||r.outcome==='six')&&screenRef.current==='play'){const bat=evs.find(e=>e.type==='bat');const now2=now/1000;if(player.current.start(recorder.current.clip(5.5),bat?now2-(s.time-bat.t):null))setReplaying(true);}}

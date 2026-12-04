@@ -794,6 +794,10 @@ export class CricketGame {
       }
       const r = this.rejects, lost = r.untrusted + r.stale + r.gap + r.lost + r.implausible;
       covered = bracket || (recent && lost === 0);
+      if (covered && attempted) {
+        const near = this.closestApproach(tArr);
+        if (near) { this.setVerdict(missVerdict({ trackingCovered: true, attempted: true, timing: near.t - tArr, missBy: near.gap }), time); return; }
+      }
     }
     this.setVerdict(missVerdict({ trackingCovered: covered, attempted, timing: w.stroke ? (w.stroke.outOfReach ? null : w.stroke.timingError) : w.lateSwing }), time);
   }
@@ -808,6 +812,34 @@ export class CricketGame {
     const b = this.world.ball, r = this.remainder;
     if (b.grounded || b.stopped) return { ...b.position };
     return { x: b.position.x + b.velocity.x * r, y: Math.max(BALL_RADIUS, b.position.y + b.velocity.y * r), z: b.position.z + b.velocity.z * r };
+  }
+
+  /**
+   * Closest approach (m, bat surface to ball surface) of the MEASURED bat, swept between trusted samples exactly as the
+   * collision does, to the recorded ball path near its arrival, and when it happened: the explanation for a camera miss
+   * (the drawn bat may show an inferred continuation that never touched; only measured motion counts).
+   */
+  private closestApproach(tArr: number): { gap: number; t: number } | null {
+    const s = this.batSamples, balls = this.ballHistory;
+    if (balls.length < 2) return null;
+    const ballAt = (t: number): Point | null => {
+      if (t < balls[0].t || t > balls[balls.length - 1].t) return null;
+      for (let i = 1; i < balls.length; i++) if (balls[i].t >= t) { const a = balls[i - 1], b = balls[i], k = b.t > a.t ? (t - a.t) / (b.t - a.t) : 0; return { x: a.position.x + (b.position.x - a.position.x) * k, y: a.position.y + (b.position.y - a.position.y) * k, z: a.position.z + (b.position.z - a.position.z) * k }; }
+      return null;
+    };
+    let best: { gap: number; t: number } | null = null;
+    for (let i = 1; i < s.length; i++) {
+      const a = s[i - 1], b = s[i];
+      if (!a.trusted || !b.trusted || b.t <= a.t || b.t - a.t > MAX_SWEEP_GAP || b.t < tArr - 0.35 || a.t > tArr + 0.2) continue;
+      for (let k = 0; k <= 12; k++) {
+        const t = a.t + (b.t - a.t) * k / 12, p = ballAt(t);
+        if (!p) continue;
+        const bat = batAt(a, b, t), frame = { grip: bat.grip, dir: bat.dir, face: estimateFace(bat.dir, { x: 0, y: 0, z: 0 }) };
+        const gap = Math.max(0, closestOnBat(frame, p, this.hand).distance - BALL_RADIUS);
+        if (!best || gap < best.gap) best = { gap, t };
+      }
+    }
+    return best;
   }
 
   private bowlerSide(): number { return this.bowler.arm === 'right' ? 1 : -1; }

@@ -85,6 +85,16 @@ describe('engine verdict events', () => {
     for (let k = 0; k <= 15; k++) { const tt = t - 0.3 + k / 30; step(still, tt); const b = batThrough(ball, { x: -0.6, y: 0, z: 0 }); still.batSample(b.grip, b.tip); }
     expect(verdicts(finish(still))).toEqual(['left']);
   });
+  it('live: a camera miss is explained by how far and which way the MEASURED bat missed', () => {
+    const { t, ball } = ballAtContact(4);
+    const swing = live(4);
+    // Measured bat sweeps across 14 cm to the leg side of the ball's line, arriving just after the ball (late).
+    for (let k = 0; k <= 15; k++) { const tt = t - 0.3 + k / 30; step(swing, tt); const b = batThrough(ball, { x: -0.2, y: 0, z: -1.5 + k * 0.2 }); swing.batSample(b.grip, b.tip); }
+    const s = finish(swing);
+    expect(s.verdict?.kind).toBe('miss');
+    expect(s.verdict?.missBy).toBeGreaterThan(0.05); expect(s.verdict?.missBy).toBeLessThan(0.25);
+    expect(verdictLabel(s.verdict!)).toMatch(/^Swing and miss · (early|late) by \d+ cm$/);
+  });
   it('live: untrusted / lost bat around the arrival is tracking lost, not a miss', () => {
     const { t, ball } = ballAtContact(4); const g = live(4);
     for (let k = 0; k <= 15; k++) { const tt = t - 0.3 + k / 30; step(g, tt); const b = batThrough(ball, { x: -0.6, y: 0, z: 0 }); if (k < 5) g.batSample(b.grip, b.tip); else g.batLost(); }

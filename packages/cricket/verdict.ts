@@ -8,7 +8,8 @@ import type { ContactQuality } from './shots';
 
 export type BatVerdict = 'perfect' | 'clean' | 'early' | 'late' | 'edge' | 'defended' | 'miss' | 'tracking-lost' | 'left';
 
-export interface VerdictInfo { kind: BatVerdict; /** Contact (or swing) time minus the ideal contact time, s. */ timing: number | null }
+export interface VerdictInfo { kind: BatVerdict; /** Contact (or swing) time minus the ideal contact time, s. */ timing: number | null;
+  /** Camera miss: closest the MEASURED bat came to the ball (m), the explanation for a miss that looked close. */ missBy?: number }
 
 /** Timing fraction of the window beyond which a contact is called early / late (shots.ts GOOD_TIMING_FRACTION). */
 export const LATE_EARLY_FRACTION = 0.64;
@@ -47,13 +48,16 @@ export interface MissEvidence {
   trackingCovered: boolean;
   /** A stroke was attempted (classic swing, or a live bat moving at the ball). */
   attempted: boolean;
-  /** Swing time minus ideal contact time, when known (classic). */
+  /** Swing time minus ideal contact time, when known (classic), or the measured bat's closest approach time minus the
+   * ball's arrival (camera). */
   timing?: number | null;
+  /** Camera: closest approach of the measured bat to the ball (m). */
+  missBy?: number;
 }
 
 export function missVerdict(e: MissEvidence): VerdictInfo {
   if (!e.trackingCovered) return { kind: 'tracking-lost', timing: null };
-  return { kind: e.attempted ? 'miss' : 'left', timing: e.timing ?? null };
+  return { kind: e.attempted ? 'miss' : 'left', timing: e.timing ?? null, ...(e.missBy !== undefined && e.attempted ? { missBy: e.missBy } : {}) };
 }
 
 /** Short HUD text for a verdict. */
@@ -65,7 +69,7 @@ export function verdictLabel(v: VerdictInfo): string {
     case 'late': return 'Late shot';
     case 'edge': return 'Edge';
     case 'defended': return 'Defensive block';
-    case 'miss': return v.timing === null ? 'Swing and miss' : `Swing and miss · ${v.timing < 0 ? 'early' : 'late'}`;
+    case 'miss': return v.timing === null ? 'Swing and miss' : `Swing and miss · ${v.timing < 0 ? 'early' : 'late'}${v.missBy !== undefined ? ` by ${Math.max(1, Math.round(v.missBy * 100))} cm` : ''}`;
     case 'tracking-lost': return 'Tracking lost';
     case 'left': return 'Left alone';
   }
