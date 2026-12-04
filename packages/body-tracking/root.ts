@@ -71,6 +71,9 @@ export class RootEstimator {
   private sz = new SlowChannel(1.0, 0.6, 0.03, 3.0);
   private track = new JointTrack<Raw>();
   private fit: { u: number; y: number }[] = [];
+  /** Last raw distances: a median of 3 rejects single-frame spikes (measured on real MediaPipe output from a rendered
+   * avatar: frame-to-frame distance change median 7 cm, p90 35 cm) at the cost of about one frame of depth lag. */
+  private zs: number[] = [];
   /** Raw camera model of the current frame (null when the body was not measured this frame). */
   private cur: { s: number; hz: number; hm: Vec3; a: number } | null = null;
   private horizon: { yh: number; K: number } | null = null;
@@ -81,7 +84,7 @@ export class RootEstimator {
   constructor(vfovDeg = DEFAULT_VFOV_DEG) { this.f = 0.5 / Math.tan(vfovDeg * Math.PI / 360); }
 
   reset() {
-    this.ref = null; this.refFrames = []; this.fit = []; this.horizon = null; this.last = null; this.track.reset();
+    this.ref = null; this.refFrames = []; this.fit = []; this.zs = []; this.horizon = null; this.last = null; this.track.reset();
     for (const c of [this.px, this.py, this.pz, this.sx, this.sy, this.sz]) c.reset();
   }
   /** Re-centre: the player's current position becomes the reference (no character jump: outputs snap to 0). */
@@ -153,6 +156,8 @@ export class RootEstimator {
       const g = this.horizon;
       if (g && fy - g.yh > 0.05) { const zg = g.K / (fy - g.yh); if (zg > 0.5 && zg < 8) { z = 0.65 * zg + 0.35 * zTorso; cue = 'torso+ground'; } }
     }
+    this.zs.push(z); if (this.zs.length > 3) this.zs.shift();
+    z = [...this.zs].sort((p, q) => p - q)[Math.floor(this.zs.length / 2)];
     const s = this.f / z;
     const x = (hm.x - 0.5 * a) / s;
     // Shoulder midpoint: pelvis plus the measured torso vector (image xy / s; depth from relative z, bounded).

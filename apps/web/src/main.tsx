@@ -177,7 +177,7 @@ function App(){
    },
    onStatus:s=>{logEvent({type:'status',state:s.state,message:s.message,confidence:+s.confidence.toFixed(2)});readyRef.current=s.state==='ready';setStatus(s);if(pausesPlay(s.state)&&screenRef.current==='play'&&sessionRef.current!=='free'){const ph=engine.current.getSnapshot().phase;if(ph!=='paused'&&ph!=='complete'){engine.current.pause();trackPaused.current=true;}}},
   },{handedness:hand,mode,control,sensitivity,body:bodyMode});
-  motion.current=m;
+  motion.current=m;if(import.meta.env.DEV)(window as unknown as {__motion:FreeMotionController}).__motion=m;
   try{await m.start(video.current);}catch(e){setError(String(e));}
  }
  useEffect(()=>{

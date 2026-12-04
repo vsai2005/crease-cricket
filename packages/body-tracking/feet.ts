@@ -21,6 +21,9 @@ export const FOOT_DWELL_MS = 100;
 export const FOOT_RELOCK_M = 0.15;
 export const FOOT_RELEASE_BLEND_MS = 150;
 export const FOOT_MIN_VIS = 0.55;
+/** An ankle reported less than this far below the hip midpoint (m) is anatomically implausible for a standing or
+ * stepping batter (it is a mis-detection at knee height, seen on real MediaPipe output) and is treated as hidden. */
+export const ANKLE_MIN_DROP = 0.35;
 
 export interface FootState {
   /** Output foot position (camera frame metres, relative to the root reference): locked while planted. */
@@ -106,11 +109,14 @@ export class FootTracker {
   /** `root` must already have processed this frame (same raw camera model, so feet and root share one frame). */
   update(frame: PoseFrame, root: RootEstimator): [FootState | null, FootState | null] {
     const t = frame.timestamp;
+    const lh = landmark(frame, 23), rh = landmark(frame, 24);
+    const hip = root.toCamera({ x: (lh.x + rh.x) / 2, y: (lh.y + rh.y) / 2, z: (lh.z + rh.z) / 2 }, DEPTH_TRUST);
     const abs = (id: number): { p: Vec3; c: number } | null => {
       const a = landmark(frame, id);
       if (a.v < FOOT_MIN_VIS) return null;
       const p = root.toCamera(a, DEPTH_TRUST);
-      return p ? { p, c: a.v } : null;
+      if (!p || (hip && hip.y - p.y < ANKLE_MIN_DROP)) return null;
+      return { p, c: a.v };
     };
     const L = abs(27), R = abs(28);
     return [this.left.update(L?.p ?? null, L?.c ?? 0, t), this.right.update(R?.p ?? null, R?.c ?? 0, t)];
