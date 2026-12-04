@@ -240,7 +240,7 @@ function App(){
   const m=new FreeMotionController({
    // Stale results (older than the pipeline's age limit) never drive gestures (Stage 7 audit P1): only fresh poses can
    // hold or ready the bowler or inspect the field.
-   onDiagnostic:d=>{poseCount.current++;frameRef.current=d.frame;if(!d.stale)handleGesture(d.frame);if(import.meta.env.DEV)(window as unknown as {__lastPose:unknown}).__lastPose={frame:d.frame,stale:!!d.stale,age:d.frameAgeMs};telemetry.current.recordInference(d);if(recording.on&&d.frame.landmarks.length)logEvent({type:'pose',capture:Math.round(d.frame.timestamp),age:Math.round(d.frameAgeMs),lm:Array.from(d.frame.landmarks,v=>Math.round(v*1000)/1000)});},
+   onDiagnostic:d=>{poseCount.current++;frameRef.current=d.frame;if(!d.stale)handleGesture(d.frame);if(import.meta.env.DEV)(window as unknown as {__lastPose:unknown}).__lastPose={frame:d.frame,stale:!!d.stale,age:d.frameAgeMs};telemetry.current.recordInference(d);if(recording.on&&d.frame.landmarks.length)logEvent({type:'pose',capture:Math.round(d.frame.timestamp*10)/10,age:Math.round(d.frameAgeMs),aspect:d.frame.aspectRatio,stale:!!d.stale,lm:Array.from(d.frame.landmarks,v=>Math.round(v*1e4)/1e4)});},
    onBat:(pose,ageMs,body)=>{
     batPoseRef.current=pose;
     // Physics gets every real pose at its capture time (latency compensated); untrusted poses cannot create contact.

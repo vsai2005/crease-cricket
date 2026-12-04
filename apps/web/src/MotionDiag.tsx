@@ -81,7 +81,7 @@ export function MotionDiag({ telemetry, status, fps, last, intendedRef, extra, p
       <div>Camera→pose <b>{ms(lat)} ms</b> · motion→display ≈ <b>{lat == null || !fps ? '–' : (lat + 1000 / fps).toFixed(0)} ms</b> (target ≤115) · dropped {s.droppedFrames}</div>
       <label>Intended shot <select value={intended} onChange={e => { setIntended(e.target.value); intendedRef.current = e.target.value; }}>{SHOTS.map(x => <option key={x}>{x}</option>)}</select></label>
       <div>Match <b>{hit}/{swings.length}</b>{swings.length ? ` (${Math.round(100 * hit / swings.length)}%)` : ''}</div>
-      <label><input type="checkbox" defaultChecked={recording.on} onChange={e => { recording.on = e.target.checked; }} /> Record my landmark sequence on this device (no video, not uploaded)</label>
+      <label><input type="checkbox" defaultChecked={recording.on} onChange={e => { recording.on = e.target.checked; if (e.target.checked) logEvent({ type: 'note', note: 'recording-start', options: extra }); }} /> Record my landmark sequence on this device (no video, not uploaded)</label>
       <div className="diag-actions"><button onClick={() => downloadLog(extra)}>Download log</button><button onClick={() => { clearLog(); setTick(t => t + 1); }}>Clear</button></div>
     </div>}
   </aside>;
