@@ -14,6 +14,12 @@
  * interval behind the newest sample, no prediction): visual delay ~210-218 -> ~118 ms; render frames with no bat
  * motion 4-15 % -> 0-1 %; p95 per-frame jump 34-38 -> 38-41 cm; error vs the real-time bat unchanged (median 22-36 cm).
  * Without prediction, zero delay meant 66-73 % still frames (the bat stepped at the pose rate).
+ *
+ * Sim V3.2 sweep (3 real-inference recordings, ~10 poses/s, 118 ms latency, error of the drawn tip vs the bat at the
+ * same real time = the collision bat at that instant): this setting, moving-bat median 28 / 30 / 50 cm. Leading toward
+ * real time does not help: +60-118 ms with 50-80 ms damping 30-51 cm; undamped linear or rotational (swing-arc)
+ * extrapolation to real time 39-56 cm, with p95 frame jumps doubling (27-47 cm). At this pose rate the swing changes
+ * direction between samples, so the remaining error is set by pose latency and rate, not by the playout.
  */
 import { batAt, type BatSample } from './livebat';
 import type { Point } from './physics';
