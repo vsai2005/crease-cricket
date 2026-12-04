@@ -50,7 +50,7 @@ It is empty before release and between deliveries.
 
 ## Rendering
 
-The flat ring has a base inner radius of 0.15 m and outer radius of 0.21 m.
+The flat ring has a base inner radius of 0.16 m and outer radius of 0.24 m, with a soft fill at opacity 0.32. It was enlarged in Stage 5.2 after camera-mode screenshots at the 0.7 render scale and on a landscape phone.
 A soft, translucent fill sits inside it. The style scales the ring and fill.
 The marker sits 3.2 cm above the turf, above the crease paint.
 It casts no shadows.

@@ -117,20 +117,28 @@ See `docs/PERFORMANCE_REPORT.md`. Body tracking costs 0.2 ms per frame, with no 
 ## Stages 5.1 / 5.2: bowling and batting refinement (2026-12-04)
 - Final run:
   - `tsc` and lint clean
-  - vitest 27 files, **501 tests** pass (Stage 5 ended at 461)
+  - vitest 29 files, **506 tests** pass (Stage 5 ended at 461)
   - build passes; Playwright e2e 3 of 3
 - New tests:
   - `bowling51` (17, Codex): found 2 engine issues, plus 1 contract correction for the fixed step
   - `batting52` (21 including the stress run, Codex): found 2 physics defects, plus 2 contract corrections
   - `batFilter` (2)
+  - `batLost` (4): tracking loss vs slow inference, stall cap, counting window
+  - `stopWindow` (1): no gesture from 12 shots × 2 hands × 3 body angles × 2 sizes in the longer stop window
 - Existing rewind tests were changed to an integer sample index, because their floating-point loop boundary flipped at later absolute times. Their expectations are unchanged.
 - Measured before → after:
   - release 0.72 s → 3.56 s (club) after start
   - stop-bowler window 0.47 s → 3.3 s
   - minimum gap between balls 2.6 s → about 5–6 s (walk back + Normal settle)
   - Easy camera Club median 118 → 100 km/h
-  - bat-tip swing lag 17.5 → 6.5 cm at 7 poses/s
+  - bat-tip swing lag 17.5 → 9.0 cm at 7 poses/s; real still-body tip spread unchanged (2.80 → 2.81 cm)
   - tracking-gap phantom hit (450 ms) → none
   - graze bat-frame energy gain ×1.40 → ×1.00
 - Ball physics after release is bit-identical to `stage5.1-baseline` (run-up rounded to whole steps; 1e-14 m).
 - Not done: human acceptance; frame-by-frame contact stepping in the Motion Lab; real-GPU and true end-to-end latency figures.
+
+### Independent review follow-up (Stages 5.1 / 5.2)
+- The walk-back is now a single timer in `main.tsx`; the stadium renders it. It no longer restarts after a replay or a pause. A browser probe with replays (`SWING=1 DIFF=club tools/shootbowl.mjs`) measured a largest live bowler step of 0.77 m; replay cuts are excluded.
+- The end-of-over 15.9 m background snap was fixed.
+- The 0.3 s gap cap was replaced, because it would have rejected 3–18 % of real intervals (see `BAT_CONTACT.md`).
+- Bat filter beta settled at 3 / 2.5 after a real-inference stationary check.

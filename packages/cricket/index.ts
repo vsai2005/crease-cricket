@@ -179,11 +179,12 @@ const LIVE_GRACE = 0.2;
 const LIVE_HISTORY = 0.6;
 /** Largest camera delay the engine will compensate (seconds). Older samples are rejected. */
 const MAX_INPUT_LAG = 0.5;
-/** Longest interval between two bat samples that may be swept for contact (s). Beyond it the bat's path is unknown
- * (tracking gap): sweeping straight across would let a recovering bat "teleport" through the ball. 0.3 s allows two
- * missed poses at ~7 poses/s; it is not an Easy-mode allowance. */
-export const MAX_SWEEP_GAP = 0.3;
-export type BatRejectReason = 'untrusted' | 'stale' | 'gap' | 'before-release' | 'out-of-order';
+/** Longest interval between two bat samples that may be swept for contact (s). Tracking LOSS is marked explicitly
+ * (batLost(): an untrusted sample breaks the sweep), so this only catches pathological inference stalls. Real pose
+ * intervals on the dev laptop: median 107-173 ms, p95 up to 532 ms, max 705 ms; a 0.3 s cap would have blocked
+ * 3-18 % of genuine intervals. Not an Easy-mode allowance. */
+export const MAX_SWEEP_GAP = 0.6;
+export type BatRejectReason = 'untrusted' | 'stale' | 'gap' | 'lost' | 'before-release' | 'out-of-order';
 const PLAN_INTERVAL = 1 / 15;
 const MAX_PLAY_SECONDS = 40;
 const BOWLER_WICKET_CENTER = { x: 0, y: WICKET_HEIGHT / 2, z: -WICKET_Z };
@@ -327,7 +328,7 @@ export class CricketGame {
   /** Optional shot label from the motion classifier, recorded with live hits for feedback only. */
   liveShot: Shot = 'straight';
   /** Bat samples rejected for contact during the current delivery, by reason (tracking loss vs a genuine miss). */
-  private rejects: Record<BatRejectReason, number> = { untrusted: 0, stale: 0, gap: 0, 'before-release': 0, 'out-of-order': 0 };
+  private rejects: Record<BatRejectReason, number> = { untrusted: 0, stale: 0, gap: 0, lost: 0, 'before-release': 0, 'out-of-order': 0 };
   /** Pitch indicator on/off (visual aid only). Takes effect from the next release. */
   pitchIndicator: boolean;
   private readonly predictBall = ballAt({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });
@@ -448,7 +449,7 @@ export class CricketGame {
     this.deliveryCount += 1;
     this.remainder = 0;
     this.resultClock = 0;
-    this.rejects = { untrusted: 0, stale: 0, gap: 0, 'before-release': 0, 'out-of-order': 0 };
+    this.rejects = { untrusted: 0, stale: 0, gap: 0, lost: 0, 'before-release': 0, 'out-of-order': 0 };
     this.ballHistory = [];
     this.checkpoints = [];
     this.predicted = [];
@@ -868,6 +869,30 @@ export class CricketGame {
    * placed at that past time and swept against the recorded ball path (latency compensation). Untrusted samples and
    * samples older than MAX_INPUT_LAG break the sweep (they can never create contact).
    */
+  /**
+   * Live mode: a camera frame was processed but gave no usable bat (hands hidden, another body, ...). Inserts an
+   * untrusted marker at the last bat position, so no contact can be swept across the moment tracking was lost (a bat
+   * reappearing on the other side of the ball cannot "teleport" through it).
+   */
+  batLost(lagSeconds = 0): void {
+    if (this.batControl !== 'live') return;
+    const prev = this.batSamples.at(-1);
+    if (!prev) return;
+    const now = this.world.tick * STEP + this.remainder;
+    const t = now - Math.min(MAX_INPUT_LAG, Math.max(0, Number.isFinite(lagSeconds) ? lagSeconds : 0));
+    if (t <= prev.t) return;
+    this.batSamples.push({ t, grip: { ...prev.grip }, tip: { ...prev.tip }, trusted: false });
+    if (this.batSamples.length > 32) this.batSamples.shift();
+    if ((this.phase === 'bowling' || this.phase === 'flight') && this.inContactWindow(t)) this.rejects.lost++;
+  }
+
+  /** Samples that matter for contact: from release until the latest possible (late-compensated) contact. */
+  private inContactWindow(t: number): boolean {
+    const w = this.world, d = this.delivery;
+    if (w.releasedT < 0 || t < w.releasedT || !d) return false;
+    return t <= d.lastContactTime + LIVE_GRACE && !w.batTouched;
+  }
+
   batSample(grip: Point, tip: Point, lagSeconds = 0, trusted = true, body?: { x: number; z: number; ground: number }): void {
     if (this.batControl !== 'live') return;
     const w = this.world;
@@ -893,11 +918,18 @@ export class CricketGame {
       w.strikerBody.x += (Math.max(-1.4, Math.min(1.4, grip.x - this.hand * 0.42)) - w.strikerBody.x) * k;
       w.strikerBody.z += (Math.max(9.0, Math.min(10.1, grip.z + 0.38)) - w.strikerBody.z) * k;
     }
+    // A stall longer than MAX_SWEEP_GAP is never swept. It is counted when the unswept interval overlaps the contact
+    // window, even if the late sample arrives after the delivery resolved (the player should hear it was a stall).
+    if (prev && sample.t - prev.t > MAX_SWEEP_GAP && w.releasedT >= 0 && this.delivery
+      && prev.t <= this.delivery.lastContactTime + LIVE_GRACE && sample.t >= w.releasedT) this.rejects.gap++;
     if (!prev || this.phase !== 'bowling' && this.phase !== 'flight') return;
     if (sample.t < w.releasedT || w.releasedT < 0) { this.rejects['before-release']++; return; } // before this delivery's release
-    if (!okLag) this.rejects.stale++;
-    else if (!sample.trusted || !prev.trusted) this.rejects.untrusted++;
-    if (sample.t - prev.t > MAX_SWEEP_GAP) { this.rejects.gap++; return; } // tracking gap: the path between is unknown
+    // Reasons are counted only inside the contact window, so a player turning to watch the ball after it passed is
+    // not told "tracking lost" for an honest miss.
+    const counted = this.inContactWindow(sample.t);
+    if (counted && !okLag) this.rejects.stale++;
+    else if (counted && !sample.trusted) this.rejects.untrusted++;
+    if (sample.t - prev.t > MAX_SWEEP_GAP) return; // stall: the path between is unknown (counted above)
     this.hitWicketCheck(sample);
     // A pending (not yet final) unstruck outcome can still be overturned by an earlier, late-arriving contact.
     if (w.batTouched || w.stroke || w.stage === 'dead' || w.stage === 'result') return;

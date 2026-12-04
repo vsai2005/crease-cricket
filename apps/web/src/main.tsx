@@ -65,7 +65,7 @@ function App(){
  const [edgeHint,setEdgeHint]=useState<string|null>(null),edgeRef=useRef<string|null>(null);
  /** Stage 5.1 pacing: time in 'ready', whether the bowler walks back first, and whether it is back at the mark. */
  const [ballGap,setBallGap]=useState<BallGap>(stored<BallGap>('crease.ballGap','normal',['quick','normal','relaxed'])),ballGapRef=useRef<BallGap>('normal');
- const cancelRef=useRef(''),readyFor=useRef(0),walkNeeded=useRef(false),atMarkRef=useRef(true),lastPhase=useRef(''),[prepLeft,setPrepLeft]=useState<{walk:boolean;left:number}|null>(null);
+ const cancelRef=useRef(''),walkId=useRef(0),readyFor=useRef(0),walkNeeded=useRef(false),atMarkRef=useRef(true),lastPhase=useRef(''),[prepLeft,setPrepLeft]=useState<{walk:boolean;left:number}|null>(null);
  useEffect(()=>{ballGapRef.current=ballGap;store('crease.ballGap',ballGap);},[ballGap]);
  /** Full-body Motion Lab (free-bat practice only): optional overlays; diagnostics stay off in ordinary play. */
  const [lab,setLab]=useState<LabView>({skeleton:true,confidence:false,root:true,collider:false});
@@ -133,9 +133,15 @@ function App(){
     const blocked=heldRef.current||inspectRef.current!==null||player.current.active;
     // Pacing: entering 'ready' after a delivery (result or a stopped run-up) -> the bowler walks back to the mark first
     // (same duration the renderer animates), then the batter gets the settle time before the next automatic ball.
-    if(s.phase!==lastPhase.current){if(s.phase==='ready'){readyFor.current=0;walkNeeded.current=lastPhase.current==='result'||lastPhase.current==='bowling';}lastPhase.current=s.phase;}
+    // Single timer for the walk-back: it gates the next ball here and drives the stadium's bowler, so they cannot
+    // disagree. It does not advance during a replay or a pause; resuming from 'paused' continues the same walk.
+    if(s.phase!==lastPhase.current){
+      if(s.phase==='ready'&&lastPhase.current!=='paused'){readyFor.current=0;walkNeeded.current=lastPhase.current==='result'||lastPhase.current==='bowling';if(walkNeeded.current)walkId.current++;}
+      lastPhase.current=s.phase;
+    }
     const walkT=walkNeeded.current?(s.bowling?.timeline.walkBack??0):0;
-    if(s.phase==='ready'&&screenRef.current==='play')readyFor.current+=dt;
+    if(s.phase==='ready'&&screenRef.current==='play'&&!player.current.active)readyFor.current+=dt;
+    arena.current?.setBowlerWalk(walkId.current,walkT>0?readyFor.current/walkT:1);
     atMarkRef.current=s.phase!=='ready'||readyFor.current>=walkT;
     const settle=BALL_GAP[ballGapRef.current];
     if(screenRef.current==='play'&&s.phase==='ready'&&autoRef.current&&canBowl()&&!blocked){auto.current+=dt;if(auto.current>=settle){engine.current.start();auto.current=0;}}else auto.current=0;
@@ -181,6 +187,7 @@ function App(){
     // Physics gets every real pose at its capture time (latency compensated); untrusted poses cannot create contact.
     if(screenRef.current==='play'){const o=liveOpts.current;const w=batToWorld(pose,{hand:o.hand,mode:o.control,movement:o.movement,sensitivity:o.sensitivity,neutral:m.neutral});engine.current.batSample(w.grip,w.tip,ageMs/1000,pose.trusted,engineBody(body,o.hand));}
    },
+   onBatLost:ageMs=>{if(screenRef.current==='play')engine.current.batLost(ageMs/1000);},
    onSwing:e=>{
     const accepted=screenRef.current==='play'&&readyRef.current;
     logEvent({type:'swing',shot:e.shot,confidence:e.confidence,power:+e.power.toFixed(2),peakSpeed:+e.peakSpeed.toFixed(2),excursion:+(e.excursion??0).toFixed(2),dur:Math.round(e.endTime-e.startTime),intended:intendedRef.current,screen:screenRef.current,accepted});
@@ -221,7 +228,7 @@ function App(){
  const fieldName=fieldEv&&snap.fielders?snap.fielders.find(f=>f.id===fieldEv.fielder)?.position.replace(/-/g,' '):'';
  const running=(snap.runners??[]).some(r=>r.state==='running'||r.state==='turning');
  // Distinguish tracking loss from a genuine miss: bat samples the engine could not use during this delivery.
- const rj=snap.debug?.rejects,lostSamples=rj?rj.untrusted+rj.stale+rj.gap:0;
+ const rj=snap.debug?.rejects,lostSamples=rj?rj.untrusted+rj.stale+rj.gap+rj.lost:0;
  const trackingNote=input==='camera'&&snap.phase==='result'&&!snap.liveContact&&lostSamples>0?` · TRACKING LOST DURING THE BALL (${lostSamples} BAT SAMPLE${lostSamples>1?'S':''} NOT USABLE)`:'';
  const overBalls=snap.history;
  const progress=snap.phase==='bowling'?Math.max(0,Math.min(1,snap.time/snap.contactTime)):0;

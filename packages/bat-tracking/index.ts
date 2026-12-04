@@ -190,11 +190,12 @@ function handCenter(frame: PoseFrame, w: number, i: number, p: number): Lm | nul
  * a swing or a shot label. `sampleAt` gives a bounded extrapolation for render-rate updates between poses.
  */
 export class BatTracker {
-  // Stage 5.2: beta raised from 0.5 / 0.4. Measured on synthetic swings (tests/batFilter.test.ts): the old values left the
-  // bat tip 17.5 cm (7 poses/s) to 34.5 cm (30 poses/s) behind the unfiltered estimate mid-swing; 6 / 5 cuts that to
-  // 6.5 / 10.2 cm for about 1 cm more stationary tip jitter (noise 0.008: 3.4 -> 4.3 cm at 7 poses/s).
-  private gripF = new OneEuro3(1.6, 6);
-  private dirF = new OneEuro3(1.2, 5);
+  // Stage 5.2: beta raised from 0.5 / 0.4 to 3 / 2.5. Synthetic swings (tests/batFilter.test.ts): the old values left
+  // the bat tip 17.5 cm (7 poses/s) / 34.5 cm (30 poses/s) behind the unfiltered estimate mid-swing; 3 / 2.5 -> 9.0 /
+  // 15.0 cm. Real MediaPipe inference of a still body (rendered avatar): sideways tip spread 2.80 cm (old) vs 2.81 cm;
+  // beta 6 / 5 had been tried first and measured 4.66 cm, so the intermediate value was chosen.
+  private gripF = new OneEuro3(1.6, 3);
+  private dirF = new OneEuro3(1.2, 2.5);
   private last: BatPose | null = null;
   private prev: BatPose | null = null;
   private lastDir: Vec3 = v3(0.25, -0.9, 0.35);

@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest';
+import { CricketGame, MAX_SWEEP_GAP } from '../packages/cricket';
+
+type P = { x: number; y: number; z: number };
+const step = (g: CricketGame, to: number) => { let s = g.getSnapshot(); while (s.time < to - 1e-9 && s.phase === 'bowling') { g.update(Math.min(1 / 120, to - s.time)); s = g.getSnapshot(); } return s; };
+/** Ball position at bat height in the batting zone from an unstruck twin game. */
+function contactPoint(): { t: number; ball: P; seed: number } {
+  for (let seed = 1; seed < 60; seed++) {
+    const g = new CricketGame({ seed, difficulty: 'club' }); g.start();
+    let s = step(g, g.getSnapshot().contactTime - 0.15);
+    for (let i = 0; i < 400 && s.phase === 'bowling'; i++) {
+      if (s.ball.z > 8 && s.ball.z < 9.4 && s.ball.y > 0.3 && s.ball.y < 0.9) return { t: s.time, ball: { ...s.ball }, seed };
+      g.update(1 / 240); s = g.getSnapshot();
+    }
+  }
+  throw new Error('no delivery at bat height');
+}
+const C = contactPoint();
+const bat = (dx: number) => ({ grip: { x: C.ball.x + dx, y: C.ball.y + 0.55, z: C.ball.z }, tip: { x: C.ball.x + dx, y: C.ball.y - 0.3, z: C.ball.z } });
+
+/** Two trusted samples on opposite sides of the ball, `gap` seconds apart around the ball's arrival; optionally a
+ * processed-but-lost camera frame in between. */
+function play(gap: number, lostBetween: boolean) {
+  const g = new CricketGame({ seed: C.seed, difficulty: 'club', batControl: 'live' }); g.start();
+  step(g, C.t - gap / 2); let b = bat(-0.6); g.batSample(b.grip, b.tip, 0, true);
+  if (lostBetween) { step(g, C.t - gap / 4); g.batLost(0); }
+  step(g, C.t + gap / 2); b = bat(0.6); g.batSample(b.grip, b.tip, 0, true);
+  step(g, C.t + gap / 2 + 0.05);
+  return g.getSnapshot();
+}
+
+describe('tracking loss vs slow inference (Stage 5.2)', () => {
+  it('a real swing across the ball during a slow-inference gap (no frames lost) still hits', () => {
+    expect(play(0.2, false).liveContact).toBeTruthy();
+    expect(play(0.45, false).liveContact).toBeTruthy(); // within MAX_SWEEP_GAP: measured stalls reach ~0.5 s
+  });
+  it('a processed frame with no usable bat (tracking lost) breaks the sweep: no teleport hit, counted as lost', () => {
+    const s = play(0.2, true);
+    expect(s.liveContact).toBeNull();
+    expect(s.debug?.rejects?.lost).toBeGreaterThan(0);
+  });
+  it('a pathological stall longer than MAX_SWEEP_GAP is not swept (counted as gap)', () => {
+    const s = play(MAX_SWEEP_GAP + 0.1, false);
+    expect(s.liveContact).toBeNull();
+    expect(s.debug?.rejects?.gap).toBeGreaterThan(0);
+  });
+  it('rejections after the contact window (player turning to watch the ball) are not counted', () => {
+    const g = new CricketGame({ seed: C.seed, difficulty: 'club', batControl: 'live' }); g.start();
+    step(g, C.t - 0.2); const b = bat(-1.5); g.batSample(b.grip, b.tip, 0, true); // a clean miss, well wide
+    const s0 = step(g, g.getSnapshot().releaseTime! + 0.01);
+    void s0;
+    const late = (g.getSnapshot().contactTime ?? 0) + 0.6;
+    for (let k = 0; k < 6; k++) { step(g, late + k * 0.1); g.batLost(0); g.batSample(b.grip, b.tip, 0, false); }
+    const r = g.getSnapshot().debug?.rejects;
+    expect((r?.lost ?? 0) + (r?.untrusted ?? 0)).toBe(0);
+  });
+});

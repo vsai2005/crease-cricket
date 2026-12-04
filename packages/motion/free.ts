@@ -28,6 +28,8 @@ export interface FreeMotionCallbacks {
   onStatus(status: FreeStatus): void;
   /** Every trusted or untrusted bat pose, with its capture age (ms) for latency compensation. */
   onBat?(pose: BatPose, captureAgeMs: number, body: WorldBody | null): void;
+  /** A frame was processed but produced no usable bat (tracking lost / another body): breaks contact sweeps. */
+  onBatLost?(captureAgeMs: number): void;
   onSwing?(event: NaturalSwingEvent): void;
   onDiagnostic?(diagnostic: MotionDiagnostics): void;
 }
@@ -189,6 +191,7 @@ export class FreeMotionController {
     this.callbacks.onDiagnostic?.({ frame: result.frame, inferenceMs: result.inferenceMs, frameAgeMs: age, droppedFrames: this.dropped, stale });
     if (stale) { this.dropped++; return; }
     const out = this.tracker.push(result.frame);
+    if (!out.pose) this.callbacks.onBatLost?.(age);
     if (out.full?.identity.state === 'confirm') {
       this.confidence = 0;
       this.report('tracking-lost', 'Someone else is in view. Press Confirm (C) if that is you, or step back into your spot.');

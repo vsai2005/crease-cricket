@@ -160,12 +160,13 @@ export class Stadium {
   private bails: Record<'striker' | 'bowler', BailState[]> = { striker: [], bowler: [] };
   private lastEventCount = 0;
   private bowlerOffset = new THREE.Vector3();
-  /** Stage 5.1 walk-back: where the bowler was when 'ready' began, and how long it has walked. */
-  private walk: { from: THREE.Vector3; t: number; dur: number } | null = null;
-  private bowlerPhase = '';
+  /** Stage 5.1 walk-back, driven by main.tsx (the single timer that also gates the next delivery): walk id and
+   * progress 0..1. A new id starts a walk from wherever the bowler is now. */
+  private walkCmd = { id: 0, k: 1 };
+  private walkSeen = -1;
+  private walkFrom = new THREE.Vector3();
   /** Run-up distance travelled (drives the running cadence so the feet match the ground speed). */
   private bowlerStride = 0;
-  private wasDelivering = false;
   private diag: PhysicsDiagnostics | null = null;
   private seam?: THREE.Mesh;
   private tmpA = new THREE.Vector3();
@@ -284,6 +285,8 @@ export class Stadium {
   }
   setLiveBat(bat:{grip:{x:number;y:number;z:number};tip:{x:number;y:number;z:number}}|null){this.liveBat=bat;}
   setLiveBody(body:WorldBody|null){this.liveBody=body;}
+  /** Bowler walk-back progress from main.tsx (k in 0..1; a new id restarts the walk from the current position). */
+  setBowlerWalk(id:number,k:number){this.walkCmd.id=id;this.walkCmd.k=Math.max(0,Math.min(1,k));}
   /** Motion Lab: show the engine's bat collider (the exact physics shape) and the ball collider. */
   setColliderDebug(on:boolean){if(on&&!this.diag){this.diag=new PhysicsDiagnostics();this.scene.add(this.diag.group);}if(this.diag)this.diag.group.visible=on||new URLSearchParams(location.search).get('physdiag')==='1';}
   /** Pitch indicator visibility (visual aid only). */
@@ -445,22 +448,20 @@ export class Stadium {
       // Before the first delivery there is no release point yet: use the release geometry (crease + 0.35 m, bowling.ts).
       const relX=rel?rel.x-this.bowlerOffset.x:b.position.x,relZ=(rel?rel.z:BOWLER_CREASE_Z+.35)-this.bowlerOffset.z;
       const markZ=relZ+(tl?bowlerApproach(tl,0).offset:0);
-      const entering=s.phase!==this.bowlerPhase;this.bowlerPhase=s.phase;
       const runup=s.phase==='bowling'&&s.stage==='runup',inAction=runup||(s.stage==='delivery'&&s.time<relT+0.7)||!bowlerAgent;
       if(this.debug){poseBowler(this.bowler.rig,bowlingClipTime(s.time,RELEASE_TIME));}
-      else if((s.phase==='ready'||s.phase==='complete')&&tl){
-        // Walk back to the mark over the timeline's walkBack (main.tsx waits the same time), then stand at the mark.
-        if(entering)this.walk=s.history.length||this.wasDelivering?{from:b.position.clone(),t:0,dur:tl.walkBack}:null;
-        this.wasDelivering=false;
-        const w=this.walk;
-        if(w&&w.t<w.dur){
-          w.t+=this.lastDt;const k=Math.min(1,w.t/w.dur),e=k*k*(3-2*k);
-          const nx=w.from.x+(relX-w.from.x)*e,nz=w.from.z+(markZ-w.from.z)*e;
+      else if(s.phase==='complete'){poseBowler(this.bowler.rig,0);} // over finished: stay where the bowler is
+      else if(s.phase==='ready'&&tl){
+        // Walk back to the mark at the progress main.tsx reports (paused during replays and pauses), then stand.
+        const w=this.walkCmd;
+        if(w.id!==this.walkSeen){this.walkSeen=w.id;this.walkFrom.copy(b.position);}
+        if(w.k<1){
+          const k=w.k,e=k*k*(3-2*k);
+          const nx=this.walkFrom.x+(relX-this.walkFrom.x)*e,nz=this.walkFrom.z+(markZ-this.walkFrom.z)*e;
           this.bowlerStride+=Math.hypot(nx-b.position.x,nz-b.position.z);b.position.set(nx,0,nz);b.rotation.y=Math.PI;
           poseFielderRun(this.bowler.rig,this.bowlerStride/4.68);
         }else{b.position.set(relX,0,markZ);b.rotation.y=0;poseBowler(this.bowler.rig,0);}
       }else if(inAction&&tl){
-        this.wasDelivering=true;
         const a=bowlerApproach(tl,s.time);
         // Ease any small lateral difference between the mark and this delivery's release line over the first 0.5 s.
         const x=b.position.x+(relX-b.position.x)*Math.min(1,this.lastDt*4);

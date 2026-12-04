@@ -28,7 +28,7 @@ Ball physics, line and length solving, variations, spin and seam are **unchanged
 Because the run-up is rounded to whole physics steps, release falls at the same point within a step as before. The ball's path after release is therefore **bit-identical** to the pre-5.1 timeline (checked to 1e-14 m), and existing ball fixtures stay valid.
 
 ### Animation (stadium.ts)
-- **At the mark:** the bowler stands still, facing the batter. Before the first ball it already stands there; after a ball it jogs back over exactly `walkBack`, which is the same time `main.tsx` waits.
+- **At the mark:** the bowler stands still, facing the batter. Before the first ball it already stands there; after a ball it jogs back over `walkBack`. The progress comes from a single timer in `main.tsx`, the same one that gates the next ball. It does not advance during replays or pauses, and resuming continues the walk instead of restarting it.
 - **Run-up:** the running pose's stride cadence is driven by the distance actually covered (about 1.8 m per cycle), so the feet do not slide.
 - **Action:** the root decelerates along the stride, and the bowling clip maps the action onto its release marker. The bowling hand reaches the engine's release point at release.
 - **Follow-through:** blended into the engine's fielding agent over 0.7 s, then handed over without a jump. Measured in the browser: largest bowler step between samples about 0.6 m (samples about 80 ms apart). The earlier version had 1.26 m and 3.3 m snaps.

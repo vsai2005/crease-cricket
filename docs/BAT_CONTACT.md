@@ -36,9 +36,9 @@ For two consecutive trusted bat samples a, b:
   - rewinds reach at most **0.6 s** back
   - an unstruck outcome waits **0.2 s** for late samples
   - finalised deliveries are never changed
-- **Tracking gaps (new in 5.2):** two samples more than **0.3 s** apart are not swept. The bat's path between them is unknown; before this change a bat reappearing on the other side of the ball scored a hit across a 450 ms gap. 0.3 s allows two missed poses at about 7 poses/s.
+- **Tracking loss (new in 5.2):** each camera frame that was processed but gave no usable bat (hands hidden, another body) inserts an untrusted marker at the last bat position (`batLost`). No contact can then be swept across the moment tracking was lost; before this, a bat reappearing on the other side of the ball scored a hit across a 450 ms gap. Pure inference stalls, where no frame was processed, stay sweepable up to **`MAX_SWEEP_GAP` = 0.6 s**. Real pose intervals measured median 107–173 ms, p95 up to 532 ms, max 705 ms; a 0.3 s cap would have blocked 3–18 % of genuine intervals.
 - Low confidence: an untrusted sample (confidence under 0.6, or stale) breaks the sweep on both sides, so it cannot create contact.
-- Rejected samples are counted per delivery by reason: `untrusted`, `stale`, `gap`, `before-release`, `out-of-order` (`snapshot.debug.rejects`). The HUD says "Tracking lost during the ball" when a ball was not hit and samples were rejected, so tracking loss is shown separately from a genuine miss.
+- Rejected samples are counted per delivery by reason: `untrusted`, `stale`, `gap`, `lost`, `before-release`, `out-of-order` (`snapshot.debug.rejects`). Only samples inside the contact window count (release to the last contact time + 0.2 s), so a player turning to watch the ball after it passed is not told "tracking lost" for an honest miss. The HUD says "Tracking lost during the ball" when a ball was not hit and samples were rejected, so tracking loss is shown separately from a genuine miss.
 
 ## Known limitations
 - At about 7 poses/s, a fast swing has one or two samples near the ball. Roughly 1 in 10 fast-swing outcomes differ from a 240 Hz ground truth in simulation. This needs Stage 6 inference speed, not a larger collider.
