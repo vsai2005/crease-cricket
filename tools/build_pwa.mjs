@@ -51,6 +51,8 @@ self.addEventListener('fetch', (event) => {
 `;
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+/** Benchmark-only pose models (Stage 6): served on request (?model=full|heavy) but never precached for offline use. */
+const NOT_PRECACHED = /^models\/pose_landmarker_(full|heavy)\.task$/;
 
 async function readAssets(root, parent = []) {
   const folder = join(root, ...parent);
@@ -62,6 +64,7 @@ async function readAssets(root, parent = []) {
     if (entry.isDirectory()) {
       assets.push(...await readAssets(root, parts));
     } else if (entry.isFile()) {
+      if (NOT_PRECACHED.test(parts.join('/'))) continue;
       const bytes = await readFile(join(root, ...parts));
       assets.push({ url: '/' + parts.map(encodeURIComponent).join('/'), bytes: bytes.length, sha256: sha256(bytes) });
     }

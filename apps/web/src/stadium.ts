@@ -160,6 +160,7 @@ export class Stadium {
   private bails: Record<'striker' | 'bowler', BailState[]> = { striker: [], bowler: [] };
   private lastEventCount = 0;
   private bowlerOffset = new THREE.Vector3();
+  private renderKnobs = { aa: false, scale: 0.5, shadow: true };
   /** Stage 5.1 walk-back, driven by main.tsx (the single timer that also gates the next delivery): walk id and
    * progress 0..1. A new id starts a walk from wherever the bowler is now. */
   private walkCmd = { id: 0, k: 1 };
@@ -174,7 +175,13 @@ export class Stadium {
   /** Replay mode: the snapshot is historical (no event side effects). */
   replaying = false;
   constructor(private host: HTMLElement) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'low-power' });
+    // Stage 6: game rendering competes with pose inference for the integrated GPU (measured: inference ~31 ms alone vs
+    // ~72 ms in game). Defaults chosen from repeated in-game runs (docs/MOTION_OPTIMIZATION.md): MSAA off (?aa=1 restores
+    // it; the renderer exists before the control mode is chosen, so it cannot be per-mode) and a 0.5 render scale in
+    // camera play (?rscale= to change). Shadows had no measurable effect and stay on (?rshadow=0 for measurement).
+    const rq = new URLSearchParams(location.search);
+    this.renderKnobs = { aa: rq.get('aa') === '1', scale: Math.min(1, Math.max(0.3, Number(rq.get('rscale') ?? 0.5) || 0.5)), shadow: rq.get('rshadow') !== '0' };
+    this.renderer = new THREE.WebGLRenderer({ antialias: this.renderKnobs.aa, powerPreference: 'low-power' });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.autoUpdate = false; // refreshed every other frame in draw()
@@ -260,8 +267,8 @@ export class Stadium {
   private quality='balanced';private budget=false;
   setQuality(quality:string) {this.quality=quality;this.applyPixelRatio();this.renderer.shadowMap.enabled=quality!=='low';this.resize();}
   /** Camera batting shares the GPU with pose detection: render at reduced resolution while it is on. */
-  setCameraBudget(on:boolean){if(on===this.budget)return;this.budget=on;this.applyPixelRatio();this.resize();}
-  private applyPixelRatio(){const base=this.quality==='low'?1:Math.min(devicePixelRatio,1.5);this.renderer.setPixelRatio(this.budget?Math.max(0.5,base*0.7):base);}
+  setCameraBudget(on:boolean){if(on===this.budget)return;this.budget=on;this.applyPixelRatio();this.renderer.shadowMap.enabled=this.quality!=='low'&&!(on&&!this.renderKnobs.shadow);this.resize();}
+  private applyPixelRatio(){const base=this.quality==='low'?1:Math.min(devicePixelRatio,1.5);this.renderer.setPixelRatio(this.budget?Math.max(0.3,base*this.renderKnobs.scale):base);}
   private addSky(){
     const sky=new THREE.Mesh(new THREE.SphereGeometry(240,24,12),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,
       uniforms:{top:{value:new THREE.Color('#1c3a6e')},mid:{value:new THREE.Color('#7f9fc4')},low:{value:new THREE.Color('#f0b98a')}},

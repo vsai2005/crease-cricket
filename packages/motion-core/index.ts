@@ -272,3 +272,36 @@ export class StanceFilter {
     return this.previous;
   }
 }
+
+/**
+ * Stage 6 latest-frame gate: decides which camera frame to infer next. Frames are identified by their media time
+ * (never by render time); only the newest offered frame is kept (older pending frames are replaced, so no backlog);
+ * at most one frame is in flight; a frame is never handed out twice; media times must increase.
+ */
+export class LatestFrameGate<T extends { media: number }> {
+  private pending: T | null = null;
+  private inFlight = false;
+  private lastMedia = -Infinity;
+  /** Frames replaced before they could be processed (camera faster than inference). */
+  replaced = 0;
+  /** Offers rejected as duplicates / non-monotonic. */
+  duplicates = 0;
+  offer(frame: T): void {
+    if (!Number.isFinite(frame.media) || frame.media <= this.lastMedia || (this.pending && frame.media <= this.pending.media)) { this.duplicates++; return; }
+    if (this.pending) this.replaced++;
+    this.pending = frame;
+  }
+  /** The frame to process now, or null (busy, nothing new). Marks it in flight. */
+  take(): T | null {
+    if (this.inFlight || !this.pending) return null;
+    const f = this.pending; this.pending = null; this.inFlight = true; this.lastMedia = f.media;
+    return f;
+  }
+  /** Call when the in-flight frame finished (success or failure). */
+  done(): void { this.inFlight = false; }
+  get busy() { return this.inFlight; }
+  /** Age of the pending frame (ms) at `now`, if it carries a `time` field; null when nothing is pending. */
+  peekAge(now: number): number | null { const p = this.pending as unknown as { time?: number } | null; return p && typeof p.time === 'number' ? now - p.time : null; }
+  get queued() { return this.pending ? 1 : 0; }
+  reset() { this.pending = null; this.inFlight = false; this.lastMedia = -Infinity; this.replaced = 0; this.duplicates = 0; }
+}

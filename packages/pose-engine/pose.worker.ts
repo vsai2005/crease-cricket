@@ -10,7 +10,7 @@ const port = self as unknown as {
 port.addEventListener('message', async ({ data }) => {
   try {
     if (data.type === 'init') {
-      const created = await createLandmarker(data.origin, true, data.delegate);
+      const created = await createLandmarker(data.origin, true, data.delegate, data.model);
       landmarker = created.landmarker;
       port.postMessage({ type: 'ready', delegate: created.delegate });
       return;

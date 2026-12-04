@@ -6,7 +6,7 @@
 import { FreeTracker } from '../bat-tracking/pipeline.ts';
 import type { BatPose, CalibrationHint, ControlMode } from '../bat-tracking/index.ts';
 import type { NaturalSwingEvent } from '../bat-tracking/swing.ts';
-import { adaptiveFrameAgeLimit, adaptiveTrackingTimeoutMs, FrameClock } from '../motion-core/index.ts';
+import { adaptiveFrameAgeLimit, adaptiveTrackingTimeoutMs, FrameClock, LatestFrameGate } from '../motion-core/index.ts';
 import type { Handedness, MotionDiagnostics, MotionState, MotionStatus, MovementMode } from '../motion-sdk/index.ts';
 import { createMainEngine, createPoseEngine, type PoseEngine } from '../pose-engine/index.ts';
 import { toWorld, type BodyMode, type BodyState, type WorldBody } from '../body-tracking/index.ts';
@@ -36,6 +36,24 @@ export interface FreeMotionCallbacks {
 
 const TRACKING_TIMEOUT_MS = 450;
 const SWING_TIMEOUT_MS = 900;
+/** Stage 6: a finished pose is used if it is at most this old (ms). The physics compensates up to 500 ms; the V2 rule
+ * (discard results older than max(200 ms, 1.5 x median age)) threw away completed slow inferences and doubled gaps. */
+export const POST_INFERENCE_MAX_AGE_MS = 450;
+/** `?pipeline=legacy` restores the V2 capture loop (wait for the next frame after each inference; adaptive 200 ms
+ * post-inference discard) for A/B measurement. */
+const LEGACY_PIPELINE = (() => { try { return new URLSearchParams(location.search).get('pipeline') === 'legacy'; } catch { return false; } })();
+/** `?fresh=1` (measurement): after an inference, start immediately only if the pending frame is <= FRESH_MS old;
+ * otherwise wait for the next camera frame (at most one frame interval). Trades a little rate for sample age. */
+const FRESH_ONLY = (() => { try { return new URLSearchParams(location.search).get('fresh') === '1'; } catch { return false; } })();
+const FRESH_MS = 20;
+
+/** Capture / inference counters (Stage 6 diagnostics; never used for gameplay decisions). */
+export interface PipelineStats {
+  framesSeen: number; processed: number; droppedBefore: number; droppedAfter: number; results: number;
+  /** Recent completed-pose gaps (ms), sample ages (ms) and per-stage timings (ms). */
+  gaps: number[]; ages: number[]; infer: number[]; prepare: number[]; roundtrip: number[];
+  legacy: boolean;
+}
 
 export class FreeMotionController {
   readonly tracker: FreeTracker;
@@ -54,6 +72,9 @@ export class FreeMotionController {
   private lastArrival = -Infinity;
   private dropped = 0;
   private confidence = 0;
+  private gate = new LatestFrameGate<{ time: number; media: number }>();
+  private lastResultAt = 0;
+  readonly stats: PipelineStats = { framesSeen: 0, processed: 0, droppedBefore: 0, droppedAfter: 0, results: 0, gaps: [], ages: [], infer: [], prepare: [], roundtrip: [], legacy: LEGACY_PIPELINE };
 
   constructor(private readonly callbacks: FreeMotionCallbacks, options: FreeMotionOptions) {
     this.tracker = new FreeTracker({ hand: options.handedness, movement: options.mode, control: options.control, mirrored: options.mirrored, sensitivity: options.sensitivity, body: options.body ?? 'off' });
@@ -125,6 +146,7 @@ export class FreeMotionController {
     this.stream = undefined;
     this.engine?.close(); this.engine = undefined;
     this.lastMediaTime = -Infinity; this.clock = new FrameClock(); this.ages = []; this.intervals = []; this.lastArrival = -Infinity;
+    this.gate.reset();
   }
 
   private fail(message: string) { this.release(); this.report('error', message); }
@@ -153,9 +175,10 @@ export class FreeMotionController {
   }
 
   private schedule() {
+    if (!LEGACY_PIPELINE) { this.watchFrames(); return; }
     const video = this.video, signal = this.abort?.signal;
     if (!video || !signal || signal.aborted) return;
-    const run = (time: number, mediaTime: number) => { this.cancelFrame = undefined; void this.frame(time, mediaTime).finally(() => this.schedule()); };
+    const run = (time: number, mediaTime: number) => { this.cancelFrame = undefined; this.stats.framesSeen++; void this.frame(time, mediaTime).finally(() => this.schedule()); };
     if (typeof video.requestVideoFrameCallback === 'function') {
       const id = video.requestVideoFrameCallback((now, meta) => { const c = meta.captureTime; run(c !== undefined && c > 0 && c <= now ? c : now, meta.mediaTime); });
       this.cancelFrame = () => video.cancelVideoFrameCallback(id);
@@ -165,12 +188,52 @@ export class FreeMotionController {
     }
   }
 
+  /**
+   * Stage 6 latest-frame loop: the frame callback stays armed and only records the newest camera frame; at most one
+   * inference runs; when it finishes and a newer frame has already arrived, the next inference starts immediately
+   * (no wait for the following frame). A frame is never processed twice (media time is the identity).
+   */
+  private watchFrames() {
+    const video = this.video, signal = this.abort?.signal;
+    if (!video || !signal || signal.aborted) return;
+    const seen = (time: number, mediaTime: number) => {
+      if (signal.aborted) return;
+      this.stats.framesSeen++;
+      this.gate.offer({ time, media: mediaTime });
+      this.pump();
+      arm();
+    };
+    const arm = () => {
+      if (signal.aborted) return;
+      if (typeof video.requestVideoFrameCallback === 'function') {
+        const id = video.requestVideoFrameCallback((now, meta) => { const c = meta.captureTime; seen(c !== undefined && c > 0 && c <= now ? c : now, meta.mediaTime); });
+        this.cancelFrame = () => video.cancelVideoFrameCallback(id);
+      } else {
+        let last = -1;
+        const id = requestAnimationFrame((now) => { if (video.currentTime !== last) { last = video.currentTime; seen(now, video.currentTime); } else arm(); });
+        this.cancelFrame = () => cancelAnimationFrame(id);
+      }
+    };
+    arm();
+  }
+
+  private pump(fromCompletion = false) {
+    if (FRESH_ONLY && fromCompletion) {
+      const pendingAge = this.gate.peekAge(performance.now());
+      if (pendingAge !== null && pendingAge > FRESH_MS) return; // the next frame callback will pump
+    }
+    const f = this.gate.take();
+    if (!f) return;
+    void this.frame(f.time, f.media).finally(() => { this.gate.done(); this.pump(true); });
+  }
+
   private async frame(time: number, mediaTime: number) {
     const engine = this.engine, video = this.video, signal = this.abort?.signal;
     if (!engine || !video || !signal || signal.aborted || document.visibilityState === 'hidden' || video.readyState < 2
       || !Number.isFinite(mediaTime) || mediaTime <= this.lastMediaTime) return;
     this.lastMediaTime = mediaTime;
-    if (!this.clock.accept(time, performance.now(), adaptiveFrameAgeLimit(this.ages))) { this.dropped++; return; }
+    if (!this.clock.accept(time, performance.now(), adaptiveFrameAgeLimit(this.ages))) { this.dropped++; this.stats.droppedBefore++; return; }
+    this.stats.processed++;
     let result;
     try { result = await engine.infer(video, time); }
     catch (error) {
@@ -187,9 +250,14 @@ export class FreeMotionController {
     this.ages.push(age); if (this.ages.length > 30) this.ages.shift();
     if (Number.isFinite(this.lastArrival)) { this.intervals.push(now - this.lastArrival); if (this.intervals.length > 30) this.intervals.shift(); }
     this.lastArrival = now;
-    const stale = age > adaptiveFrameAgeLimit(this.ages);
+    const stale = LEGACY_PIPELINE ? age > adaptiveFrameAgeLimit(this.ages) : age > POST_INFERENCE_MAX_AGE_MS;
     this.callbacks.onDiagnostic?.({ frame: result.frame, inferenceMs: result.inferenceMs, frameAgeMs: age, droppedFrames: this.dropped, stale });
-    if (stale) { this.dropped++; return; }
+    const push = (a: number[], v: number | undefined) => { if (v !== undefined && Number.isFinite(v)) { a.push(v); if (a.length > 600) a.shift(); } };
+    push(this.stats.infer, result.inferenceMs); push(this.stats.prepare, result.prepareMs); push(this.stats.roundtrip, result.roundtripMs);
+    if (stale) { this.dropped++; this.stats.droppedAfter++; return; }
+    this.stats.results++; push(this.stats.ages, age);
+    if (this.lastResultAt > 0) push(this.stats.gaps, now - this.lastResultAt);
+    this.lastResultAt = now;
     const out = this.tracker.push(result.frame);
     if (!out.pose) this.callbacks.onBatLost?.(age);
     if (out.full?.identity.state === 'confirm') {

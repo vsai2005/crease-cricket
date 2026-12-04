@@ -1,15 +1,15 @@
 import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
 import type { PoseFrame } from '../motion-sdk/index.ts';
-import type { PoseDelegate } from './protocol.ts';
+import type { PoseDelegate, PoseModel } from './protocol.ts';
 
 /** Creates the landmarker; with `prefer = 'GPU'` it tries the WebGL delegate first and falls back to CPU if that fails. */
-export async function createLandmarker(origin: string, useModule: boolean, prefer: PoseDelegate = 'GPU'): Promise<{ landmarker: PoseLandmarker; delegate: PoseDelegate }> {
+export async function createLandmarker(origin: string, useModule: boolean, prefer: PoseDelegate = 'GPU', model: PoseModel = 'lite'): Promise<{ landmarker: PoseLandmarker; delegate: PoseDelegate }> {
   const wasm = await FilesetResolver.forVisionTasks(new URL('/wasm', origin).href, useModule);
   const order: PoseDelegate[] = prefer === 'GPU' ? ['GPU', 'CPU'] : ['CPU'];
   let lastError: unknown;
   for (const delegate of order) {
     try {
-      const landmarker = await build(wasm, origin, delegate);
+      const landmarker = await build(wasm, origin, delegate, model);
       warmUp(landmarker);
       return { landmarker, delegate };
     } catch (error) {
@@ -30,10 +30,10 @@ function warmUp(landmarker: PoseLandmarker): void {
   landmarker.detectForVideo(canvas as unknown as HTMLCanvasElement, 1);
 }
 
-function build(wasm: Awaited<ReturnType<typeof FilesetResolver.forVisionTasks>>, origin: string, delegate: PoseDelegate) {
+function build(wasm: Awaited<ReturnType<typeof FilesetResolver.forVisionTasks>>, origin: string, delegate: PoseDelegate, model: PoseModel) {
   return PoseLandmarker.createFromOptions(wasm, {
     baseOptions: {
-      modelAssetPath: new URL('/models/pose_landmarker_lite.task', origin).href,
+      modelAssetPath: new URL(`/models/pose_landmarker_${model}.task`, origin).href,
       delegate,
     },
     runningMode: 'VIDEO',

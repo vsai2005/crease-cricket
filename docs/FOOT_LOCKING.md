@@ -84,3 +84,18 @@ The front leg often hid the back ankle in that view.
   relative z.
 - Real-human foot-contact accuracy remains unmeasured. It requires a live
   human camera test.
+
+## Stage 5.3 changes (2026-12-04)
+Measured on real inference of the still avatar clip, at stage6-baseline:
+- **Front ankle:** jumped 11.5 cm frame to frame at p95 (max 20 cm) while standing still. It was planted in only 200 of 304 poses, with 13 plant/release flips in 30 s.
+- **Hidden back ankle:** visibility about 0.5. It was lost in 214 of 304 poses and flickered back for single frames (17 tracked).
+
+Changes:
+- **Release needs real movement:** a planted foot releases only after moving more than **12 cm** from its lock point (`FOOT_RELEASE_DIST`), or after speed plus displacement, or a lift. The condition must hold for **2 consecutive tracked frames** (`FOOT_RELEASE_FRAMES`).
+- **Visibility hysteresis:** an ankle must reach **0.7** to be (re)acquired (`FOOT_ACQUIRE_VIS`) and is kept down to 0.55.
+
+Result (same clip, 30 s):
+- Front foot planted **278 of 299** poses, with **2 flips**.
+- The hidden back foot stays on the documented stance fallback: no one-frame reacquisitions, no leg jumps.
+
+Foot-stepping evidence is not used for root depth (see `ROOT_TRACKING.md`). Tests: `tests/rootStability53.test.ts` (still foot under about 11 cm of jitter planted ≥ 90 %, a real stride releases and re-plants, a low-visibility flicker is never acquired). The existing `bodyFeetIdentity` contract tests pass unchanged.

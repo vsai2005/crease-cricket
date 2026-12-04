@@ -12,3 +12,7 @@ assets/originals/
 *.blend1
 assets/build*.log
 certs/
+
+# Stage 6 model benchmark candidates (not shipped unless selected)
+public/models/pose_landmarker_full.task
+public/models/pose_landmarker_heavy.task

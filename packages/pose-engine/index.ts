@@ -1,9 +1,22 @@
 import type { InferenceBackend } from '../motion-sdk/index.ts';
-import type { PoseDelegate, PoseResult, WorkerRequest, WorkerResponse } from './protocol.ts';
+import type { PoseDelegate, PoseModel, PoseResult, WorkerRequest, WorkerResponse } from './protocol.ts';
+export type { PoseDelegate, PoseModel } from './protocol.ts';
 
-/** `?delegate=cpu` / `?delegate=gpu` on the page URL forces the MediaPipe delegate (for measurement); default tries GPU then CPU. */
-function preferredDelegate(): PoseDelegate {
-  try { return new URLSearchParams(location.search).get('delegate')?.toLowerCase() === 'cpu' ? 'CPU' : 'GPU'; } catch { return 'GPU'; }
+/** Engine configuration (Stage 6; Stage 7 hardware adaptation will set these). */
+export interface PoseEngineOptions { delegate?: PoseDelegate; model?: PoseModel; /** Model input width in px (height keeps the aspect). */ inputWidth?: number }
+export const DEFAULT_INPUT_WIDTH = 320;
+
+/** Measurement knobs on the page URL: `?delegate=cpu|gpu`, `?model=lite|full|heavy`, `?input=<px>`. */
+export function urlEngineOptions(): PoseEngineOptions {
+  try {
+    const q = new URLSearchParams(location.search);
+    const model = q.get('model')?.toLowerCase(), input = Number(q.get('input'));
+    return {
+      delegate: q.get('delegate')?.toLowerCase() === 'cpu' ? 'CPU' : 'GPU',
+      model: model === 'full' || model === 'heavy' ? model : 'lite',
+      inputWidth: Number.isFinite(input) && input >= 96 && input <= 1920 ? Math.round(input) : DEFAULT_INPUT_WIDTH,
+    };
+  } catch { return { delegate: 'GPU', model: 'lite', inputWidth: DEFAULT_INPUT_WIDTH }; }
 }
 
 export interface PoseEngine {
@@ -44,7 +57,7 @@ function waitForWorker(worker: Worker, message: WorkerRequest, signal: AbortSign
 const WORKER_INIT_TIMEOUT_MS = 60000; // phones can need well over 25 s for the first WASM + model load
 const FRAME_TIMEOUT_MS = 10000; // warm-up already ran during init; this only guards a hung worker
 
-async function createWorkerEngine(signal: AbortSignal): Promise<PoseEngine> {
+async function createWorkerEngine(signal: AbortSignal, opts: Required<PoseEngineOptions>): Promise<PoseEngine> {
   const worker = new Worker(new URL('./pose.worker.ts', import.meta.url), { type: 'module' });
   const lifetime = new AbortController();
   const close = () => {
@@ -54,7 +67,7 @@ async function createWorkerEngine(signal: AbortSignal): Promise<PoseEngine> {
   signal.addEventListener('abort', close, { once: true, signal: lifetime.signal });
   let delegate: PoseDelegate | undefined;
   try {
-    const ready = await waitForWorker(worker, { type: 'init', origin: location.origin, delegate: preferredDelegate() }, lifetime.signal, WORKER_INIT_TIMEOUT_MS);
+    const ready = await waitForWorker(worker, { type: 'init', origin: location.origin, delegate: opts.delegate, model: opts.model }, lifetime.signal, WORKER_INIT_TIMEOUT_MS);
     if (ready.type !== 'ready') throw new Error('Unexpected pose worker initialization response.');
     delegate = ready.delegate;
   } catch (error) {
@@ -65,13 +78,15 @@ async function createWorkerEngine(signal: AbortSignal): Promise<PoseEngine> {
     backend: 'worker',
     delegate,
     async infer(video, timestamp) {
-      const bitmap = await createImageBitmap(video, { resizeWidth: 320, resizeHeight: Math.round(320 * video.videoHeight / Math.max(1, video.videoWidth)), resizeQuality: 'low' });
+      const t0 = performance.now(), w = opts.inputWidth;
+      const bitmap = await createImageBitmap(video, { resizeWidth: w, resizeHeight: Math.round(w * video.videoHeight / Math.max(1, video.videoWidth)), resizeQuality: 'low' });
+      const t1 = performance.now();
       try {
         const response = await waitForWorker(worker, {
           type: 'frame', bitmap, timestamp, aspectRatio: bitmap.width / bitmap.height,
         }, lifetime.signal, FRAME_TIMEOUT_MS, [bitmap]);
         if (response.type !== 'result') throw new Error('Unexpected pose worker frame response.');
-        return response.result;
+        return { ...response.result, prepareMs: t1 - t0, roundtripMs: performance.now() - t1 };
       } finally {
         bitmap.close();
       }
@@ -82,12 +97,13 @@ async function createWorkerEngine(signal: AbortSignal): Promise<PoseEngine> {
 
 let mainInitialization: Promise<unknown> = Promise.resolve();
 
-export async function createMainEngine(signal: AbortSignal): Promise<PoseEngine> {
+export async function createMainEngine(signal: AbortSignal, options: PoseEngineOptions = {}): Promise<PoseEngine> {
+  const opts = { ...urlEngineOptions(), ...options };
   // The classic MediaPipe loader uses a shared ModuleFactory global during initialization.
   const operation = mainInitialization.then(async () => {
     signal.throwIfAborted();
     const { createLandmarker, detectPose } = await import('./mediapipe.ts');
-    const { landmarker, delegate } = await createLandmarker(location.origin, false, preferredDelegate());
+    const { landmarker, delegate } = await createLandmarker(location.origin, false, opts.delegate, opts.model);
     if (signal.aborted) {
       landmarker.close();
       signal.throwIfAborted();
@@ -107,15 +123,16 @@ export async function createMainEngine(signal: AbortSignal): Promise<PoseEngine>
   return operation;
 }
 
-export async function createPoseEngine(signal: AbortSignal, onStage?: (message: string) => void): Promise<PoseEngine> {
+export async function createPoseEngine(signal: AbortSignal, onStage?: (message: string) => void, options: PoseEngineOptions = {}): Promise<PoseEngine> {
+  const opts = { ...urlEngineOptions(), ...options } as Required<PoseEngineOptions>;
   if (typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined' && typeof createImageBitmap === 'function') {
     try {
       onStage?.('Loading the pose model (background worker).');
-      return await createWorkerEngine(signal);
+      return await createWorkerEngine(signal, opts);
     } catch (error) {
       signal.throwIfAborted();
       onStage?.(`Worker unavailable (${error instanceof Error ? error.message : String(error)}). Loading the pose model on the main thread.`);
     }
   }
-  return createMainEngine(signal);
+  return createMainEngine(signal, opts);
 }

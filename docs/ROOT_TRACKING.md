@@ -47,3 +47,38 @@ Real MediaPipe output from a rendered avatar (`tools/v3trace.mjs`):
 ## Limitations
 
 The metric scale relies on the assumed torso length and field of view. The ground cue needs visible, planted ankles and some depth movement to learn. MediaPipe depth is weak. A different camera height or tilt changes the ground fit, which relearns online. No real-human figure exists yet.
+
+## Stage 5.3: depth stability (2026-12-04)
+
+### Reproduction and cause
+At tag `stage6-baseline`, real MediaPipe inference of the still avatar clip (`tools/v3trace.mjs`, 25 s) gave a root depth spread of **17.4 cm**; the earlier report said 13 cm. Lateral spread was 0, and the bat's vertical spread was 2.6 cm. The cause is that depth comes from one cue, the torso's image length. Even after a 5-frame median, the distance still had an sd of 6.2 cm (range 24 cm at 3.2 m). It also wanders slowly by about ±10 cm, because MediaPipe's video-mode output is temporally correlated. The 10 cm sticky deadband was exceeded by those excursions. A straight-drive swing and its held follow-through changed the torso image length enough to read as 0.24–0.39 m steps.
+
+### Method (`DepthGate`, `packages/body-tracking/track.ts`)
+Depth moves only when **all** of these hold:
+1. The 0.5 s median of the raw depth differs from the output by more than **15 cm**, for at least **300 ms**.
+2. The torso shape (image lean angle, and shoulder width relative to torso length) matches the shape when depth was last settled. A translation only scales the body; a swing, bend or follow-through changes the shape.
+3. The shape is not changing quickly: lean > 0.6 rad/s or ratio > 0.8/s pauses updates during the change and for 0.4 s after.
+4. No swing is recognised (`SwingIntent.swinging` from the bat tracker).
+
+Once moving, the output follows the median at up to 2.5 m/s until it is within 3 cm **and** the median itself has stopped moving (at most 2.5 s). Lateral (x) and height (y) keep their previous filters, which were already stable.
+
+### Rejected variants (each measured on real inference)
+| Variant | Result |
+|---|---|
+| Follow persistent offsets above 5 cm (slow re-convergence) | Followed the slow wander: 12.7 cm still spread |
+| Adaptive threshold 4σ, σ from residual MAD (2 s / 6 s windows) | A step's own ramp and swing frames between holds inflated σ to 0.11–0.37 m and **blocked real steps** |
+| σ from frame-to-frame differences | Underestimates correlated wander: 15.7 cm still spread |
+| Hold on raw bat-tip speed | Camera or body motion moves the hands in the image, so it blocked real steps |
+| Foot-stepping evidence | The hidden back foot of a side-on batter flickered "moving", keeping the gate open: 21 cm |
+
+### Results (rendered avatar, real MediaPipe lite inference, headed Chrome)
+| Clip | Before (stage6-baseline) | After |
+|---|---|---|
+| Still, depth spread | 17.4 cm (94 poses) | **0.000 m** in two 30 s runs (304 and 322 poses) |
+| Still, bat-root depth spread | 17.4 cm | **0.000 m** |
+| Moving: 0.5 m camera dolly | followed, plus false swing steps | followed as 0.42–0.50 m; **both swings ignored** (raw distance dipped to 2.64–2.92 m) |
+| Moving: 0.4 m sideways step | 0.33 m | 0.33 m (unchanged) |
+| Synthetic 0.5 m step: onset delay | – | about 0.6 s after the movement starts (`tests/rootStability53.test.ts` bounds it below 1.2 s) |
+
+### Limits
+Without visible feet, depth changes **under 15 cm are not reproduced**, and depth follows real steps about 0.5–1 s late. Lateral and vertical movement are prompt. A stride taken *during* a recognised swing is picked up after the swing. The bat's lateral and vertical position never depend on the depth gate.
