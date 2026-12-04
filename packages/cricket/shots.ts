@@ -21,8 +21,11 @@ export type ShotProfile = {
 export const BAT_REACH = 0.04;
 
 export const SHOT_PROFILES = {
-  straight: { horizontalAngleDeg: [-10, 10], elevationDeg: [2, 8], speed: [28, 46], maxHeight: 1.5 },
-  cover: { horizontalAngleDeg: [20, 70], elevationDeg: [2, 10], speed: [26, 44], maxHeight: 1.48 },
+  // Drives are played down: a straight drive at 2-8 degrees reached the bowler 15 m away at waist height (a return
+  // catch on 45 % of perfectly timed drives, measured) and cover drives at 2-10 degrees carried to cover, so both now
+  // start level-to-down from a contact that is often 0.6-1 m high and bounce before the inner ring.
+  straight: { horizontalAngleDeg: [-10, 10], elevationDeg: [-6, 3], speed: [28, 46], maxHeight: 1.5 },
+  cover: { horizontalAngleDeg: [20, 70], elevationDeg: [-3, 5], speed: [26, 44], maxHeight: 1.48 },
   pull: { horizontalAngleDeg: [-150, -90], elevationDeg: [8, 22], speed: [24, 40], maxHeight: 1.9 },
   sweep: { horizontalAngleDeg: [-170, -120], elevationDeg: [0, 5], speed: [20, 34], maxHeight: 0.89 },
   defend: { horizontalAngleDeg: [-15, 35], elevationDeg: [0, 6], speed: [1.2, 4], maxHeight: 1.45 },
@@ -51,6 +54,25 @@ export function classifyTiming(error: number, early: number, late: number): Cont
   if (fraction <= GOOD_TIMING_FRACTION + TIMING_EPSILON) return 'good';
   if (fraction <= 1 + TIMING_EPSILON) return 'edge';
   return 'miss';
+}
+
+/** Direction change per metre of the ball's line at contact (off side positive), and its bound. */
+export const LINE_DEG_PER_M = 30;
+export const LINE_MAX_DEG = 15;
+
+/**
+ * The ball's line at contact turns the stroke: a ball wider outside off goes squarer on the off side, one on the pads
+ * comes round to leg. Without it a timed stroke always went to the same spot (always a four through a gap, or always
+ * to a fielder). Rotates the launch velocity about the vertical axis in place. `ballX` is the ball's x at contact.
+ */
+export function applyLine(v: Point, ballX: number, handedness: Handedness): Point {
+  const hand = handedness === 'left' ? -1 : 1;
+  const deg = clamp(ballX * hand * LINE_DEG_PER_M, -LINE_MAX_DEG, LINE_MAX_DEG);
+  // Positive angle = toward the off side (+x * hand) from straight (-z).
+  const a = deg * Math.PI / 180 * hand, c = Math.cos(a), sn = Math.sin(a);
+  const x = v.x * c - v.z * sn, z = v.x * sn + v.z * c;
+  v.x = x; v.z = z;
+  return v;
 }
 
 export function canReachBall(shot: Shot, position: Point, reach: number): boolean {

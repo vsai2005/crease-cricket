@@ -103,7 +103,9 @@ export function poseBatter(rig: HumanRig, shot: Shot, progress: number, hand: 'l
 
 // ---- Bowler ---------------------------------------------------------------------------------
 
-const BOWL_ARM: [number, number][] = [[0, 345], [0.28, 300], [0.5, 215], [0.7333, 168], [1.1, 78], [1.6, 12]];
+// Bowling arm angle (deg, 180 = straight up). Release (0.7333) is with the arm straight and vertical: the highest point
+// of the arc, where the engine releases the ball (stadium.ts calibrates the bowler to that point).
+const BOWL_ARM: [number, number][] = [[0, 345], [0.28, 300], [0.5, 215], [0.7333, 182], [1.1, 78], [1.6, 12]];
 const BOWL_OFF: [number, number][] = [[0, 20], [0.3, 125], [0.55, 135], [0.7333, 60], [1.1, 25], [1.6, 10]];
 function track(keys: [number, number][], t: number): number {
   if (t <= keys[0][0]) return keys[0][1];
@@ -116,13 +118,16 @@ export function poseBowler(rig: HumanRig, clipTime: number) {
   const gather = smooth(Math.min(1, t / release));
   const follow = smooth(Math.max(0, Math.min(1, (t - release) / 0.5)));
   const body: BodyPose = {
-    turn: lerp(-38, 8, gather) * D2R * (1 - follow * 0.4), lean: (lerp(6, 26, gather) - follow * 8) * D2R, drop: 0.04 + gather * 0.1 - follow * 0.04, shift: gather * 0.25,
+    // Load down in the gather, then brace up over a straight front leg into release (tallest at release), then dip
+    // into the follow-through.
+    turn: lerp(-38, 8, gather) * D2R * (1 - follow * 0.4), lean: (lerp(6, 22, gather) - follow * 6) * D2R, drop: 0.03 + 0.11 * Math.sin(Math.PI * gather) * (1 - follow) + follow * 0.07, shift: gather * 0.25,
     footL: V(0.0, FOOT_Y, 0.18 + gather * 0.55 + follow * 0.08), footR: V(0.0, FOOT_Y, -0.32 + gather * 0.1 - follow * 0.1 + follow * 0.55),
     footYawL: -20 * D2R, footYawR: -78 * D2R, headYaw: -gather * 0.1, headPitch: 0.1,
   };
   applyBody(rig, body);
   const arc = (psi: number, r: number, shoulderX: number) => { const a = psi * D2R; return V(shoulderX, 1.38 + 0.02 - Math.cos(a) * r + 0.07, 0.04 + Math.sin(a) * r); };
-  const bowl = arc(track(BOWL_ARM, t), 0.46, -0.2);
+  // Bowling arm at full reach (straight arm, as the Laws require at release); the other arm stays bent.
+  const bowl = arc(track(BOWL_ARM, t), 0.49, -0.2);
   const off = arc(track(BOWL_OFF, t), 0.36, 0.2);
   // Lean forward carries the shoulders; add it to targets so the arm stays attached.
   const leanZ = Math.sin(body.lean) * 0.5 + body.shift;

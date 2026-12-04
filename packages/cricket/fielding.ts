@@ -259,14 +259,44 @@ export function solveThrow(release: Point, target: Point, maxSpeed: number, scra
 /** World positions of the two sets of stumps (x = 0). */
 export const STUMPS = { striker: { x: 0, z: WICKET_Z }, bowler: { x: 0, z: -WICKET_Z } } as const;
 
-/** Re-place a field (e.g. new preset or batter handedness). Keeps ids. */
+/**
+ * Re-place a field (e.g. a new preset). Keeps ids and roles: the keeper and bowler keep their spots, and the outfield
+ * positions of the new plan go to the outfielders that are nearest to them (minimum total squared travel), so a field
+ * change moves the fewest players the shortest distance instead of swapping players across the ground by list order.
+ * Every fielder's target becomes its (new) home: a stale target from the previous delivery must never steer it.
+ */
 export function relocate(fielders: Fielder[], preset: FieldPreset, hand: 'left' | 'right', keeperDistance: number): void {
   const fresh = makeField(preset, hand, keeperDistance);
-  fresh.forEach((f, i) => {
-    const t = fielders[i];
-    if (!t) { fielders.push(f); return; }
+  if (fielders.length !== fresh.length) { fielders.length = 0; fielders.push(...fresh); return; }
+  const place = (t: Fielder, f: Fielder) => {
     t.position = f.position; t.role = f.role; t.homeX = f.homeX; t.homeZ = f.homeZ; t.params = f.params;
-  });
+    t.targetX = f.homeX; t.targetZ = f.homeZ; t.runThrough = false;
+  };
+  for (const role of ['keeper', 'bowler'] as const) {
+    const t = fielders.find(f => f.role === role), f = fresh.find(x => x.role === role);
+    if (t && f) place(t, f);
+  }
+  const movers = fielders.filter(f => f.role === 'fielder');
+  const spots = fresh.filter(f => f.role === 'fielder');
+  if (movers.length !== spots.length) { fresh.forEach((f, i) => place(fielders[i], f)); return; }
+  const cost = (i: number, j: number) => (movers[i].x - spots[j].homeX) ** 2 + (movers[i].z - spots[j].homeZ) ** 2;
+  // Greedy nearest assignment, then pairwise-swap improvement until no swap lowers the total (9 x 9: cheap).
+  const assign: number[] = [];
+  const free = new Set(spots.map((_, j) => j));
+  for (let i = 0; i < movers.length; i++) {
+    let best = -1, bc = Infinity;
+    for (const j of free) { const c = cost(i, j); if (c < bc) { bc = c; best = j; } }
+    assign.push(best); free.delete(best);
+  }
+  for (let improved = true, guard = 0; improved && guard < 50; guard++) {
+    improved = false;
+    for (let a = 0; a < movers.length; a++) for (let b = a + 1; b < movers.length; b++) {
+      if (cost(a, assign[b]) + cost(b, assign[a]) + 1e-9 < cost(a, assign[a]) + cost(b, assign[b])) {
+        [assign[a], assign[b]] = [assign[b], assign[a]]; improved = true;
+      }
+    }
+  }
+  movers.forEach((t, i) => place(t, spots[assign[i]]));
 }
 
 export { positionToWorld };

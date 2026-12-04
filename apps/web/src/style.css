@@ -54,3 +54,7 @@ kbd{font-family:inherit;font-size:9px;opacity:.7;border:1px solid currentColor;p
   .edge-hint{top:44px}
   .motion-lab{top:42px;transform:scale(.8);transform-origin:top left}
 }
+.verdict-flash{position:absolute;top:34%;left:50%;transform:translate(-50%,-50%);z-index:7;pointer-events:none;padding:10px 22px;font-family:'Barlow Condensed',sans-serif;font-size:34px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:#fff;background:#0b1426c4;border:1px solid var(--line);border-left:5px solid var(--gold);text-shadow:0 2px 10px #000a;animation:verdict-in 1.7s ease-out forwards}
+.verdict-flash.v-perfect{border-left-color:#4dff9a;color:#d6ffe6}.verdict-flash.v-clean{border-left-color:#7ee0ff}.verdict-flash.v-early,.verdict-flash.v-late{border-left-color:var(--gold);color:var(--gold)}.verdict-flash.v-edge{border-left-color:#ffa531}.verdict-flash.v-defended{border-left-color:#c7d2e0}.verdict-flash.v-miss{border-left-color:#ff5a5a;color:#ffd2d2}.verdict-flash.v-tracking-lost{border-left-color:#b48cff;color:#e3d6ff;font-size:24px}.verdict-flash.v-left{border-left-color:#5b6b82;color:var(--muted);font-size:22px}
+@keyframes verdict-in{0%{opacity:0;transform:translate(-50%,-30%) scale(.92)}10%{opacity:1;transform:translate(-50%,-50%) scale(1.04)}18%{transform:translate(-50%,-50%) scale(1)}80%{opacity:1}100%{opacity:0}}
+@media(max-width:600px){.verdict-flash{top:30%;font-size:24px;padding:8px 14px}}

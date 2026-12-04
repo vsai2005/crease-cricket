@@ -160,6 +160,9 @@ export class Stadium {
   private bails: Record<'striker' | 'bowler', BailState[]> = { striker: [], bowler: [] };
   private lastEventCount = 0;
   private bowlerOffset = new THREE.Vector3();
+  private handBallScale = 1;
+  /** Release fit (diagnostics): engine release height, the hand ball's height at the release frame, bowler scale. */
+  releaseFit = { target: 0, hand: 0, scale: 1 };
   private renderKnobs = { aa: false, scale: 0.5, shadow: true };
   /** Stage 5.1 walk-back, driven by main.tsx (the single timer that also gates the next delivery): walk id and
    * progress 0..1. A new id starts a walk from wherever the bowler is now. */
@@ -242,12 +245,12 @@ export class Stadium {
     this.nonStriker=spawn(batterGltf);this.addGrille(this.nonStriker);this.nonStriker.root.position.set(1.1,0,-9.4);this.scene.add(this.nonStriker.root);
     const bat=equipment.scene.getObjectByName('Bat');
     if(bat){for(const pivot of [this.batPivot,this.batPivot2]){const b=bat.clone();b.name='Bat';b.position.set(0,0,0);b.rotation.set(0,0,0);pivot.add(b);this.scene.add(pivot);}}
-    this.bowler=spawn(bowlerGltf);{const hb=new THREE.Mesh(this.ball.geometry,this.ball.material);hb.name='HandBall';hb.castShadow=true;this.handBall=hb;const hand=this.bowler.rig.b('hand_r');const ws=new THREE.Vector3();hand.getWorldScale(ws);hb.scale.setScalar(1/Math.max(ws.x,1e-4));hand.add(hb);}
-    this.bowler.root.position.set(.2,0,-10.3);this.scene.add(this.bowler.root);
-    // Hand position at the release frame relative to the bowler root: used to put the hand exactly at the engine's release point.
-    this.bowler.root.position.set(0,0,0);this.bowler.root.rotation.set(0,0,0);this.bowler.root.updateMatrixWorld(true);
-    poseBowler(this.bowler.rig,bowlingClipTime(RELEASE_TIME,RELEASE_TIME));this.bowler.root.updateMatrixWorld(true);
-    this.bowler.rig.b('hand_r').getWorldPosition(this.bowlerOffset);this.bowlerOffset.y=0;
+    this.bowler=spawn(bowlerGltf);{const hb=new THREE.Mesh(this.ball.geometry,this.ball.material);hb.name='HandBall';hb.castShadow=true;this.handBall=hb;const hand=this.bowler.rig.b('hand_r');const ws=new THREE.Vector3();hand.getWorldScale(ws);this.handBallScale=1/Math.max(ws.x,1e-4);hb.scale.setScalar(this.handBallScale);
+      // Ball held in the fingers (at the middle-finger knuckle), not at the wrist bone.
+      this.bowler.root.updateMatrixWorld(true);const knuckle=this.bowler.rig.b('middle_01_r').getWorldPosition(new THREE.Vector3());hb.position.copy(hand.worldToLocal(knuckle));hand.add(hb);}
+    this.scene.add(this.bowler.root);
+    // Fit the bowler (size, hand offset) to the engine's release point; refitted when a delivery reports its release.
+    this.calibrateBowler(2.1);
     this.bowler.root.position.set(.2,0,-10.3);
     // Keeper + nine outfielders (the engine places them; LOD meshes for the outfield).
     for(let i=0;i<10;i++){const keeper=i===0,f=spawn(keeper?fielderGltf:fielderLod);if(!keeper)f.root.traverse(o=>{if(o instanceof THREE.Mesh)o.castShadow=false;});f.root.position.set(0,0,keeper?13.6:-20-i);this.scene.add(f.root);this.fielders.push(f);}
@@ -289,6 +292,20 @@ export class Stadium {
     for(let i=0;i<4;i++){const bar=new THREE.Mesh(new THREE.BoxGeometry(.2,.008,.008),mat);bar.position.set(0,.04+i*.035,.125);g.add(bar);}
     for(const x of[-.09,0,.09]){const bar=new THREE.Mesh(new THREE.BoxGeometry(.008,.11,.008),mat);bar.position.set(x,.075,.125);g.add(bar);}
     head.add(g);
+  }
+  /**
+   * Fit the bowler to the engine's release point: pose the release frame, size the bowler so the ball in the hand is at
+   * the engine's release height (a taller pace bowler releases higher; bounded to plausible builds), and store the
+   * hand's horizontal offset from the root so the run-up places the hand exactly on the release spot. Render only.
+   */
+  private calibrateBowler(releaseY:number){
+    const b=this.bowler,hb=this.handBall;if(!b||!hb)return;
+    const root=b.root,pos=root.position.clone(),rot=root.rotation.clone(),p=new THREE.Vector3();
+    const measure=(scale:number)=>{root.position.set(0,0,0);root.rotation.set(0,0,0);root.scale.setScalar(scale);root.updateMatrixWorld(true);poseBowler(b.rig,bowlingClipTime(RELEASE_TIME,RELEASE_TIME));root.updateMatrixWorld(true);return hb.getWorldPosition(p);};
+    const h1=measure(1).y,scale=THREE.MathUtils.clamp(releaseY/Math.max(.5,h1),.95,1.12);
+    measure(scale);this.bowlerOffset.set(p.x,0,p.z);this.releaseFit={target:releaseY,hand:p.y,scale};
+    hb.scale.setScalar(this.handBallScale/scale);
+    root.position.copy(pos);root.rotation.copy(rot);root.updateMatrixWorld(true);
   }
   setLiveBat(bat:{grip:{x:number;y:number;z:number};tip:{x:number;y:number;z:number}}|null){this.liveBat=bat;}
   setLiveBody(body:WorldBody|null){this.liveBody=body;}
@@ -451,6 +468,7 @@ export class Stadium {
     const bowlerAgent=fielders.find(x=>x.role==='bowler');
     if(this.bowler){
       const tl=s.bowling?.timeline,relT=s.releaseTime??RELEASE_TIME,rel=s.delivery?.release,b=this.bowler.root;
+      if(rel&&!this.debug&&Math.abs(rel.y-this.releaseFit.target)>.005)this.calibrateBowler(rel.y);
       // Release spot of the root (the bowling hand reaches the engine's release point at the clip's release marker).
       // Before the first delivery there is no release point yet: use the release geometry (crease + 0.35 m, bowling.ts).
       const relX=rel?rel.x-this.bowlerOffset.x:b.position.x,relZ=(rel?rel.z:BOWLER_CREASE_Z+.35)-this.bowlerOffset.z;

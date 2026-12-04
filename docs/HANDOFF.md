@@ -65,3 +65,19 @@ Next:
 - Stage 7: choose the render scale, model and delegate per device from measured pose rate. The knobs already exist.
 - A fresh-frame or latency trade-off, if human feel prefers lower age over rate.
 - Root depth below 15 cm needs better evidence (visible feet or a second depth cue).
+
+## Premium gameplay refinement (2026-12-04): implemented, human gate open
+Fixes, each with evidence and a regression test:
+- **Fielders drifting onto the pitch after ~4 balls.** The auto field changes when the last 4 balls produce 7+ runs (`presetFor`). `relocate()` handed out the new spots by list order, `start()` snapped fielders there, and their steering target still pointed at the old spot, so they walked across the square during the run-up. Now the next plan is chosen at the result. Spots go to the nearest fielders, every target resets to home, and stragglers keep walking during `ready` (no 6 s snap). Test: `tests/fieldReset.test.ts`.
+- **A throw taken on the full counted as a catch.** A throw resets the bounce count, so the bowler or keeper "caught" drives that had bounced. This was 54 of 120 well-timed keyboard straight drives. Fix: the `possessed` flag. Test: `tests/catchRule.test.ts`.
+- **Keyboard drives went to the same spot every time.** Straight and cover drives were also lofted. Fix: drives start level-to-down, and the ball's line at contact turns the stroke (`applyLine`).
+- **Bowling hand vs release.** The hand was 37 cm below the engine's 2.1 m release. The release pose now braces up with a straight arm. The ball sits in the fingers. `Stadium.calibrateBowler` sizes the bowler to the release height (render only; `__arena.releaseFit`).
+- **Batting verdict.** New file `packages/cricket/verdict.ts`. The engine emits a `verdict` event from contact evidence or, for a miss, after the live grace window. Possible verdicts: perfect, clean, early, late, edge, defended, miss, tracking lost, left. The HUD flash and impact sounds come from that event. Commentary (`apps/web/src/commentary.ts`) uses on-device speech synthesis and has a Settings toggle.
+Probes (dev server on :45173):
+- `tools/playfeedback.mjs`: keyboard over, verdict flashes, field at release
+- `tools/releaseprobe.mjs`: hand vs ball at release
+- `tools/batalign.mjs <abs y4m>`: drawn bat vs collider in camera play
+Open:
+- Human camera test of feel, verdicts and commentary.
+- Keyboard lofts and pulls timed perfectly almost always go for six at club level (balance not tuned).
+- With the auto field, cover drives find the cover/mid-off gap until the plan changes.

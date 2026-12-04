@@ -1,0 +1,48 @@
+// Visible bat vs physics bat collider in CAMERA play, using the privacy-safe synthetic clip (tools/makeavatarvideo.mjs).
+// Every frame: centre distance and axis angle between the drawn bat mesh and the collider drawn from the engine's latest
+// bat sample (the same batToWorld transform; the drawn bat is at render time, the collider at the last pose's time).
+// Needs the dev server on :45173. Usage: node tools/batalign.mjs <video.y4m> [seconds]
+import { chromium } from '@playwright/test';
+const video = (await import('node:path')).resolve(process.argv[2]), secs = +(process.argv[3] ?? 25);
+const b = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${video}`] });
+const ctx = await b.newContext({ viewport: { width: 1280, height: 720 }, permissions: ['camera'] });
+const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
+await p.goto('http://127.0.0.1:45173/?physdiag=1');
+await p.waitForFunction(() => !document.querySelector('.primary')?.disabled, null, { timeout: 90000 });
+await p.click('.primary'); await p.waitForTimeout(300);
+await p.selectOption('select >> nth=2', 'camera');
+await p.click('.primary'); await p.waitForTimeout(500); await p.click('text=Enable camera');
+await p.waitForFunction(() => !!document.querySelector('.score-hud'), null, { timeout: 120000 }).catch(async e => { await p.screenshot({ path: 'test-results/shots/bat-align-fail.png' }); console.log(await p.evaluate(() => document.querySelector('[role=status]')?.textContent)); throw e; });
+await p.evaluate(() => {
+  const a = window.__arena; a.setColliderDebug(true); const V = a.ball.position.constructor, out = window.__align = [];
+  const tick = () => {
+    const bat = a.batPivot.getObjectByName('Bat'), d = a.diag;
+    if (bat && d?.blade.visible && a.batPivot.visible !== false) {
+      a.scene.updateMatrixWorld(true);
+      // Drawn bat: blade axis = pivot -Y; collider: blade box +Y is "toward the grip" (setFromUnitVectors(Y, -dir)).
+      const axisDrawn = new V(0, -1, 0).applyQuaternion(a.batPivot.getWorldQuaternion(new a.batPivot.quaternion.constructor())).normalize();
+      const axisCol = new V(0, -1, 0).applyQuaternion(d.blade.quaternion).normalize();
+      // Project every drawn-bat vertex onto the collider's axis (from the collider's grip point): along-axis extent
+      // should match BAT_GEOMETRY (handleTop -0.12 .. toe 0.84 m) and the perpendicular centroid offset should be ~0.
+      const grip = d.handle.position.clone().addScaledVector(axisCol, -(0.19 - 0.12) / 2);
+      let amin = Infinity, amax = -Infinity, perp = new V(), cnt = 0; const v = new V();
+      bat.traverse(o => { if (!o.isMesh) return; const pos = o.geometry.attributes.position; for (let i = 0; i < pos.count; i += 3) { v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld).sub(grip); const al = v.dot(axisCol); amin = Math.min(amin, al); amax = Math.max(amax, al); perp.add(v.addScaledVector(axisCol, -al)); cnt++; } });
+      perp.multiplyScalar(1 / Math.max(1, cnt));
+      const n2 = document.getElementById('game-state');
+      out.push({ phase: n2.dataset.phase, dist: perp.length(), amin, amax, ang: Math.acos(Math.min(1, Math.abs(axisDrawn.dot(axisCol)))) * 180 / Math.PI });
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+});
+await p.waitForTimeout(secs * 1000);
+const r = await p.evaluate(() => window.__align);
+const q = (a, k) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.min(s.length - 1, Math.floor(s.length * k))] : NaN; };
+for (const ph of ['ready', 'bowling', 'flight', 'result']) {
+  const x = r.filter(o => o.phase === ph); if (!x.length) continue;
+  console.log(`${ph}: drawn bat along collider axis ${q(x.map(o => o.amin), .5).toFixed(3)}..${q(x.map(o => o.amax), .5).toFixed(3)} m (collider -0.120..0.840)`);
+  console.log(`${ph}: n=${x.length} perpendicular offset median ${(q(x.map(o => o.dist), .5) * 100).toFixed(1)} cm p95 ${(q(x.map(o => o.dist), .95) * 100).toFixed(1)} cm | axis median ${q(x.map(o => o.ang), .5).toFixed(1)}° p95 ${q(x.map(o => o.ang), .95).toFixed(1)}°`);
+}
+await p.screenshot({ path: 'test-results/shots/bat-align.png' });
+console.log('page errors:', errs.length ? errs : 'none');
+await b.close();

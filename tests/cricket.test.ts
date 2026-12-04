@@ -1,4 +1,6 @@
 import { canProgress, pausesPlay } from '../apps/web/src/gating';
+import { applyLine, LINE_DEG_PER_M, LINE_MAX_DEG } from '../packages/cricket/shots';
+import { launchVelocity } from '../packages/cricket/physics';
 import { describe, expect, it } from 'vitest';
 import { BATTING_CONTACT_PROGRESS, BATTING_CLIPS, BOWLING_CLIP, battingClipTime, bowlingClipTime, sampleBattingPose, sampleBowlingPose } from '../packages/animation';
 import {
@@ -319,19 +321,26 @@ describe('ball physics realism', () => {
     expect(swings.size).toBeGreaterThan(30);
   });
 
-  it('simulates one six-ball over (with fielding and running) in under 400 ms of CPU time', () => {
-    // V2 simulates the whole fielding side and both runners until the ball is dead (~4-5 s of play per ball).
+  it('simulates a six-ball over (with fielding and running) at under 40 ms of CPU per simulated second', () => {
+    // V2 simulates the whole fielding side and both runners until the ball is dead. The budget is per simulated second:
+    // this over used to end in six instant (wrong) return catches, 12 s of play; with throws no longer counted as catches
+    // it is ~30 s of real fielding and running at the same cost per second (~20-35 ms/s measured).
     const game = new CricketGame({ seed: 99, difficulty: 'club', legacyDeliveries: true, target: 0 });
+    let simulated = 0;
     const before = process.cpuUsage();
     for (let index = 0; index < 6; index += 1) {
       game.start();
+      const t0 = game.getSnapshot().time;
       advanceTo(game, game.getSnapshot().contactTime);
       game.swing('straight', 0.8);
-      settle(game);
+      const t1 = game.getSnapshot().time;
+      for (let i = 0; i < 8 && ['bowling', 'flight', 'result'].includes(game.getSnapshot().phase); i += 1) { const a = game.getSnapshot().time; game.update(15); simulated += game.getSnapshot().time - a; }
+      simulated += t1 - t0;
     }
     const used = process.cpuUsage(before);
     expect(game.getSnapshot().balls).toBe(6);
-    expect((used.user + used.system) / 1000).toBeLessThan(400);
+    expect(simulated).toBeGreaterThan(12);
+    expect((used.user + used.system) / 1000 / simulated).toBeLessThan(40);
   });
 });
 
@@ -350,7 +359,11 @@ function sampleShotLaunch(shot: Shot, seed: number, timingFraction: number, powe
   const snapshot = game.getSnapshot();
   expect(snapshot.phase).toBe('flight');
   expect(snapshot.launchVelocity).not.toBeNull();
-  return measureLaunch(snapshot.launchVelocity!);
+  const launch = measureLaunch(snapshot.launchVelocity!);
+  // The ball's line at contact turns the stroke (shots.ts applyLine); the profile ranges below are for the stroke itself.
+  const bat = snapshot.events!.find(e => e.type === 'bat')!;
+  const lineDeg = Math.max(-LINE_MAX_DEG, Math.min(LINE_MAX_DEG, bat.x! * LINE_DEG_PER_M));
+  return { ...launch, horizontalAngleDeg: launch.horizontalAngleDeg - lineDeg };
 }
 
 function verifyShotOver50Deliveries(
@@ -384,6 +397,14 @@ function verifyShotOver50Deliveries(
 }
 
 describe('six shot physics profiles', () => {
+  it('the ball line at contact turns the stroke: wider outside off goes squarer, a leg-side ball comes round (bounded)', () => {
+    const angle = (x: number, hand: 'left' | 'right') => { const s = hand === 'left' ? -1 : 1; return measureLaunch(applyLine(launchVelocity(0, 0, 30, s), x, hand), s).horizontalAngleDeg; };
+    expect(angle(0.3, 'right')).toBeCloseTo(9, 6);
+    expect(angle(-0.2, 'right')).toBeCloseTo(-6, 6);
+    expect(angle(2, 'right')).toBeCloseTo(LINE_MAX_DEG, 6);
+    expect(angle(-0.3, 'left')).toBeCloseTo(9, 6); // mirrored: off side is -x for a left-hander
+  });
+
   it('straight goes within 10 degrees of the bowler line across 50 seeded deliveries', () => {
     verifyShotOver50Deliveries('straight', 1000, launch => {
       expect(Math.abs(launch.horizontalAngleDeg)).toBeLessThanOrEqual(10);
