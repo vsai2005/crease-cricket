@@ -20,7 +20,7 @@
  */
 import type { PoseFrame } from '../motion-sdk/index.ts';
 import { DEPTH_TRUST, landmark, MIN_VISIBILITY, type Vec3 } from '../bat-tracking/index.ts';
-import { clamp, JointTrack, SlowChannel, type TrackState } from './track.ts';
+import { clamp, DepthGate, JointTrack, SlowChannel, type TorsoShape, type TrackState } from './track.ts';
 
 export const TORSO_M = 0.5;
 export const DEFAULT_VFOV_DEG = 50;
@@ -55,7 +55,7 @@ export interface RootSample {
 
 /** Raw per-frame measurement. Vertical positions are kept as image values (hy, ty) and converted with the CURRENT
  * horizon for both the live frame and the reference, so learning the horizon later cannot shift the height. */
-interface Raw { x: number; hy: number; ty: number; z: number; sx: number; sz: number; s: number; conf: number; cue: RootCue }
+interface Raw { x: number; hy: number; ty: number; z: number; sx: number; sz: number; s: number; conf: number; cue: RootCue; poseChanging?: boolean; shape?: TorsoShape }
 
 export class RootEstimator {
   private readonly f: number;
@@ -65,7 +65,8 @@ export class RootEstimator {
   private py = new SlowChannel(1.0, 0.8, 0.012, 2.0);
   // Depth: sticky 10 cm deadband. Real MediaPipe torso-length noise on a still body was +/-5 % of distance (about
   // +/-0.17 m at 3.2 m) and a 3 cm backlash deadband let the batter shuffle by 20 cm.
-  private pz = new SlowChannel(0.6, 0.5, 0.1, 2.5, true);
+  // Stage 5.3: depth is evidence-gated (DepthGate), replacing the sticky 10 cm deadband that real noise exceeded.
+  private pz = new DepthGate(2.5);
   // Shoulder channels drive the bat offset: the deadband keeps a stationary player's bat identical to Motion V2
   // (measured: 8 mm deadband let 1.2 cm of landmark noise through; 15 mm holds it under 1 cm).
   // The shoulders are pelvis + a separately filtered LEAN vector (shoulder midpoint minus pelvis, relative to the
@@ -81,6 +82,10 @@ export class RootEstimator {
   private zs: number[] = [];
   /** Same spike filter for the shoulder-vs-hip relative depth (MediaPipe z), which also moves the bat. */
   private dzs: number[] = [];
+  /** Torso shape (image lean angle, shoulder-width / torso ratio) of the previous frame, for the pose-change gate. */
+  private shape: { t: number; lean: number; ratio: number } | null = null;
+  /** Torso shape changing faster than this (rad/s, ratio/s) means "pose changing": depth updates pause. */
+  static readonly POSE_RATE = { lean: 0.6, ratio: 0.8 };
   /** Raw camera model of the current frame (null when the body was not measured this frame). */
   private cur: { s: number; hz: number; hm: Vec3; a: number } | null = null;
   private horizon: { yh: number; K: number } | null = null;
@@ -91,7 +96,7 @@ export class RootEstimator {
   constructor(vfovDeg = DEFAULT_VFOV_DEG) { this.f = 0.5 / Math.tan(vfovDeg * Math.PI / 360); }
 
   reset() {
-    this.ref = null; this.refFrames = []; this.fit = []; this.zs = []; this.dzs = []; this.horizon = null; this.last = null; this.track.reset();
+    this.ref = null; this.refFrames = []; this.fit = []; this.zs = []; this.dzs = []; this.shape = null; this.horizon = null; this.last = null; this.track.reset();
     for (const c of [this.px, this.py, this.pz, this.sx, this.sy, this.sz]) c.reset();
   }
   /** Re-centre: the player's current position becomes the reference (no character jump: outputs snap to 0). */
@@ -101,8 +106,9 @@ export class RootEstimator {
 
   /**
    * @param planted which ankles are planted (from FootTracker); enables the ground cue.
+   * @param stepping a tracked foot is moving (from FootTracker): evidence that depth may really be changing.
    */
-  update(frame: PoseFrame, planted: [boolean, boolean] = [false, false]): RootSample | null {
+  update(frame: PoseFrame, planted: [boolean, boolean] = [false, false], stepping = false, hold = false): RootSample | null {
     const t = frame.timestamp;
     this.cur = null;
     const raw = this.measure(frame, planted);
@@ -122,7 +128,7 @@ export class RootEstimator {
     const yOf = (q: Raw) => -(q.hy - yh) / q.s, syOf = (q: Raw) => yOf(q) - q.ty / q.s;
     // While estimated / unavailable the last reliable position is held (no prediction); 'lost' keeps it too, flagged.
     const pelvis = tracked
-      ? { x: this.px.update(live.x - r.x, t), y: this.py.update(yOf(live) - yOf(r), t), z: this.pz.update(live.z - r.z, t) }
+      ? { x: this.px.update(live.x - r.x, t), y: this.py.update(yOf(live) - yOf(r), t), z: this.pz.update(live.z - r.z, t, stepping, hold || !!raw?.poseChanging, raw?.shape) }
       : { x: this.px.value, y: this.py.value, z: this.pz.value };
     const lean = tracked
       ? { x: this.sx.update((live.sx - live.x) - (r.sx - r.x), t), y: this.sy.update((syOf(live) - yOf(live)) - (syOf(r) - yOf(r)), t), z: this.sz.update((live.sz - live.z) - (r.sz - r.z), t) }
@@ -174,7 +180,16 @@ export class RootEstimator {
     const sx = x + tx / s, sz = z + dzm / s * DEPTH_TRUST;
     const conf = Math.min(ls.v, rs.v, lh.v, rh.v);
     this.cur = { s, hz: z, hm: { x: hm.x, y: hm.y, z: hm.z }, a };
-    return { x, hy: hm.y, ty, z, sx, sz, s, conf, cue };
+    // Pose-change gate: torso lean angle in the image and shoulder width relative to torso length. A translation keeps
+    // both (it only scales the body); a swing, bend or turn changes them quickly.
+    const lean = Math.atan2(sm.x - hm.x, hm.y - sm.y), ratio = Math.hypot(ls.x - rs.x, ls.y - rs.y) / l2;
+    let poseChanging = false;
+    if (this.shape && frame.timestamp > this.shape.t) {
+      const dt = (frame.timestamp - this.shape.t) / 1000;
+      poseChanging = Math.abs(lean - this.shape.lean) / dt > RootEstimator.POSE_RATE.lean || Math.abs(ratio - this.shape.ratio) / dt > RootEstimator.POSE_RATE.ratio;
+    }
+    this.shape = { t: frame.timestamp, lean, ratio };
+    return { x, hy: hm.y, ty, z, sx, sz, s, conf, cue, poseChanging, shape: { lean, ratio } };
   }
 
   /**

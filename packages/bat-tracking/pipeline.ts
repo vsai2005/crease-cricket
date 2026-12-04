@@ -46,7 +46,11 @@ export class FreeTracker {
     let full: BodyState | null = null;
     if (this.options.body === 'balanced') {
       this.fullBody.frozen = this.frozen;
-      full = this.fullBody.update(frame);
+      // Depth holds during a RECOGNISED swing: a swing changes torso image length without any translation (measured on
+      // real inference: 0.26-0.39 m false steps). Raw tip speed was rejected as the trigger: camera or body movement
+      // also moves the hands in the image and the hold then blocked real steps. A stride is picked up after the swing.
+      const batBusy = this.intent.swinging;
+      full = this.fullBody.update(frame, batBusy);
       // Not the active player (another person / a jump no one can make): this frame cannot move the bat.
       if (!full.identity.accept) return { body: null, pose: null, event: null, full };
     }

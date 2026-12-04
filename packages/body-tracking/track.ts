@@ -72,3 +72,83 @@ export class SlowChannel {
 }
 
 export const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
+
+/** Torso shape signature: image lean angle (rad) and shoulder-width / torso-length ratio. */
+export interface TorsoShape { lean: number; ratio: number }
+
+/**
+ * Stage 5.3 evidence-gated depth. Monocular depth (torso image length) is noisy and pose-dependent. Measured on real
+ * MediaPipe output of a rendered avatar: a still body's 5-frame-median distance had sd 6.2 cm and wandered slowly by
+ * about +/-10 cm; a straight-drive swing and its held follow-through read as a 0.24-0.37 m step. So depth only moves on
+ * evidence of a real translation:
+ *   - a sustained change: the 0.5 s median differs from the output by more than MIN_STEP (fixed 15 cm) for at least
+ *     LARGE_PERSIST_MS (300 ms), AND
+ *   - like-for-like pose: the torso shape matches the shape when the depth was last settled (a translation only scales
+ *     the body; a swing, bend or follow-through changes the shape), AND the shape is not changing quickly.
+ * Rejected rules (measured): following persistent 5 cm offsets followed the slow wander (12.7 cm still spread);
+ * foot-stepping evidence was kept open by the hidden back foot of a side-on batter (17-21 cm). Without visible feet,
+ * depth changes below ~MIN_STEP are not reproduced (documented limit).
+ */
+export class DepthGate {
+  static readonly MIN_STEP = 0.15;
+  static readonly SHAPE_TOL = { lean: 0.15, ratio: 0.25 };
+  static readonly LARGE_PERSIST_MS = 300;
+  private recentHist: { t: number; z: number }[] = [];
+  private noiseHist: { t: number; r: number }[] = [];
+  private out: number | null = null;
+  private moving = false;
+  private lastEvidence = -Infinity;
+  private lastT = -Infinity;
+  private lastPoseChange = -Infinity;
+  private settledShape: TorsoShape | null = null;
+  private medians: { t: number; m: number }[] = [];
+  private largeSince = -Infinity;
+  sigma = 0;
+  constructor(private maxRate = 2.5) {}
+  reset() { this.recentHist = []; this.noiseHist = []; this.out = null; this.moving = false; this.lastEvidence = -Infinity; this.lastT = -Infinity; this.lastPoseChange = -Infinity; this.settledShape = null; this.medians = []; this.largeSince = -Infinity; this.sigma = 0; }
+  get value() { return this.out ?? 0; }
+  get isMoving() { return this.moving; }
+  snap(z: number, tMs: number) { this.recentHist = [{ t: tMs, z }]; this.out = z; this.moving = false; this.lastT = tMs; this.settledShape = null; }
+  update(z: number, tMs: number, stepping: boolean, poseChanging = false, shape?: TorsoShape): number {
+    if (!Number.isFinite(z)) return this.value;
+    if (poseChanging) this.lastPoseChange = tMs;
+    const poseSettling = tMs - this.lastPoseChange < 400;
+    const med = (v: number[]) => { const q = [...v].sort((a, b) => a - b); return q[q.length >> 1]; };
+    if (!poseSettling) { this.recentHist.push({ t: tMs, z }); }
+    while (this.recentHist.length > 1 && tMs - this.recentHist[0].t > 500) this.recentHist.shift();
+    if (this.out === null) { if (this.recentHist.length) { this.out = med(this.recentHist.map(h => h.z)); this.settledShape = shape ?? null; } this.lastT = tMs; return this.value; }
+    const dt = Math.min(0.05, Math.max(0, (tMs - this.lastT) / 1000)); this.lastT = tMs;
+    // Decisions need a real median: after a hold (swing / pose change) the 0.5 s window refills first. With only 1-2
+    // samples the "median" is a single noisy reading (measured: 19.7 cm false moves on a still body).
+    if (poseSettling || this.recentHist.length < 4) return this.out;
+    const recent = med(this.recentHist.map(h => h.z));
+    this.medians.push({ t: tMs, m: recent }); while (this.medians.length > 1 && tMs - this.medians[0].t > 300) this.medians.shift();
+    const medianStill = this.medians.length >= 2 && Math.max(...this.medians.map(x => x.m)) - Math.min(...this.medians.map(x => x.m)) < 0.02;
+    const sameShape = !shape || !this.settledShape
+      || (Math.abs(shape.lean - this.settledShape.lean) < DepthGate.SHAPE_TOL.lean && Math.abs(shape.ratio - this.settledShape.ratio) < DepthGate.SHAPE_TOL.ratio);
+    if (!this.moving) {
+      // sigma (robust residual spread, last 6 s) is reported for diagnostics only. Adaptive thresholds were tried and
+      // rejected: every variant was contaminated on real inference (a step's own ramp, swing frames between holds),
+      // inflating sigma to 0.11-0.37 m and blocking real steps; frame-difference sigma underestimated the slow wander.
+      this.noiseHist.push({ t: tMs, r: z - this.out });
+      while (this.noiseHist.length > 1 && tMs - this.noiseHist[0].t > 6000) this.noiseHist.shift();
+      if (this.noiseHist.length >= 8) { const rs = this.noiseHist.map(n => n.r), m = med(rs); this.sigma = 1.4826 * med(rs.map(v => Math.abs(v - m))); }
+      if (shape && sameShape && this.settledShape) this.settledShape = { lean: this.settledShape.lean * 0.97 + shape.lean * 0.03, ratio: this.settledShape.ratio * 0.97 + shape.ratio * 0.03 };
+    }
+    // The change must PERSIST for LARGE_PERSIST_MS: on a still body a single 0.5 s median excursion once exceeded the
+    // threshold (14 cm false move); a real step persists.
+    const large = Math.abs(recent - this.out) > DepthGate.MIN_STEP;
+    if (large && sameShape) { if (this.largeSince === -Infinity) this.largeSince = tMs; } else this.largeSince = -Infinity;
+    const persistent = this.largeSince !== -Infinity && tMs - this.largeSince >= DepthGate.LARGE_PERSIST_MS;
+    if (!this.moving && (stepping || persistent) && sameShape) { this.moving = true; this.lastEvidence = tMs; this.largeSince = -Infinity; }
+    if (this.moving) {
+      // Once a step is recognised, follow the robust median until within 3 cm AND the median itself has stopped moving
+      // (sigma only decides the START: it may include the slow ramp before recognition, and the 0.5 s median lags
+      // mid-step; either made earlier versions stop 8-10 cm short), at most 2.5 s.
+      const step = this.maxRate * dt;
+      this.out += Math.max(-step, Math.min(step, recent - this.out));
+      if ((Math.abs(recent - this.out) < 0.03 && medianStill) || tMs - this.lastEvidence > 2500) { this.moving = false; if (shape) this.settledShape = { ...shape }; this.noiseHist = []; }
+    }
+    return this.out;
+  }
+}

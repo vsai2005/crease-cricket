@@ -55,7 +55,8 @@ export class BodyTracker {
 
   reset() { this.identity.reset(); this.root.reset(); this.feet.reset(); this.orientation.reset(); this.wristTracks.forEach(w => w.reset()); this.last = null; }
 
-  update(frame: PoseFrame): BodyState {
+  /** @param batBusy the bat is swinging (from the bat tracker): root depth holds (see DepthGate). */
+  update(frame: PoseFrame, batBusy = false): BodyState {
     const t0 = performance.now();
     const t = frame.timestamp;
     const identity = this.identity.update(frame);
@@ -63,7 +64,8 @@ export class BodyTracker {
       // Another body (or nobody): nothing here moves. Holds age into 'estimated' / 'lost' on the next accepted frame.
       return this.last = { ...(this.last ?? empty(t)), t, identity, processMs: performance.now() - t0 };
     }
-    const root = this.root.update(frame, this.feet.planted);
+    // Foot-stepping evidence is not passed (see DepthGate): the hidden back foot made it unreliable on real inference.
+    const root = this.root.update(frame, this.feet.planted, false, batBusy);
     const feet = this.feet.update(frame, this.root);
     const orientation = this.orientation.update(frame, root?.scale ?? null);
     const wrists = this.wristsOf(frame, root?.scale ?? null);

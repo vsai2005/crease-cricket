@@ -21,6 +21,15 @@ export const FOOT_DWELL_MS = 100;
 export const FOOT_RELOCK_M = 0.15;
 export const FOOT_RELEASE_BLEND_MS = 150;
 export const FOOT_MIN_VIS = 0.55;
+/** Stage 5.3: an ankle must reach this visibility to be (re)acquired; once tracked it is kept down to FOOT_MIN_VIS.
+ * Measured on real inference of a side-on batter: the hidden back ankle sat around visibility 0.5 and flickered in for
+ * single frames (17 of 304), making the leg jump. */
+export const FOOT_ACQUIRE_VIS = 0.7;
+/** Stage 5.3: a planted foot releases only after moving this far (horizontal, m) from its lock, or lifting, for
+ * FOOT_RELEASE_FRAMES consecutive tracked frames. Measured: a STILL front ankle jumped 11.5 cm frame-to-frame at p95
+ * (max 20 cm), which flipped the old speed-only rule 13 times in 30 s. */
+export const FOOT_RELEASE_DIST = 0.12;
+export const FOOT_RELEASE_FRAMES = 2;
 /** An ankle reported less than this far below the hip midpoint (m) is anatomically implausible for a standing or
  * stepping batter (it is a mis-detection at knee height, seen on real MediaPipe output) and is treated as hidden. */
 export const ANKLE_MIN_DROP = 0.35;
@@ -52,9 +61,17 @@ class Foot {
   private releasedFrom: Vec3 | null = null;
   planted = true;
   speed = 0;
-  reset() { this.track.reset(); this.smooth.reset(); this.prev = null; this.ground = null; this.calm = -Infinity; this.lock = null; this.releasedFrom = null; this.planted = true; this.speed = 0; }
+  private releaseVotes = 0;
+  private acquired = false;
+  /** True when the last update had a reliable (not held) ankle. */
+  get tracked() { return this.trackState === 'tracked'; }
+  private get trackState() { return this.track.state; }
+  reset() { this.releaseVotes = 0; this.acquired = false; this.track.reset(); this.smooth.reset(); this.prev = null; this.ground = null; this.calm = -Infinity; this.lock = null; this.releasedFrom = null; this.planted = true; this.speed = 0; }
 
   update(abs: Vec3 | null, conf: number, t: number): FootState | null {
+    // Visibility hysteresis: acquire at FOOT_ACQUIRE_VIS, keep down to FOOT_MIN_VIS (the caller already dropped < MIN).
+    if (abs && !this.acquired && conf < FOOT_ACQUIRE_VIS) abs = null;
+    this.acquired = abs !== null;
     const held = this.track.update(abs, conf, t);
     if (!held) return null;
     const tracked = this.track.state === 'tracked';
@@ -69,7 +86,11 @@ class Foot {
     this.ground ??= p.y;
     const lift = Math.max(0, p.y - this.ground);
     if (this.planted) {
-      if (tracked && (lift > FOOT_LIFT_ON || this.speed > FOOT_SPEED_ON)) {
+      const away = this.lock ? Math.hypot(p.x - this.lock.x, p.z - this.lock.z) : 0;
+      const wants = tracked && (lift > FOOT_LIFT_ON || (this.speed > FOOT_SPEED_ON && away > FOOT_RELEASE_DIST) || away > FOOT_RELEASE_DIST * 1.5);
+      this.releaseVotes = wants ? this.releaseVotes + 1 : 0;
+      if (this.releaseVotes >= FOOT_RELEASE_FRAMES) {
+        this.releaseVotes = 0;
         this.planted = false; this.releasedAt = t; this.releasedFrom = this.lock ? { ...this.lock } : { ...p }; this.lock = null; this.calm = -Infinity;
       }
     } else if (tracked && lift < FOOT_LIFT_OFF && this.speed < FOOT_SPEED_OFF) {
@@ -105,6 +126,8 @@ export class FootTracker {
   readonly right = new Foot();
   reset() { this.left.reset(); this.right.reset(); }
   get planted(): [boolean, boolean] { return [this.left.planted, this.right.planted]; }
+  /** A tracked foot is moving (stepping): evidence of real root translation. */
+  get stepping(): boolean { return (this.left.tracked && !this.left.planted) || (this.right.tracked && !this.right.planted); }
 
   /** `root` must already have processed this frame (same raw camera model, so feet and root share one frame). */
   update(frame: PoseFrame, root: RootEstimator): [FootState | null, FootState | null] {
