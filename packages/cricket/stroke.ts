@@ -1,0 +1,110 @@
+/**
+ * Keyboard (classic) strokes through the same bat-ball impulse model as the camera bat (livebat.ts `respond`).
+ *
+ * A stroke is a TEMPLATE swing: bat speed at the contact point (scaled by power), bat path elevation, bat-face angle and
+ * the height the shot is meant to meet the ball at. Where the real ball actually is at the impact time decides the
+ * contact: timing turns the face (direction) and moves the contact along the blade or onto an edge; a ball higher or
+ * lower than the shot's natural height (lofting a short ball, pulling a full one) moves the contact toward the handle or
+ * the toe, or onto the top / bottom edge of a cross-bat. The exit velocity then comes from physics: the incoming ball
+ * velocity, the bat velocity, restitution and effective bat mass at the contact point. So power, direction and launch
+ * angle are consequences of the contact, not a fixed per-shot launch profile (which made a well-timed loft a six off
+ * almost any ball: 96 % in Stage 5.2 measurements).
+ */
+import { BAT_GEOMETRY, respond, type ContactRegion, type LiveHit } from './livebat';
+import { SHOT_PROFILES, type ContactQuality, type Handedness, type Shot } from './shots';
+import type { Point } from './physics';
+
+export interface StrokeTemplate {
+  /** Bat speed at the contact point for a full-power stroke (m/s). Elite power hitting ~33-35 m/s. */
+  speed: number;
+  /** Bat path elevation at contact (deg, + rising). */
+  swingElev: number;
+  /** Bat-face elevation (deg, + open / facing up, - closed over the ball). */
+  faceElev: number;
+  /** Ball height the stroke is played at (m above the turf). */
+  height: number;
+  /** Cross-bat stroke (pull, sweep): a height mismatch is a top / bottom edge rather than a slide along the blade. */
+  crossBat: boolean;
+}
+
+export const STROKES: Record<Shot, StrokeTemplate> = {
+  straight: { speed: 27, swingElev: 4, faceElev: -6, height: 0.35, crossBat: false },
+  cover: { speed: 27, swingElev: 4, faceElev: -4, height: 0.4, crossBat: false },
+  pull: { speed: 31, swingElev: 10, faceElev: 14, height: 1.05, crossBat: true },
+  sweep: { speed: 22, swingElev: 2, faceElev: 1, height: 0.3, crossBat: true },
+  defend: { speed: 1.2, swingElev: -4, faceElev: -14, height: 0.6, crossBat: false },
+  // Drives and the lofted drive are played to a full ball, just after the bounce (half-volley height ~0.3 m): a ball still
+  // rising off a good length is met higher on the bat, the face opening under it (less carry, more height).
+  loft: { speed: 31, swingElev: 20, faceElev: 24, height: 0.3, crossBat: false },
+};
+
+const D2R = Math.PI / 180;
+const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
+/** Direction from a horizontal angle (deg, 0 = straight back at the bowler, + = off side) and elevation, world frame. */
+function dir(angleDeg: number, elevDeg: number, hand: 1 | -1): Point {
+  const a = angleDeg * D2R, e = elevDeg * D2R;
+  return { x: Math.sin(a) * Math.cos(e) * hand, y: Math.sin(e), z: -Math.cos(a) * Math.cos(e) };
+}
+const norm = (p: Point): Point => { const l = Math.hypot(p.x, p.y, p.z) || 1; return { x: p.x / l, y: p.y / l, z: p.z / l }; };
+
+export interface ClassicImpact { velocity: Point; spin: Point; region: ContactRegion; quality: ContactQuality; along: number; batSpeed: number; restitution: number }
+
+/** The ball's line turns the stroke (deg per metre of x at contact, bounded): wider outside off goes squarer. */
+export const LINE_DEG_PER_M = 30;
+export const LINE_MAX_DEG = 15;
+
+/**
+ * @param timingFraction signed timing error as a fraction of the timing window (-1 = earliest still hit, +1 = latest).
+ * @param quality timing class (perfect / good / edge) from classifyTiming.
+ */
+export function classicImpact(
+  shot: Shot, quality: Exclude<ContactQuality, 'miss'>, power: number, timingFraction: number, handedness: Handedness,
+  ball: { position: Point; velocity: Point; spin: Point }, t: number,
+): ClassicImpact {
+  const T = STROKES[shot], profile = SHOT_PROFILES[shot];
+  const hand: 1 | -1 = handedness === 'left' ? -1 : 1;
+  const p = clamp(power, 0, 1);
+  const f = clamp(timingFraction, -1, 1);
+  // Direction: timing turns the face across the shot's sector (as the old profiles did), the ball's line turns it more.
+  const lo = profile.horizontalAngleDeg[0], hi = profile.horizontalAngleDeg[1];
+  const spread = clamp(f / 0.64, -1, 1);
+  const lineDeg = clamp(ball.position.x * hand * LINE_DEG_PER_M, -LINE_MAX_DEG, LINE_MAX_DEG);
+  const angle = (lo + hi) / 2 + spread * (hi - lo) / 2 + lineDeg;
+  // Height mismatch (m): + ball above where the stroke is played.
+  const dh = ball.position.y - T.height;
+  let faceElev = T.faceElev, region: ContactRegion, along: number = BAT_GEOMETRY.sweetCentre;
+  let normal: Point;
+  const batSpeed = shot === 'defend' ? T.speed * (0.4 + 0.6 * p) : T.speed * (0.62 + 0.38 * p) * (1 - 0.25 * Math.abs(spread) ** 2);
+  const batVelocity = (() => { const d = dir(angle, T.swingElev, hand); return { x: d.x * batSpeed, y: d.y * batSpeed, z: d.z * batSpeed }; })();
+  if (quality === 'edge' && shot !== 'defend') {
+    // Timing edge: the ball takes the edge of the blade and carries on toward the keeper / slips (early) or fine leg
+    // (late). The edge's surface normal points mostly sideways; thinner edges deflect less.
+    const side = (f < 0 ? 1 : -1) * hand;
+    const thick = clamp(1 - (Math.abs(f) - 0.64) / 0.36, 0, 1);
+    normal = norm({ x: side * 0.9, y: 0.25, z: -(0.12 + 0.4 * thick) });
+    region = side * hand > 0 ? 'outside-edge' : 'inside-edge';
+    along = BAT_GEOMETRY.sweetCentre;
+  } else if (T.crossBat && Math.abs(dh) > 0.1) {
+    // Cross-bat stroke meeting the ball well above / below the bat: top edge (skied) or bottom edge (into the ground).
+    faceElev = clamp(faceElev + dh * 140, -40, 65);
+    normal = dir(angle * 0.6, faceElev, hand);
+    region = dh > 0 ? 'outside-edge' : 'inside-edge';
+  } else {
+    // On the face: timing and height move the contact along the blade (sweet spot ~18 cm from the toe).
+    along = clamp(BAT_GEOMETRY.sweetCentre + f * 0.09 - (T.crossBat ? 0 : dh * 0.7), 0.22, BAT_GEOMETRY.toe - 0.01);
+    // A straight bat meeting a ball that is higher than intended has the face tilted back under it (it pops up); lower
+    // is dug out (into the ground).
+    faceElev = T.crossBat ? faceElev + dh * 30 : faceElev + clamp(dh * 40, -12, 24);
+    normal = dir(angle, faceElev, hand);
+    const g = BAT_GEOMETRY;
+    region = along >= g.toe - 0.045 ? 'toe' : Math.abs(along - g.sweetCentre) <= g.sweetHalf ? 'sweet-spot' : along < g.sweetCentre ? 'upper-blade' : 'lower-blade';
+  }
+  const hit: LiveHit = {
+    t, point: { ...ball.position }, surface: { ...ball.position }, batVelocity, along, s: along / BAT_GEOMETRY.toe,
+    offset: { x: 0, y: 0, z: 0 }, normal, face: normal, axis: { x: 0, y: -1, z: 0 }, region, grip: { ...ball.position },
+  };
+  const res = respond(hit, ball.velocity, ball.spin, quality === 'perfect' ? 'perfect' : 'good');
+  // The label follows the physics: a perfectly timed stroke off the toe or the handle end is not "perfect".
+  const q: ContactQuality = res.quality === 'edge' ? 'edge' : quality === 'perfect' && region === 'sweet-spot' ? 'perfect' : 'good';
+  return { velocity: res.velocity, spin: res.spin, region: res.region, quality: q, along, batSpeed, restitution: res.restitution };
+}

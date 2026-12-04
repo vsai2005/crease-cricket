@@ -8,7 +8,7 @@
  * GamePhase keeps the earlier coarse names for the UI: bowling = runup+delivery, flight = in-play, result = dead.
  */
 import {
-  BALLS_PER_OVER, BALL_RADIUS, BATTING_CONTACT_PROGRESS, BOUNDARY_RADIUS, BOWLER_CREASE_Z, HEAD_HEIGHT, RELEASE_TIME,
+  BALLS_PER_OVER, BALL_RADIUS, BATTING_CONTACT_PROGRESS, beyondRope, BOWLER_CREASE_Z, HEAD_HEIGHT, RELEASE_TIME,
   RESULT_DELAY, RULES, STEP, STRIKER_CREASE_Z, WAIST_HEIGHT, WICKET_HEIGHT, WICKET_WIDTH, WICKET_Z, WIDE_GUIDE_X,
   type Difficulty,
 } from './config';
@@ -18,8 +18,9 @@ import {
   type Ball, type Point, type Quat, type WicketCast,
 } from './physics';
 import { contactVerdict, missVerdict, type VerdictInfo } from './verdict';
+import { classicImpact } from './stroke';
 import { BAT_GEOMETRY, batAt, closestOnBat, estimateFace, respond, sampleDir, sweepContact, type BallSample, type BatSample, type ContactRegion, type LiveHit, type LiveQuality } from './livebat';
-import { applyLine, canReachBall, classifyTiming, SHOTS, strikeVelocity, type ContactQuality, type Handedness, type Range, type Shot, type ShotProfile } from './shots';
+import { canReachBall, classifyTiming, SHOTS, type ContactQuality, type Handedness, type Range, type Shot, type ShotProfile } from './shots';
 import { bowlerFor, bowlingTimeline, chooseDelivery, PACE_BANDS, shotSide, solveDelivery, type BowlingTimeline, type PaceBand, type BallMemory, type BowlerProfile, type LengthKind, type SolvedDelivery, type Variation } from './bowling';
 import { OUTFIELDS, PITCHES, type OutfieldKind, type PitchKind } from './surfaces';
 import {
@@ -32,7 +33,7 @@ import { decideLbw, padContact, padsFor, type LbwDecision } from './lbw';
 import { applyDelivery, createInnings, type DeliveryEvent, type Dismissal, type InningsState } from './rules';
 
 export {
-  BALL_PHYSICS, BALL_RADIUS, BATTER_Z, BOUNDARY_RADIUS, BOWLER_Z, PITCH_LENGTH, RELEASE_TIME,
+  BALL_PHYSICS, BALL_RADIUS, BATTER_Z, BOUNDARY, BOWLER_Z, PITCH_LENGTH, RELEASE_TIME, ropeDistance, insideRope,
   STEP, WICKET_HEIGHT, WICKET_WIDTH, WICKET_Z, STRIKER_CREASE_Z, BOWLER_CREASE_Z,
 } from './config';
 export { advanceBall, ballAt, createDelivery, DELIVERY_TYPES, measureLaunch, seededRandom } from './physics';
@@ -395,6 +396,10 @@ export class CricketGame {
     const need = this.target > 0 ? this.target - this.innings.runs : 0;
     if (!spin && this.target > 0 && ballsLeft <= 3 && need > ballsLeft) return 'death-overs';
     const scoring = this.memory.slice(-4).reduce((s, m) => s + m.runs, 0) >= 7;
+    // Hit for six recently: deep fielders down the ground and on the leg side (long-on, long-off, deep midwicket / deep
+    // square), where lofted shots land; a mistimed loft can then be caught on the rope instead of dropping into space.
+    const cleared = this.memory.slice(-6).some(m => m.runs >= 6);
+    if (cleared) return spin ? 'spin-defend' : 'death-overs';
     if (spin) return scoring ? 'spin-defend' : 'spin-attack';
     return scoring ? 'pace-defend' : 'pace-attack';
   }
@@ -795,10 +800,10 @@ export class CricketGame {
         const d = this.delivery!;
         const lateWindow = Math.min(RULES[this.difficulty].late, d.lastContactTime - d.contactTime);
         const timingWindow = w.stroke.timingError <= 0 ? RULES[this.difficulty].early : lateWindow;
-        const v = strikeVelocity(w.stroke.shot, w.stroke.quality, w.stroke.power, w.stroke.timingError, this.handedness, timingWindow);
-        if (w.stroke.quality !== 'edge') applyLine(v, w.ball.position.x, this.handedness);
-        this.strike(w.stroke.impactTime, { ...w.ball.position }, v, { x: 0, y: 0, z: 0 }, w.stroke.quality);
-        this.setVerdict(contactVerdict({ quality: w.stroke.quality, timing: w.stroke.timingError, early: RULES[this.difficulty].early, late: lateWindow, classicShot: w.stroke.shot }), w.stroke.impactTime);
+        // Template swing through the bat-ball impulse model: exit speed and direction come from the contact (stroke.ts).
+        const imp = classicImpact(w.stroke.shot, w.stroke.quality, w.stroke.power, w.stroke.timingError / timingWindow, this.handedness, w.ball, w.stroke.impactTime);
+        this.strike(w.stroke.impactTime, { ...w.ball.position }, imp.velocity, imp.spin, imp.quality);
+        this.setVerdict(contactVerdict({ quality: imp.quality, timing: w.stroke.timingError, early: RULES[this.difficulty].early, late: lateWindow, classicShot: w.stroke.shot, region: imp.region }), w.stroke.impactTime);
         const remaining = time - Math.max(w.stroke.impactTime, time - STEP) - (before > 0 ? 0 : 0);
         if (remaining > 0) advanceBall(w.ball, Math.min(STEP, remaining), true);
       } else {
@@ -833,7 +838,7 @@ export class CricketGame {
     // Fielders: catches / collections.
     if (w.stage === 'in-play' || (w.stage === 'delivery' && w.batTouched)) this.fielderContacts(from, to, time);
     // Boundary.
-    if (w.held < 0 && Math.hypot(to.x, to.z) >= BOUNDARY_RADIUS && w.stage !== 'dead') {
+    if (w.held < 0 && beyondRope(to.x, to.z) && w.stage !== 'dead') {
       const airborne = w.batTouched && w.ball.bounces === w.bouncesAtBat && !w.fielderTouched;
       w.boundary = airborne ? 6 : 4;
       this.event({ type: 'boundary', x: to.x, y: to.y, z: to.z, value: w.boundary });
@@ -1462,7 +1467,7 @@ export class CricketGame {
     const p = w.primary >= 0 ? this.plans[w.primary] : null;
     if (!p || !Number.isFinite(p.t)) return 30;
     // Ball heading over the rope with nobody able to stop it: plenty of time.
-    if (!p.feasible && Math.hypot(p.x, p.z) > BOUNDARY_RADIUS - 2) return 30;
+    if (!p.feasible && beyondRope(p.x, p.z, -2)) return 30;
     const f = w.fielders[w.primary];
     const arrive = p.feasible ? Math.max(0, p.t - time) : timeToReach(f, p.x, p.z, 0);
     return arrive + 0.5 + toStumps(p.x, p.z, f.params.throwSpeed * 0.9);

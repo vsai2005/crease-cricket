@@ -1,4 +1,4 @@
-import { WICKET_Z } from './config';
+import { ropeScale, WICKET_Z } from './config';
 
 export type FieldPositionName =
   | 'wicketkeeper' | 'bowler' | 'first-slip' | 'second-slip' | 'gully'
@@ -47,6 +47,16 @@ export const FIELD_POSITIONS: Record<FieldPositionName, {
 };
 
 type WorldPosition = { x: number; z: number };
+
+/** Deep fielders stand this far inside the rope (m). */
+export const DEEP_INSIDE_ROPE = 5;
+/** Distance from the striker's stumps to DEEP_INSIDE_ROPE inside the boundary rope along a bearing (rope is an oval). */
+function deepDistance(angle: number): number {
+  const dx = Math.sin(angle), dz = -Math.cos(angle);
+  let lo = 0, hi = 200;
+  for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (ropeScale(dx * m, WICKET_Z + dz * m) < 1) lo = m; else hi = m; }
+  return lo - DEEP_INSIDE_ROPE;
+}
 type BatterHand = 'left' | 'right';
 
 /** Reflects a ground coordinate across the pitch centreline. */
@@ -62,7 +72,7 @@ export function positionToWorld(
 ): WorldPosition {
   const position = FIELD_POSITIONS[name];
   const angle = position.angleDeg * Math.PI / 180;
-  const distance = name === 'wicketkeeper' && keeperStandingUp ? 0.7 : position.distance;
+  const distance = name === 'wicketkeeper' && keeperStandingUp ? 0.7 : position.ring === 'outer' ? deepDistance(angle) : position.distance;
   const world = {
     x: position.angleDeg % 180 === 0 ? 0 : distance * Math.sin(angle),
     z: WICKET_Z - distance * Math.cos(angle),

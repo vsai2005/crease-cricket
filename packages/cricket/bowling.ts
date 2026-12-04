@@ -37,8 +37,10 @@ export const LENGTHS: Record<Exclude<LengthKind, 'full-toss'>, { pace: readonly 
   yorker: { pace: [0.3, 1.4], spin: [0.8, 1.6] },
   full: { pace: [2.2, 4.2], spin: [1.8, 3.0] },
   good: { pace: [5.0, 7.0], spin: [3.0, 4.6] },
-  short: { pace: [7.8, 9.5], spin: [5.0, 6.5] },
-  bouncer: { pace: [10.0, 12.5], spin: [6.5, 7.5] },
+  // Pace short balls reach the batter at chest height and bouncers at head height (measured before: short 0.85 m,
+  // bouncer 1.31 m at the stumps, i.e. a bouncer was only chest high).
+  short: { pace: [8.5, 10.5], spin: [5.0, 6.5] },
+  bouncer: { pace: [11.0, 13.5], spin: [6.5, 7.5] },
 };
 
 export interface BowlerProfile {
@@ -202,8 +204,9 @@ function movement(v: Variation, b: BowlerProfile, speed: number, random: () => n
     case 'reverse-swing': return { seamAngle: deg(18 + 6 * skill) * (random() < 0.5 ? 1 : -1), spin: { x: backspin, y: 0, z: 0 }, seamKick: 0.3 * jitter(), speedScale: 1 };
     case 'seam-up': return { seamAngle: deg(3 * jitter()), spin: { x: backspin, y: 0, z: 0 }, seamKick: (random() < 0.5 ? -1 : 1) * (0.5 + 0.5 * random()) * (0.6 + 0.6 * skill), speedScale: 1 };
     // Cutters: the fingers drag down the side of the ball -> side spin about the travel axis; slower than stock.
-    case 'off-cutter': return { seamAngle: deg(2 * jitter()), spin: { x: -20, y: 0, z: 60 + 25 * skill }, seamKick: 0.3 * jitter(), speedScale: 0.86 };
-    case 'leg-cutter': return { seamAngle: deg(2 * jitter()), spin: { x: -20, y: 0, z: -(60 + 25 * skill) }, seamKick: 0.3 * jitter(), speedScale: 0.86 };
+    // Side spin ~13-17 rev/s: cutters grip and move 8-15 cm off the pitch (it was ~4 cm, indistinguishable from seam-up).
+    case 'off-cutter': return { seamAngle: deg(2 * jitter()), spin: { x: -20, y: 0, z: 85 + 25 * skill }, seamKick: 0.3 * jitter(), speedScale: 0.86 };
+    case 'leg-cutter': return { seamAngle: deg(2 * jitter()), spin: { x: -20, y: 0, z: -(85 + 25 * skill) }, seamKick: 0.3 * jitter(), speedScale: 0.86 };
     case 'slower-ball': return { seamAngle: deg(4 * jitter()), spin: { x: 30, y: 0, z: 0 }, seamKick: 0.2 * jitter(), speedScale: 0.76 };
     // Finger spin (off-break): w mostly along +z (travel) with a top-spin and drift (+y) component; ~22-28 rev/s.
     case 'off-break': return { seamAngle: 0, spin: { x: 45, y: 35, z: 130 + 35 * skill }, seamKick: 0, speedScale: 1 };
@@ -351,6 +354,12 @@ export function chooseDelivery(ctx: BowlingContext, random: () => number): Deliv
     if (shortRuns > fullRuns + 2 && (l === 'short' || l === 'bouncer')) w *= 0.35;
     if (fullRuns > shortRuns + 2 && (l === 'full' || l === 'yorker')) w *= 0.4;
     if (ctx.difficulty === 'practice' && (l === 'bouncer' || l === 'yorker')) w *= 0.2;
+    // Sequencing (set-up): after a short ball the batter is pushed back, so pitch it up next; after a full ball, the
+    // occasional short one.
+    const lastLen = recent.at(-1)?.length;
+    if ((lastLen === 'short' || lastLen === 'bouncer') && (l === 'full' || l === 'yorker')) w *= 1.8;
+    if ((lastLen === 'short' || lastLen === 'bouncer') && (l === 'short' || l === 'bouncer')) w *= 0.6;
+    if ((lastLen === 'full' || lastLen === 'yorker') && l === 'short' && !spin) w *= 1.4;
     return w;
   });
   let length = pick(lengths, lWeights, random);
@@ -358,7 +367,11 @@ export function chooseDelivery(ctx: BowlingContext, random: () => number): Deliv
   let line = 0.12 + (random() - 0.5) * 0.12;
   if (legRuns > offRuns + 2) line += 0.16;
   if (offRuns > legRuns + 2) line -= 0.1;
-  if (variation === 'off-break' || variation === 'googly') line += 0.18; // pitch outside off, turn in
+  // Two leaves in a row outside off: attack the stumps (make the batter play).
+  if (recent.length >= 2 && recent.slice(-2).every(m => m.side === 'none' && m.runs === 0 && !m.wicket)) line -= 0.08;
+  // Pitch just outside off and turn in to threaten off/middle (+0.18 pitched so wide that a 17 cm off-break missed
+  // the stumps: 3 % of off-breaks would have hit them).
+  if (variation === 'off-break' || variation === 'googly') line += 0.08;
   if (variation === 'leg-break') line -= 0.12; // pitch on leg/middle, turn away
   if (variation === 'inswinger') line += 0.2;
   if (variation === 'outswinger') line -= 0.05;

@@ -81,3 +81,11 @@ Open:
 - Human camera test of feel, verdicts and commentary.
 - Keyboard lofts and pulls timed perfectly almost always go for six at club level (balance not tuned).
 - With the auto field, cover drives find the cover/mid-off gap until the plan changes.
+
+## Advanced gameplay and motion refinement (2026-12-04): implemented, human gate open
+- Boundary = the stadium's rope (64 x 70 m oval, `BOUNDARY` in config). The old 43 m painted line made almost any clean loft a six. Deep fielders stand 5 m inside the rope. A six brings deep fielders into the auto field.
+- Keyboard strokes go through the bat-ball impulse model (`packages/cricket/stroke.ts`). Perfect loft over full innings: 60 % six, 12.5 % caught (was 96 % six).
+- Bowling: reverse-swing crossover 40.5 m/s for a new ball, longer bouncer/short lengths, off-break line, cutter spin, length sequencing.
+- Depth: second cue from the feet's ground contact, fused in `DepthGate` (both cues must agree). Out-of-sample real inference: still 0.0 cm (old 12.5 cm), small steps median 3.2 cm (old 14.3 cm). Tests: `tests/depthFusion.test.ts` with fixtures in `tests/fixtures/` (rendered-avatar landmarks only).
+- Limits: a level camera is assumed (a 6 degree pitch overstates steps by 17-30 %); foot locking and hidden feet are unchanged; full body stays beta and off.
+- Tools: `tools/recordpose.mjs` records real-inference frames for offline replay; makeavatarvideo `SMALL=1` makes a small-step clip.

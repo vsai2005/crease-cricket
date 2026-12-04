@@ -216,7 +216,10 @@ const smoothstep = (a: number, b: number, x: number) => { const t = Math.min(1, 
 /** Swing side-force coefficient for a seam angle, speed and wear (signed: + pushes toward +x for a +x seam). */
 export function swingCoefficient(seamAngle: number, speed: number, wear: number): number {
   if (seamAngle === 0) return 0;
-  const critical = 36 - 6 * Math.min(1, Math.max(0, wear));
+  // Reverse-swing crossover: ~40.5 m/s (146 km/h) for a new ball, falling to ~31 m/s (112 km/h) for an old, scuffed one
+  // (wind-tunnel data, Mehta). It was 36 m/s new, so an express bowler's first-over outswinger reversed into the batter
+  // (measured: -6.6 cm instead of an outswing).
+  const critical = 40.5 - 9.5 * Math.min(1, Math.max(0, wear));
   const conventional = smoothstep(12, 22, speed) * (1 - smoothstep(critical - 3, critical + 1, speed)) * (1 - 0.5 * wear);
   const reverse = smoothstep(critical, critical + 4, speed) * (0.5 + 0.5 * wear);
   return 0.25 * Math.sin(2 * seamAngle) * (conventional - reverse);

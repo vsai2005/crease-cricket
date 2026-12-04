@@ -56,25 +56,6 @@ export function classifyTiming(error: number, early: number, late: number): Cont
   return 'miss';
 }
 
-/** Direction change per metre of the ball's line at contact (off side positive), and its bound. */
-export const LINE_DEG_PER_M = 30;
-export const LINE_MAX_DEG = 15;
-
-/**
- * The ball's line at contact turns the stroke: a ball wider outside off goes squarer on the off side, one on the pads
- * comes round to leg. Without it a timed stroke always went to the same spot (always a four through a gap, or always
- * to a fielder). Rotates the launch velocity about the vertical axis in place. `ballX` is the ball's x at contact.
- */
-export function applyLine(v: Point, ballX: number, handedness: Handedness): Point {
-  const hand = handedness === 'left' ? -1 : 1;
-  const deg = clamp(ballX * hand * LINE_DEG_PER_M, -LINE_MAX_DEG, LINE_MAX_DEG);
-  // Positive angle = toward the off side (+x * hand) from straight (-z).
-  const a = deg * Math.PI / 180 * hand, c = Math.cos(a), sn = Math.sin(a);
-  const x = v.x * c - v.z * sn, z = v.x * sn + v.z * c;
-  v.x = x; v.z = z;
-  return v;
-}
-
 export function canReachBall(shot: Shot, position: Point, reach: number): boolean {
   return Math.abs(position.x) <= reach && position.y >= BAT_REACH && position.y <= SHOT_PROFILES[shot].maxHeight;
 }

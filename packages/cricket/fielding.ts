@@ -5,7 +5,7 @@
  *
  * Coordinates: see physics.ts. Fielders move on the x/z plane.
  */
-import { BALL_RADIUS, BOUNDARY_RADIUS, STEP, WICKET_Z } from './config';
+import { BALL_RADIUS, beyondRope, insideRope, STEP, WICKET_Z } from './config';
 import { advanceBall, ballAt, copyBall, type Ball, type Point } from './physics';
 import { positionToWorld, presetPositions, type FieldPositionName, type FieldPreset } from './fieldPositions';
 
@@ -49,7 +49,8 @@ export const KEEPER_PARAMS: FielderParams = {
 
 export interface PredictedSample { t: number; x: number; y: number; z: number; bounces: number; grounded: boolean; speed: number }
 
-const MAX_FIELDER_RADIUS = BOUNDARY_RADIUS - 0.6;
+/** Fielders stay this far inside the rope. */
+const ROPE_MARGIN = 0.6;
 const CATCH_MAX_HEIGHT = 2.45;
 const PREDICT_DT = 1 / 30;
 const PREDICT_SECONDS = 5;
@@ -101,7 +102,7 @@ export function predictBall(ball: Ball, now: number, scratch: Ball, out: Predict
     t += PREDICT_DT;
     const p = scratch.position;
     out.push({ t, x: p.x, y: p.y, z: p.z, bounces: scratch.bounces, grounded: scratch.grounded, speed: Math.hypot(scratch.velocity.x, scratch.velocity.y, scratch.velocity.z) });
-    if (scratch.stopped || Math.hypot(p.x, p.z) > BOUNDARY_RADIUS + 1) break;
+    if (scratch.stopped || beyondRope(p.x, p.z, 1)) break;
   }
   return out;
 }
@@ -116,7 +117,7 @@ export function planIntercept(f: Fielder, path: readonly PredictedSample[], now:
   const p = f.params;
   for (let i = 1; i < path.length; i++) {
     const s = path[i];
-    if (Math.hypot(s.x, s.z) > MAX_FIELDER_RADIUS + p.reach) break; // beyond the rope: unreachable
+    if (beyondRope(s.x, s.z, p.reach - ROPE_MARGIN)) break; // beyond the rope: unreachable
     const airborne = s.bounces === 0 && ballStruckInAir;
     if (s.y > CATCH_MAX_HEIGHT) continue;
     if (!airborne && s.y > 1.6) continue; // bouncing ball above a comfortable pickup height
@@ -131,8 +132,8 @@ export function planIntercept(f: Fielder, path: readonly PredictedSample[], now:
     }
   }
   const end = path[path.length - 1];
-  const r = Math.hypot(end.x, end.z), k = r > MAX_FIELDER_RADIUS ? MAX_FIELDER_RADIUS / r : 1;
-  return { fielder: f.id, t: end.t, x: end.x * k, z: end.z * k, y: end.y, catchable: false, dive: false, feasible: false };
+  const q = { x: end.x, z: end.z }; insideRope(q, ROPE_MARGIN);
+  return { fielder: f.id, t: end.t, x: q.x, z: q.z, y: end.y, catchable: false, dive: false, feasible: false };
 }
 
 /** Steering: move a fielder toward its target with acceleration, deceleration, turn-rate limits and separation. */
@@ -181,8 +182,7 @@ export function moveFielder(f: Fielder, all: readonly Fielder[], dt: number, spe
     if (ns > p.maxSpeed) { f.vx *= p.maxSpeed / ns; f.vz *= p.maxSpeed / ns; }
   }
   f.x += f.vx * dt; f.z += f.vz * dt;
-  const r = Math.hypot(f.x, f.z);
-  if (r > MAX_FIELDER_RADIUS) { f.x *= MAX_FIELDER_RADIUS / r; f.z *= MAX_FIELDER_RADIUS / r; }
+  insideRope(f, ROPE_MARGIN);
   if (Math.hypot(f.vx, f.vz) > 0.4) f.facing = Math.atan2(f.vx, f.vz);
   f.stateTime += dt;
 }

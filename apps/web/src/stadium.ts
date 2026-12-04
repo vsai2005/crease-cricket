@@ -234,7 +234,9 @@ export class Stadium {
     }});
     batches.forEach(group=>{const geometry=mergeGeometries(group.geometries);if(geometry){const mesh=new THREE.Mesh(geometry,group.material);mesh.name='stadium_batch'+(group.canopy?'_canopy':'');mesh.receiveShadow=true;mesh.castShadow=group.canopy;this.scene.add(mesh);}group.geometries.forEach(g=>g.dispose());});
     stadium.scene.traverse(o=>{if(o instanceof THREE.Mesh)o.geometry.dispose();});
-    for(const radius of [27.43,43]){
+    // The 30-yard circle only: the boundary is the stadium's rope (packages/cricket/config BOUNDARY). A 43 m line used to
+    // be painted here as the scoring boundary, ~20 m inside the visible rope.
+    for(const radius of [27.43]){
       const ring = new THREE.Mesh(new THREE.RingGeometry(radius,radius+.09,128),new THREE.MeshBasicMaterial({color:'#e2ded1',side:THREE.DoubleSide,transparent:true,opacity:radius===43?1:.35}));
       ring.rotation.x=-Math.PI/2;ring.position.y=.025;this.scene.add(ring);
     }

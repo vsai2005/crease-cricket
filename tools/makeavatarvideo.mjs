@@ -59,6 +59,10 @@ await p.addStyleTag({ content: 'main>*:not(.world){display:none!important}.world
 const keys = [[0, -0.65, 5.9, 0], [60, -0.65, 5.9, 0], [90, -0.25, 5.9, 0], [150, -0.25, 5.9, 0], [180, -0.25, 6.4, 0], [240, -0.25, 6.4, 0], [255, -0.25, 6.4, 0.01], [285, -0.25, 6.4, 0.99], [330, -0.25, 6.4, 0]];
 // STILL=1: a stationary-only clip (stance, no movement) for drift / false-rejection checks.
 if (process.env.STILL) keys.splice(0, keys.length, [0, -0.65, 5.9, 0], [240, -0.65, 5.9, 0]);
+// SMALL=1: small forward / backward steps (camera dolly 0.10, 0.20 m toward and back) with holds, a swing while
+// standing still and a swing held in follow-through, for small-step detection and false-movement checks.
+if (process.env.SMALL) keys.splice(0, keys.length, [0, -0.65, 5.9, 0], [60, -0.65, 5.9, 0], [72, -0.65, 6.0, 0], [150, -0.65, 6.0, 0], [162, -0.65, 5.9, 0], [240, -0.65, 5.9, 0],
+  [255, -0.65, 5.9, 0.01], [285, -0.65, 5.9, 0.99], [330, -0.65, 5.9, 0.99], [345, -0.65, 5.9, 0], [400, -0.65, 5.9, 0], [418, -0.65, 6.1, 0], [500, -0.65, 6.1, 0], [518, -0.65, 5.9, 0], [600, -0.65, 5.9, 0]);
 const at = (f) => { let i = 0; while (i < keys.length - 2 && f > keys[i + 1][0]) i++; const A = keys[i], B = keys[i + 1], k = Math.min(1, Math.max(0, (f - A[0]) / (B[0] - A[0]))); return A.map((v, j) => v + (B[j] - v) * k); };
 const header = Buffer.from(`YUV4MPEG2 W${W} H${H} F${FPS}:1 Ip A1:1 C420jpeg\n`);
 const chunks = [header];

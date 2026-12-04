@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  countOutsideCircle, FIELD_POSITIONS, FIELD_PRESETS, mirrorX, positionToWorld,
+  countOutsideCircle, DEEP_INSIDE_ROPE, FIELD_POSITIONS, FIELD_PRESETS, mirrorX, positionToWorld,
   presetPositions, satisfiesRestriction, type FieldPositionName, type FieldPreset,
 } from '../packages/cricket/fieldPositions';
+import { ropeDistance } from '../packages/cricket/config';
 
 const STRIKER_Z = 10.06;
 const presets = Object.keys(FIELD_PRESETS) as FieldPreset[];
@@ -21,7 +22,7 @@ describe('field presets', () => {
     for (const hand of hands) {
       for (const { name, x, z } of presetPositions(preset, hand)) {
         if (name === 'bowler' || name === 'wicketkeeper') continue;
-        expect(Math.hypot(x, z), name).toBeLessThan(42.5);
+        expect(Math.hypot(x, z), name).toBeLessThan(ropeDistance(x, z) - 2); // inside the boundary rope
         expect(Math.hypot(x, z - STRIKER_Z), name).toBeGreaterThanOrEqual(2);
       }
     }
@@ -82,8 +83,15 @@ describe('field position geometry', () => {
   it.each(positionNames)('%s sits in its declared ring', name => {
     const { x, z } = positionToWorld(name, 'right');
     const ring = FIELD_POSITIONS[name].ring;
-    const distance = ring === 'outer' ? Math.hypot(x, z) : Math.hypot(x, z - STRIKER_Z);
-    const [min, max] = { close: [2, 12], inner: [15, 26], outer: [36, 41.5] }[ring];
+    if (ring === 'outer') {
+      // Deep fielders stand a few metres inside the boundary rope along their bearing (the rope is the stadium's oval).
+      const inside = ropeDistance(x, z) - Math.hypot(x, z);
+      expect(inside).toBeGreaterThanOrEqual(3);
+      expect(inside).toBeLessThanOrEqual(DEEP_INSIDE_ROPE + 0.5);
+      return;
+    }
+    const distance = Math.hypot(x, z - STRIKER_Z);
+    const [min, max] = { close: [2, 12], inner: [15, 26] }[ring];
     expect(distance).toBeGreaterThanOrEqual(min);
     expect(distance).toBeLessThanOrEqual(max);
   });

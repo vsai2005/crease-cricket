@@ -5,7 +5,24 @@ export const WICKET_Z = PITCH_LENGTH / 2;
 export const WICKET_HEIGHT = 0.711;
 export const WICKET_WIDTH = 0.2286;
 export const BALL_RADIUS = 0.036;
-export const BOUNDARY_RADIUS = 43;
+/**
+ * Playing boundary: the rope the stadium draws (tools/cricket/stadium.py, measured in the loaded scene: an oval with
+ * semi-axes 64 m across and 70 m along the pitch, centred at the ground centre). Scoring used to stop at a 43 m circle
+ * painted inside it, so a ball scored ~20 m short of the visible rope and almost any clean lofted hit (a 25 m/s ball
+ * carries ~50 m) was a six.
+ */
+export const BOUNDARY = { rx: 64, rz: 70 } as const;
+/** Normalised oval radius: >= 1 on or beyond the rope. */
+export function ropeScale(x: number, z: number): number { return Math.hypot(x / BOUNDARY.rx, z / BOUNDARY.rz); }
+/** Distance from the ground centre to the rope along the bearing of (x, z). */
+export function ropeDistance(x: number, z: number): number { const s = ropeScale(x, z), r = Math.hypot(x, z); return s > 1e-9 ? r / s : BOUNDARY.rx; }
+/** True when (x, z) is at least `margin` metres beyond the rope (negative margin: within that distance inside it). */
+export function beyondRope(x: number, z: number, margin = 0): boolean { return Math.hypot(x, z) >= ropeDistance(x, z) + margin; }
+/** Pull (x, z) in place to at most `margin` metres inside the rope, along its bearing from the centre. */
+export function insideRope(p: { x: number; z: number }, margin: number): void {
+  const r = Math.hypot(p.x, p.z), lim = ropeDistance(p.x, p.z) - margin;
+  if (r > lim && r > 1e-9) { p.x *= lim / r; p.z *= lim / r; }
+}
 
 export const STEP = 1 / 120;
 export const RELEASE_TIME = 0.72;

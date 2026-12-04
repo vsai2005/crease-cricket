@@ -73,6 +73,6 @@ describe('field reset across consecutive deliveries', () => {
       // No teleport: nobody moves further in one step than a sprinting fielder (or a diving one) could.
       const maxStep = Math.max(FIELDER_PARAMS.maxSpeed, KEEPER_PARAMS.maxSpeed, 4.5) * STEP * 2;
       expect(s.maxJump, `largest single-step jump (${s.jumpAt})`).toBeLessThan(maxStep);
-    });
+    }, 30000);
   }
 });

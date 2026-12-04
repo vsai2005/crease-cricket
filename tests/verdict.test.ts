@@ -39,7 +39,9 @@ describe('engine verdict events', () => {
     const t = hit.getSnapshot().contactTime; step(hit, t - 0.005); hit.swing('straight', 0.8);
     const sh = finish(hit);
     expect(verdicts(sh)).toHaveLength(1);
-    expect(['perfect', 'clean']).toContain(sh.verdict!.kind);
+    // Contact verdict from the physical contact (this ball is met low, on the toe: an edge, though the timing is perfect).
+    expect(['perfect', 'clean', 'edge']).toContain(sh.verdict!.kind);
+    expect(sh.liveContact ?? sh.launchVelocity).toBeTruthy();
     const leave = new CricketGame({ seed: 3, difficulty: 'club' }); leave.start();
     expect(verdicts(finish(leave))).toEqual(['left']);
   });

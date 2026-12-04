@@ -27,10 +27,21 @@ describe('Motion V3 root position (synthetic pinhole, NOT real-camera accuracy)'
     for (const s of all) { expect(Math.abs(s.pelvis.x)).toBeLessThan(0.01); expect(Math.abs(s.pelvis.z)).toBeLessThan(0.02); }
   });
 
-  it('forward and backward steps move the root toward / away from the camera by about the step', () => {
-    expect(run({ z: 2.1 }).last.pelvis.z).toBeCloseTo(-0.5, 1);
-    expect(run({ z: 3.1 }).last.pelvis.z).toBeCloseTo(0.5, 1);
-    expect(Math.abs(run({ z: 2.1 }).last.pelvis.x)).toBeLessThan(0.02);
+  it('forward and backward steps move the root toward / away from the camera by about the step (level camera)', () => {
+    const level = { cam: { tiltDeg: 0 } };
+    expect(run({ z: 2.1 }, level).last.pelvis.z).toBeCloseTo(-0.5, 1);
+    expect(run({ z: 3.1 }, level).last.pelvis.z).toBeCloseTo(0.5, 1);
+    expect(Math.abs(run({ z: 2.1 }, level).last.pelvis.x)).toBeLessThan(0.02);
+  });
+
+  it('a pitched camera scales the step (ground cue assumes a level camera) but keeps its direction and stillness', () => {
+    // Documented limit: the ground-contact cue's step size assumes a level camera. A 6 degree pitch reads a 0.5 m step
+    // 17-30 % large here. (On real inference the torso-only estimate overstated a 20 cm step as 41-45 cm; the two-cue
+    // estimate read ~26 cm. Learning the horizon from the torso cue was tried and rejected: it inherited that error.)
+    const fwd = run({ z: 2.1 }).last.pelvis.z, back = run({ z: 3.1 }).last.pelvis.z;
+    expect(fwd).toBeLessThan(-0.45); expect(fwd).toBeGreaterThan(-0.68);
+    expect(back).toBeGreaterThan(0.45); expect(back).toBeLessThan(0.68);
+    expect(Math.abs(run({}).last.pelvis.z)).toBeLessThan(0.02);
   });
 
   it('left / right steps move the root laterally (camera right = +x), without depth change', () => {

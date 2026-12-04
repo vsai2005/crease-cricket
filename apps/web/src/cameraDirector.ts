@@ -9,7 +9,7 @@
  * the motion-input mapping never depends on the camera.
  */
 import * as THREE from 'three';
-import type { GameSnapshot } from '../../../packages/cricket';
+import { insideRope, type GameSnapshot } from '../../../packages/cricket';
 
 export type CamState =
   | 'lobby' | 'batting' | 'delivery' | 'ball-follow' | 'ground-shot' | 'lofted' | 'fielding' | 'catch' | 'throw'
@@ -17,7 +17,8 @@ export type CamState =
 
 const BATTING_POS = new THREE.Vector3(1.8, 4.5, 21);
 const BATTING_LOOK = new THREE.Vector3(0, 1, -3);
-const MAX_RADIUS = 46; // inside the rope + a little: never in the stands
+/** The camera stays this far inside the rope: never in the stands. */
+const ROPE_MARGIN = 1;
 const MIN_HEIGHT = 2.2;
 
 /** Critically damped spring with a speed cap, per axis vector. */
@@ -117,7 +118,7 @@ export class CameraDirector {
         const v = s.launchVelocity ?? { x: 0, y: 0, z: 0 };
         const lead = this.state === 'lofted' ? 0.55 : 0.35;
         this.wantLook.set(ball.x + v.x * lead * 0.3, Math.max(0.5, ball.y * 0.6), ball.z + v.z * lead * 0.3);
-        this.clampField(this.wantLook, 40);
+        this.clampField(this.wantLook, 3);
         this.followFrom(this.wantLook, this.state === 'lofted' ? 11 : 8, 0.3);
         fov = this.fovFor(this.wantPos.distanceTo(this.wantLook), 30, 52);
         break;
@@ -125,7 +126,7 @@ export class CameraDirector {
       case 'fielding': case 'catch': {
         const f = this.fielder(s);
         if (f) this.wantLook.set((f.x + ball.x) / 2, 1.0, (f.z + ball.z) / 2); else this.wantLook.copy(ball);
-        this.clampField(this.wantLook, 41);
+        this.clampField(this.wantLook, 2);
         this.followFrom(this.wantLook, this.state === 'catch' ? 6 : 7, this.state === 'catch' ? 0.5 : 0.4);
         fov = this.fovFor(this.wantPos.distanceTo(this.wantLook), 28, 50);
         break;
@@ -163,7 +164,7 @@ export class CameraDirector {
         const dir = new THREE.Vector3(Math.sin(b) * hand, 0, -Math.cos(b));
         this.wantPos.set(-dir.x * 6, 7, 10.06 - dir.z * 6);
         this.wantLook.set(dir.x * 30, 0, 10.06 + dir.z * 30);
-        this.clampField(this.wantLook, 42);
+        this.clampField(this.wantLook, 1);
         fov = 55; break;
       }
     }
@@ -191,7 +192,8 @@ export class CameraDirector {
   }
 
   private fovFor(distance: number, near: number, far: number) { return Math.max(near, Math.min(far, 30 + distance * 0.6)); }
-  private clampField(v: THREE.Vector3, r: number) { const h = Math.hypot(v.x, v.z); if (h > r) { v.x *= r / h; v.z *= r / h; } }
-  private keepInside(v: THREE.Vector3) { this.clampField(v, MAX_RADIUS); if (v.y < MIN_HEIGHT) v.y = MIN_HEIGHT; }
+  /** Keep a point `margin` metres inside the boundary rope (the playing area's oval, packages/cricket/config BOUNDARY). */
+  private clampField(v: THREE.Vector3, margin: number) { insideRope(v, margin); }
+  private keepInside(v: THREE.Vector3) { this.clampField(v, ROPE_MARGIN); if (v.y < MIN_HEIGHT) v.y = MIN_HEIGHT; }
   snapBatting(hand: 'left' | 'right') { const h = hand === 'left' ? -1 : 1; this.pos.snap(new THREE.Vector3(BATTING_POS.x * h, BATTING_POS.y, BATTING_POS.z)); this.look.snap(BATTING_LOOK); this.set('batting'); }
 }
