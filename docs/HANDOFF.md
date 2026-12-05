@@ -171,3 +171,16 @@ playability-pN, HTTPS preview rebuilt (`npm run mobile`, laptop Wi-Fi IP 192.168
     the bat, true size). Dev-only `window.__freeze` stops game time for probes (main.tsx).
   - Gotcha: a second Vite server sharing node_modules (baseline worktree junction) invalidates the running server's
     optimized-deps cache ("Failed to fetch dynamically imported module ... rapier"); restart the dev server.
+- [x] P1 independent review (Antigravity Neon High, read-only via a diff file; `--mode plan` cannot run git): 5
+  findings, all verified and fixed in 07a8874 (tier applied on entry, fade sum, rim order, blob height, freeze draw).
+- [x] P3 bowler geometry (human check pending)
+  - Release side was mirrored (right-arm over released at x -0.20 on the leg side) and the drawn bowler ran through
+    the non-striker's stumps (pelvis x 0.01); the hand was 0.35 m ahead of the crease, so the drawn front foot landed
+    0.59 m over the line on every ball. Fix (bowling.ts): bowlerSideX; body 0.6 m from middle stump, hand 0.25 m to its
+    right; release = front foot centre - RELEASE_BEHIND_FOOT (0.31, rig measured), heel 13-28 cm behind the line;
+    an overstep carries the hand with it. Non-striker on the other side (running.ts makeRunners, x -1.45 * side).
+  - tools/bowlerpath.mjs (all phases): bowler >= 0.56 m from the stumps throughout (run-up, follow-through,
+    walk-back), release hand +0.35, front foot ankle 0.10 m behind the crease, non-striker >= 2.0 m from the bowler.
+  - tests/bowlerGeometry.test.ts (all bowlers x arm x side x crease x jitter; 4000 deliveries): fails on the old code.
+  - Release is ~0.7 m further from the batter than before (the old point was physically ahead of the front foot).
+

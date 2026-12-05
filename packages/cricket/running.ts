@@ -39,10 +39,12 @@ export function inGround(r: Runner, end: 'striker' | 'bowler'): boolean {
   return end === 'striker' ? r.ground >= STRIKER_CREASE_Z : r.ground <= BOWLER_CREASE_Z;
 }
 
-export function makeRunners(hand: 'left' | 'right'): [Runner, Runner] {
+/** `bowlerSide`: world x sign of the bowler's run-in (bowling.ts bowlerSideX). The non-striker stands on the other side
+ * of the stumps (Playability V4: he stood in the right-arm-over bowler's path), in a lane clear of the striker's. */
+export function makeRunners(hand: 'left' | 'right', bowlerSide: 1 | -1 = 1): [Runner, Runner] {
   const h = hand === 'left' ? -1 : 1;
   const striker: Runner = { id: 0, x: -0.55 * h, z: restZ('striker'), v: 0, dir: 0, target: 'striker', state: 'set', stateTime: 0, ground: restZ('striker'), diving: false };
-  const non: Runner = { id: 1, x: 1.1 * h, z: restZ('bowler'), v: 0, dir: 0, target: 'bowler', state: 'set', stateTime: 0, ground: restZ('bowler'), diving: false };
+  const non: Runner = { id: 1, x: -1.45 * bowlerSide, z: restZ('bowler'), v: 0, dir: 0, target: 'bowler', state: 'set', stateTime: 0, ground: restZ('bowler'), diving: false };
   return [striker, non];
 }
 

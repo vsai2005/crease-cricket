@@ -6,7 +6,7 @@ import type { GameSnapshot, Shot, FielderView, RunnerView } from '../../../packa
 import { BALL_RADIUS, RELEASE_TIME, BAT_GEOMETRY } from '../../../packages/cricket';
 import { BOWLER_CREASE_Z } from '../../../packages/cricket/config';
 import { bowlingClipTime } from '../../../packages/animation';
-import { bowlerApproach } from '../../../packages/cricket/bowling';
+import { bowlerApproach, RELEASE_BEHIND_FOOT } from '../../../packages/cricket/bowling';
 import { HumanRig } from './rig';
 import { poseBatter, poseBowler, poseFielder, poseCelebrate, poseRun, poseCatch, poseFielderRun, poseThrow, poseDismissed, poseBatterLive, poseBatterBody, type LiveBody } from './poses';
 import type { WorldBody } from '../../../packages/body-tracking';
@@ -291,7 +291,7 @@ export class Stadium {
     this.scene.add(this.bowler.root);
     // Fit the bowler (size, hand offset) to the engine's release point; refitted when a delivery reports its release.
     this.calibrateBowler(2.1);
-    this.bowler.root.position.set(.2,0,-10.3);
+    this.bowler.root.position.set(.55,0,-12); // beside the stumps on the right-arm-over side (bowlerSideX), behind the crease
     // Keeper + nine outfielders (the engine places them; LOD meshes for the outfield).
     for(let i=0;i<10;i++){const keeper=i===0,f=spawn(keeper?fielderGltf:fielderLod);if(keeper)this.addKeeperGear(f);if(!keeper)f.root.traverse(o=>{if(o instanceof THREE.Mesh)o.castShadow=false;});f.root.position.set(0,0,keeper?13.6:-20-i);this.scene.add(f.root);this.fielders.push(f);}
     for(const [end,z] of [['bowler',-10.06],['striker',10.06]] as const) {
@@ -637,8 +637,8 @@ gl_FragColor=vec4(c,1.);}`});
       const tl=s.bowling?.timeline,relT=s.releaseTime??RELEASE_TIME,rel=s.delivery?.release,b=this.bowler.root;
       if(rel&&!this.debug&&Math.abs(rel.y-this.releaseFit.target)>.005)this.calibrateBowler(rel.y);
       // Release spot of the root (the bowling hand reaches the engine's release point at the clip's release marker).
-      // Before the first delivery there is no release point yet: use the release geometry (crease + 0.35 m, bowling.ts).
-      const relX=rel?rel.x-this.bowlerOffset.x:b.position.x,relZ=(rel?rel.z:BOWLER_CREASE_Z+.35)-this.bowlerOffset.z;
+      // Before the first delivery there is no release point yet: use the nominal release geometry (bowling.ts).
+      const relX=rel?rel.x-this.bowlerOffset.x:b.position.x,relZ=(rel?rel.z:BOWLER_CREASE_Z-.025-RELEASE_BEHIND_FOOT)-this.bowlerOffset.z;
       const markZ=relZ+(tl?bowlerApproach(tl,0).offset:0);
       const runup=s.phase==='bowling'&&s.stage==='runup',inAction=runup||(s.stage==='delivery'&&s.time<relT+0.7)||!bowlerAgent;
       if(this.debug){poseBowler(this.bowler.rig,bowlingClipTime(s.time,RELEASE_TIME));}

@@ -190,20 +190,34 @@ export interface SolvedDelivery extends DeliveryPlan {
 const BAT_CONTACT_Z = 8.4;
 const LAST_CONTACT_Z = 9.65;
 
-/** Release point of the bowling hand for a profile (front foot at the crease; hand slightly ahead of it). */
+/**
+ * Side of the stumps the bowler runs in on, as a world x sign. The bowler runs toward +z, so his right hand is on his
+ * -x side and his left on +x: right-arm OVER the wicket runs in on +x with the bowling arm next to the stumps (+x is the
+ * right-hander's off side, so the ball angles in to a right-hander); right-arm around on -x; left-arm mirrored.
+ */
+export function bowlerSideX(b: Pick<BowlerProfile, 'arm' | 'side'>): 1 | -1 {
+  return ((b.side === 'over' ? 1 : -1) * (b.arm === 'right' ? 1 : -1)) as 1 | -1;
+}
+/** Release-pose geometry of the drawn bowler (rig measured): the front foot's centre is this far ahead of the bowling
+ * hand at release. The engine's front foot (DeliveryPlan.frontFootZ, centre; no-ball when the heel, 0.15 m behind it,
+ * is past the popping crease) and the hand therefore stay consistent on screen. */
+export const RELEASE_BEHIND_FOOT = 0.31;
 /**
  * Release point. `crease`: close to the stumps (-0.15 m), normal, or wide of the crease (+0.35 m outward: a wider
- * angle into / across the batter); `jitter` (-1..1) is the natural spread of the release (+-4 cm lateral, +-5 cm along
- * the pitch with the front foot). The height is the bowler's own (constant per bowler: the renderer sizes the bowler
- * to it).
+ * angle into / across the batter); `jitter` (-1..1) is the natural spread of the release (+-4 cm lateral); `jitterZ`
+ * (-1..1) moves the front foot (and the hand with it) +-12.5 cm along the pitch: front foot centre at
+ * BOWLER_CREASE_Z - 0.025 + 0.125 jitterZ, i.e. the heel 13-28 cm behind the popping crease (a legal delivery). The
+ * height is the bowler's own (constant per bowler: the renderer sizes the bowler to it).
+ * Playability V4: the lateral signs were mirrored (right-arm over released on the leg side at x -0.20 and the drawn
+ * bowler ran through the non-striker's stumps), and the hand was 0.35 m ahead of the crease, which put the drawn front
+ * foot 0.6 m over the line on every ball.
  */
 export function releasePoint(b: BowlerProfile, crease: 'close' | 'normal' | 'wide' = 'normal', jitter = 0, jitterZ = 0): Point {
-  const armX = b.arm === 'right' ? 1 : -1; // right-armer's hand is on the +x side of his body when over the wicket
-  const out = b.side === 'over' ? -armX : armX; // away from the stumps
-  const sideX = b.side === 'over' ? -0.45 * armX : 0.75 * armX;
+  const armX = b.arm === 'right' ? 1 : -1, side = bowlerSideX(b);
   const height = b.releaseHeight ?? (b.style === 'pace' ? 2.1 : 1.95);
   const shift = crease === 'wide' ? 0.35 : crease === 'close' ? -0.15 : 0;
-  return { x: sideX + 0.25 * armX + out * shift + 0.04 * jitter, y: height, z: BOWLER_CREASE_Z + 0.35 + 0.05 * jitterZ };
+  // Body 0.6 m from middle stump on the bowler's side; the bowling hand 0.25 m to the body's right (-x) for a right-armer.
+  return { x: side * (0.6 + shift) - 0.25 * armX + 0.04 * jitter, y: height, z: BOWLER_CREASE_Z - 0.025 + 0.125 * jitterZ - RELEASE_BEHIND_FOOT };
 }
 
 /** Seam angle, wear and spin vector for a variation. Signs are for the RIGHT-handed batter frame (+x = off side). */
@@ -423,8 +437,12 @@ export function chooseDelivery(ctx: BowlingContext, random: () => number): Deliv
   const pClose = b.skill < 0.6 ? 0.03 : variation === 'outswinger' || variation === 'leg-break' ? 0.25 : 0.1;
   const rc = b.machine ? 1 : random(), crease: DeliveryPlan['crease'] = rc < pWide ? 'wide' : rc < pWide + pClose ? 'close' : 'normal';
   const footJ = random();
-  const release = b.machine ? releasePoint(b) : releasePoint(b, crease, (random() - 0.5) * 2, (0.5 - footJ) * 2);
-  const frontFootZ = BOWLER_CREASE_Z + 0.1 - 0.25 * footJ + (random() < b.overstep ? 0.32 : 0);
+  const jitterZ = b.machine ? 0 : (0.5 - footJ) * 2;
+  const release = b.machine ? releasePoint(b) : releasePoint(b, crease, (random() - 0.5) * 2, jitterZ);
+  // Front foot centre, consistent with the release (see releasePoint); an overstep carries the hand forward with it.
+  const over = random() < b.overstep ? 0.32 : 0;
+  const frontFootZ = BOWLER_CREASE_Z - 0.025 + 0.125 * jitterZ + over;
+  release.z += over;
   return {
     bowler: b, variation, length, targetX: lineX, targetDistance: distance, targetHeight, speed, seamAngle,
     wear: ctx.wear, spin: spinVec, seamKick: mv.seamKick, release, crease, frontFootZ,

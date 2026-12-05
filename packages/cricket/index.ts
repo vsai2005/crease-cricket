@@ -21,7 +21,7 @@ import { contactVerdict, missVerdict, type VerdictInfo } from './verdict';
 import { classicImpact } from './stroke';
 import { BAT_GEOMETRY, batAt, closestOnBat, estimateFace, respond, sampleDir, sweepContact, type BallSample, type BatSample, type ContactRegion, type LiveHit, type LiveQuality } from './livebat';
 import { canReachBall, classifyTiming, SHOTS, type ContactQuality, type Handedness, type Range, type Shot, type ShotProfile } from './shots';
-import { bowlerFor, bowlingTimeline, chooseDelivery, PACE_BANDS, shotSide, solveDelivery, type BowlingTimeline, type PaceBand, type BallMemory, type BowlerProfile, type LengthKind, type SolvedDelivery, type Variation } from './bowling';
+import { bowlerFor, bowlerSideX, bowlingTimeline, chooseDelivery, releasePoint, PACE_BANDS, shotSide, solveDelivery, type BowlingTimeline, type PaceBand, type BallMemory, type BowlerProfile, type LengthKind, type SolvedDelivery, type Variation } from './bowling';
 import { OUTFIELDS, PITCHES, type OutfieldKind, type PitchKind } from './surfaces';
 import {
   attemptProbability, cloneFielders, makeField, moveFielder, planIntercept, predictBall, reachContact, relocate, solveThrow,
@@ -428,7 +428,7 @@ export class CricketGame {
     const release = this.bowlerRelease();
     return {
       tick: 0, stage: 'between', ball: Object.assign(ballAt(release, { x: 0, y: 0, z: 0 }), { wind: { ...this.wind } }), prevBall: { ...release }, held: -2,
-      fielders, runners: makeRunners(this.handedness), rng: (this.seed ^ 0x5f3759df) | 0,
+      fielders, runners: makeRunners(this.handedness, bowlerSideX(this.bowler)), rng: (this.seed ^ 0x5f3759df) | 0,
       batTouched: false, bodyTouched: false, fielderTouched: false, bouncesAtBat: 0, possessed: false, contactT: -1, passedT: -1, releasedT: -1,
       wide: false, noBall: false, calls: [], pitchPoint: null, pitchPrediction: null, lbw: null, dismissal: null, boundary: 0,
       runsCompleted: 0, runActive: false, runDecisionT: 0, runCheckT: 0, crossedAtBoundary: false, throwRuns: null, runsDeclined: false, throwInfo: null,
@@ -441,7 +441,7 @@ export class CricketGame {
   }
 
   private bowlerRelease(): Point {
-    return this.legacy ? { x: -0.2, y: 1.95, z: -9.9 } : { x: this.bowler.arm === 'right' ? -0.2 : 0.2, y: this.bowler.style === 'pace' ? 2.1 : 1.95, z: BOWLER_CREASE_Z + 0.35 };
+    return this.legacy ? { x: -0.2, y: 1.95, z: -9.9 } : releasePoint(this.bowler);
   }
 
   /** Strike-rotation aware striker hand: the rules reducer tracks ids; handedness is per game (both batters alike). */
