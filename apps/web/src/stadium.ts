@@ -192,7 +192,7 @@ export class Stadium {
     // it; the renderer exists before the control mode is chosen, so it cannot be per-mode) and a 0.5 render scale in
     // camera play (?rscale= to change). Shadows had no measurable effect and stay on (?rshadow=0 for measurement).
     const rq = new URLSearchParams(location.search);
-    this.renderKnobs = { aa: rq.get('aa') === '1', scale: Math.min(1, Math.max(0.3, Number(rq.get('rscale') ?? 0.5) || 0.5)), shadow: rq.get('rshadow') !== '0' };
+    this.renderKnobs = { aa: rq.get('aa') === '1', scale: Math.min(1, Math.max(0.3, Number(rq.get('rscale') ?? 0.7) || 0.7)), shadow: rq.get('rshadow') !== '0' };
     this.renderer = new THREE.WebGLRenderer({ antialias: this.renderKnobs.aa, powerPreference: 'low-power' });
     this.ballVisibility = new BallVisibility(this.renderer, this.renderKnobs.aa);
     this.renderer.shadowMap.enabled = true;
@@ -218,7 +218,7 @@ export class Stadium {
     this.ball = new THREE.Mesh(new THREE.SphereGeometry(BALL_RADIUS, 20, 14), new THREE.MeshStandardMaterial({ color: '#d8261c', roughness: .38, emissive: '#ba2406', emissiveIntensity: .45 }));
     this.ball.castShadow = true; this.scene.add(this.ball);
     {const cv=document.createElement('canvas');cv.width=cv.height=32;const g=cv.getContext('2d')!,gr=g.createRadialGradient(16,16,0,16,16,16);gr.addColorStop(0,'rgba(0,0,0,1)');gr.addColorStop(.55,'rgba(0,0,0,.6)');gr.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=gr;g.fillRect(0,0,32,32);
-     const blob=this.ballBlob=new THREE.Mesh(new THREE.PlaneGeometry(1,1),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(cv),transparent:true,depthWrite:false,opacity:.6}));
+     const blob=this.ballBlob=new THREE.Mesh(new THREE.PlaneGeometry(1,1),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(cv),transparent:true,depthWrite:false,opacity:.6,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
      blob.rotation.x=-Math.PI/2;blob.renderOrder=1;blob.name='BallBlobShadow';blob.visible=false;this.scene.add(blob);}
     const seam = new THREE.Mesh(new THREE.TorusGeometry(BALL_RADIUS * 1.005, BALL_RADIUS * 0.09, 6, 28), new THREE.MeshStandardMaterial({ color: '#f4eee0', roughness: .6 }));
     this.ball.add(seam);
@@ -494,9 +494,6 @@ gl_FragColor=vec4(c,1.);}`});
     if(this.handBall)this.handBall.visible=inHand||(!!this.debug&&this.debug.outcome===undefined);
     this.ball.visible=!inHand&&!lobby;
     this.ball.position.set(s.ball.x,s.ball.y,s.ball.z);
-    // Blob shadow: only when the shadow map is off; darker and tighter as the ball nears the ground.
-    {const h=Math.max(0,s.ball.y-BALL_RADIUS),b=this.ballBlob;b.visible=this.ball.visible&&!this.renderer.shadowMap.enabled&&h<12;
-     if(b.visible){b.position.set(s.ball.x,.03,s.ball.z);b.scale.setScalar(.16+.05*h);(b.material as THREE.MeshBasicMaterial).opacity=.62/(1+.35*h);}}
     if(s.ballOrientation)this.ball.quaternion.set(s.ballOrientation.x,s.ballOrientation.y,s.ballOrientation.z,s.ballOrientation.w);
     this.idleClock+=dt;this.lastDt=dt;if(this.skyMat)this.skyMat.uniforms.time.value+=dt;
     this.resultClock=s.phase==='result'?this.resultClock+dt:0;
@@ -513,6 +510,10 @@ gl_FragColor=vec4(c,1.);}`});
       // Just thrown: the throw starts from the engine's carry point; blend the drawn ball from the hand to it (~50 ms).
       this.releaseOffsetK*=Math.exp(-dt/0.05);this.ball.position.addScaledVector(this.releaseOffset,this.releaseOffsetK);
     }else this.releaseOffsetK=0;
+    // Blob shadow (after possession sync: it follows the DRAWN ball): only when the shadow map is off; darker and
+    // tighter near the ground. 6 mm above the turf (polygon offset), so it never cuts through a bouncing ball.
+    {const p=this.ball.position,h=Math.max(0,p.y-BALL_RADIUS),b=this.ballBlob;b.visible=this.ball.visible&&!this.renderer.shadowMap.enabled&&h<12;
+     if(b.visible){b.position.set(p.x,.006,p.z);b.scale.setScalar(.16+.05*h);(b.material as THREE.MeshBasicMaterial).opacity=.62/(1+.35*h);}}
     this.diag?.update(s);
     if(this.debug){this.camera.position.set(...this.debug.pos);this.camera.lookAt(...this.debug.look);this.renderer.shadowMap.needsUpdate=true;this.ballVisibility.draw(this.scene,this.camera,this.ball.position,this.ballVisibilityMode,false,false);return;}
     const view=this.director.update(s,dt,{lobby,hand:this.hand,aspect:this.camera.aspect,replay:this.replaying});

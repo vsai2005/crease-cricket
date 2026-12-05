@@ -21,7 +21,7 @@ const where = () => p.evaluate(() => {
   const v = a.ball.position.clone().project(c), d = a.ball.position.distanceTo(c.position);
   const radiusPx = 0.036 / (d * Math.tan(c.fov * Math.PI / 360)) * (r.height / 2);
   return { x: (v.x + 1) / 2 * r.width + r.left, y: (1 - v.y) / 2 * r.height + r.top, z: a.ball.position.z, radiusPx, visible: a.ball.visible, stage: s?.stage, phase: s?.phase,
-    tier: window.__adaptive?.tier?.name, scale: window.__adaptive?.tier?.scale, fps: a.fps };
+    tier: window.__adaptive?.tier?.name, scale: window.__adaptive?.tier?.scale, stadiumScale: a.renderKnobs?.scale, fps: a.fps };
 });
 async function measure(label) {
   const w = await where(); const shot = await p.screenshot();
@@ -39,7 +39,7 @@ async function measure(label) {
     const lr = ring.reduce((a, c) => a + c, 0) / Math.max(1, ring.length);
     return { ballPx: n, eqDiameterPx: +(2 * Math.sqrt(n / Math.PI)).toFixed(1), ballLum: n ? Math.round(lb / n) : null, bgLum: Math.round(lr) };
   }, { b64: shot.toString('base64'), w });
-  return { label, z: +w.z.toFixed(1), projectedDiameterPx: +(2 * w.radiusPx).toFixed(1), ...m, tier: w.tier, scale: w.scale, fps: w.fps, png: shot };
+  return { label, z: +w.z.toFixed(1), projectedDiameterPx: +(2 * w.radiusPx).toFixed(1), ...m, tier: w.tier, scale: w.scale, stadiumScale: w.stadiumScale, fps: w.fps, png: shot };
 }
 const out = [];
 // Freeze game time in-page the frame the ball enters each zone (dev-only __freeze; frames keep drawing), then measure.

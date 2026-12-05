@@ -154,7 +154,7 @@ function App(){
  function skipReplay(){player.current.stop();setReplaying(false);if(arena.current)arena.current.replaying=false;}
  useEffect(()=>{
    if(!host.current)return;
-   let alive=true,id=0,last=performance.now(),ui=0,balls=0,camAcc=0;
+   let alive=true,id=0,last=performance.now(),ui=0,balls=0,camAcc=0,wasCamPlay=false;
    // Events already handled this delivery, keyed by content: a latency rewind replaces the tail of the event list, and
    // the list is capped, so a running count would skip or repeat events.
    const seen=new Set<string>();
@@ -168,7 +168,7 @@ function App(){
    try{arena.current=new Stadium(host.current);if(import.meta.env.DEV)(window as unknown as {__arena:Stadium}).__arena=arena.current;arena.current.ready.then(()=>{if(alive)setLoaded(true);}).catch(e=>setError(`3D asset load failed: ${e.message}`));}catch(e){setError(`WebGL is unavailable: ${String(e)}`);return;}
    createCricketGame({seed:2026,difficulty:'practice',target:18}).then(g=>{if(alive&&screenRef.current==='lobby')engine.current=g;}).catch(e=>setError(`Physics initialization failed: ${String(e)}`));
    // Dev-only __freeze: game time stops (dt 0) while frames keep drawing, so probes can inspect a moving ball.
-   const frame=(now:number)=>{if(!alive)return;telemetry.current.recordFrame(now-last);const dt=import.meta.env.DEV&&(window as unknown as {__freeze?:boolean}).__freeze?0:Math.min((now-last)/1000,.05);last=now;
+   const frame=(now:number)=>{if(!alive)return;telemetry.current.recordFrame(now-last);const realDt=Math.min((now-last)/1000,.05),dt=import.meta.env.DEV&&(window as unknown as {__freeze?:boolean}).__freeze?0:realDt;last=now;
     const p0=performance.now();engine.current.update(dt);const pm=performance.now()-p0;physMs.current.push(pm);if(physMs.current.length>240)physMs.current.shift();
     const s=engine.current.getSnapshot();engineClock.current.record(performance.now(),s.time);
     // Authoritative events -> audio (never the other way round).
@@ -214,10 +214,14 @@ function App(){
     }else{arena.current?.setLiveBat(null);arena.current?.setLiveBody(null);}
     if(screenRef.current==='play'&&s.phase==='complete'){navigate('results');motion.current?.stop();saveResult(s.score,s.wickets);}
     // Camera setup: the stadium is only a backdrop, so draw it ~8 fps and leave the CPU/GPU to pose detection.
-    // Camera play shares the GPU with pose detection: cap 3D at ~30 fps and render at 0.5 scale without MSAA (Stage 6
+    // Camera play shares the GPU with pose detection: cap 3D at ~30 fps and render at the adaptive tier's scale (never below
+    // SCALE_FLOOR 0.6, Playability V4) without MSAA (Stage 6
     // measured: inference ~72 -> ~42 ms and ~7 -> ~19 poses/s in game; docs/MOTION_OPTIMIZATION.md).
     const camPlay=inputRef.current==='camera'&&screenRef.current==='play'&&budgetOn;
     arena.current?.setCameraBudget(camPlay);
+    // Entering camera play: apply the controller's current tier at once (the stadium's own default is not a tier).
+    if(camPlay&&!wasCamPlay&&adaptOn){arena.current?.setRenderTier(adaptive.tier);renderFps=adaptive.tier.fps;}
+    wasCamPlay=camPlay;
     // Once a second: accepted poses and p95 sample age from the motion pipeline drive the render tier.
     // The graphics setting is the adaptive controller's ceiling (Ultra may reach 'full', Performance stays at 'lean' or below).
     {const c=qualityRef.current==='low'?2:0;if(c!==adaptive.ceiling){const t=adaptive.setCeiling(c);if(t&&adaptOn){arena.current?.setRenderTier(t);renderFps=t.fps;}}}
@@ -230,8 +234,8 @@ function App(){
     let drawSnap=s;
     if(player.current.active&&arena.current){const fr=player.current.step(dt);if(fr){drawSnap=fr.snap;arena.current.replaying=true;arena.current.setLiveBat(fr.bat);}else{arena.current.replaying=false;setReplaying(false);}}
     else if(arena.current)arena.current.replaying=false;
-    if(screenRef.current==='camera'){camAcc+=dt;if(camAcc>=.125){arena.current?.draw(drawSnap,camAcc,true);camAcc=0;}}
-    else if(camPlay){camAcc+=dt;if(camAcc>=1/(renderFps+1)){arena.current?.draw(drawSnap,camAcc,false);camAcc=0;}}
+    if(screenRef.current==='camera'){camAcc+=realDt;if(camAcc>=.125){arena.current?.draw(drawSnap,camAcc,true);camAcc=0;}}
+    else if(camPlay){camAcc+=realDt;if(camAcc>=1/(renderFps+1)){arena.current?.draw(drawSnap,camAcc,false);camAcc=0;}}
     else arena.current?.draw(drawSnap,dt,screenRef.current!=='play'&&screenRef.current!=='results');
     ui+=dt;if(ui>.08){setPrepLeft(s.phase==='ready'&&screenRef.current==='play'&&!freeBat()?{walk:!atMarkRef.current,left:Math.max(0,atMarkRef.current?settle-auto.current:walkT-readyFor.current)}:null);setSnap(s);setFps(arena.current?.fps??0);const a=[...physMs.current].sort((x,y)=>x-y);setPhysP95(a.length?a[Math.floor(a.length*.95)]:0);ui=0;}id=requestAnimationFrame(frame);
    };id=requestAnimationFrame(frame);

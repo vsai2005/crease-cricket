@@ -26,4 +26,15 @@ describe('ball visibility aid', () => {
     expect(ballCreaseDistance({ x: 0.2, z: 9 }, true)).toBe(0);
     expect(ballCreaseDistance({ x: 0, z: 0 }, true)).toBeGreaterThan(5);
   });
+  it('a small ball keeps full strength through the hand-over zone between far and near (no dip, no flicker)', () => {
+    for (const mode of ['enhanced', 'high'] as const) for (let c = 0; c <= 10; c += 0.05) for (const r of [1, 2.5, 3.3]) { // small: the aid's job (large far balls fade out by design)
+      expect(ballAid(r, c, mode, 1280).fade).toBeGreaterThan(0.99);
+    }
+  });
+  it('rims: the outer (dark) width stays on one side of the 1 px palette switch for the whole flight', () => {
+    for (let c = 0; c <= 10; c += 0.1) {
+      expect(ballAid(2, c, 'high', 1280).rimDark).toBeGreaterThanOrEqual(1);
+      expect(ballAid(2, c, 'enhanced', 1280).rimDark).toBeLessThan(1);
+    }
+  });
 });

@@ -69,15 +69,17 @@ export function ballAid(physicalRadius: number, creaseDistance: number, mode: Ex
   const high = mode === 'high';
   const minimumRadius = high ? THREE.MathUtils.clamp(6.5 * viewportWidth / 828, 6, 7.5) : THREE.MathUtils.clamp(4.5 * viewportWidth / 828, 4, 5);
   const far = THREE.MathUtils.smoothstep(creaseDistance, 2.1, 4.4); // 0 within reach of the bat, 1 well before it
-  // Near the bat: a dark inner rim and a light outer rim, both thin, outside the true leather.
-  const rimDark = THREE.MathUtils.lerp(.6, high ? 1.3 : .8, far), rimLight = THREE.MathUtils.lerp(.9, high ? 1.2 : .8, far);
+  // Rims outside the leather (display shader: rimStyle.x = inner LIGHT ring, rimStyle.y = outer DARK ring; the palette
+  // switches at an outer width of 1 px, so each mode keeps its outer width on one side of 1 throughout the flight).
+  const rimLight = THREE.MathUtils.lerp(.6, high ? 1.3 : .8, far), rimDark = high ? THREE.MathUtils.lerp(1.0, 1.2, far) : .8;
   const trueRadius = physicalRadius + rimDark + rimLight;
   const radius = trueRadius + (Math.max(minimumRadius, trueRadius) - trueRadius) * far;
   // Far: as before, fade out once the leather alone is large enough to show its seam. Near: keep the crisp true-size
   // ball until the 3D ball is big on screen (radius 7 px and up).
+  // The two weights are complementary (far + near = 1), so they add: a max dipped to 0.5 between the zones.
   const farFade = far * (1 - THREE.MathUtils.smoothstep(physicalRadius, minimumRadius - (high ? 2.5 : 1.6), minimumRadius));
   const nearFade = (1 - far) * (1 - THREE.MathUtils.smoothstep(physicalRadius, 5, 7));
-  return { radius, fade: Math.max(farFade, nearFade), rimDark, rimLight, leatherRadius: radius - rimDark - rimLight };
+  return { radius, fade: Math.min(1, farFade + nearFade), rimLight, rimDark, leatherRadius: radius - rimDark - rimLight };
 }
 
 /** The stadium renders once at its GPU budget. The display pass adds a depth-tested aid in CSS pixels. */
@@ -160,7 +162,7 @@ export class BallVisibility {
     const physicalRadius = BALL_RADIUS * camera.projectionMatrix.elements[5] * this.viewport.y / (2 * distance);
     const aid = ballAid(physicalRadius, ballCreaseDistance(position, incoming), mode, this.viewport.x);
     if (aid.fade === 0) return;
-    this.rimStyle.set(aid.rimDark, aid.rimLight);
+    this.rimStyle.set(aid.rimLight, aid.rimDark);
 
     p.applyMatrix4(camera.projectionMatrix);
     this.screenBall.set((p.x + 1) * this.viewport.x / 2, (p.y + 1) * this.viewport.y / 2, aid.radius, aid.fade);
