@@ -148,8 +148,11 @@ export type CricketOptions = {
   batControl?: 'classic' | 'live';
   /** Live mode: widen the effective bat by this many metres (Easy-mode contact assistance, bounded). */
   assist?: number;
-  /** Live mode: allow swing() as a fallback when the bat narrowly missed (Easy-mode shot assistance). */
+  /** Live mode: allow swing() as a fallback when the bat narrowly missed (Easy-mode shot assistance). Playability V4
+   * "swing to hit": the camera's recognised swing strikes the ball by its timing, like keyboard play. */
   swingAssist?: boolean;
+  /** Scale of the early / late timing windows (camera play: pose timing is quantised to ~100 ms frames). Default 1. */
+  timingScale?: number;
   overs?: number;
   wickets?: number;
   bowler?: string;
@@ -184,6 +187,7 @@ const FOLLOW_THROUGH = 0.43;
 const EPSILON = 1e-10;
 /** Live mode: how long an unstruck outcome waits for latency-compensated bat samples (s). */
 const LIVE_GRACE = 0.2;
+const SWING_REPORT_GRACE = 0.45;
 /** Live mode: recorded ball path kept for rewinding (s). */
 const LIVE_HISTORY = 0.6;
 /** Largest camera delay the engine will compensate (seconds). Older samples are rejected. */
@@ -328,11 +332,19 @@ export class CricketGame {
   private readonly batControl: 'classic' | 'live';
   private readonly assist: number;
   private readonly swingAssist: boolean;
+  private readonly timingScale: number;
+  private get earlyWin() { return RULES[this.difficulty].early * this.timingScale; }
+  private get lateWin() { return RULES[this.difficulty].late * this.timingScale; }
+  /** How long an unstruck ball waits for late input before the miss is decided. Swing to hit: a camera swing is
+   * reported after its follow-through plus inference (~0.3-0.4 s after its peak), so it waits longer. */
+  private get graceWin() { return this.batControl === 'live' && this.swingAssist ? SWING_REPORT_GRACE : LIVE_GRACE; }
   private autoRun: boolean;
   private readonly wind: Point;
   private readonly legacy: boolean;
   private readonly options: CricketOptions;
   private bowler: BowlerProfile;
+  /** Pace band the match started with (the pace ladder steps up from it, never below). */
+  private basePace: PaceBand = 'slow';
   /** Run-up / action timeline of the current bowler; `releaseT` is this delivery's release time (s from start()). */
   private timeline: BowlingTimeline;
   private releaseT = RELEASE_TIME;
@@ -387,6 +399,7 @@ export class CricketGame {
     this.batControl = options.batControl === 'live' ? 'live' : 'classic';
     this.assist = Math.max(0, Math.min(0.2, options.assist ?? 0));
     this.swingAssist = options.swingAssist === true;
+    this.timingScale = Number.isFinite(options.timingScale) ? Math.max(0.5, Math.min(2.5, options.timingScale!)) : 1;
     this.autoRun = options.autoRun !== false;
     this.wind = { x: options.wind?.x ?? 0, y: 0, z: options.wind?.z ?? 0 };
     this.legacy = options.legacyDeliveries === true;
@@ -395,9 +408,10 @@ export class CricketGame {
     this.timeline = options.runup === 'none'
       ? { runup: 0, action: RELEASE_TIME, release: RELEASE_TIME, runupDistance: 0, actionDistance: 0, topSpeed: 0, walkBack: 0 }
       : bowlingTimeline(chosen);
-    const bands = Object.keys(PACE_BANDS) as PaceBand[];
     this.releaseT = this.legacy || options.legacyDeliveries ? RELEASE_TIME : this.timeline.release;
-    this.bowler = options.readablePace && chosen.style === 'pace' ? { ...chosen, pace: bands[Math.max(0, bands.indexOf(chosen.pace) - 1)] } : chosen;
+    // Playability V4: camera Easy always starts at the gentle pace (the pace ladder, setPaceStep, climbs from there).
+    this.bowler = options.readablePace && chosen.style === 'pace' ? { ...chosen, pace: 'gentle' } : chosen;
+    if (this.bowler.style === 'pace') this.basePace = this.bowler.pace;
     this.pitchKind = options.pitch && PITCHES[options.pitch] ? options.pitch : (this.bowler.style === 'pace' ? 'flat' : 'dry');
     this.outfieldKind = options.outfield && OUTFIELDS[options.outfield] ? options.outfield : 'standard';
     this.deliveryRng = new Rng(this.seed);
@@ -552,6 +566,18 @@ export class CricketGame {
     return true;
   }
 
+  /**
+   * Playability V4 pace ladder: `step` bands above the starting pace (0..2), from the next delivery. Pace bowlers only.
+   * @returns the band now in use.
+   */
+  setPaceStep(step: number): PaceBand | null {
+    if (this.bowler.style !== 'pace') return null;
+    const bands = Object.keys(PACE_BANDS) as PaceBand[], base = bands.indexOf(this.basePace);
+    const k = Math.max(0, Math.min(2, Math.trunc(Number.isFinite(step) ? step : 0)));
+    this.bowler = { ...this.bowler, pace: bands[Math.min(bands.length - 1, base + k)] };
+    return this.bowler.pace;
+  }
+
   /** Manual running control: 'run' asks for (another) run, 'stop' refuses / sends the batters back. */
   callRun(call: 'run' | 'stop'): void { this.manualRun = call; }
   /** Auto Running (default) or Manual Running (only callRun starts or stops runs). Takes effect at once. */
@@ -567,7 +593,8 @@ export class CricketGame {
     if ((this.phase !== 'bowling' && this.phase !== 'flight') || !d || w.stroke || w.batTouched || w.stage === 'dead' || w.stage === 'result') return false;
     if (this.batControl === 'live' && !this.swingAssist) return false;
     if (!SHOTS.includes(shot) || !Number.isFinite(power)) return false;
-    const lag = Number.isFinite(lagSeconds) ? Math.max(0, Math.min(MAX_INPUT_LAG, lagSeconds)) : 0;
+    // Camera swings are reported when they end (peak + follow-through + inference): allow the full replay history.
+    const lag = Number.isFinite(lagSeconds) ? Math.max(0, Math.min(this.batControl === 'live' ? LIVE_HISTORY : MAX_INPUT_LAG, lagSeconds)) : 0;
     const inputTime = w.tick * STEP + this.remainder - lag;
     if (inputTime < this.releaseT) return false;
     if (inputTime >= d.lastContactTime) {
@@ -576,9 +603,12 @@ export class CricketGame {
       if (!w.verdict && w.lateSwing === null) w.lateSwing = inputTime - d.contactTime;
       return false;
     }
-    const lateWindow = Math.min(RULES[this.difficulty].late, d.lastContactTime - d.contactTime);
+    const lateWindow = Math.min(this.lateWin, d.lastContactTime - d.contactTime);
     const timingError = inputTime - d.contactTime;
-    const quality = classifyTiming(timingError, RULES[this.difficulty].early, lateWindow);
+    const quality = classifyTiming(timingError, this.earlyWin, lateWindow);
+    // Camera swings: an early movement (backlift, waggle, a swing detected too soon) must not use up the delivery; the
+    // real swing that follows still counts. Only a swing at or after the ball's arrival can be a (late) miss.
+    if (this.batControl === 'live' && quality === 'miss' && timingError < 0) return false;
     w.shot = shot;
     w.strokeAttempted = true;
     w.stroke = {
@@ -633,7 +663,7 @@ export class CricketGame {
     const d = this.delivery;
     const base = interpolate ? this.ballAtNow() : { ...w.ball.position };
     const ball = { x: base.x + this.displayOffset.x, y: Math.max(BALL_RADIUS, base.y + this.displayOffset.y), z: base.z + this.displayOffset.z };
-    const lateWindow = d ? Math.min(RULES[this.difficulty].late, d.lastContactTime - d.contactTime) : RULES[this.difficulty].late;
+    const lateWindow = d ? Math.min(this.lateWin, d.lastContactTime - d.contactTime) : this.lateWin;
     const strikerId = this.innings.striker;
     return {
       phase: this.phase,
@@ -656,7 +686,7 @@ export class CricketGame {
       deliverySpeed: d ? Math.hypot(d.velocity.x, d.velocity.y, d.velocity.z) : 0,
       releaseTime: this.releaseT,
       bowling: { bowler: this.bowler.name, style: this.bowler.style, pace: this.bowler.pace, timeline: { ...this.timeline } },
-      timingWindow: RULES[this.difficulty].early,
+      timingWindow: this.earlyWin,
       lateTimingWindow: lateWindow,
       contactQuality: w.contactQuality,
       timingError: w.stroke?.timingError,
@@ -731,7 +761,7 @@ export class CricketGame {
     this.stepBall(time);
     // Unstruck verdict once no late (latency-compensated) contact can still arrive: batSample accepts contact until
     // passedT + LIVE_GRACE + 0.05.
-    if (!w.verdict && !w.batTouched && w.passedT >= 0 && time - w.passedT > LIVE_GRACE + 0.06) this.decideMiss(time);
+    if (!w.verdict && !w.batTouched && w.passedT >= 0 && time - w.passedT > this.graceWin + 0.06) this.decideMiss(time);
     if (w.stage === 'dead') { this.finishDelivery(); return; }
     this.stepFielders(STEP);
     this.stepRunning(STEP);
@@ -880,12 +910,12 @@ export class CricketGame {
       if (before > 0) advanceBall(w.ball, before, true);
       if (canReachBall(w.stroke.shot, w.ball.position, RULES[this.difficulty].reach)) {
         const d = this.delivery!;
-        const lateWindow = Math.min(RULES[this.difficulty].late, d.lastContactTime - d.contactTime);
-        const timingWindow = w.stroke.timingError <= 0 ? RULES[this.difficulty].early : lateWindow;
+        const lateWindow = Math.min(this.lateWin, d.lastContactTime - d.contactTime);
+        const timingWindow = w.stroke.timingError <= 0 ? this.earlyWin : lateWindow;
         // Template swing through the bat-ball impulse model: exit speed and direction come from the contact (stroke.ts).
         const imp = classicImpact(w.stroke.shot, w.stroke.quality, w.stroke.power, w.stroke.timingError / timingWindow, this.handedness, w.ball, w.stroke.impactTime);
         this.strike(w.stroke.impactTime, { ...w.ball.position }, imp.velocity, imp.spin, imp.quality);
-        this.setVerdict(contactVerdict({ quality: imp.quality, timing: w.stroke.timingError, early: RULES[this.difficulty].early, late: lateWindow, classicShot: w.stroke.shot, region: imp.region }), w.stroke.impactTime);
+        this.setVerdict(contactVerdict({ quality: imp.quality, timing: w.stroke.timingError, early: this.earlyWin, late: lateWindow, classicShot: w.stroke.shot, region: imp.region }), w.stroke.impactTime);
         const remaining = time - Math.max(w.stroke.impactTime, time - STEP) - (before > 0 ? 0 : 0);
         if (remaining > 0) advanceBall(w.ball, Math.min(STEP, remaining), true);
       } else {
@@ -1189,8 +1219,8 @@ export class CricketGame {
     const ok = this.replayFrom(hit.t, () => {
       const w = this.world;
       const d = this.delivery!;
-      const lateWindow = Math.min(RULES[this.difficulty].late, d.lastContactTime - d.contactTime);
-      const timing = classifyTiming(hit.t - d.contactTime, RULES[this.difficulty].early, lateWindow);
+      const lateWindow = Math.min(this.lateWin, d.lastContactTime - d.contactTime);
+      const timing = classifyTiming(hit.t - d.contactTime, this.earlyWin, lateWindow);
       let ballVel = this.ballHistory[0]?.velocity ?? w.ball.velocity;
       for (const h of this.ballHistory) if (h.t <= hit.t) ballVel = h.velocity;
       const res = respond(hit, ballVel, w.ball.spin, timing === 'perfect' ? 'perfect' : 'good');
@@ -1210,7 +1240,7 @@ export class CricketGame {
         region: res.region, batVelocity: { ...hit.batVelocity }, exitVelocity: { ...res.velocity }, restitution: res.restitution, effectiveMass: res.effectiveMass,
         batSpeed, exitSpeed: Math.hypot(res.velocity.x, res.velocity.y, res.velocity.z), quality: res.quality,
       };
-      this.setVerdict(contactVerdict({ quality: res.quality, timing: hit.t - d.contactTime, early: RULES[this.difficulty].early, late: lateWindow, region: res.region, batSpeed, exitSpeed: w.contact.exitSpeed }), hit.t);
+      this.setVerdict(contactVerdict({ quality: res.quality, timing: hit.t - d.contactTime, early: this.earlyWin, late: lateWindow, region: res.region, batSpeed, exitSpeed: w.contact.exitSpeed }), hit.t);
     });
     if (!ok) this.event({ type: 'not-out', detail: 'late bat sample outside the rewind window ignored' });
   }
@@ -1746,7 +1776,7 @@ export class CricketGame {
     if (w.stage === 'dead') return;
     // Pending dead decisions (live grace for unstruck balls).
     if (w.deadT >= 0 && w.deadReason) {
-      if (w.batTouched || time - Math.max(w.deadT, w.passedT) >= LIVE_GRACE) { w.stage = 'dead'; this.event({ type: 'dead', detail: w.deadReason }); }
+      if (w.batTouched || time - Math.max(w.deadT, w.passedT) >= this.graceWin) { w.stage = 'dead'; this.event({ type: 'dead', detail: w.deadReason }); }
       return;
     }
     if (w.stage !== 'in-play') return;
@@ -1769,7 +1799,7 @@ export class CricketGame {
 
   private finalDead(reason: string, time: number): void {
     const w = this.world;
-    if (this.batControl === 'live' && !w.batTouched && time - w.passedT < LIVE_GRACE) return;
+    if (this.batControl === 'live' && !w.batTouched && time - w.passedT < this.graceWin) return;
     w.stage = 'dead'; w.deadReason = reason; w.deadT = time;
     this.event({ type: 'dead', detail: reason });
   }

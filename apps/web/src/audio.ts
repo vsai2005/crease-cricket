@@ -85,7 +85,9 @@ export class GameAudio {
       // Bat-ball sound comes from the verdict (same tick as the contact), so each kind of contact sounds different.
       case 'bat': break;
       case 'verdict': this.verdict(e.detail ?? ''); break;
-      case 'bounce': this.burst(0.05, 0.05, 700); break;
+      // Playability V4 timing cues: a clear tick at release and a firmer pitch thud: "tick ... thud ... swing".
+      case 'release': this.tone(1250, 1250, 0.05, 0.05, 'square'); break;
+      case 'bounce': this.burst(0.05, 0.08, 700); break;
       case 'pad': this.burst(0.07, 0.09, 900, 120); break;
       case 'wicket-broken': this.tone(1500, 900, 0.12, 0.08, 'square'); this.burst(0.15, 0.1, 5000, 800); break;
       case 'collect': case 'catch': this.burst(0.04, 0.06, 1800, 300); if (e.type === 'catch') this.crowd(1, 1.8); break;
