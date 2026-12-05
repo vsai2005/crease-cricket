@@ -59,14 +59,19 @@ export interface BowlerProfile {
   variations: readonly Variation[];
   /** Front-foot no-ball tendency per delivery (0..1). */
   overstep: number;
+  /** Release height (m). Pace bowlers release at roughly 1.1-1.2 x stature (a 1.85-1.95 m fast bowler ~2.1-2.25 m);
+   * spinners lower. Default 2.1 pace / 1.95 spin. */
+  releaseHeight?: number;
+  /** A bowling machine: one fixed release point (no crease use, no release spread). */
+  machine?: boolean;
 }
 
 export const BOWLERS: Record<string, BowlerProfile> = {
-  practice: { name: 'Bowling machine', style: 'pace', pace: 'slow', arm: 'right', side: 'over', lineError: 0.05, lengthError: 0.3, skill: 0.3, variations: ['seam-up', 'outswinger', 'inswinger'], overstep: 0 },
-  swing: { name: 'R. Okafor', style: 'pace', pace: 'fast-medium', arm: 'right', side: 'over', lineError: 0.09, lengthError: 0.55, skill: 0.8, variations: ['outswinger', 'inswinger', 'seam-up', 'off-cutter', 'leg-cutter', 'slower-ball'], overstep: 0.015 },
-  express: { name: 'D. Varga', style: 'pace', pace: 'fast', arm: 'right', side: 'over', lineError: 0.12, lengthError: 0.7, skill: 0.7, variations: ['seam-up', 'outswinger', 'reverse-swing', 'slower-ball', 'off-cutter'], overstep: 0.02 },
-  offspin: { name: 'T. Mehra', style: 'finger-spin', pace: 'slow', arm: 'right', side: 'over', lineError: 0.07, lengthError: 0.35, skill: 0.75, variations: ['off-break', 'arm-ball', 'top-spinner', 'back-spinner'], overstep: 0.005 },
-  legspin: { name: 'J. Castell', style: 'wrist-spin', pace: 'slow', arm: 'right', side: 'over', lineError: 0.11, lengthError: 0.5, skill: 0.8, variations: ['leg-break', 'googly', 'top-spinner', 'back-spinner'], overstep: 0.005 },
+  practice: { name: 'Bowling machine', style: 'pace', pace: 'slow', arm: 'right', side: 'over', lineError: 0.05, lengthError: 0.3, skill: 0.3, variations: ['seam-up', 'outswinger', 'inswinger'], overstep: 0, machine: true },
+  swing: { name: 'R. Okafor', style: 'pace', pace: 'fast-medium', arm: 'right', side: 'over', lineError: 0.09, lengthError: 0.55, skill: 0.8, variations: ['outswinger', 'inswinger', 'seam-up', 'off-cutter', 'leg-cutter', 'slower-ball'], overstep: 0.015, releaseHeight: 2.08 },
+  express: { name: 'D. Varga', style: 'pace', pace: 'fast', arm: 'right', side: 'over', lineError: 0.12, lengthError: 0.7, skill: 0.7, variations: ['seam-up', 'outswinger', 'reverse-swing', 'slower-ball', 'off-cutter'], overstep: 0.02, releaseHeight: 2.22 },
+  offspin: { name: 'T. Mehra', style: 'finger-spin', pace: 'slow', arm: 'right', side: 'over', lineError: 0.07, lengthError: 0.35, skill: 0.75, variations: ['off-break', 'arm-ball', 'top-spinner', 'back-spinner'], overstep: 0.005, releaseHeight: 1.95 },
+  legspin: { name: 'J. Castell', style: 'wrist-spin', pace: 'slow', arm: 'right', side: 'over', lineError: 0.11, lengthError: 0.5, skill: 0.8, variations: ['leg-break', 'googly', 'top-spinner', 'back-spinner'], overstep: 0.005, releaseHeight: 1.88 },
 };
 
 // ------------------------------------------------------------------------------------------------------------------
@@ -162,6 +167,8 @@ export interface DeliveryPlan {
   spin: Point;
   seamKick: number;
   release: Point;
+  /** Where on the crease the ball was released from: close to the stumps, normal, or wide of the crease (angle). */
+  crease: 'close' | 'normal' | 'wide';
   /** Front foot landing z (no-ball if the whole foot is beyond the popping crease, i.e. heel z > BOWLER_CREASE_Z). */
   frontFootZ: number;
 }
@@ -184,11 +191,19 @@ const BAT_CONTACT_Z = 8.4;
 const LAST_CONTACT_Z = 9.65;
 
 /** Release point of the bowling hand for a profile (front foot at the crease; hand slightly ahead of it). */
-export function releasePoint(b: BowlerProfile): Point {
+/**
+ * Release point. `crease`: close to the stumps (-0.15 m), normal, or wide of the crease (+0.35 m outward: a wider
+ * angle into / across the batter); `jitter` (-1..1) is the natural spread of the release (+-4 cm lateral, +-5 cm along
+ * the pitch with the front foot). The height is the bowler's own (constant per bowler: the renderer sizes the bowler
+ * to it).
+ */
+export function releasePoint(b: BowlerProfile, crease: 'close' | 'normal' | 'wide' = 'normal', jitter = 0, jitterZ = 0): Point {
   const armX = b.arm === 'right' ? 1 : -1; // right-armer's hand is on the +x side of his body when over the wicket
+  const out = b.side === 'over' ? -armX : armX; // away from the stumps
   const sideX = b.side === 'over' ? -0.45 * armX : 0.75 * armX;
-  const height = b.style === 'pace' ? 2.1 : 1.95;
-  return { x: sideX + 0.25 * armX, y: height, z: BOWLER_CREASE_Z + 0.35 };
+  const height = b.releaseHeight ?? (b.style === 'pace' ? 2.1 : 1.95);
+  const shift = crease === 'wide' ? 0.35 : crease === 'close' ? -0.15 : 0;
+  return { x: sideX + 0.25 * armX + out * shift + 0.04 * jitter, y: height, z: BOWLER_CREASE_Z + 0.35 + 0.05 * jitterZ };
 }
 
 /** Seam angle, wear and spin vector for a variation. Signs are for the RIGHT-handed batter frame (+x = off side). */
@@ -332,6 +347,8 @@ export function chooseDelivery(ctx: BowlingContext, random: () => number): Deliv
   const fullRuns = recent.filter(m => m.length === 'full' || m.length === 'full-toss' || m.length === 'yorker').reduce((s, m) => s + m.runs, 0);
   const needRate = ctx.target !== null && ctx.ballsRemaining > 0 ? (ctx.target - ctx.score) / ctx.ballsRemaining : 0;
   const death = ctx.target !== null && ctx.ballsRemaining <= 3 && needRate >= 1;
+  // New batter (a wicket in the last two balls): attack the stumps, pitched up, before they are settled.
+  const newBatter = recent.slice(-2).some(m => m.wicket);
 
   // Variation.
   const last = recent.at(-1)?.variation, prev = recent.at(-2)?.variation;
@@ -353,6 +370,8 @@ export function chooseDelivery(ctx: BowlingContext, random: () => number): Deliv
     let w = l === 'good' ? 5 : l === 'full' ? 2.5 : l === 'short' ? 1.4 : l === 'yorker' ? 0.8 : 0.6;
     if (spin && (l === 'bouncer' || l === 'yorker')) w *= 0.15;
     if (death && l === 'yorker') w *= 4;
+    if (newBatter && (l === 'full' || (l === 'yorker' && !spin))) w *= 1.4;
+    if (newBatter && (l === 'short' || l === 'bouncer')) w *= 0.7;
     if (shortRuns > fullRuns + 2 && (l === 'short' || l === 'bouncer')) w *= 0.35;
     if (fullRuns > shortRuns + 2 && (l === 'full' || l === 'yorker')) w *= 0.4;
     if (ctx.difficulty === 'practice' && (l === 'bouncer' || l === 'yorker')) w *= 0.2;
@@ -369,6 +388,7 @@ export function chooseDelivery(ctx: BowlingContext, random: () => number): Deliv
   let line = 0.12 + (random() - 0.5) * 0.12;
   if (legRuns > offRuns + 2) line += 0.16;
   if (offRuns > legRuns + 2) line -= 0.1;
+  if (newBatter) line -= 0.06;
   // Two leaves in a row outside off: attack the stumps (make the batter play).
   if (recent.length >= 2 && recent.slice(-2).every(m => m.side === 'none' && m.runs === 0 && !m.wicket)) line -= 0.08;
   // Pitch just outside off and turn in to threaten off/middle (+0.18 pitched so wide that a 17 cm off-break missed
@@ -396,11 +416,18 @@ export function chooseDelivery(ctx: BowlingContext, random: () => number): Deliv
   // Mirror movement for a left-handed batter (signs are defined in the right-hander's frame).
   const seamAngle = mv.seamAngle * h;
   const spinVec = { x: mv.spin.x, y: mv.spin.y * h, z: mv.spin.z * h };
-  const release = releasePoint(b);
-  const frontFootZ = BOWLER_CREASE_Z + 0.1 - 0.25 * random() + (random() < b.overstep ? 0.32 : 0);
+  // Crease use: skilled bowlers vary the angle (wide of the crease more often for the ball angled in, i.e. the
+  // inswinger / off-break; close to the stumps for the one that holds its line), with a natural release spread.
+  const angleIn = variation === 'inswinger' || variation === 'off-break' || variation === 'googly';
+  const pWide = b.skill < 0.6 ? 0.03 : (angleIn ? 0.3 : 0.12) * (b.style === 'pace' ? 1 : 0.6);
+  const pClose = b.skill < 0.6 ? 0.03 : variation === 'outswinger' || variation === 'leg-break' ? 0.25 : 0.1;
+  const rc = b.machine ? 1 : random(), crease: DeliveryPlan['crease'] = rc < pWide ? 'wide' : rc < pWide + pClose ? 'close' : 'normal';
+  const footJ = random();
+  const release = b.machine ? releasePoint(b) : releasePoint(b, crease, (random() - 0.5) * 2, (0.5 - footJ) * 2);
+  const frontFootZ = BOWLER_CREASE_Z + 0.1 - 0.25 * footJ + (random() < b.overstep ? 0.32 : 0);
   return {
     bowler: b, variation, length, targetX: lineX, targetDistance: distance, targetHeight, speed, seamAngle,
-    wear: ctx.wear, spin: spinVec, seamKick: mv.seamKick, release, frontFootZ,
+    wear: ctx.wear, spin: spinVec, seamKick: mv.seamKick, release, crease, frontFootZ,
   };
 }
 

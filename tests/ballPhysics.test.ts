@@ -94,7 +94,7 @@ function pacePlan(length: DeliveryPlan['length'], targetDistance: number, target
   return {
     bowler, variation: 'seam-up', length, targetX: 0, targetDistance, targetHeight,
     speed: 39, seamAngle: 0, wear: 0, spin: { x: -65, y: 0, z: 0 }, seamKick: 0,
-    release, frontFootZ: release.z - 0.5,
+    release, crease: 'normal', frontFootZ: release.z - 0.5,
   };
 }
 
@@ -321,6 +321,24 @@ describe('Delivery solver', () => {
     };
     expect(afterBounce('leg-break')).toBeGreaterThan(0);
     expect(afterBounce('googly')).toBeLessThan(0);
+  });
+});
+
+describe('Bowler release mechanics', () => {
+  it('skilled bowlers use the crease (close / wide) with a natural release spread; a machine releases from one point', () => {
+    const rnd = mulberry32(7), kinds: Record<string, number> = {}; const xs: number[] = [];
+    for (let i = 0; i < 400; i++) { const p = choosePlan(BOWLERS.swing, rnd); kinds[p.crease] = (kinds[p.crease] ?? 0) + 1; xs.push(p.release.x); expect(p.release.y).toBe(2.08); }
+    expect(kinds.wide).toBeGreaterThan(20); expect(kinds.close).toBeGreaterThan(20); expect(kinds.normal).toBeGreaterThan(200);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(0.45);
+    const m = mulberry32(7), first = choosePlan(BOWLERS.practice, m).release;
+    for (let i = 0; i < 50; i++) expect(choosePlan(BOWLERS.practice, m).release).toEqual(first);
+  });
+  it('a new batter is attacked: straighter and fuller', () => {
+    const plans = (wicket: boolean) => { const r = mulberry32(3); return Array.from({ length: 600 }, () => chooseDelivery({ bowler: BOWLERS.swing, hand: 'right', difficulty: 'club', history: [{ variation: 'seam-up', length: 'good', side: 'none', runs: 0, wicket }], score: 0, wickets: wicket ? 1 : 0, ballsRemaining: 30, target: null, wear: 0, pitchKind: 'flat' }, r)); };
+    const avg = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
+    const settled = plans(false), fresh = plans(true);
+    expect(avg(fresh.map(p => p.targetX))).toBeLessThan(avg(settled.map(p => p.targetX)) - 0.03);
+    expect(avg(fresh.map(p => p.targetDistance))).toBeLessThan(avg(settled.map(p => p.targetDistance)));
   });
 });
 
