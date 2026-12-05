@@ -81,7 +81,7 @@ export class SwingIntent {
     this.speed = this.prevSmooth ? Math.hypot(g.x - this.prevSmooth.x, g.y - this.prevSmooth.y, g.z - this.prevSmooth.z) / (dt / 1000) : 0;
     const s: S = { t, g, speed: this.speed };
     this.ring.push(s); while (this.ring.length && t - this.ring[0].t > 1200) this.ring.shift();
-    const th = THRESHOLDS[this.movement], sens = Math.min(1.8, Math.max(0.6, this.sensitivity)) * (this.control === 'easy' ? 1.15 : 1);
+    const th = THRESHOLDS[this.movement], sens = Math.min(1.8, Math.max(0.6, this.sensitivity)) * (this.control === 'beginner' ? 1.45 : this.control === 'easy' ? 1.25 : 1); // assisted levels: smaller swings count
     // Never trigger on what this player's camera produces when they stand still.
     const start = Math.max(th.start / sens, this.idleSpeed * 2.4);
     if (!this.active) {

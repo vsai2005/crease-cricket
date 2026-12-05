@@ -13,7 +13,7 @@ import { advanceBall, ballAt, copyBall, resetBall, type Ball, type Point } from 
 import type { SurfaceProfile } from './surfaces';
 
 export type BowlerStyle = 'pace' | 'finger-spin' | 'wrist-spin';
-export type PaceBand = 'gentle' | 'slow' | 'medium' | 'fast-medium' | 'fast';
+export type PaceBand = 'crawl' | 'gentle' | 'slow' | 'medium' | 'fast-medium' | 'fast';
 export type LengthKind = 'yorker' | 'full' | 'good' | 'short' | 'bouncer' | 'full-toss';
 export type Variation =
   | 'outswinger' | 'inswinger' | 'reverse-swing' | 'seam-up' | 'off-cutter' | 'leg-cutter' | 'slower-ball'
@@ -22,6 +22,7 @@ export type Variation =
 export const PACE_BANDS: Record<PaceBand, readonly [number, number]> = {
   // Camera play, Easy (readablePace steps the bowling machine down to it): ~10 camera poses/s on a laptop see the
   // ball only once or twice through the hitting zone at 21 m/s; at 13-17 m/s it is in reach for longer.
+  crawl: [10, 13], // 36-47 km/h: camera Beginner's first balls (Playability V4)
   gentle: [13, 17], // 47-61 km/h
   slow: [17, 22], // 61-79 km/h: contact practice
   medium: [27, 31], // 97-112 km/h

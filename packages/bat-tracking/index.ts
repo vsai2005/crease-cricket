@@ -313,7 +313,8 @@ export class AutoCalibration {
 // ---------------------------------------------------------------------------------------------------------------
 // World mapping (shared by rendering and physics so the bat you see is the bat that hits)
 
-export type ControlMode = 'easy' | 'natural';
+/** Camera bat control: Beginner (auto-hit, Playability V4), Easy (swing to hit) or Natural (physical contact only). */
+export type ControlMode = 'beginner' | 'easy' | 'natural';
 export interface BatWorld { grip: Vec3; tip: Vec3; dir: Vec3; trusted: boolean; timestamp: number }
 
 /** Metres per torso length. */
@@ -323,6 +324,7 @@ export const BAT_LENGTH_M = 0.86;
 export const NEUTRAL_GRIP_WORLD = v3(-0.12, 0.95, 9.15);
 /** Movement gain: Easy amplifies so small, comfortable movements cover the hitting zone. */
 export const MODE_GAIN: Record<ControlMode, Record<MovementMode, number>> = {
+  beginner: { compact: 1.7, full: 1.35 },
   easy: { compact: 1.7, full: 1.35 },
   natural: { compact: 1.25, full: 1.0 },
 };

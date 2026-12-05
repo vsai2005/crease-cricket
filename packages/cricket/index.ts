@@ -20,7 +20,7 @@ import {
 import { contactVerdict, missVerdict, type VerdictInfo } from './verdict';
 import { classicImpact } from './stroke';
 import { BAT_GEOMETRY, batAt, closestOnBat, estimateFace, respond, sampleDir, sweepContact, type BallSample, type BatSample, type ContactRegion, type LiveHit, type LiveQuality } from './livebat';
-import { canReachBall, classifyTiming, SHOTS, type ContactQuality, type Handedness, type Range, type Shot, type ShotProfile } from './shots';
+import { canReachBall, classifyTiming, PERFECT_TIMING_FRACTION, SHOTS, type ContactQuality, type Handedness, type Range, type Shot, type ShotProfile } from './shots';
 import { bowlerFor, bowlerSideX, bowlingTimeline, chooseDelivery, releasePoint, PACE_BANDS, shotSide, solveDelivery, type BowlingTimeline, type PaceBand, type BallMemory, type BowlerProfile, type LengthKind, type SolvedDelivery, type Variation } from './bowling';
 import { OUTFIELDS, PITCHES, type OutfieldKind, type PitchKind } from './surfaces';
 import {
@@ -151,6 +151,12 @@ export type CricketOptions = {
   /** Live mode: allow swing() as a fallback when the bat narrowly missed (Easy-mode shot assistance). Playability V4
    * "swing to hit": the camera's recognised swing strikes the ball by its timing, like keyboard play. */
   swingAssist?: boolean;
+  /** Camera Beginner (Playability V4): a recognised swing from AUTO_HIT.early before the ball's arrival until
+   * AUTO_HIT.late after it always connects ("coyote time" for swings); timing only sets the quality and power, and the
+   * reach check is skipped (the bat meets the ball wherever the player stands). Needs swingAssist. */
+  autoHit?: boolean;
+  /** Pace band a pace bowler starts at (overrides readablePace); the pace ladder climbs from it. */
+  startPace?: PaceBand;
   /** Scale of the early / late timing windows (camera play: pose timing is quantised to ~100 ms frames). Default 1. */
   timingScale?: number;
   overs?: number;
@@ -188,6 +194,10 @@ const EPSILON = 1e-10;
 /** Live mode: how long an unstruck outcome waits for latency-compensated bat samples (s). */
 const LIVE_GRACE = 0.2;
 const SWING_REPORT_GRACE = 0.45;
+/** Beginner auto-hit window (s) around the ball's arrival at the bat. */
+export const AUTO_HIT = { early: 0.6, late: 0.4 } as const;
+/** Why the last swing() did not become a stroke (camera feedback: "too early", "too late"...). */
+export type SwingReject = 'early' | 'late' | 'busy' | 'off';
 /** Live mode: recorded ball path kept for rewinding (s). */
 const LIVE_HISTORY = 0.6;
 /** Largest camera delay the engine will compensate (seconds). Older samples are rejected. */
@@ -333,11 +343,16 @@ export class CricketGame {
   private readonly assist: number;
   private readonly swingAssist: boolean;
   private readonly timingScale: number;
+  private readonly autoHit: boolean;
+  /** The last swing() refused this delivery and how far from the ball's arrival it was (s); reset each delivery. */
+  swingReject: { reason: SwingReject; timing: number | null } | null = null;
   private get earlyWin() { return RULES[this.difficulty].early * this.timingScale; }
   private get lateWin() { return RULES[this.difficulty].late * this.timingScale; }
   /** How long an unstruck ball waits for late input before the miss is decided. Swing to hit: a camera swing is
    * reported after its follow-through plus inference (~0.3-0.4 s after its peak), so it waits longer. */
-  private get graceWin() { return this.batControl === 'live' && this.swingAssist ? SWING_REPORT_GRACE : LIVE_GRACE; }
+  private get graceWin() { return this.batControl === 'live' && this.swingAssist ? (this.autoHit ? AUTO_HIT.late + SWING_REPORT_GRACE : SWING_REPORT_GRACE) : LIVE_GRACE; }
+  /** Replay history (s): Beginner's coyote-time swings strike up to ~0.9 s in the past. */
+  private get historyWin() { return this.autoHit ? 1.2 : LIVE_HISTORY; }
   private autoRun: boolean;
   private readonly wind: Point;
   private readonly legacy: boolean;
@@ -399,6 +414,7 @@ export class CricketGame {
     this.batControl = options.batControl === 'live' ? 'live' : 'classic';
     this.assist = Math.max(0, Math.min(0.2, options.assist ?? 0));
     this.swingAssist = options.swingAssist === true;
+    this.autoHit = options.autoHit === true && options.swingAssist === true;
     this.timingScale = Number.isFinite(options.timingScale) ? Math.max(0.5, Math.min(2.5, options.timingScale!)) : 1;
     this.autoRun = options.autoRun !== false;
     this.wind = { x: options.wind?.x ?? 0, y: 0, z: options.wind?.z ?? 0 };
@@ -410,7 +426,8 @@ export class CricketGame {
       : bowlingTimeline(chosen);
     this.releaseT = this.legacy || options.legacyDeliveries ? RELEASE_TIME : this.timeline.release;
     // Playability V4: camera Easy always starts at the gentle pace (the pace ladder, setPaceStep, climbs from there).
-    this.bowler = options.readablePace && chosen.style === 'pace' ? { ...chosen, pace: 'gentle' } : chosen;
+    this.bowler = chosen.style === 'pace' && options.startPace && PACE_BANDS[options.startPace] ? { ...chosen, pace: options.startPace }
+      : options.readablePace && chosen.style === 'pace' ? { ...chosen, pace: 'gentle' } : chosen;
     if (this.bowler.style === 'pace') this.basePace = this.bowler.pace;
     this.pitchKind = options.pitch && PITCHES[options.pitch] ? options.pitch : (this.bowler.style === 'pace' ? 'flat' : 'dry');
     this.outfieldKind = options.outfield && OUTFIELDS[options.outfield] ? options.outfield : 'standard';
@@ -521,7 +538,7 @@ export class CricketGame {
     // Each delivery restarts the world clock at 0 (fresh world), so bat samples from the previous timeline must go:
     // kept, they were all "out of order" until the clock passed the previous ball's end (~5-10 s), i.e. through the
     // whole contact window, so in camera play only an innings' first ball could ever register contact.
-    this.batSamples = []; this.pendingLost = null;
+    this.batSamples = []; this.pendingLost = null; this.swingReject = null;
     this.checkpoints = [];
     this.predicted = [];
     this.plans = [];
@@ -578,6 +595,38 @@ export class CricketGame {
     return this.bowler.pace;
   }
 
+  /**
+   * Beginner auto-hit: any swing in [arrival - AUTO_HIT.early, arrival + AUTO_HIT.late] connects. A late swing past
+   * the last moment the bat can reach the ball strikes at that last moment ("coyote time"); timing only changes the
+   * quality (perfect inside the perfect band, otherwise good) and takes power off a mistimed swing.
+   */
+  private autoStroke(shot: Shot, power: number, inputTime: number): boolean {
+    const w = this.world, d = this.delivery!;
+    const timingError = inputTime - d.contactTime;
+    if (timingError < -AUTO_HIT.early) { this.swingReject = { reason: 'early', timing: timingError }; return false; }
+    if (inputTime > d.lastContactTime + AUTO_HIT.late) { this.swingReject = { reason: 'late', timing: timingError }; return false; }
+    const late = Math.max(1e-3, Math.min(this.lateWin, d.lastContactTime - d.contactTime));
+    const frac = timingError <= 0 ? -timingError / this.earlyWin : timingError / late;
+    const quality: ContactQuality = frac <= PERFECT_TIMING_FRACTION ? 'perfect' : 'good';
+    const p = Math.max(0, Math.min(1, power)) * (frac <= 1 ? 1 : Math.max(0.45, 1 - (frac - 1) * 0.35));
+    const impactTime = Math.min(Math.max(d.contactTime, inputTime), d.lastContactTime - STEP);
+    // The impact model sees the timing inside its window (a coyote-time swing reads as "late", not as a wild error).
+    const shown = Math.max(-this.earlyWin, Math.min(late, timingError));
+    const stroke = { shot, power: p, inputTime, timingError: shown, quality, impactTime };
+    w.shot = shot; w.strokeAttempted = true; this.swingReject = null;
+    const now = w.tick * STEP;
+    if (impactTime < now - 1e-9) {
+      w.stroke = null;
+      const ok = this.replayFrom(impactTime, () => { this.world.stroke = { ...stroke }; this.world.shot = shot; this.world.strokeAttempted = true; });
+      if (!ok) { this.swingReject = { reason: 'late', timing: timingError }; return false; }
+    } else if (w.stage !== 'delivery') { this.swingReject = { reason: 'busy', timing: null }; return false; }
+    else w.stroke = stroke;
+    return true;
+  }
+
+  /** This delivery's timed swing could not reach the ball (Easy camera feedback: "out of reach"). */
+  get strokeOutOfReach(): boolean { return !!this.world.stroke?.outOfReach; }
+
   /** Manual running control: 'run' asks for (another) run, 'stop' refuses / sends the batters back. */
   callRun(call: 'run' | 'stop'): void { this.manualRun = call; }
   /** Auto Running (default) or Manual Running (only callRun starts or stops runs). Takes effect at once. */
@@ -590,14 +639,16 @@ export class CricketGame {
    */
   swing(shot: Shot = 'straight', power = 0.74, lagSeconds = 0): boolean {
     const w = this.world, d = this.delivery;
-    if ((this.phase !== 'bowling' && this.phase !== 'flight') || !d || w.stroke || w.batTouched || w.stage === 'dead' || w.stage === 'result') return false;
-    if (this.batControl === 'live' && !this.swingAssist) return false;
+    if ((this.phase !== 'bowling' && this.phase !== 'flight') || !d || w.stroke || w.batTouched || w.stage === 'dead' || w.stage === 'result') { this.swingReject = { reason: 'busy', timing: null }; return false; }
+    if (this.batControl === 'live' && !this.swingAssist) { this.swingReject = { reason: 'off', timing: null }; return false; }
     if (!SHOTS.includes(shot) || !Number.isFinite(power)) return false;
     // Camera swings are reported when they end (peak + follow-through + inference): allow the full replay history.
     const lag = Number.isFinite(lagSeconds) ? Math.max(0, Math.min(this.batControl === 'live' ? LIVE_HISTORY : MAX_INPUT_LAG, lagSeconds)) : 0;
     const inputTime = w.tick * STEP + this.remainder - lag;
-    if (inputTime < this.releaseT) return false;
+    if (inputTime < this.releaseT) { this.swingReject = { reason: 'early', timing: inputTime - d.contactTime }; return false; }
+    if (this.autoHit) return this.autoStroke(shot, power, inputTime);
     if (inputTime >= d.lastContactTime) {
+      this.swingReject = { reason: 'late', timing: inputTime - d.contactTime };
       // Too late to reach the ball. Not a stroke for the Laws (LBW / leg byes already decided), but the player did swing:
       // the verdict must say "late", not "left alone".
       if (!w.verdict && w.lateSwing === null) w.lateSwing = inputTime - d.contactTime;
@@ -608,7 +659,7 @@ export class CricketGame {
     const quality = classifyTiming(timingError, this.earlyWin, lateWindow);
     // Camera swings: an early movement (backlift, waggle, a swing detected too soon) must not use up the delivery; the
     // real swing that follows still counts. Only a swing at or after the ball's arrival can be a (late) miss.
-    if (this.batControl === 'live' && quality === 'miss' && timingError < 0) return false;
+    if (this.batControl === 'live' && quality === 'miss' && timingError < 0) { this.swingReject = { reason: 'early', timing: timingError }; return false; }
     w.shot = shot;
     w.strokeAttempted = true;
     w.stroke = {
@@ -650,7 +701,7 @@ export class CricketGame {
     this.history = [];
     this.memory = [];
     this.deliveryCount = 0;
-    this.batSamples = []; this.pendingLost = null;
+    this.batSamples = []; this.pendingLost = null; this.swingReject = null;
     this.world = this.freshWorld();
   }
 
@@ -751,7 +802,7 @@ export class CricketGame {
     w.tick += 1;
     const time = w.tick * STEP;
     if (this.phase === 'result') { this.stepResult(); return; }
-    if ((w.stage === 'runup' && time > this.releaseT - 0.1) || w.stage === 'delivery' || (w.stage === 'in-play' && !w.batTouched && time - w.passedT < LIVE_HISTORY)) this.checkpoint();
+    if ((w.stage === 'runup' && time > this.releaseT - 0.1) || w.stage === 'delivery' || (w.stage === 'in-play' && !w.batTouched && time - w.passedT < this.historyWin)) this.checkpoint();
     if (w.stage === 'runup') {
       // Ball in the bowler's hand: no physics until release.
       if (time >= this.releaseT - 1e-9) this.release(time);
@@ -777,7 +828,7 @@ export class CricketGame {
   private checkpoint(): void {
     this.checkpoints.push(cloneWorld(this.world));
     const t = this.world.tick * STEP;
-    while (this.checkpoints.length > 2 && t - this.checkpoints[0].tick * STEP > LIVE_HISTORY + 0.1) this.checkpoints.shift();
+    while (this.checkpoints.length > 2 && t - this.checkpoints[0].tick * STEP > this.historyWin + 0.1) this.checkpoints.shift();
   }
 
   private release(time: number): void {
@@ -908,7 +959,7 @@ export class CricketGame {
     if (w.stroke && !w.batTouched && w.stroke.quality !== 'miss' && w.stroke.impactTime <= time && w.stage === 'delivery') {
       const before = Math.max(0, w.stroke.impactTime - (time - STEP));
       if (before > 0) advanceBall(w.ball, before, true);
-      if (canReachBall(w.stroke.shot, w.ball.position, RULES[this.difficulty].reach)) {
+      if (this.autoHit || canReachBall(w.stroke.shot, w.ball.position, RULES[this.difficulty].reach)) { // Beginner: no reach check
         const d = this.delivery!;
         const lateWindow = Math.min(this.lateWin, d.lastContactTime - d.contactTime);
         const timingWindow = w.stroke.timingError <= 0 ? this.earlyWin : lateWindow;
