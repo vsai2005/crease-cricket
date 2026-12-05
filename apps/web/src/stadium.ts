@@ -12,6 +12,7 @@ import { poseBatter, poseBowler, poseFielder, poseCelebrate, poseRun, poseCatch,
 import type { WorldBody } from '../../../packages/body-tracking';
 import { CameraDirector } from './cameraDirector';
 import { addSurfaceDetail } from './surfaceDetail';
+import { addFloodlightGlow, BigScreen } from './stadiumDressing';
 import { BallVisibility, type BallVisibilityMode } from './ballVisibility';
 
 /**
@@ -246,11 +247,14 @@ export class Stadium {
       } else if (material.name === 'Stadium_SeatGold' || material.name === 'Stadium_SeatOrange' || material.name === 'Stadium_SeatRoyal') {
         // Stage 8A: real seat plastics are less saturated and partly hidden by spectators; 35 % toward grey.
         const c = material.color, l = c.r * .2126 + c.g * .7152 + c.b * .0722;
-        c.lerp(new THREE.Color(l, l, l), .35).multiplyScalar(.85); material.roughness = .62;
+        // Royal is most of the bowl (measured: the blue bands in the broadcast view), so it goes further, to a slate navy.
+        const royal = material.name === 'Stadium_SeatRoyal';
+        c.lerp(new THREE.Color(l, l, l), royal ? .55 : .35).multiplyScalar(royal ? .7 : .85); material.roughness = .62;
       }
     }
     stadium.scene.traverse(o=>{if(o instanceof THREE.Mesh)o.geometry.dispose();});
     this.applyGroundFiltering();
+    this.bigScreen=new BigScreen(this.scene);
     // The 30-yard circle only: the boundary is the stadium's rope (packages/cricket/config BOUNDARY). A 43 m line used to
     // be painted here as the scoring boundary, ~20 m inside the visible rope.
     for(const radius of [27.43]){
@@ -345,6 +349,7 @@ export class Stadium {
   setRenderTier(t:{scale:number;shadows:boolean;crowd:boolean}){this.renderKnobs={...this.renderKnobs,scale:t.scale,shadow:t.shadows};this.tierCrowd=t.crowd;this.setQuality(this.quality);}
   private crowd?:THREE.InstancedMesh;
   private tierCrowd=true;
+  private bigScreen?:BigScreen;
   setBallVisibility(mode: BallVisibilityMode) {
     if (mode === this.ballVisibilityMode) return;
     const needsResize = mode === 'natural' || this.ballVisibilityMode === 'natural';
@@ -384,12 +389,8 @@ gl_FragColor=vec4(c,1.);}`});
     const ground=new THREE.Mesh(new THREE.CircleGeometry(9,24),new THREE.MeshBasicMaterial({color:'#3d5a2c'}));ground.rotation.x=-Math.PI/2;ground.position.y=-1;envScene.add(ground);
     this.scene.environment=pm.fromScene(envScene,0.02).texture;this.scene.environmentIntensity=0.55;pm.dispose();
     sky.renderOrder=-10;this.scene.add(sky);
-    const cv=document.createElement('canvas');cv.width=cv.height=64;const g=cv.getContext('2d')!;
-    const gr=g.createRadialGradient(32,32,0,32,32,32);gr.addColorStop(0,'rgba(255,248,225,1)');gr.addColorStop(.25,'rgba(255,236,190,.55)');gr.addColorStop(1,'rgba(255,230,170,0)');g.fillStyle=gr;g.fillRect(0,0,64,64);
-    const tex=new THREE.CanvasTexture(cv);tex.colorSpace=THREE.SRGBColorSpace;
-    for(let i=0;i<4;i++){const a=Math.PI/4+i*Math.PI/2;
-      const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,blending:THREE.AdditiveBlending,depthWrite:false,transparent:true,fog:false}));
-      sp.position.set(Math.sin(a)*66,36,Math.cos(a)*66);sp.scale.setScalar(26);this.scene.add(sp);}
+    // Floodlight glow on the stadium's lamp heads (the earlier sprites floated 30 m inside the bowl, 14 m too low).
+    addFloodlightGlow(this.scene);
   }
   private addGrille(a:Actor){
     const head=a.rig.b('Head'),inv=a.rig.restRootQuat('Head').clone().invert();
@@ -463,6 +464,7 @@ gl_FragColor=vec4(c,1.);}`});
     this.resultClock=s.phase==='result'?this.resultClock+dt:0;
     this.updateBails(s,dt);
     this.updatePitchRing(s);
+    if(!this.replaying)this.bigScreen?.update(s);
     this.poseAll(this.debug?.shot??s.shot,this.debug?.progress??s.swingProgress,s);
     // Possession sync (render only): a ball in a fielder's hands is drawn in that fielder's throwing hand (finger
     // socket, as for the bowler), not at the engine's fixed carry point 0.3 m in front at 1.05 / 1.7 m (37-46 cm from
