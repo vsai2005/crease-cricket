@@ -234,6 +234,9 @@ export interface SweepOptions { assist?: number; hand?: 1 | -1 }
 export function sweepContact(a: BatSample, b: BatSample, balls: readonly BallSample[], assistOrOptions: number | SweepOptions = 0): LiveHit | null {
   const opts: SweepOptions = typeof assistOrOptions === 'number' ? { assist: assistOrOptions } : assistOrOptions;
   if (!a.trusted || !b.trusted || b.t <= a.t || balls.length < 2) return null;
+  // With assist, a real contact (the true bat touches the ball in this interval) wins, edge or not; the widened bat only
+  // turns a genuine near-miss into a hit (met on the face: assistedFace).
+  if ((opts.assist ?? 0) > 0) { const real = sweepContact(a, b, balls, { ...opts, assist: 0 }); if (real) return real; }
   const t0 = Math.max(a.t, balls[0].t), t1 = Math.min(b.t, balls[balls.length - 1].t);
   if (t1 <= t0) return null;
   const hand = opts.hand ?? 1;
@@ -273,11 +276,30 @@ export function sweepContact(a: BatSample, b: BatSample, balls: readonly BallSam
         const mid = (lo + hi) / 2, g = gap(mid);
         if (g && g.value <= 0) { hi = mid; best = g; } else lo = mid;
       }
-      return buildHit(hi, best, gripVel, omega);
+      return buildHit(hi, assistedFace(best, opts.assist ?? 0), gripVel, omega);
     }
     prevT = t; prev = cur;
   }
   return null;
+}
+
+/**
+ * Easy-mode assist (Playability V4): when the widened bat is the only reason for the contact (the ball's centre is
+ * more than a ball radius from the real bat) and the nearest real surface is an EDGE, the ball would glance off that
+ * edge toward the keeper / slips, so an assisted near-miss beside the blade became a thin edge. An assisted contact
+ * beside the blade is resolved on the FACE instead, at the same point along the blade; a ball that truly meets the
+ * edge (within a ball radius) stays an edge.
+ */
+function assistedFace<G extends { c: Closest; ball: { position: Point }; frame: BatFrame }>(g: G, assist: number): G {
+  const { c } = g;
+  // Reached only with assist (sweepContact already returned any real contact): beside the blade -> the face.
+  if (assist <= 0 || (c.region !== 'inside-edge' && c.region !== 'outside-edge')) return g;
+  const b = BAT_GEOMETRY, along = c.along;
+  const region: ContactRegion = along >= b.toe - 0.045 ? 'toe' : Math.abs(along - b.sweetCentre) <= b.sweetHalf ? 'sweet-spot' : along < b.sweetCentre ? 'upper-blade' : 'lower-blade';
+  // Face normal on the ball's side of the blade.
+  const toBall = sub(g.ball.position, c.surface), face = g.frame.face;
+  const normal = (toBall.x * face.x + toBall.y * face.y + toBall.z * face.z) >= 0 ? face : mul(face, -1);
+  return { ...g, c: { ...c, region, normal } };
 }
 
 function buildHit(

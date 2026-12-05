@@ -32,8 +32,8 @@ export const SHOT_PROFILES = {
   loft: { horizontalAngleDeg: [-15, 35], elevationDeg: [25, 45], speed: [26, 42], maxHeight: 1.39 },
 } as const satisfies Record<Shot, ShotProfile>;
 
-const PERFECT_TIMING_FRACTION = 0.24;
-const GOOD_TIMING_FRACTION = 0.64;
+export const PERFECT_TIMING_FRACTION = 0.24;
+export const GOOD_TIMING_FRACTION = 0.64;
 const TIMING_EPSILON = 1e-9;
 
 function clamp(value: number, min: number, max: number): number {

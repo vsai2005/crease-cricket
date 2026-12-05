@@ -509,7 +509,9 @@ describe('Batting 5.2 contract', () => {
     const point = deliveryPoint();
     expectMiss(stationary(point, { assist: 0 }, v(0.15)));
     const aided = hitOf(stationary(point, { assist: 0.12 }, v(0.15)));
-    expect(aided.region, `15 cm assisted offset, region=${aided.region}, exit=${aided.exitSpeed} m/s`).toBe('inside-edge');
+    // Playability V4: an assisted near-miss beside the blade is met on the face (it used to glance off the inside edge
+    // toward the keeper: Easy assistance turned near-misses into edges). See tests/assistFace.test.ts.
+    expect(['inside-edge', 'outside-edge'], `15 cm assisted offset, region=${aided.region}, exit=${aided.exitSpeed} m/s`).not.toContain(aided.region);
 
     // A 1 cm margin on either side of the capped collision reach keeps ball-path curvature out of the boundary check.
     const limit = BAT_GEOMETRY.halfWidth + BALL_RADIUS + MAX_ASSIST;

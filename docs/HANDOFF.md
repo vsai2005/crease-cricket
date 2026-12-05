@@ -183,4 +183,21 @@ playability-pN, HTTPS preview rebuilt (`npm run mobile`, laptop Wi-Fi IP 192.168
     walk-back), release hand +0.35, front foot ankle 0.10 m behind the crease, non-striker >= 2.0 m from the bowler.
   - tests/bowlerGeometry.test.ts (all bowlers x arm x side x crease x jitter; 4000 deliveries): fails on the old code.
   - Release is ~0.7 m further from the batter than before (the old point was physically ahead of the front foot).
+- [x] P3 review fixes 6fb23d2: follow-through and bowler home use bowlerSideX; a batter left at the bowler's end
+  walks to the non-striker's side during the result phase. Not fixed: left-arm bowlers would be drawn with the
+  right-arm action (no profile uses left-arm or around yet).
+- [x] P2 fair batting (human test pending)
+  - Timing bar (apps/web/src/timingBar.ts): spans release -> contact; gold = exactly the 'perfect' swing times, light
+    gold = 'good' (tests/timingBar.test.ts checks it against classifyTiming); marker updated every frame. The old
+    bar included the run-up: its gold began ~280 ms before contact (a guaranteed miss), at 80 ms steps.
+    `tools/goldswing.mjs` (swing as the marker enters gold, club): 6/6 contacts, no edges, Perfect/Clean verdicts.
+  - Stroke height bands (Codex gpt-6.2-sol high, reviewed; stroke.ts STROKES.heightBand): straight/cover/defend
+    0.25-1.05 m, pull 0.7-1.6, sweep 0.1-0.6, loft 0.2-0.5 (half-volley). Perfect timing at normal heights is no longer
+    an edge. Balance (200 seeded club deliveries, perfect timing): loft six 84 % (single-height model before: 71 %;
+    a 0.25-1.05 band gave 92 %), straight drive 47 fours / 0 caught (was 64 / 13 caught). Tune from human play.
+  - Easy assist (livebat.ts sweepContact/assistedFace): a real contact wins; an assisted near-miss beside the blade
+    is met on the face instead of glancing off an edge to the keeper. batting52 #20 updated accordingly.
+  - Codex sandbox note: `codex exec -s workspace-write` cannot create git's index.lock in a linked worktree; take its
+    diff and commit it yourself.
+  - catchRule test can exceed its 30 s timeout under full-suite load on this laptop (passes alone).
 
