@@ -492,6 +492,20 @@ gl_FragColor=vec4(c,1.);}`});
     this.camera.updateProjectionMatrix();
   }
 
+  private screenTmp = new THREE.Vector3();
+  /** The ball's position and radius on screen (CSS px, relative to the canvas), or null when off screen / hidden.
+   * Playability V4: places the swing-now ring around the ball. */
+  ballScreen(): { x: number; y: number; r: number } | null {
+    if (!this.ball.visible) return null;
+    const el = this.renderer.domElement, w = el.clientWidth, h = el.clientHeight, v = this.screenTmp;
+    v.copy(this.ball.position).project(this.camera);
+    if (v.z > 1 || Math.abs(v.x) > 1.2 || Math.abs(v.y) > 1.2) return null;
+    const x = (v.x + 1) / 2 * w, y = (1 - v.y) / 2 * h;
+    const dist = this.camera.position.distanceTo(this.ball.position);
+    const r = BALL_RADIUS / Math.max(0.1, dist) / Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2) * h / 2;
+    return { x, y, r };
+  }
+
   draw(s:GameSnapshot,dt:number,lobby:boolean){
     this.elapsed+=dt;this.frame++;if(this.elapsed>=1){this.fps=Math.round(this.frame/this.elapsed);this.elapsed=0;this.frame=0;}
     const inHand=!this.debug&&(s.phase==='ready'||s.phase==='complete'||s.stage==='runup');

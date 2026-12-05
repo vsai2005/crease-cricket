@@ -7,6 +7,7 @@ import { TO_CLASSIC } from '../../../packages/bat-tracking/swing';
 import { beatTimes, estimateOffset, loadOffset, saveOffset, BEAT_MS, LEAD_IN, SWING_BEATS } from './swingCalibration';
 import { climb, LADDER_START, type Ladder } from './paceLadder';
 import { cameraHint } from './missReason';
+import { autoOffset, ringView, slowMoScale } from './assistTime';
 import { Stadium } from './stadium';
 import type { BallVisibilityMode } from './ballVisibility';
 import type { BattingView } from './cameraDirector';
@@ -46,7 +47,7 @@ function engineBody(b:WorldBody|null,hand:'left'|'right'){if(!b)return undefined
 type Screen='lobby'|'setup'|'camera'|'play'|'results';
 const shots:Shot[]=['straight','cover','pull','sweep','defend','loft'];
 function App(){
- const host=useRef<HTMLDivElement>(null), video=useRef<HTMLVideoElement>(null), timingMarker=useRef<HTMLElement>(null);
+ const host=useRef<HTMLDivElement>(null), video=useRef<HTMLVideoElement>(null), timingMarker=useRef<HTMLElement>(null), ringEl=useRef<HTMLDivElement>(null), timingErrs=useRef<number[]>([]);
  const arena=useRef<Stadium|null>(null), engine=useRef(new CricketGame({seed:2026,difficulty:'practice',target:18}));
  const motion=useRef<FreeMotionController|null>(null), screenRef=useRef<Screen>('lobby'), auto=useRef(0), soundRef=useRef(true), audio=useRef<AudioContext|null>(null);
  const [screen,setScreen]=useState<Screen>('lobby'),[loaded,setLoaded]=useState(false),[error,setError]=useState('');
@@ -185,9 +186,12 @@ function App(){
    try{arena.current=new Stadium(host.current);if(import.meta.env.DEV)(window as unknown as {__arena:Stadium}).__arena=arena.current;arena.current.ready.then(()=>{if(alive)setLoaded(true);}).catch(e=>setError(`3D asset load failed: ${e.message}`));}catch(e){setError(`WebGL is unavailable: ${String(e)}`);return;}
    createCricketGame({seed:2026,difficulty:'practice',target:18}).then(g=>{if(alive&&screenRef.current==='lobby')engine.current=g;}).catch(e=>setError(`Physics initialization failed: ${String(e)}`));
    // Dev-only __freeze: game time stops (dt 0) while frames keep drawing, so probes can inspect a moving ball.
-   const frame=(now:number)=>{if(!alive)return;telemetry.current.recordFrame(now-last);const realDt=Math.min((now-last)/1000,.05),dt=import.meta.env.DEV&&(window as unknown as {__freeze?:boolean}).__freeze?0:realDt;last=now;
+   // Playability V4 Beginner: game time slows near the bat (slowK, from the previous frame's snapshot).
+   let slowK=1;
+   const frame=(now:number)=>{if(!alive)return;telemetry.current.recordFrame(now-last);const realDt=Math.min((now-last)/1000,.05),dt=import.meta.env.DEV&&(window as unknown as {__freeze?:boolean}).__freeze?0:realDt*slowK;last=now;
     const p0=performance.now();engine.current.update(dt);const pm=performance.now()-p0;physMs.current.push(pm);if(physMs.current.length>240)physMs.current.shift();
     const s=engine.current.getSnapshot();engineClock.current.record(performance.now(),s.time);
+    slowK=inputRef.current==='camera'&&controlRef.current==='beginner'&&screenRef.current==='play'&&!player.current.active?slowMoScale(s):1;
     // Timing marker every frame (not at the 80 ms UI rate): from the release to the contact, zones = real windows.
     {const tm=timingMarker.current;if(tm){const m=timingBar(s)?.marker;tm.style.opacity=m==null?'0':'1';if(m!=null)tm.style.left=`${m*100}%`;const tb=timingBar(s);tm.classList.toggle('in-window',m!=null&&!!tb&&m>=tb.good[0]&&m<=tb.good[1]);}}
     // Authoritative events -> audio (never the other way round).
@@ -198,8 +202,11 @@ function App(){
       const ms=v.timing!=null&&(v.kind==='early'||v.kind==='late')?` · ${Math.round(Math.abs(v.timing)*1000)} ms`:'';
       let pace='';if(inputRef.current==='camera'&&controlRef.current!=='natural'){const before=ladder.current.step;ladder.current=climb(ladder.current,v.kind);if(ladder.current.step!==before){const band=engine.current.setPaceStep(ladder.current.step);if(band)pace=ladder.current.step>before?' · Pace up!':' · Pace down';}}
       if(v.kind==='perfect'||v.kind==='clean')setHitGlow(g=>g+1);
+      // Auto timing fix: three swings in a row early (or late) by more than 60 ms move the saved offset halfway.
+      let adj='';if(inputRef.current==='camera'&&controlRef.current!=='natural'){const te=v.timing??engine.current.swingReject?.timing??null;
+       if(te!=null&&Number.isFinite(te)){timingErrs.current.push(te);const r=autoOffset(timingErrs.current,swingOffset.current);if(r.used){swingOffset.current=r.offset;saveOffset(r.offset);timingErrs.current=[];adj=' · Timing adjusted';}}}
       const hint=inputRef.current==='camera'?cameraHint({kind:v.kind,reject:engine.current.swingReject,outOfReach:engine.current.strokeOutOfReach}):null;
-      showFlash(verdictLabel(v)+ms+pace+(hint?` · ${hint}`:''),v.kind);}}
+      showFlash(verdictLabel(v)+ms+pace+adj+(hint?` · ${hint}`:''),v.kind);}}
     if(s.history.length!==balls){balls=s.history.length;const r=s.lastResult;
       // Replays for boundaries, wickets and close calls (never re-simulated).
       if(r&&replaysRef.current&&(r.wicket||r.outcome==='four'||r.outcome==='six')&&screenRef.current==='play'){const bat=evs.find(e=>e.type==='bat');const now2=now/1000;// Stage 8A: the clip starts 1.2 s before the bat contact (a six's flight alone can outlast a fixed 5.5 s window, which
@@ -261,6 +268,11 @@ function App(){
     if(screenRef.current==='camera'){camAcc+=realDt;if(camAcc>=.125){arena.current?.draw(drawSnap,camAcc,true);camAcc=0;}}
     else if(camPlay){camAcc+=realDt;if(camAcc>=1/(renderFps+1)){arena.current?.draw(drawSnap,camAcc,false);camAcc=0;}}
     else arena.current?.draw(drawSnap,dt,screenRef.current!=='play'&&screenRef.current!=='results');
+    // Playability V4 swing-now ring (camera Beginner / Easy): closes on the ball as it reaches the bat.
+    {const rg=ringEl.current;if(rg){const rv=inputRef.current==='camera'&&controlRef.current!=='natural'&&screenRef.current==='play'&&!player.current.active?ringView(drawSnap):null;
+     const bs=rv?arena.current?.ballScreen():null;
+     if(!rv||!bs||!host.current)rg.style.opacity='0';
+     else{const hr=host.current.getBoundingClientRect(),size=Math.max(22,bs.r*5)*rv.scale;rg.style.opacity=String(rv.opacity);rg.style.width=rg.style.height=`${size}px`;rg.style.transform=`translate(${hr.left+bs.x-size/2}px,${hr.top+bs.y-size/2}px)`;rg.classList.toggle('now',rv.now);}}}
     ui+=dt;if(ui>.08){setPrepLeft(s.phase==='ready'&&screenRef.current==='play'&&!freeBat()?{walk:!atMarkRef.current,left:Math.max(0,atMarkRef.current?settle-auto.current:walkT-readyFor.current)}:null);setSnap(s);setFps(arena.current?.fps??0);const a=[...physMs.current].sort((x,y)=>x-y);setPhysP95(a.length?a[Math.floor(a.length*.95)]:0);ui=0;}id=requestAnimationFrame(frame);
    };id=requestAnimationFrame(frame);
    const key=(e:KeyboardEvent)=>{if(e.target instanceof HTMLElement&&e.target.matches('input,select,button'))return;if(e.code==='Space'){e.preventDefault();if(screenRef.current==='play'){const s=engine.current.getSnapshot();if(s.phase==='ready'){if(canBowl())engine.current.start();}else if(s.phase==='paused')resume();else if(inputRef.current==='manual')swing();}}if(e.code==='Escape'&&screenRef.current==='play'){const s=engine.current.getSnapshot();s.phase==='paused'?resume():pause();}if(/^Digit[1-6]$/.test(e.code)){const next=shots[Number(e.code.slice(-1))-1];shotRef.current=next;setShot(next);}
@@ -301,7 +313,8 @@ function App(){
     // measured at the swing's peak (when the bat crosses the hitting zone) and corrected for camera lag. The shot and
     // its power come from the swing itself. Natural keeps physical contact only (the engine refuses swing() there).
     // A physical hit that already happened wins (swing() is refused once the bat touched the ball).
-    engine.current.swing(classic,Math.max(.35,e.power),engineLag(performance.now()-e.peakTime+swingOffset.current)); // + this player's measured camera delay (timing test)
+    {const lagS=engineLag(performance.now()-e.peakTime+swingOffset.current),ok=engine.current.swing(classic,Math.max(.35,e.power),lagS); // + this player's measured camera delay (timing test)
+     if(import.meta.env.DEV){const g=window as unknown as {__swings?:unknown[]};(g.__swings??=[]).push({ok,lag:+lagS.toFixed(3),reject:engine.current.swingReject,snap:{phase:engine.current.getSnapshot().phase,t:+engine.current.getSnapshot().time.toFixed(2),contact:+engine.current.getSnapshot().contactTime.toFixed(2)}});}}
    },
    onStatus:s=>{logEvent({type:'status',state:s.state,message:s.message,confidence:+s.confidence.toFixed(2)});readyRef.current=s.state==='ready';setStatus(s);if(pausesPlay(s.state)&&screenRef.current==='play'&&sessionRef.current!=='free'){const ph=engine.current.getSnapshot().phase;if(ph!=='paused'&&ph!=='complete'){engine.current.pause();trackPaused.current=true;}}},
   },{handedness:hand,mode,control,sensitivity,body:bodyMode});
@@ -359,7 +372,7 @@ function App(){
      <span className="inspect-pad" aria-label="Inspect the field">{([['◤',-45*(hand==='left'?-1:1)],['▲',0],['◥',45*(hand==='left'?-1:1)],['◀',-90*(hand==='left'?-1:1)],['●',null],['▶',90*(hand==='left'?-1:1)],['◣',-135*(hand==='left'?-1:1)],['▼',180],['◢',135*(hand==='left'?-1:1)]] as [string,number|null][]).map(([g,b],i)=><button key={i} className={inspect===b&&b!==null?'on':''} aria-label={b===null?'Batting view':`Look ${g}`} onClick={()=>lookAt(b)}>{g}</button>)}</span>
    </div>}
    {snap.phase==='flight'&&!paused&&<div className="run-bar" role="group" aria-label="Running"><button onClick={()=>engine.current.callRun('run')}>Run <kbd>R</kbd></button><button onClick={()=>engine.current.callRun('stop')}>Stay <kbd>S</kbd></button></div>}
-   {hitGlow>0&&!replaying&&<div key={'glow'+hitGlow} className="hit-glow" aria-hidden/>}{flash&&!replaying&&<div key={flash.id} className={`verdict-flash v-${flash.kind}`} role="status" aria-live="assertive">{flash.text}</div>}
+   <div ref={ringEl} className="swing-ring" aria-hidden/>{hitGlow>0&&!replaying&&<div key={'glow'+hitGlow} className="hit-glow" aria-hidden/>}{flash&&!replaying&&<div key={flash.id} className={`verdict-flash v-${flash.kind}`} role="status" aria-live="assertive">{flash.text}</div>}
    {replaying&&<div className="replay-tag"><span>REPLAY</span><button onClick={skipReplay}>Skip <kbd>K</kbd></button></div>}
    {(snap.phase==='flight'||snap.phase==='result')&&(contact||lv)&&!replaying&&<aside className="shot-card" aria-live="polite"><div><span className="tiny">BOWLED</span><b>{snap.delivery?`${snap.delivery.speedKmh} km/h`:'–'}</b><small>{snap.delivery?.variation.replace('-',' ')}</small></div><div><span className="tiny">EXIT SPEED</span><b>{exitKmh!==null?`${exitKmh} km/h`:'–'}</b><small>simulated</small></div><div><span className="tiny">CONTACT</span><b>{contact?contact.region.replace('-',' '):snap.contactQuality}</b><small>{contact?`${contact.quality} · bat ~${Math.round(contact.batSpeed*3.6)} km/h est.`:'timing model'}</small></div><div><span className="tiny">TIMING</span><b>{timingMs===null?'–':timingMs===0?'on time':`${Math.abs(timingMs)} ms ${timingMs<0?'early':'late'}`}</b></div><div><span className="tiny">DIRECTION</span><b>{dirName}</b>{dirDeg!==null&&<small>{dirDeg}°</small>}</div>{lastSwing&&input==='camera'&&<div><span className="tiny">SHOT (RECOGNISED)</span><b>{lastSwing.shot.replace('-',' ')}</b></div>}{fieldEv&&<div><span className="tiny">FIELDING</span><b>{fieldEv.type}</b><small>{fieldName}</small></div>}</aside>}
    {physDiag&&<aside className="phys-diag"><b>PHYSICS DIAGNOSTICS</b><div>step p95 {physP95.toFixed(2)} ms · stage {snap.stage}</div>{snap.bowling&&<div>bowler {snap.bowling.bowler} ({snap.bowling.style}{snap.bowling.style==='pace'?` · ${snap.bowling.pace}`:''}) · {difficulty} · run-up {snap.bowling.timeline.runup.toFixed(2)} s + action {snap.bowling.timeline.action.toFixed(2)} s · release at {(snap.releaseTime??0).toFixed(2)} s</div>}{snap.delivery&&<div>{snap.delivery.variation} · {snap.delivery.length} · release {snap.delivery.speedKmh} km/h · release→batting zone {(snap.contactTime-(snap.releaseTime??0)).toFixed(2)} s · pitch pred {snap.pitchPrediction?`${snap.pitchPrediction.x.toFixed(2)},${snap.pitchPrediction.z.toFixed(2)}`:'–'} actual {snap.delivery.pitch?`${snap.delivery.pitch.x.toFixed(2)},${snap.delivery.pitch.z.toFixed(2)}`:'–'}</div>}{cancelRef.current&&<div>last cancel: {cancelRef.current}</div>}{contact?<><div>contact t={contact.time.toFixed(3)} s · {contact.region}</div><div>normal ({contact.normal.x.toFixed(2)},{contact.normal.y.toFixed(2)},{contact.normal.z.toFixed(2)}) · e={contact.restitution.toFixed(2)} · m_eff={contact.effectiveMass.toFixed(2)} kg</div><div>bat v={contact.batSpeed.toFixed(1)} m/s · exit ({contact.exitVelocity.x.toFixed(1)},{contact.exitVelocity.y.toFixed(1)},{contact.exitVelocity.z.toFixed(1)}) = {contact.exitSpeed.toFixed(1)} m/s</div></>:<div>no contact yet</div>}{snap.lbw&&<div>LBW: {snap.lbw.reason}</div>}<div>{(snap.events??[]).slice(-5).map(e=>`${e.t.toFixed(2)} ${e.type}`).join(' · ')}</div></aside>}
