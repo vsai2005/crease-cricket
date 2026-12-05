@@ -241,3 +241,17 @@ playability-pN, HTTPS preview rebuilt (`npm run mobile`, laptop Wi-Fi IP 192.168
   stumps, so a 14.3 m keeper let 33 of 43 edges fall short (caught 41 old field -> 27). At 10 m: 9 of 33 short,
   caught 37, byes 5 per 300 edged pro deliveries.
 
+## Realistic batter (2026-12-05) — branch feature/batter-human (from feature/playability-v4)
+The player asked for a "perfect human batter" and chose MakeHuman. The batter is now a MakeHuman (MPFB) body with a
+real face, loose cricket whites, gloves, a procedural helmet (shell, peak, ear guards, grille) and the equipment pads,
+on the UNCHANGED game skeleton (tools/cricket/human_batter.py; source, licences and rebuild steps in docs/MAKEHUMAN_BATTER.md).
+- Fitting: MPFB game_engine rig posed bone-by-bone into the game rest pose, baked, mesh moved by weight-blended joint
+  offsets (limbs 3-6 cm, spine interpolated pelvis -> neck), skinned with MPFB weights (head -> Head).
+- Gotchas found: aggressive decimation shredded the face (hero budget 45k triangles, tests/assets.test.ts
+  BATTER_MAX_TRIANGLES; batter 40.5k); MPFB materials export as alphaMode BLEND (eyes through eyelids, shirt shards in
+  game) -> opaque / MASK; parts must have identity transforms because stadium.ts mergeSkinned binds with the first
+  mesh's bind matrix; stadium.ts no longer tints textured kit and skips its procedural grille when the model has one.
+- Verified: asset tests 21/21 (21 incl. CC0 + MakeHuman source), 641 tests, lint, build; ikprobe hand-to-grip
+  identical to the old batter (median 0 cm); pose rate unchanged within noise; screenshots via tools/batterlook.mjs.
+- Not changed: the bowler and fielders keep the Quaternius "superhero" body, so they look different from the batter.
+

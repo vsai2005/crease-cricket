@@ -269,7 +269,9 @@ export class Stadium {
     }
     [batterGltf,bowlerGltf,fielderGltf,fielderLod].forEach(g=>mergeSkinned(g.scene));
     const spawn=(gltf:typeof batterGltf)=>new Actor(clone(gltf.scene));
-    batterGltf.scene.traverse(o=>{if(o instanceof THREE.Mesh){(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{const mm=m as THREE.MeshStandardMaterial;if(mm.name==='Batter_Pads')mm.color.set('#f7f7f4');else if(mm.name==='Batter_Gloves')mm.color.set('#e8742a');else if(mm.name==='Batter_Shoes')mm.color.set('#b9c0c8');});}});
+    batterGltf.scene.traverse(o=>{if(o instanceof THREE.Mesh){(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{const mm=m as THREE.MeshStandardMaterial;if(mm.name==='Batter_Pads')mm.color.set('#f7f7f4');else if(mm.name==='Batter_Gloves')mm.color.set('#e8742a');else if(mm.name==='Batter_Shoes'&&!mm.map)mm.color.set('#b9c0c8');});}});
+    // The MakeHuman batter (tools/cricket/human_batter.py) brings its own helmet grille and textured cream kit.
+    let ownGrille=false;batterGltf.scene.traverse(o=>{if(o instanceof THREE.Mesh)(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{if(m.name==='Batter_HelmetGrille')ownGrille=true;});});
     // Stage 8A kit: cricket whites are cream, matt fabric with weave and folds; helmets a lacquered navy shell; pads
     // off-white. Applied once per shared material (fielders / bowler share theirs).
     const kitDone=new Set<THREE.Material>();
@@ -277,12 +279,12 @@ export class Stadium {
       const mm=m as THREE.MeshStandardMaterial;if(kitDone.has(mm)||!(mm instanceof THREE.MeshStandardMaterial))return;kitDone.add(mm);
       // Shirt, trousers and pads in distinct whites (they read as one body suit at the same cream): cream shirt, a
       // slightly darker trouser, bright synthetic pads with a little sheen.
-      if(/KitWhite|Trousers|TeamKit/.test(mm.name)){if(mm.name.startsWith('Batter'))mm.color.set(mm.name.includes('Trousers')?'#d6ccb6':'#e6dcc7');mm.roughness=.88;mm.metalness=0;addSurfaceDetail(mm,'cloth');}
+      if(/KitWhite|Trousers|TeamKit/.test(mm.name)){if(mm.name.startsWith('Batter')&&!mm.map)mm.color.set(mm.name.includes('Trousers')?'#d6ccb6':'#e6dcc7');mm.roughness=.88;mm.metalness=0;addSurfaceDetail(mm,'cloth');}
       else if(/Pads|PadWhite/.test(mm.name)){mm.roughness=.55;addSurfaceDetail(mm,'cloth',.6);}
       else if(/Helmet$|HelmetShell|Cap$/.test(mm.name)){mm.color.set(mm.name.includes('Cap')?'#121a2b':'#14213d');mm.roughness=mm.name.includes('Cap')?.85:.28;mm.metalness=mm.name.includes('Cap')?0:.15;}
     });});
-    this.batter=spawn(batterGltf);this.addGrille(this.batter);this.batter.root.position.set(-.65,0,9.5);this.batter.root.rotation.y=Math.PI;this.scene.add(this.batter.root);
-    this.nonStriker=spawn(batterGltf);this.addGrille(this.nonStriker);this.nonStriker.root.position.set(1.1,0,-9.4);this.scene.add(this.nonStriker.root);
+    this.batter=spawn(batterGltf);if(!ownGrille)this.addGrille(this.batter);this.batter.root.position.set(-.65,0,9.5);this.batter.root.rotation.y=Math.PI;this.scene.add(this.batter.root);
+    this.nonStriker=spawn(batterGltf);if(!ownGrille)this.addGrille(this.nonStriker);this.nonStriker.root.position.set(1.1,0,-9.4);this.scene.add(this.nonStriker.root);
     const bat=equipment.scene.getObjectByName('Bat');
     if(bat){for(const pivot of [this.batPivot,this.batPivot2]){const b=bat.clone();b.name='Bat';b.position.set(0,0,0);b.rotation.set(0,0,0);pivot.add(b);this.scene.add(pivot);}}
     this.bowler=spawn(bowlerGltf);{const hb=new THREE.Mesh(this.ball.geometry,this.ball.material);hb.name='HandBall';hb.castShadow=true;this.handBall=hb;const hand=this.bowler.rig.b('hand_r');const ws=new THREE.Vector3();hand.getWorldScale(ws);this.handBallScale=1/Math.max(ws.x,1e-4);hb.scale.setScalar(this.handBallScale);
