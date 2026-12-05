@@ -403,7 +403,7 @@ export class CricketGame {
 
   private keeperDistance(): number {
     if (this.bowler.style !== 'pace') return 0.75;
-    const speed = this.bowler.pace === 'slow' ? 19 : this.bowler.pace === 'medium' ? 29 : this.bowler.pace === 'fast-medium' ? 34 : 39;
+    const [lo, hi] = PACE_BANDS[this.bowler.pace], speed = (lo + hi) / 2;
     // Playability V4: deeper for pace (it was capped at 7 m: fast-medium 5.6 m, fast 6.7 m), but within this engine's
     // edge carry: edges off pace first bounce a median 12.8 m behind the stumps (p25 10.3 m), so a 14 m keeper let 33 of
     // 43 fall short. Capped at 10 m.

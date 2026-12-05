@@ -146,6 +146,8 @@ export class Stadium {
   private wasLive = false;
   /** Motion V3 tracked body (world offsets from the stance spot); null = V2 (body follows the bat). */
   private liveBody: WorldBody | null = null;
+  /** Full-body grounding offset of the batter's root (m), smoothed (see the live-body pose). */
+  private liveLift = 0;
   /** Pitch indicator: one ring on the pitch at the predicted first bounce (no trajectory). */
   private pitchRing?: THREE.Mesh;
   private pitchMarker?: THREE.Group;
@@ -590,7 +592,7 @@ gl_FragColor=vec4(c,1.);}`});
         // Motion V3: the tracked body owns the batter (root, turn, lean, crouch, head, feet); the tracked bat owns the
         // hands. The bat is never moved to fit the body.
         const w=this.liveBat,b=this.liveBody,h=this.hand==='left'?-1:1,root=this.batter.root;
-        root.position.set(-.65*h+b.root.x,0,9.5+b.root.z);root.rotation.y=Math.PI;root.updateMatrixWorld(true);
+        root.position.set(-.65*h+b.root.x,this.liveLift,9.5+b.root.z);root.rotation.y=Math.PI;root.updateMatrixWorld(true);
         const local=(x:number,y:number,z:number)=>root.worldToLocal(new THREE.Vector3(x,y,z));
         const foot=(f:{x:number;y:number;z:number}|null)=>f?local(-.65*h+f.x,.105+f.y,9.5+f.z):null;
         // Free hand: if the tracked wrists are far apart the bottom hand has let go of the bat -> follow its wrist.
@@ -603,7 +605,22 @@ gl_FragColor=vec4(c,1.);}`});
         }
         const g=local(w.grip.x,w.grip.y,w.grip.z),tip=local(w.tip.x,w.tip.y,w.tip.z);
         const lb:LiveBody={hipsTurn:b.hipsTurn,shouldersTurn:b.shouldersTurn,leanFwd:b.leanFwd,leanSide:b.leanSide,drop:b.drop,headYaw:b.headYaw,headPitch:b.headPitch,headRoll:b.headRoll,footL:foot(b.feet[0]),footR:foot(b.feet[1]),footInfluence:b.footInfluence,footHeading:b.footHeading,freeHand};
-        const {batQuat}=poseBatterBody(this.batter.rig,g,tip.sub(g).normalize(),this.hand,lb);
+        let {batQuat}=poseBatterBody(this.batter.rig,g,tip.sub(g).normalize(),this.hand,lb);
+        // Grounding (Playability V4): the tracked body can lift the pelvis above the standing height, so the feet hung
+        // 3-6 cm above the turf. Lower (or raise) the whole batter until the lower foot rests on the ground (ankle
+        // 0.105 m / toe 0.035 m in the rest stance), smoothed so it does not bob, then pose again so the hands stay on the
+        // tracked bat.
+        {const rig=this.batter.rig,y=(n:string)=>rig.b(n).getWorldPosition(this.tmpA).y;
+         const off=Math.min(y('foot_l')-.105,y('foot_r')-.105,y('ball_l')-.035,y('ball_r')-.035);
+         const target=THREE.MathUtils.clamp(root.position.y-off,-.3,.1);
+         this.liveLift+=(target-this.liveLift)*Math.min(1,this.lastDt*(target>this.liveLift?30:12)); // up faster: never through the turf
+         if(Math.abs(this.liveLift-root.position.y)>1e-4){
+           root.position.y=this.liveLift;root.updateMatrixWorld(true);
+           const g2=local(w.grip.x,w.grip.y,w.grip.z),tip2=local(w.tip.x,w.tip.y,w.tip.z);
+           lb.footL=foot(b.feet[0]);lb.footR=foot(b.feet[1]);
+           if(lb.freeHand&&wl&&wr){const free=h===1?wr:wl,top=h===1?wl:wr;lb.freeHand=local(w.grip.x+free.x-top.x,w.grip.y+free.y-top.y,w.grip.z+free.z-top.z);}
+           ({batQuat}=poseBatterBody(rig,g2,tip2.sub(g2).normalize(),this.hand,lb));
+         }}
         const q=this.batter.rig.toWorldQuat(batQuat);this.batPivot.quaternion.copy(q);
         this.batPivot.position.set(w.grip.x,w.grip.y,w.grip.z).sub(new THREE.Vector3(0,.06,0).applyQuaternion(q));
         this.wasLive=true;
@@ -616,6 +633,7 @@ gl_FragColor=vec4(c,1.);}`});
         const tx=-.65*h+dz(w.grip.x-h*0.42+.65*h,.3),tz=9.5+dz(w.grip.z+0.38-9.5,.3);
         root.position.x+=(THREE.MathUtils.clamp(tx,-1.4,1.4)-root.position.x)*k;
         root.position.z+=(THREE.MathUtils.clamp(tz,9.0,10.1)-root.position.z)*k;
+        root.position.y=0;this.liveLift=0; // full-body grounding does not apply in bat-only play
         root.rotation.y=Math.PI;root.updateMatrixWorld(true);
         const g=root.worldToLocal(this.tmpA.set(w.grip.x,w.grip.y,w.grip.z)).clone(),tip=root.worldToLocal(this.tmpB.set(w.tip.x,w.tip.y,w.tip.z)).clone();
         const {batQuat}=poseBatterLive(this.batter.rig,g,tip.sub(g).normalize(),this.hand);
@@ -624,7 +642,7 @@ gl_FragColor=vec4(c,1.);}`});
         this.wasLive=true;
       }else{
         const root=this.batter.root;
-        if(this.wasLive||Math.abs(root.position.z-9.5)>0.01||root.rotation.y!==Math.PI){this.wasLive=false;root.position.set(this.hand==='left'?.65:-.65,0,9.5);root.rotation.y=Math.PI;}
+        if(this.wasLive||Math.abs(root.position.z-9.5)>0.01||root.rotation.y!==Math.PI){this.wasLive=false;this.liveLift=0;root.position.set(this.hand==='left'?.65:-.65,0,9.5);root.rotation.y=Math.PI;}
         const {batQuat,topSide}=poseBatter(this.batter.rig,shot,progress,this.hand,this.idleClock);
         this.attachBat(this.batter,this.batPivot,batQuat,topSide);
       }

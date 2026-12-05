@@ -22,6 +22,7 @@ const displayFragment = /* glsl */`
   uniform vec2 rimStyle; // inner and outer rim widths in CSS pixels
   uniform float feather;
   uniform vec3 depth; // near, far, front of ball in view-space metres
+  uniform float glow; // width (CSS px) of a soft warm halo outside the ball; 0 = none
 
   void main() {
     gl_FragColor = texture2D(stadiumColor, screenUv);
@@ -30,11 +31,12 @@ const displayFragment = /* glsl */`
 
     if (ball.w <= 0.0) return;
     vec2 delta = screenUv * viewport - ball.xy;
-    if (max(abs(delta.x), abs(delta.y)) > ball.z + 1.0) return;
+    if (max(abs(delta.x), abs(delta.y)) > ball.z + glow + 1.0) return;
     float r = length(delta);
     float edge = feather;
     float outer = 1.0 - smoothstep(ball.z - edge, ball.z + edge, r);
-    if (outer <= 0.0) return;
+    float halo = glow > 0.0 ? (1.0 - smoothstep(ball.z, ball.z + glow, r)) : 0.0;
+    if (outer <= 0.0 && halo <= 0.0) return;
 
     float centerDistance = -perspectiveDepthToViewZ(texture2D(stadiumDepth, ball.xy / viewport).r, depth.x, depth.y);
     float sceneDistance = -perspectiveDepthToViewZ(texture2D(stadiumDepth, screenUv).r, depth.x, depth.y);
@@ -44,10 +46,12 @@ const displayFragment = /* glsl */`
     float leather = 1.0 - smoothstep(leatherRadius - edge, leatherRadius + edge, r);
     float lightRim = 1.0 - smoothstep(ball.z - rimStyle.y - edge, ball.z - rimStyle.y + edge, r);
     float highlight = 1.0 - smoothstep(0.0, 1.4, length(delta / leatherRadius - vec2(-0.30, 0.40)));
-    vec3 red = mix(vec3(0.53, 0.055, 0.08), vec3(0.93, 0.24, 0.21), highlight);
+    vec3 red = mix(vec3(0.78, 0.05, 0.06), vec3(1.0, 0.34, 0.26), highlight);
     vec3 dark = mix(vec3(0.14, 0.047, 0.055), vec3(0.055, 0.018, 0.025), step(1.0, rimStyle.y));
     vec3 light = mix(vec3(0.99, 0.88, 0.76), vec3(1.0, 0.96, 0.86), step(1.0, rimStyle.y));
     vec3 rim = mix(dark, light, lightRim);
+    // Halo first (outside the ball), then the ball itself over it.
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0, 0.92, 0.38), halo * halo * 0.65 * ball.w);
     gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(rim, red, leather), outer * ball.w);
   }
 `;
@@ -79,7 +83,10 @@ export function ballAid(physicalRadius: number, creaseDistance: number, mode: Ex
   // The two weights are complementary (far + near = 1), so they add: a max dipped to 0.5 between the zones.
   const farFade = far * (1 - THREE.MathUtils.smoothstep(physicalRadius, minimumRadius - (high ? 2.5 : 1.6), minimumRadius));
   const nearFade = (1 - far) * (1 - THREE.MathUtils.smoothstep(physicalRadius, 5, 7));
-  return { radius, fade: Math.min(1, farFade + nearFade), rimLight, rimDark, leatherRadius: radius - rimDark - rimLight };
+  // High visibility (camera play's default): a soft warm halo makes the small red ball findable on the pitch, grass and
+  // sightscreen alike (first human test: "hard to watch the ball"). Narrower within reach of the bat.
+  const glow = high ? THREE.MathUtils.lerp(3, 4.5, far) : 0;
+  return { radius, fade: Math.min(1, farFade + nearFade), rimLight, rimDark, leatherRadius: radius - rimDark - rimLight, glow };
 }
 
 /** The stadium renders once at its GPU budget. The display pass adds a depth-tested aid in CSS pixels. */
@@ -111,6 +118,7 @@ export class BallVisibility {
         depth: { value: this.depth },
         rimStyle: { value: this.rimStyle },
         feather: { value: .55 },
+        glow: { value: 0 },
       },
       vertexShader: fullscreenVertex,
       fragmentShader: displayFragment,
@@ -163,6 +171,7 @@ export class BallVisibility {
     const aid = ballAid(physicalRadius, ballCreaseDistance(position, incoming), mode, this.viewport.x);
     if (aid.fade === 0) return;
     this.rimStyle.set(aid.rimLight, aid.rimDark);
+    this.material.uniforms.glow.value = aid.glow;
 
     p.applyMatrix4(camera.projectionMatrix);
     this.screenBall.set((p.x + 1) * this.viewport.x / 2, (p.y + 1) * this.viewport.y / 2, aid.radius, aid.fade);

@@ -13,13 +13,16 @@ import { advanceBall, ballAt, copyBall, resetBall, type Ball, type Point } from 
 import type { SurfaceProfile } from './surfaces';
 
 export type BowlerStyle = 'pace' | 'finger-spin' | 'wrist-spin';
-export type PaceBand = 'slow' | 'medium' | 'fast-medium' | 'fast';
+export type PaceBand = 'gentle' | 'slow' | 'medium' | 'fast-medium' | 'fast';
 export type LengthKind = 'yorker' | 'full' | 'good' | 'short' | 'bouncer' | 'full-toss';
 export type Variation =
   | 'outswinger' | 'inswinger' | 'reverse-swing' | 'seam-up' | 'off-cutter' | 'leg-cutter' | 'slower-ball'
   | 'off-break' | 'leg-break' | 'googly' | 'top-spinner' | 'back-spinner' | 'arm-ball';
 
 export const PACE_BANDS: Record<PaceBand, readonly [number, number]> = {
+  // Camera play, Easy (readablePace steps the bowling machine down to it): ~10 camera poses/s on a laptop see the
+  // ball only once or twice through the hitting zone at 21 m/s; at 13-17 m/s it is in reach for longer.
+  gentle: [13, 17], // 47-61 km/h
   slow: [17, 22], // 61-79 km/h: contact practice
   medium: [27, 31], // 97-112 km/h
   'fast-medium': [32, 36], // 115-130 km/h
@@ -118,7 +121,7 @@ export interface BowlingTimeline {
 const FOLLOW_THROUGH_END_Z = -5.5;
 
 export function runUpProfile(b: BowlerProfile): RunUpProfile {
-  return b.style === 'pace' && b.pace === 'slow' ? RUN_UPS.machine : RUN_UPS[b.style];
+  return b.style === 'pace' && (b.pace === 'slow' || b.pace === 'gentle') ? RUN_UPS.machine : RUN_UPS[b.style];
 }
 
 /**
