@@ -200,4 +200,18 @@ playability-pN, HTTPS preview rebuilt (`npm run mobile`, laptop Wi-Fi IP 192.168
   - Codex sandbox note: `codex exec -s workspace-write` cannot create git's index.lock in a linked worktree; take its
     diff and commit it yourself.
   - catchRule test can exceed its 30 s timeout under full-suite load on this laptop (passes alone).
+- [x] P2 review fixes 830e53a (interval-start assist path, no clean hit behind the blade, assisted touch waits while
+  the ball is still closing, label follows physics).
+- [x] P4 camera movement, part 1 (human test pending)
+  - Stop gesture: one hand just above the head (STOP_ABOVE_NOSE 0.05 torso; was 0.25) held 300 ms (STOP_MS; was 400;
+    inspection keeps 400). The camera-play HUD now says how during the run-up (it said nothing before).
+  - Full body tracking is the default (storage key crease.bodyMode.v4; the old key stored 'off' on every first visit).
+    Still avatar (tools/batterjitter.mjs, STILL clip): spread pelvis 48 -> 0 mm, head 49 -> 20 mm, hand 64 -> 28 mm
+    (Bat only poses the whole body from the bat, so bat jitter shook the batter: the "shaking" in the human test).
+    Pose rate unchanged (avatar clip, 2 runs each): 9.5 / 9.8 off vs 9.2 / 9.6 balanced poses/s.
+  - Lateral steps move the batter (pelvis x -0.29..-0.58 over the avatar clip). Forward / back is still weak: a 0.5 m
+    camera dolly moved the pelvis ~0.08-0.12 m. DepthGate deliberately ignores < 15 cm without visible feet (still
+    wander); do not loosen it from synthetic clips. NEXT: a real landmark recording of the player stepping forward and
+    back (tools/recordpose.mjs, stays on the device) to tune DepthGate.
+  - Dev gotcha: editing app source while tools/makeavatarvideo.mjs renders reloads the page and kills the render.
 

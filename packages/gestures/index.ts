@@ -12,7 +12,9 @@ export interface GestureCommand {
 }
 export interface GestureOptions {
   handedness: Handedness;
-  /** Duration of a stop or inspect hold, in milliseconds. Defaults to 400. */
+  /** Duration of a stop or inspect hold, in milliseconds. Defaults to 400 for inspection; the stop hold defaults to
+   * STOP_MS (Playability V4: 400 at ~10 poses/s on the reference laptop was rarely held long enough in the first
+   * human test). An explicit confirmMs applies to both. */
   confirmMs?: number;
   /** Minimum interval between commands of the same type, in milliseconds. Defaults to 1200. */
   cooldownMs?: number;
@@ -38,6 +40,10 @@ const HAND_GAP_T = 0.45;
 const LOWER_MS = 300;
 const TAP_WINDOW_MS = 1500;
 const TAP_DIP_T = 0.08;
+/** Stop gesture: how far the raised wrist must be above the nose, in torso lengths. */
+export const STOP_ABOVE_NOSE = 0.05;
+/** Stop gesture hold (ms). */
+export const STOP_MS = 300;
 // Landmark coordinates are stored as float32, so an inclusive motion threshold needs rounding room.
 const TAP_ROUNDING_T = 1e-6;
 const DEPTH_REACH_T = 0.6;
@@ -91,6 +97,7 @@ function armExtended(shoulder: Point, elbow: Point, wrist: Point, scale: number,
 export class GestureRecognizer {
   private handedness: Handedness;
   private readonly confirmMs: number;
+  private readonly stopMs: number;
   private readonly cooldownMs: number;
   private readonly minConfidence: number;
   private readonly lastCommand = { stop: -Infinity, ready: -Infinity, inspect: -Infinity };
@@ -109,6 +116,7 @@ export class GestureRecognizer {
   constructor(opts: GestureOptions) {
     this.handedness = opts.handedness;
     this.confirmMs = opts.confirmMs ?? 400;
+    this.stopMs = opts.confirmMs ?? STOP_MS;
     this.cooldownMs = opts.cooldownMs ?? 1200;
     this.minConfidence = opts.minConfidence ?? 0.6;
   }
@@ -199,11 +207,14 @@ export class GestureRecognizer {
     const rightDown = rightWrist.y > rightShoulder.y;
 
     if (beforeDelivery) {
-      if (rightDown && nose.y - leftWrist.y >= 0.25 * this.scale
+      // Stop: one hand raised above the head (Playability V4: the wrist had to be a quarter torso above the nose, which
+      // a natural "stop" hand often is not; the first human test never triggered it). The other hand is down and the
+      // hands are apart, so the batting grip never qualifies.
+      if (rightDown && nose.y - leftWrist.y >= STOP_ABOVE_NOSE * this.scale
         && leftElbow.y < leftShoulder.y && leftArmConfidence >= this.minConfidence) {
         return this.checkPalm(frame, 'left', leftWrist, Math.min(headConfidence, leftArmConfidence));
       }
-      if (leftDown && nose.y - rightWrist.y >= 0.25 * this.scale
+      if (leftDown && nose.y - rightWrist.y >= STOP_ABOVE_NOSE * this.scale
         && rightElbow.y < rightShoulder.y && rightArmConfidence >= this.minConfidence) {
         return this.checkPalm(frame, 'right', rightWrist, Math.min(headConfidence, rightArmConfidence));
       }
@@ -281,10 +292,10 @@ export class GestureRecognizer {
     const fingerConfidence = Math.min(index.v, pinky.v);
     // Occluded fingers fall back to the raised arm with a 20% confidence penalty.
     if (fingerConfidence < this.minConfidence) {
-      return this.confirm('stop', this.confirmMs, confidence * 0.8, arm);
+      return this.confirm('stop', this.stopMs, confidence * 0.8, arm);
     }
     if (index.y >= wrist.y || pinky.y >= wrist.y) return this.clearCandidates();
-    return this.confirm('stop', this.confirmMs, Math.min(confidence, fingerConfidence), arm);
+    return this.confirm('stop', this.stopMs, Math.min(confidence, fingerConfidence), arm);
   }
 
   private checkPoint(frame: PoseFrame, arm: Handedness, shoulder: Point, wrist: Point,

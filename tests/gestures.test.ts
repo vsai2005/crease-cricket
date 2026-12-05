@@ -63,14 +63,28 @@ function tap(t: number, down: boolean): PoseFrame {
 }
 
 describe('stop and lowering', () => {
-  it('confirms a held open palm at 400 ms and exposes progress before confirmation', () => {
+  it('confirms a held open palm at 300 ms and exposes progress before confirmation', () => {
     const recognizer = new GestureRecognizer({ handedness: 'right' });
     expect(recognizer.update(raisedPalm(100), 'pre-delivery')).toBeNull();
-    expect(recognizer.update(raisedPalm(300), 'pre-delivery')).toBeNull();
+    expect(recognizer.update(raisedPalm(250), 'pre-delivery')).toBeNull();
     expect(recognizer.pending).toEqual({ candidate: 'stop', progress: 0.5 });
-    expect(recognizer.update(raisedPalm(499), 'pre-delivery')).toBeNull();
-    expect(recognizer.update(raisedPalm(500), 'pre-delivery')).toMatchObject({ type: 'stop', t: 500 });
+    expect(recognizer.update(raisedPalm(399), 'pre-delivery')).toBeNull();
+    expect(recognizer.update(raisedPalm(400), 'pre-delivery')).toMatchObject({ type: 'stop', t: 400 });
     expect(recognizer.pending).toBeNull();
+  });
+
+  // Playability V4 (first human test: the stop gesture never fired): a hand just above the head is enough.
+  it('stops for a hand raised just above the head, not at shoulder height, never from the batting grip', () => {
+    const raisedTo = (t: number, wristY: number) => { const f = stance(t); put(f, LM.rElbow, 0.37, 0.30); put(f, LM.rWrist, 0.36, wristY);
+      put(f, LM.rIndex, 0.35, wristY - 0.04); put(f, LM.rPinky, 0.33, wristY - 0.03); return f; };
+    const justAbove = 0.22 - 0.08 * TORSO; // nose at 0.22: wrist 8 % of a torso above it
+    const r = new GestureRecognizer({ handedness: 'right' });
+    expect(r.update(raisedTo(0, justAbove), 'pre-delivery')).toBeNull();
+    expect(r.update(raisedTo(300, justAbove), 'pre-delivery')?.type).toBe('stop');
+    const s = new GestureRecognizer({ handedness: 'right' });
+    for (let t = 0; t <= 1000; t += 100) expect(s.update(raisedTo(t, 0.34), 'pre-delivery')).toBeNull(); // shoulder height
+    const g = new GestureRecognizer({ handedness: 'right' });
+    for (let t = 0; t <= 1000; t += 100) expect(g.update(stance(t), 'pre-delivery')).toBeNull(); // batting stance, grip
   });
 
   it('discounts an occluded palm and rejects visible fingers held below the wrist', () => {
