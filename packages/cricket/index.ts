@@ -424,7 +424,7 @@ export class CricketGame {
   }
 
   private freshWorld(): World {
-    const fielders = makeField(this.presetFor(), this.handedness, this.keeperDistance());
+    const fielders = makeField(this.presetFor(), this.handedness, this.keeperDistance(), bowlerSideX(this.bowler));
     const release = this.bowlerRelease();
     return {
       tick: 0, stage: 'between', ball: Object.assign(ballAt(release, { x: 0, y: 0, z: 0 }), { wind: { ...this.wind } }), prevBall: { ...release }, held: -2,
@@ -455,7 +455,7 @@ export class CricketGame {
     // is idempotent for an unchanged plan and resets every target to home, so nobody walks toward a stale target.
     // Anyone not yet there keeps walking (never placed): they normally arrive during the result phase or 'ready'.
     if (this.world.fielders.length === w.fielders.length) {
-      relocate(this.world.fielders, this.presetFor(), this.handedness, this.keeperDistance());
+      relocate(this.world.fielders, this.presetFor(), this.handedness, this.keeperDistance(), bowlerSideX(this.bowler));
       w.fielders = this.world.fielders.map(f => {
         return { ...f, hasBall: false, targetX: f.homeX, targetZ: f.homeZ, runThrough: false, state: f.role === 'keeper' ? 'keep' : f.role === 'bowler' ? 'bowl' : 'ready', stateTime: 0, lastAction: '' };
       });
@@ -754,7 +754,9 @@ export class CricketGame {
     w.runners[1].state = 'backing-up';
     w.runners[1].z = BOWLER_CREASE_Z + 0.35; // backing up: out of ground at the bowler's end
     w.runners[1].ground = w.runners[1].z;
-    w.fielders.forEach(f => { if (f.role === 'bowler') { f.state = 'follow-through'; f.stateTime = 0; f.x = d.release.x + 0.4 * this.bowlerSide(); f.z = d.release.z; f.vz = 4; f.targetX = f.x + 0.6; f.targetZ = -5.5; } });
+    // Follow-through away from the pitch on the bowler's own side (bowlerSideX: arm AND over/around).
+    const side = bowlerSideX(this.bowler);
+    w.fielders.forEach(f => { if (f.role === 'bowler') { f.state = 'follow-through'; f.stateTime = 0; f.x = d.release.x + 0.4 * side; f.z = d.release.z; f.vz = 4; f.targetX = f.x + 0.6 * side; f.targetZ = -5.5; } });
     // Advance the part of this step after release.
     const after = time - this.releaseT;
     if (after > 1e-9) { advanceBall(w.ball, after, true); this.recordBall(time); }
@@ -842,7 +844,6 @@ export class CricketGame {
     return best;
   }
 
-  private bowlerSide(): number { return this.bowler.arm === 'right' ? 1 : -1; }
 
   private recordBall(time: number): void {
     if (this.batControl !== 'live' || this.world.batTouched) return;
@@ -1781,7 +1782,7 @@ export class CricketGame {
     // Choose the next ball's field now (it depends on this result) so fielders walk to the new spots during the result
     // phase instead of being moved at the next start. relocate() also points every target at the new home.
     for (const f of w.fielders) { if (f.hasBall) f.hasBall = false; f.state = 'return'; }
-    relocate(w.fielders, this.presetFor(), this.handedness, this.keeperDistance());
+    relocate(w.fielders, this.presetFor(), this.handedness, this.keeperDistance(), bowlerSideX(this.bowler));
   }
 
   /** Reducer convention: the run-out batter is the one at `brokenEnd` after rotating by completed runs. */
@@ -1815,7 +1816,13 @@ export class CricketGame {
     const w = this.world;
     this.resultClock += STEP;
     for (const f of w.fielders) moveFielder(f, w.fielders, STEP, 6);
-    for (const r of w.runners) stepRunner(r, STEP);
+    // A batter left standing at the bowler's end after running walks across to the non-striker's side (makeRunners),
+    // out of the bowler's walk-back and run-up lane.
+    const laneX = -1.45 * bowlerSideX(this.bowler);
+    for (const r of w.runners) {
+      stepRunner(r, STEP);
+      if (r.target === 'bowler' && r.dir === 0 && r.x !== laneX) { const d = laneX - r.x; r.x += Math.sign(d) * Math.min(Math.abs(d), 2.0 * STEP); }
+    }
     const home = w.fielders.every(f => Math.hypot(f.x - f.homeX, f.z - f.homeZ) < 1.5);
     if (this.resultClock >= RESULT_DELAY && (home || this.resultClock >= RESULT_MAX)) {
       // Anyone still on the way (e.g. a close catcher moving to the deep after a field change) keeps walking during

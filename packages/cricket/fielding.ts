@@ -55,11 +55,12 @@ const CATCH_MAX_HEIGHT = 2.45;
 const PREDICT_DT = 1 / 30;
 const PREDICT_SECONDS = 5;
 
-export function makeField(preset: FieldPreset, hand: 'left' | 'right', keeperDistance: number): Fielder[] {
+/** `bowlerSide`: world x sign of the bowler's run-in (bowling.ts bowlerSideX); the bowler's home is on that side. */
+export function makeField(preset: FieldPreset, hand: 'left' | 'right', keeperDistance: number, bowlerSide: 1 | -1 = 1): Fielder[] {
   return presetPositions(preset, hand).map((p, id) => {
     let { x, z } = p;
     if (p.name === 'wicketkeeper') { x = hand === 'left' ? 0.35 : -0.35; z = WICKET_Z + keeperDistance; }
-    if (p.name === 'bowler') { x = 0.6; z = -8; }
+    if (p.name === 'bowler') { x = 0.6 * bowlerSide; z = -8; }
     const role = p.name === 'wicketkeeper' ? 'keeper' : p.name === 'bowler' ? 'bowler' : 'fielder';
     const f: Fielder = {
       id, position: p.name, role, x, z, vx: 0, vz: 0, facing: Math.atan2(-x, -z),
@@ -265,8 +266,8 @@ export const STUMPS = { striker: { x: 0, z: WICKET_Z }, bowler: { x: 0, z: -WICK
  * change moves the fewest players the shortest distance instead of swapping players across the ground by list order.
  * Every fielder's target becomes its (new) home: a stale target from the previous delivery must never steer it.
  */
-export function relocate(fielders: Fielder[], preset: FieldPreset, hand: 'left' | 'right', keeperDistance: number): void {
-  const fresh = makeField(preset, hand, keeperDistance);
+export function relocate(fielders: Fielder[], preset: FieldPreset, hand: 'left' | 'right', keeperDistance: number, bowlerSide: 1 | -1 = 1): void {
+  const fresh = makeField(preset, hand, keeperDistance, bowlerSide);
   if (fielders.length !== fresh.length) { fielders.length = 0; fielders.push(...fresh); return; }
   const place = (t: Fielder, f: Fielder) => {
     t.position = f.position; t.role = f.role; t.homeX = f.homeX; t.homeZ = f.homeZ; t.params = f.params;
