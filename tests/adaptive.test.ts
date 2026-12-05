@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ADAPT, AdaptiveRender, TIERS } from '../apps/web/src/adaptive';
+import { ADAPT, AdaptiveRender, SCALE_FLOOR, TIERS } from '../apps/web/src/adaptive';
 
 describe('hardware-adaptive render tier', () => {
   it('steps decorative cost down under sustained low pose rate, one tier per window, crowd before shadows before scale', () => {
@@ -7,7 +7,14 @@ describe('hardware-adaptive render tier', () => {
     for (let i = 0; i < 20; i++) { t += 1000; const r = a.update({ posesPerSec: 9, ageP95Ms: 210 }, t); if (r) names.push(r.name); }
     expect(names).toEqual(['lean', 'minimal']);
     expect(TIERS[1].crowd).toBe(false); expect(TIERS[1].shadows).toBe(true); expect(TIERS[2].shadows).toBe(false);
-    expect(TIERS[3].scale).toBeLessThan(TIERS[2].scale);
+    // Playability V4: the last tier saves by the frame cap, not by resolution (scale floor, see the next test).
+    expect(TIERS[3].scale).toBe(TIERS[2].scale); expect(TIERS[3].fps).toBeLessThan(TIERS[2].fps);
+  });
+  it('never renders camera play below the scale floor, however long the pose rate stays low (the ball must stay visible)', () => {
+    expect(SCALE_FLOOR).toBeGreaterThanOrEqual(0.6);
+    for (const t of TIERS) expect(t.scale).toBeGreaterThanOrEqual(SCALE_FLOOR);
+    const a = new AdaptiveRender(); let t = 0;
+    for (let i = 0; i < 120; i++) { a.update({ posesPerSec: 6, ageP95Ms: 400 }, (t += 1000)); expect(a.tier.scale).toBeGreaterThanOrEqual(SCALE_FLOOR); }
   });
   it('does not react to a single bad second, and steps back up only after sustained headroom', () => {
     const a = new AdaptiveRender();

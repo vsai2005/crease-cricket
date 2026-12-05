@@ -6,6 +6,7 @@ import { batToWorld, type BatPose, type ControlMode } from '../../../packages/ba
 import { TO_CLASSIC } from '../../../packages/bat-tracking/swing';
 import { Stadium } from './stadium';
 import type { BallVisibilityMode } from './ballVisibility';
+import type { BattingView } from './cameraDirector';
 import './style.css';
 const AssetViewer=React.lazy(()=>import('./AssetViewer').then(module=>({default:module.AssetViewer})));
 import { useSettingsStore, type GraphicsQuality } from '../../../packages/ui';
@@ -83,6 +84,9 @@ function App(){
   return stored<BallVisibilityMode|''>('crease.ballVisibility',fallback,['','natural','enhanced','high']);
  });
  const activeBallVisibility=ballVisibility||(input==='camera'?'enhanced':'natural');
+ // Playability V4: camera play defaults to the close batting view (the ball near the bat is ~2.4x larger on screen).
+ const [battingView,setBattingView]=useState<BattingView|''>(()=>stored<BattingView|''>('crease.battingView','',['','close','broadcast']));
+ const activeBattingView=battingView||(input==='camera'?'close':'broadcast');
  const [edgeHint,setEdgeHint]=useState<string|null>(null),edgeRef=useRef<string|null>(null);
  /** Stage 5.1 pacing: time in 'ready', whether the bowler walks back first, and whether it is back at the mark. */
  const [ballGap,setBallGap]=useState<BallGap>(stored<BallGap>('crease.ballGap','normal',['quick','normal','relaxed'])),ballGapRef=useRef<BallGap>('normal');
@@ -98,6 +102,7 @@ function App(){
  const markerOn=markerSetting==='on'||(markerSetting==='auto'&&control==='easy');
  useEffect(()=>{arena.current?.setPitchMarker(markerOn,markerStyle);},[markerOn,markerStyle,loaded]);
  useEffect(()=>{arena.current?.setBallVisibility(activeBallVisibility);},[activeBallVisibility,loaded]);
+ useEffect(()=>{if(arena.current)arena.current.director.battingView=activeBattingView;},[activeBattingView,loaded]);
  const autoRef=useRef(true),inputRef=useRef(input),readyRef=useRef(false);
  useEffect(()=>{screenRef.current=screen;},[screen]);
  useEffect(()=>{soundRef.current=sound;gameAudio.current.enabled=sound;},[sound]);
@@ -162,7 +167,8 @@ function App(){
    const adaptive=new AdaptiveRender();let adaptAcc=0,adaptResults=-1;if(import.meta.env.DEV)(window as unknown as {__adaptive:AdaptiveRender}).__adaptive=adaptive;
    try{arena.current=new Stadium(host.current);if(import.meta.env.DEV)(window as unknown as {__arena:Stadium}).__arena=arena.current;arena.current.ready.then(()=>{if(alive)setLoaded(true);}).catch(e=>setError(`3D asset load failed: ${e.message}`));}catch(e){setError(`WebGL is unavailable: ${String(e)}`);return;}
    createCricketGame({seed:2026,difficulty:'practice',target:18}).then(g=>{if(alive&&screenRef.current==='lobby')engine.current=g;}).catch(e=>setError(`Physics initialization failed: ${String(e)}`));
-   const frame=(now:number)=>{if(!alive)return;telemetry.current.recordFrame(now-last);const dt=Math.min((now-last)/1000,.05);last=now;
+   // Dev-only __freeze: game time stops (dt 0) while frames keep drawing, so probes can inspect a moving ball.
+   const frame=(now:number)=>{if(!alive)return;telemetry.current.recordFrame(now-last);const dt=import.meta.env.DEV&&(window as unknown as {__freeze?:boolean}).__freeze?0:Math.min((now-last)/1000,.05);last=now;
     const p0=performance.now();engine.current.update(dt);const pm=performance.now()-p0;physMs.current.push(pm);if(physMs.current.length>240)physMs.current.shift();
     const s=engine.current.getSnapshot();engineClock.current.record(performance.now(),s.time);
     // Authoritative events -> audio (never the other way round).
@@ -335,6 +341,7 @@ function App(){
     const mode=e.target.value as BallVisibilityMode;
     setBallVisibility(mode);store('crease.ballVisibility',mode);
    }}><option value="natural">Natural</option><option value="enhanced">Enhanced</option><option value="high">High Visibility</option></select></label>
+   <label>Batting camera<select aria-label="Batting camera" value={activeBattingView} onChange={e=>{const v=e.target.value as BattingView;setBattingView(v);store('crease.battingView',v);}}><option value="close">Close · behind the batter</option><option value="broadcast">Broadcast · high and wide</option></select></label>
    <label>Graphics<select aria-label="Graphics" value={quality} onChange={e=>setQuality(e.target.value as GraphicsQuality)}><option value="low">Performance</option><option value="balanced">Balanced</option><option value="ultra">Ultra</option></select></label>
    <label>Ball pitch marker<select aria-label="Ball pitch marker" value={markerSetting} onChange={e=>setMarkerSetting(e.target.value as MarkerSetting)}><option value="auto">Auto · on in Easy, off in Natural</option><option value="on">Always on</option><option value="off">Off</option></select></label><label>Marker visibility<select aria-label="Marker visibility" value={markerStyle} onChange={e=>setMarkerStyle(e.target.value as 'subtle'|'bright')}><option value="bright">Bright</option><option value="subtle">Subtle</option></select></label><label>Body tracking<select aria-label="Body tracking" value={bodyMode} onChange={e=>setBodyMode(e.target.value as BodyMode)}><option value="off">Bat only (default)</option><option value="balanced">Full body (beta) · you move, your batter moves</option></select></label><p className="tiny">Body tracking changes apply when the camera is next enabled.</p><label>Motion sensitivity <b>{sensitivity.toFixed(1)}×</b><input type="range" min="0.6" max="1.8" step="0.1" value={sensitivity} onChange={e=>setSensitivity(Number(e.target.value))} aria-label="Motion sensitivity"/></label><label>Graphics<select value={quality} onChange={e=>setQuality(e.target.value as GraphicsQuality)}><option value="balanced">Balanced · soft shadows</option><option value="low">Low · integrated graphics</option></select></label><p className="tiny">Camera frames stay on this device. No account or server is needed for play. Motion recognition is an experimental arcade input.</p><button className="primary" onClick={()=>setSettings(false)}>Save settings <span>✓</span></button></section></div>}
   {!playing&&<footer><span>BUILT FOR THE LOVE OF THE GAME</span><span>LOCAL INFERENCE <i/> ZERO UPLOADS</span><a href="/apps/motion-lab/">Motion lab ↗</a></footer>}

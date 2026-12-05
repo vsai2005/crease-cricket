@@ -129,6 +129,9 @@ export class Stadium {
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(47, 1, .1, 260);
   ball: THREE.Mesh;
+  /** Playability V4: soft contact shadow under the ball when real shadows are off (camera-play tiers), so the ball's
+   * height and bounce point stay readable. */
+  private ballBlob!: THREE.Mesh;
   private readonly ballVisibility: BallVisibility;
   private ballVisibilityMode: BallVisibilityMode = 'natural';
   batter?: Actor;
@@ -214,6 +217,9 @@ export class Stadium {
     // The mesh, seam and shadow retain their physical scale in every graphics mode.
     this.ball = new THREE.Mesh(new THREE.SphereGeometry(BALL_RADIUS, 20, 14), new THREE.MeshStandardMaterial({ color: '#d8261c', roughness: .38, emissive: '#ba2406', emissiveIntensity: .45 }));
     this.ball.castShadow = true; this.scene.add(this.ball);
+    {const cv=document.createElement('canvas');cv.width=cv.height=32;const g=cv.getContext('2d')!,gr=g.createRadialGradient(16,16,0,16,16,16);gr.addColorStop(0,'rgba(0,0,0,1)');gr.addColorStop(.55,'rgba(0,0,0,.6)');gr.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=gr;g.fillRect(0,0,32,32);
+     const blob=this.ballBlob=new THREE.Mesh(new THREE.PlaneGeometry(1,1),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(cv),transparent:true,depthWrite:false,opacity:.6}));
+     blob.rotation.x=-Math.PI/2;blob.renderOrder=1;blob.name='BallBlobShadow';blob.visible=false;this.scene.add(blob);}
     const seam = new THREE.Mesh(new THREE.TorusGeometry(BALL_RADIUS * 1.005, BALL_RADIUS * 0.09, 6, 28), new THREE.MeshStandardMaterial({ color: '#f4eee0', roughness: .6 }));
     this.ball.add(seam);
     if (new URLSearchParams(location.search).get('physdiag') === '1') { this.diag = new PhysicsDiagnostics(); this.scene.add(this.diag.group); }
@@ -488,6 +494,9 @@ gl_FragColor=vec4(c,1.);}`});
     if(this.handBall)this.handBall.visible=inHand||(!!this.debug&&this.debug.outcome===undefined);
     this.ball.visible=!inHand&&!lobby;
     this.ball.position.set(s.ball.x,s.ball.y,s.ball.z);
+    // Blob shadow: only when the shadow map is off; darker and tighter as the ball nears the ground.
+    {const h=Math.max(0,s.ball.y-BALL_RADIUS),b=this.ballBlob;b.visible=this.ball.visible&&!this.renderer.shadowMap.enabled&&h<12;
+     if(b.visible){b.position.set(s.ball.x,.03,s.ball.z);b.scale.setScalar(.16+.05*h);(b.material as THREE.MeshBasicMaterial).opacity=.62/(1+.35*h);}}
     if(s.ballOrientation)this.ball.quaternion.set(s.ballOrientation.x,s.ballOrientation.y,s.ballOrientation.z,s.ballOrientation.w);
     this.idleClock+=dt;this.lastDt=dt;if(this.skyMat)this.skyMat.uniforms.time.value+=dt;
     this.resultClock=s.phase==='result'?this.resultClock+dt:0;

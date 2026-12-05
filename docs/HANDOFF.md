@@ -151,3 +151,23 @@ final V3.2 commit. Do not push or deploy.
     keyboard play or on faster devices.
   Session interrupted once (laptop off) after 8A-3; resumed 2026-12-05. Kage skills (MIT) were read as reference
   only, not installed (they ship scripts).
+
+## Playability V4 (2026-12-05) — branch feature/playability-v4 (cut from feature/graphics-8a, tag playability-baseline)
+First real-person camera test (laptop webcam): could not see the ball, missed every swing, picture blurred, batter
+shook a little, no forward/back movement (Bat only mode), stop-bowler gesture did not fire, slight lag.
+Order: P1 ball + picture -> P3 bowler geometry (changes every delivery, so before batting balance) -> P2 fair batting
+-> P4 camera movement -> P5 physics subset. Each phase: regression tests that fail on the old code, tag
+playability-pN, HTTPS preview rebuilt (`npm run mobile`, laptop Wi-Fi IP 192.168.1.26 on 2026-12-05), human test.
+- [x] P1 ball readability + sharp picture (human test pending)
+  - Cause: camera play always settled on the 'minimal' tier (render scale 0.33, ~420x240) because this laptop never
+    reaches 14 poses/s; and the ball aid switched OFF within ~4 m of the crease, leaving a ~1 px 3D ball at the bat.
+  - Fix: SCALE_FLOOR 0.6 (adaptive.ts; savings now from crowd, shadows, frame cap), aid shrinks to the TRUE size near
+    the bat instead of switching off (ballAid in ballVisibility.ts), blob shadow under the ball when shadows are off,
+    'close' batting camera (default in camera play; Settings > Batting camera; keyboard keeps 'broadcast').
+  - Camera play, fake avatar camera, `tools/ballcam.mjs` (red ball pixels as an equivalent diameter, 1280x720):
+    before: release 6.8 / mid 6.8 / bat 2.3-3.4 px at scale 0.33; after: release 6.4-6.9 / mid 6.8 / bat 7.7-8.1 px
+    at scale 0.6. Pose rate (same session): headless 11.8-12.5 poses/s; real GPU (HEADED) 10.9 / 12.1 vs 12.6 old.
+  - Regression tests: tests/adaptive.test.ts (never below the floor), tests/ballVisibility.test.ts (never off near
+    the bat, true size). Dev-only `window.__freeze` stops game time for probes (main.tsx).
+  - Gotcha: a second Vite server sharing node_modules (baseline worktree junction) invalidates the running server's
+    optimized-deps cache ("Failed to fetch dynamically imported module ... rapier"); restart the dev server.

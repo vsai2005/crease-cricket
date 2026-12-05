@@ -17,6 +17,14 @@ export type CamState =
 
 const BATTING_POS = new THREE.Vector3(1.8, 4.3, 19.8);
 const BATTING_LOOK = new THREE.Vector3(0, 1, -3);
+/** Batting views. 'broadcast': high and wide behind the striker (the original). 'close' (Playability V4): low behind
+ * the batter's off-side shoulder, as in batting cameras of modern cricket games; the ball near the bat is ~2.4x larger
+ * on screen (about 6.6 m away instead of 15.5 m), which camera play needs at its reduced render scale. */
+export type BattingView = 'broadcast' | 'close';
+const BATTING_FRAMES: Record<BattingView, { pos: THREE.Vector3; look: THREE.Vector3; fov: number }> = {
+  broadcast: { pos: BATTING_POS, look: BATTING_LOOK, fov: 47 },
+  close: { pos: new THREE.Vector3(1.1, 2.35, 14.6), look: new THREE.Vector3(-0.1, 0.95, -3), fov: 42 },
+};
 /** The camera stays this far inside the rope: never in the stands. */
 const ROPE_MARGIN = 1;
 const MIN_HEIGHT = 2.2;
@@ -58,6 +66,8 @@ export class CameraDirector {
   private clock = 0;
   private focus: { kind: 'stumps'; end: 'striker' | 'bowler' } | { kind: 'fielder'; id: number } | null = null;
   inspectBearing: number | null = null;
+  battingView: BattingView = 'broadcast';
+  private get frame() { return BATTING_FRAMES[this.battingView]; }
   /** Replay (Stage 8A): side-on at the striker until the ball has passed the bat and left, then follow the ball. */
   private replayShot: 'side' | 'follow' = 'side';
   private readonly wantPos = new THREE.Vector3();
@@ -125,8 +135,10 @@ export class CameraDirector {
       case 'batting': case 'delivery': {
         // Leave room at the striker's side for the batter and bat on narrow screens.
         const portrait = 1 - THREE.MathUtils.smoothstep(this.battingAspect, .46, .9);
-        this.wantPos.set(BATTING_POS.x * hand, BATTING_POS.y, BATTING_POS.z + portrait);
-        this.wantLook.copy(BATTING_LOOK);
+        const f = this.frame;
+        this.wantPos.set(f.pos.x * hand, f.pos.y, f.pos.z + portrait);
+        this.wantLook.copy(f.look); this.wantLook.x *= hand;
+        fov = f.fov;
         this.wantLook.x -= .42 * hand * portrait;
         this.wantLook.y -= .32 * portrait;
         break;
@@ -192,9 +204,9 @@ export class CameraDirector {
         fov = 46; break;
       }
       case 'result':
-        this.wantLook.lerp(BATTING_LOOK, Math.min(1, dt * 0.8));
-        this.wantPos.lerp(new THREE.Vector3(BATTING_POS.x * hand, BATTING_POS.y, BATTING_POS.z), Math.min(1, dt * 0.8));
-        fov = 47; break;
+        this.wantLook.lerp(new THREE.Vector3(this.frame.look.x * hand, this.frame.look.y, this.frame.look.z), Math.min(1, dt * 0.8));
+        this.wantPos.lerp(new THREE.Vector3(this.frame.pos.x * hand, this.frame.pos.y, this.frame.pos.z), Math.min(1, dt * 0.8));
+        fov = this.frame.fov; break;
       case 'celebrate': {
         // Slow orbit (0.1 rad/s) on the striker from the bowler's side, low and long-lens; the stands behind the striker
         // fill the background.
@@ -254,5 +266,5 @@ export class CameraDirector {
   /** Keep a point `margin` metres inside the boundary rope (the playing area's oval, packages/cricket/config BOUNDARY). */
   private clampField(v: THREE.Vector3, margin: number) { insideRope(v, margin); }
   private keepInside(v: THREE.Vector3) { this.clampField(v, ROPE_MARGIN); if (v.y < MIN_HEIGHT) v.y = MIN_HEIGHT; }
-  snapBatting(hand: 'left' | 'right') { const h = hand === 'left' ? -1 : 1; this.pos.snap(new THREE.Vector3(BATTING_POS.x * h, BATTING_POS.y, BATTING_POS.z)); this.look.snap(BATTING_LOOK); this.set('batting'); }
+  snapBatting(hand: 'left' | 'right') { const h = hand === 'left' ? -1 : 1, f = this.frame; this.pos.snap(new THREE.Vector3(f.pos.x * h, f.pos.y, f.pos.z)); this.look.snap(new THREE.Vector3(f.look.x * h, f.look.y, f.look.z)); this.fov = f.fov; this.set('batting'); }
 }

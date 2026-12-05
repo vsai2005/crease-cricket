@@ -5,14 +5,21 @@
  * p95 sample age) and steps DECORATIVE cost down first (crowd, then shadows, then render scale, then the frame cap)
  * before motion quality is ever touched; it steps back up when there is sustained headroom. Pure: the caller feeds
  * measurements and applies the returned tier.
+ *
+ * Playability V4: the render scale never goes below SCALE_FLOOR. The old 'minimal' tier (scale 0.33, ~420x240 on a
+ * 1280x720 view) made the stadium a blur and the ball near the bat a ~1 px smudge, and this laptop never reaches the
+ * 14 poses/s threshold (measured 10-12), so camera play always ended there. The remaining savings come from the crowd,
+ * shadows and the frame cap.
  */
+/** Lowest render scale camera play may use (fraction of the display's pixel ratio). */
+export const SCALE_FLOOR = 0.6;
 export interface RenderTier { name: 'full' | 'balanced' | 'lean' | 'minimal'; scale: number; shadows: boolean; crowd: boolean; fps: number }
 
 export const TIERS: readonly RenderTier[] = [
-  { name: 'full', scale: 0.6, shadows: true, crowd: true, fps: 30 },
-  { name: 'balanced', scale: 0.5, shadows: true, crowd: false, fps: 30 },
-  { name: 'lean', scale: 0.42, shadows: false, crowd: false, fps: 30 },
-  { name: 'minimal', scale: 0.33, shadows: false, crowd: false, fps: 24 },
+  { name: 'full', scale: 0.8, shadows: true, crowd: true, fps: 30 },
+  { name: 'balanced', scale: 0.7, shadows: true, crowd: false, fps: 30 },
+  { name: 'lean', scale: SCALE_FLOOR, shadows: false, crowd: false, fps: 30 },
+  { name: 'minimal', scale: SCALE_FLOOR, shadows: false, crowd: false, fps: 24 },
 ];
 
 export interface WorkloadSample { posesPerSec: number; ageP95Ms: number }

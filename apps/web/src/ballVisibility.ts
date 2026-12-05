@@ -52,6 +52,34 @@ const displayFragment = /* glsl */`
   }
 `;
 
+/** Distance (m) of the ball from the striker's playable contact zone (CONTACT_Z..LAST_CONTACT_Z). */
+export function ballCreaseDistance(position: { x: number; z: number }, incoming: boolean): number {
+  const creaseDistance = Math.abs(position.z - THREE.MathUtils.clamp(position.z, CONTACT_Z, LAST_CONTACT_Z));
+  return incoming ? creaseDistance : Math.hypot(position.x, creaseDistance);
+}
+
+/**
+ * The display-pass aid for a ball whose leather spans `physicalRadius` CSS px, `creaseDistance` m from the contact zone.
+ * Far from the bat the aid is enlarged to a readable minimum. Within reach of the bat it shrinks to the TRUE size (the
+ * leather radius equals the physical radius; only a thin rim lies outside it), so contact is judged from the real ball,
+ * but it stays drawn at display resolution. Playability V4: it used to switch off there, leaving only the 3D ball at
+ * the camera-play render scale (a ~1 px smudge at 0.33). It gives way to the 3D ball only when that is large on screen.
+ */
+export function ballAid(physicalRadius: number, creaseDistance: number, mode: Exclude<BallVisibilityMode, 'natural'>, viewportWidth: number) {
+  const high = mode === 'high';
+  const minimumRadius = high ? THREE.MathUtils.clamp(6.5 * viewportWidth / 828, 6, 7.5) : THREE.MathUtils.clamp(4.5 * viewportWidth / 828, 4, 5);
+  const far = THREE.MathUtils.smoothstep(creaseDistance, 2.1, 4.4); // 0 within reach of the bat, 1 well before it
+  // Near the bat: a dark inner rim and a light outer rim, both thin, outside the true leather.
+  const rimDark = THREE.MathUtils.lerp(.6, high ? 1.3 : .8, far), rimLight = THREE.MathUtils.lerp(.9, high ? 1.2 : .8, far);
+  const trueRadius = physicalRadius + rimDark + rimLight;
+  const radius = trueRadius + (Math.max(minimumRadius, trueRadius) - trueRadius) * far;
+  // Far: as before, fade out once the leather alone is large enough to show its seam. Near: keep the crisp true-size
+  // ball until the 3D ball is big on screen (radius 7 px and up).
+  const farFade = far * (1 - THREE.MathUtils.smoothstep(physicalRadius, minimumRadius - (high ? 2.5 : 1.6), minimumRadius));
+  const nearFade = (1 - far) * (1 - THREE.MathUtils.smoothstep(physicalRadius, 5, 7));
+  return { radius, fade: Math.max(farFade, nearFade), rimDark, rimLight, leatherRadius: radius - rimDark - rimLight };
+}
+
 /** The stadium renders once at its GPU budget. The display pass adds a depth-tested aid in CSS pixels. */
 export class BallVisibility {
   private readonly target: THREE.WebGLRenderTarget;
@@ -129,23 +157,13 @@ export class BallVisibility {
     const distance = -p.z;
     if (distance <= camera.near + BALL_RADIUS || distance >= camera.far) return;
 
-    // Behind the stumps and across the playable bat path, the 3D ball alone shows the contact edge.
-    const creaseDistance = Math.abs(position.z - THREE.MathUtils.clamp(position.z, CONTACT_Z, LAST_CONTACT_Z));
-    const strikerDistance = incoming ? creaseDistance : Math.hypot(position.x, creaseDistance);
-    const contactFade = THREE.MathUtils.smoothstep(strikerDistance, 2.1, 4.4);
-    if (contactFade === 0) return;
-
     const physicalRadius = BALL_RADIUS * camera.projectionMatrix.elements[5] * this.viewport.y / (2 * distance);
-    const high = mode === 'high';
-    const minimumRadius = high ? THREE.MathUtils.clamp(6.5 * this.viewport.x / 828, 6, 7.5)
-      : THREE.MathUtils.clamp(4.5 * this.viewport.x / 828, 4, 5);
-    this.rimStyle.set(high ? 1.3 : .8, high ? 1.2 : .8);
-    // When the leather itself is large enough, let its geometry and rotating seam come through.
-    const fade = contactFade * (1 - THREE.MathUtils.smoothstep(physicalRadius, minimumRadius - this.rimStyle.x - this.rimStyle.y, minimumRadius));
-    if (fade === 0) return;
+    const aid = ballAid(physicalRadius, ballCreaseDistance(position, incoming), mode, this.viewport.x);
+    if (aid.fade === 0) return;
+    this.rimStyle.set(aid.rimDark, aid.rimLight);
 
     p.applyMatrix4(camera.projectionMatrix);
-    this.screenBall.set((p.x + 1) * this.viewport.x / 2, (p.y + 1) * this.viewport.y / 2, minimumRadius, fade);
+    this.screenBall.set((p.x + 1) * this.viewport.x / 2, (p.y + 1) * this.viewport.y / 2, aid.radius, aid.fade);
     this.depth.set(camera.near, camera.far, distance - BALL_RADIUS);
   }
 
