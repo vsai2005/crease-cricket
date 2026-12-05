@@ -274,3 +274,24 @@ Evidence: full vitest 667 passed / 1 skipped; lint clean on changed files; tools
 game-time rate 0.48-0.55 near the bat, ring visible, no page errors. NOT yet validated with a human on a real camera.
 
 Next: Free-Style (phone as bat) research + plan in docs/FREESTYLE_PLAN.md, then its phases 1-2.
+
+## Free-Style (phone as bat) phases 1-2: LAN prototype (2026-12-06)
+
+Plan and research: docs/FREESTYLE_PLAN.md.
+- `packages/phone-link/protocol.ts`: message validation (untrusted input), deviceorientation -> quaternion, bat
+  direction in game frame (calibrate = point the phone at the screen), NTP-style clock sync, gyro swing detector.
+- `packages/phone-link/relay.ts`: dependency-free WebSocket relay (RFC 6455 text frames) on the Vite dev / LAN preview
+  server at /phone-link?room=NNNN&role=phone|game (vite.config.ts plugin). Limits: 4-digit rooms, 4 peers/room,
+  64 rooms, 512-byte messages, masked unfragmented frames, 240 msg/s per socket. Not in the static Render build.
+- `phone.html` + `apps/phone/main.ts`: phone page (iOS permission from the tap, 120 msg/s cap, wake lock, Calibrate).
+- `apps/web/src/phoneBat.ts` + main.tsx: camera check card "Use phone as bat (beta)" shows room + URL; a calibrated
+  phone with samples in the last 300 ms drives the bat direction (grip from the camera, else the neutral grip) and the
+  swing timing (gyro peak -> swing-to-hit); camera swings/bat samples are ignored meanwhile.
+- Tests: phoneLink (orientation mapping, validation, clock sync, swing detector, game link), phoneRelay (real sockets,
+  room isolation, bad requests, frames, RFC accept value). Full vitest 683 passed / 1 skipped.
+- tools/phoneprobe.mjs (fake camera + SIMULATED phone): calibrated, bat direction followed the phone, 2/2 deliveries
+  perfect via phone swings, lag 17-43 ms, no page errors. NOT yet tried with a real phone.
+
+How to try: `npm run mobile`, open https://<wifi-ip>:45174 on the laptop, Camera -> camera check -> "Use phone as bat
+(beta)", open the shown URL on the phone (same Wi-Fi, accept the certificate warning), Start, point at the screen,
+Calibrate. Next: phase 3 (heading drift fusion with the camera, bat-face angle, QR pairing).

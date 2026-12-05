@@ -73,3 +73,8 @@ kbd{font-family:inherit;font-size:9px;opacity:.7;border:1px solid currentColor;p
 /* Playability V4 swing-now ring: closes on the ball as it reaches the bat */
 .swing-ring{position:fixed;left:0;top:0;width:40px;height:40px;border-radius:50%;border:3px solid rgba(255,214,64,.95);box-shadow:0 0 12px rgba(255,214,64,.6),inset 0 0 8px rgba(255,214,64,.35);pointer-events:none;z-index:25;opacity:0;will-change:transform,width,height}
 .swing-ring.now{border-color:#fff;border-width:4px;box-shadow:0 0 18px 4px rgba(255,255,255,.85)}
+/* Free-Style phone pairing */
+.phone-pair{display:flex;flex-direction:column;gap:6px;margin:10px 0;padding:12px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid rgba(255,214,64,.35);font-size:14px;line-height:1.4}
+.phone-pair code{font-size:13px;word-break:break-all;color:#ffd640}
+.phone-pair .warn{color:#ffb27a}
+.phone-actions{display:flex;gap:12px}
