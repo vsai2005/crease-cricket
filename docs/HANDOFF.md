@@ -109,7 +109,12 @@ final V3.2 commit. Do not push or deploy.
 - [x] B1 outfield grass drag (provisional) + throw-in ETA fix — 49a3d94
 - [x] B2 off-centre twist (long-axis inertia) — a836807
 - [x] B3 release mechanics / crease use / new-batter tactic — 21a0fa2
-- [ ] C fielding: reaction/accel/reach, dive/slide/pickup sync, foot grounding
-- [ ] D verification: npm test, lint, build, serialized e2e, pipeprobe, playfeedback, serve HTTPS (:45174)
+- [x] C1 possession sync (ball in hand 11-12 cm), throw-release blend, smooth dives — 126c0c0
+      (reaction/accel/reach values reviewed, unchanged; sliding stops / foot grounding not changed)
+- [x] D verification: 601 tests, lint, build, e2e 3/3, pipeprobe 15.7 poses/s 95/151 ms, served — d4f176c
+      Contact gap not measured live (0 contacts with the avatar clip); proxy = recording sweep 28-50 cm moving bat.
+      Launch check (standard outfield): 22 m/s off the bat 62 m, 26 m/s 75 m, 30 m/s 85 m.
+- Not done in V3.2: depth/occlusion recovery, anatomical limits, bat-face estimation (A); aero, pitch friction/
+  restitution, spin transfer (B).
 - [ ] Stage 8A on feature/graphics-8a: visual direction, stadium, grass/pitch, characters/kit, lighting/sky/crowd,
       broadcast cameras, Performance/Balanced/Ultra tiers tied to AdaptiveRender; screenshots in test-results/shots
