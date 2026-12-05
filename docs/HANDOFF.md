@@ -118,3 +118,14 @@ final V3.2 commit. Do not push or deploy.
   restitution, spin transfer (B).
 - [ ] Stage 8A on feature/graphics-8a: visual direction, stadium, grass/pitch, characters/kit, lighting/sky/crowd,
       broadcast cameras, Performance/Balanced/Ultra tiers tied to AdaptiveRender; screenshots in test-results/shots
+  - [x] 8A-1 graphics tiers (Settings > Graphics, `?gfx=`) tied to AdaptiveRender — b9f38b0
+  - [x] 8A-2 atmospheric sky + prefiltered sky environment — 38bb84c
+  - [x] 8A-3 ground detail (surfaceDetail.ts), seat/ad-board tones, crowd on tiers, kit materials — 8492acb
+  - [x] ball visibility after 8A-3: `node tools/ballshot.mjs <tag> [gfx]` (dev server :45173); ball readable on the pitch
+  - [ ] lighting + floodlight glow (emissive/sprites, no real-time spot lights)
+  - [ ] procedural pavilion, floodlight towers, live big-screen texture; find the remaining saturated blue band
+  - [ ] broadcast/cinematic cameras for results and replays only (batting camera unchanged)
+  - [ ] characters at material level (skin, gloves, shoes); geometry upgrade blocked (characters are Blender-built)
+  - [ ] final verification, draw calls / triangles per tier, pipeprobe vs V3.2 (15.7 poses/s, 95/151 ms), HTTPS :45174
+  Session interrupted once (laptop off) after 8A-3; resumed 2026-12-05. Kage skills (MIT) were read as reference
+  only, not installed (they ship scripts).
