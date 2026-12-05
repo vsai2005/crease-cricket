@@ -172,7 +172,9 @@ function App(){
      if(e.type==='verdict'&&screenRef.current==='play'){const v=s.verdict&&s.verdict.kind===e.detail?s.verdict:{kind:e.detail as BatVerdict,timing:e.value??null};showFlash(verdictLabel(v),v.kind);}}
     if(s.history.length!==balls){balls=s.history.length;const r=s.lastResult;
       // Replays for boundaries, wickets and close calls (never re-simulated).
-      if(r&&replaysRef.current&&(r.wicket||r.outcome==='four'||r.outcome==='six')&&screenRef.current==='play'){const bat=evs.find(e=>e.type==='bat');const now2=now/1000;if(player.current.start(recorder.current.clip(5.5),bat?now2-(s.time-bat.t):null))setReplaying(true);}}
+      if(r&&replaysRef.current&&(r.wicket||r.outcome==='four'||r.outcome==='six')&&screenRef.current==='play'){const bat=evs.find(e=>e.type==='bat');const now2=now/1000;// Stage 8A: the clip starts 1.2 s before the bat contact (a six's flight alone can outlast a fixed 5.5 s window, which
+      // dropped the contact from the replay); recorder holds 12 s.
+      const before=bat?Math.min(11,Math.max(5.5,s.time-bat.t+1.2)):5.5;if(player.current.start(recorder.current.clip(before),bat?now2-(s.time-bat.t):null))setReplaying(true);}}
     if(!player.current.active)recorder.current.push(now/1000,s,inputRef.current==='camera'?lastWorldBat.current:null);
     const blocked=heldRef.current||inspectRef.current!==null||player.current.active;
     // Pacing: entering 'ready' after a delivery (result or a stopped run-up) -> the bowler walks back to the mark first

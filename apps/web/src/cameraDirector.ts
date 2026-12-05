@@ -1,7 +1,7 @@
 /**
  * Dynamic cricket camera (Stage F). A separate controller that reads authoritative snapshots (never the reverse: the
  * camera cannot change any gameplay result) and picks a shot: batting, delivery, ball-follow (ground / lofted),
- * fielding, catch, throw, wicket, running, result, field inspection, replay.
+ * fielding, catch, throw, wicket, running, result, boundary celebration, field inspection, replay.
  *
  * Comfort rules: the camera never rolls (lookAt keeps the horizon level), position and aim move with bounded speed and
  * acceleration through a critically damped spring, zoom (fov) changes slowly, and the camera stays above head height
@@ -13,7 +13,7 @@ import { insideRope, type GameSnapshot } from '../../../packages/cricket';
 
 export type CamState =
   | 'lobby' | 'batting' | 'delivery' | 'ball-follow' | 'ground-shot' | 'lofted' | 'fielding' | 'catch' | 'throw'
-  | 'wicket' | 'running' | 'result' | 'inspect' | 'replay';
+  | 'wicket' | 'running' | 'result' | 'celebrate' | 'inspect' | 'replay';
 
 const BATTING_POS = new THREE.Vector3(1.8, 4.3, 19.8);
 const BATTING_LOOK = new THREE.Vector3(0, 1, -3);
@@ -58,6 +58,8 @@ export class CameraDirector {
   private clock = 0;
   private focus: { kind: 'stumps'; end: 'striker' | 'bowler' } | { kind: 'fielder'; id: number } | null = null;
   inspectBearing: number | null = null;
+  /** Replay (Stage 8A): side-on at the striker until the ball has passed the bat and left, then follow the ball. */
+  private replayShot: 'side' | 'follow' = 'side';
   private readonly wantPos = new THREE.Vector3();
   private readonly wantLook = new THREE.Vector3();
 
@@ -91,7 +93,12 @@ export class CameraDirector {
       }
     }
     if (holding) return;
-    if (s.phase === 'result' || s.phase === 'complete') { this.set('result'); return; }
+    if (s.phase === 'result') {
+      // Stage 8A: a four or six cuts to a tight shot of the striker with the crowd behind (broadcast grammar).
+      const last = s.history.at(-1);
+      this.set(last && !last.wicket && last.runs >= 4 ? 'celebrate' : 'result'); return;
+    }
+    if (s.phase === 'complete') { this.set('result'); return; }
     if (s.phase === 'ready' || s.stage === 'runup') { this.set('batting'); void hand; return; }
     if (s.stage === 'delivery') { this.set('delivery'); return; }
     const running = (s.runners ?? []).some(r => r.state === 'running' || r.state === 'turning');
@@ -111,7 +118,8 @@ export class CameraDirector {
     const previous = this.state;
     if (opts.replay) this.set('replay'); else this.choose(s, opts.lobby, hand);
     const ball = new THREE.Vector3(s.ball.x, s.ball.y, s.ball.z);
-    let fov = 47;
+    let fov = 47, cut = false;
+    if (this.state === 'replay' && previous !== 'replay') { this.replayShot = 'side'; cut = true; }
     switch (this.state) {
       case 'lobby': this.wantPos.set(15, 9, 26); this.wantLook.set(0, 0.4, -7); fov = 47; break;
       case 'batting': case 'delivery': {
@@ -123,7 +131,28 @@ export class CameraDirector {
         this.wantLook.y -= .32 * portrait;
         break;
       }
-      case 'ball-follow': case 'ground-shot': case 'lofted': case 'replay': {
+      case 'replay': {
+        // Broadcast replay grammar: a low, long-lens side-on view from square leg through the slow-motion contact,
+        // then a cut to following the ball once it is struck and 12 m clear of the striker. Each change is a cut, never a
+        // glide. The bat event decides (clip frames from before the delivery can hold a ball resting near the striker).
+        const st = (s.runners ?? []).find(r => r.striker);
+        const sx = st ? st.x : -0.65 * hand, sz = st ? st.z : 9.5;
+        const d = Math.hypot(ball.x - sx, ball.z - sz);
+        const bat = (s.events ?? []).find(e => e.type === 'bat');
+        if (this.replayShot === 'side' && bat && s.time - bat.t > 0.5 && d > 12) { this.replayShot = 'follow'; cut = true; }
+        if (this.replayShot === 'side') {
+          this.wantPos.set(sx - 8.5 * hand, 2.3, sz - 0.6);
+          this.wantLook.set(sx + 0.3 * hand, 0.95, sz - 0.4);
+          fov = 30; break;
+        }
+        const v = s.launchVelocity ?? { x: 0, y: 0, z: 0 };
+        this.wantLook.set(ball.x + v.x * 0.15, Math.max(0.5, ball.y * 0.6), ball.z + v.z * 0.15);
+        this.clampField(this.wantLook, 3);
+        this.followFrom(this.wantLook, ball.y > 4 ? 11 : 8, 0.3);
+        fov = this.fovFor(this.wantPos.distanceTo(this.wantLook), 30, 52);
+        break;
+      }
+      case 'ball-follow': case 'ground-shot': case 'lofted': {
         const v = s.launchVelocity ?? { x: 0, y: 0, z: 0 };
         const lead = this.state === 'lofted' ? 0.55 : 0.35;
         this.wantLook.set(ball.x + v.x * lead * 0.3, Math.max(0.5, ball.y * 0.6), ball.z + v.z * lead * 0.3);
@@ -166,6 +195,16 @@ export class CameraDirector {
         this.wantLook.lerp(BATTING_LOOK, Math.min(1, dt * 0.8));
         this.wantPos.lerp(new THREE.Vector3(BATTING_POS.x * hand, BATTING_POS.y, BATTING_POS.z), Math.min(1, dt * 0.8));
         fov = 47; break;
+      case 'celebrate': {
+        // Slow orbit (0.1 rad/s) on the striker from the bowler's side, low and long-lens; the stands behind the striker
+        // fill the background.
+        const st = (s.runners ?? []).find(r => r.striker);
+        const bx = st ? st.x : -0.65 * hand, bz = st ? st.z : 9.5;
+        const a = 0.45 * hand + this.stateTime * 0.1 * hand;
+        this.wantLook.set(bx, 1.25, bz);
+        this.wantPos.set(bx + Math.sin(a) * 6.5, 2.4, bz - Math.cos(a) * 6.5);
+        fov = 32; break;
+      }
       case 'inspect': {
         // Stand at the striker's end and turn toward the indicated part of the field (bearing: 0 toward the bowler,
         // +90 off side). Off side is +x for a right-hander.
@@ -179,7 +218,10 @@ export class CameraDirector {
     }
     this.keepInside(this.wantPos);
     // Set the batting frame at entry and by the start of the run-up, including after field inspection.
-    if (this.state === 'delivery' || (this.state === 'batting' && (previous === 'lobby' || s.stage === 'runup'))) {
+    // A cut (not a glide) into the celebration: the ball can be 60+ m from the batter, and a spring move that far is a
+    // whip pan.
+    if (this.state === 'celebrate' && previous !== 'celebrate') cut = true;
+    if (cut || this.state === 'delivery' || (this.state === 'batting' && (previous === 'lobby' || s.stage === 'runup'))) {
       this.pos.snap(this.wantPos);
       this.look.snap(this.wantLook);
       this.fov = fov;
