@@ -227,4 +227,14 @@ playability-pN, HTTPS preview rebuilt (`npm run mobile`, laptop Wi-Fi IP 192.168
     (were 5.5-6.5 m, in front of a keeper standing back). Edged swings vs pace (pro, 400 balls): caught 31 -> 19,
     byes 12 -> 6. Balance point to watch in play: fewer catches behind.
   - Not done (later phases): pitch wear / footmarks, three stumps + bails, bounce friction model, Hawk-Eye / DRS.
+- [x] P5 independent review (Antigravity): no findings.
+- [x] Final verification 2026-12-05 (playability-p5 + this note): 641 unit tests, lint, build; e2e mobile settings +
+  camera permission pass; tools/overcheck.mjs: an over of 7 deliveries completes in 154 s and resets, no page errors
+  (the fixed 120 s e2e over budget still fails on this laptop at every commit, see Stage 8A). Camera play
+  (tools/ballcam.mjs): stadium scale 0.6, ball near the bat 7.7-7.9 px. tools/bowlerpath.mjs: bowler >= 0.56 m from
+  the stumps, front foot behind the crease. tools/goldswing.mjs (club): 6/6 clean or perfect contacts.
+  HTTPS preview rebuilt (`npm run mobile`).
+- Human gates still OPEN (never marked from synthetic data): the player's camera test of P1-P5 on the laptop
+  webcam; then one landmark recording of stepping forward / back (tools/recordpose.mjs) to tune DepthGate (P4).
+- Phone-as-bat (Phase 2B of the audit plan) is deferred at the player's request.
 
