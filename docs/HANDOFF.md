@@ -128,7 +128,7 @@ final V3.2 commit. Do not push or deploy.
         celebration shot; replay clips start 1.2 s before contact; batting camera unchanged — a9c92df
         (tests/cameraDirector.test.ts, probe `tools/celebrate.mjs`)
   - [x] 8A-6 keeper gauntlets + leg guards on the bones; batter shirt / trousers / pads in distinct whites — bed4383
-  - [x] verification 2026-12-05: 605 unit tests, lint, build; e2e 2/3 (see below); ballshot readable; HTTPS :45174
+  - [x] verification 2026-12-05: 605 unit tests, lint, build; e2e 2/3 (see below); ballshot: ball readable on the pitch (ball-final-0.png); HTTPS :45174
         (`npm run mobile`) serves the 8A build
   - Draw calls / triangles (Balanced view, headless): Performance 152 / 267k, Balanced 218 / 456k, Ultra 218 / 629k
         (before 8A-4: Balanced 201 / 453k). Use `?gfx=performance|balanced|ultra` (`low` is not a URL value).
@@ -139,8 +139,15 @@ final V3.2 commit. Do not push or deploy.
   - e2e "six-ball over" fails its fixed 120 s budget on this machine at sim-v3.2, 5f004d5 and 8A alike (it passed
         overnight): ~24 s per ball. `tools/overcheck.mjs` runs the same flow with a longer budget: 8A completes in
         130 s, 6 deliveries, resets, no page errors. The test was left unchanged.
-  - Not done: pavilion (the stands ring the whole ground; a pavilion needs a stand section rebuilt, i.e. a Blender
-        asset), character geometry (faces, hair, gear shapes), new floodlight tower geometry, crowd detail beyond
-        8A-3. Keeper pads are rigid and partly sink into the trousers in a deep crouch.
+  - Not done:
+    - lighting / shadow retune: sun, hemisphere and fill lights and exposure are unchanged since before 8A (only the
+      floodlight glow moved in 8A-4)
+    - pavilion: the merged stand geometry encloses the ground, so a pavilion means cutting into a stand section
+      (procedural is possible); deprioritised behind the screen, cameras and kit
+    - character geometry (faces, hair, gear shapes), new floodlight tower geometry, crowd detail beyond 8A-3
+    - keeper pads are rigid and partly sink into the trousers in a deep crouch
+  - Behaviour change: boundary / wicket replays of long hits now run up to ~11 s (was 5.5 s); the next ball waits for
+    the replay (K skips). Camera play settles on the 'minimal' tier on this laptop, so most 8A detail shows in
+    keyboard play or on faster devices.
   Session interrupted once (laptop off) after 8A-3; resumed 2026-12-05. Kage skills (MIT) were read as reference
   only, not installed (they ship scripts).
