@@ -11,6 +11,7 @@ import { HumanRig } from './rig';
 import { poseBatter, poseBowler, poseFielder, poseCelebrate, poseRun, poseCatch, poseFielderRun, poseThrow, poseDismissed, poseBatterLive, poseBatterBody, type LiveBody } from './poses';
 import type { WorldBody } from '../../../packages/body-tracking';
 import { CameraDirector } from './cameraDirector';
+import { addSurfaceDetail } from './surfaceDetail';
 import { BallVisibility, type BallVisibilityMode } from './ballVisibility';
 
 /**
@@ -234,11 +235,22 @@ export class Stadium {
       if (material.name === 'Stadium_Pitch' || material.name === 'Stadium_Grass') {
         material.color.multiplyScalar(.9);
         material.normalScale.multiplyScalar(.55);
-      } else if (material.name === 'Stadium_SightScreen' || material.name === 'Stadium_SeatGold' || material.name === 'Stadium_SeatOrange') {
+        addSurfaceDetail(material, material.name === 'Stadium_Grass' ? 'grass' : 'pitch');
+        this.groundMaps.push(...[material.map, material.normalMap].filter((m): m is THREE.Texture => !!m));
+      } else if (material.name === 'Stadium_OutfieldApron') {
+        addSurfaceDetail(material, 'apron');
+      } else if (material.name === 'Stadium_AdBoardPanel') {
+        material.color.set('#1b2c52'); material.roughness = .5; // fascia: deep navy, not saturated royal blue
+      } else if (material.name === 'Stadium_SightScreen') {
         material.color.multiplyScalar(.82);
+      } else if (material.name === 'Stadium_SeatGold' || material.name === 'Stadium_SeatOrange' || material.name === 'Stadium_SeatRoyal') {
+        // Stage 8A: real seat plastics are less saturated and partly hidden by spectators; 35 % toward grey.
+        const c = material.color, l = c.r * .2126 + c.g * .7152 + c.b * .0722;
+        c.lerp(new THREE.Color(l, l, l), .35).multiplyScalar(.85); material.roughness = .62;
       }
     }
     stadium.scene.traverse(o=>{if(o instanceof THREE.Mesh)o.geometry.dispose();});
+    this.applyGroundFiltering();
     // The 30-yard circle only: the boundary is the stadium's rope (packages/cricket/config BOUNDARY). A 43 m line used to
     // be painted here as the scoring boundary, ~20 m inside the visible rope.
     for(const radius of [27.43]){
@@ -248,6 +260,15 @@ export class Stadium {
     [batterGltf,bowlerGltf,fielderGltf,fielderLod].forEach(g=>mergeSkinned(g.scene));
     const spawn=(gltf:typeof batterGltf)=>new Actor(clone(gltf.scene));
     batterGltf.scene.traverse(o=>{if(o instanceof THREE.Mesh){(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{const mm=m as THREE.MeshStandardMaterial;if(mm.name==='Batter_Pads')mm.color.set('#d8cfae');else if(mm.name==='Batter_Gloves')mm.color.set('#e8742a');else if(mm.name==='Batter_Shoes')mm.color.set('#b9c0c8');});}});
+    // Stage 8A kit: cricket whites are cream, matt fabric with weave and folds; helmets a lacquered navy shell; pads
+    // off-white. Applied once per shared material (fielders / bowler share theirs).
+    const kitDone=new Set<THREE.Material>();
+    for(const g of [batterGltf,bowlerGltf,fielderGltf,fielderLod,equipment])g.scene.traverse(o=>{if(!(o instanceof THREE.Mesh))return;(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{
+      const mm=m as THREE.MeshStandardMaterial;if(kitDone.has(mm)||!(mm instanceof THREE.MeshStandardMaterial))return;kitDone.add(mm);
+      if(/KitWhite|Trousers|TeamKit/.test(mm.name)){if(mm.name.startsWith('Batter'))mm.color.set('#efe8d6');mm.roughness=.88;mm.metalness=0;addSurfaceDetail(mm,'cloth');}
+      else if(/Pads|PadWhite/.test(mm.name)){mm.roughness=.7;addSurfaceDetail(mm,'cloth',.6);}
+      else if(/Helmet$|HelmetShell|Cap$/.test(mm.name)){mm.color.set(mm.name.includes('Cap')?'#121a2b':'#14213d');mm.roughness=mm.name.includes('Cap')?.85:.28;mm.metalness=mm.name.includes('Cap')?0:.15;}
+    });});
     this.batter=spawn(batterGltf);this.addGrille(this.batter);this.batter.root.position.set(-.65,0,9.5);this.batter.root.rotation.y=Math.PI;this.scene.add(this.batter.root);
     this.nonStriker=spawn(batterGltf);this.addGrille(this.nonStriker);this.nonStriker.root.position.set(1.1,0,-9.4);this.scene.add(this.nonStriker.root);
     const bat=equipment.scene.getObjectByName('Bat');
@@ -268,19 +289,36 @@ export class Stadium {
     }
     this.scene.traverse(o=>{if(o instanceof THREE.Mesh && !(o instanceof THREE.SkinnedMesh) && !o.name.startsWith('stadium_batch')){o.castShadow=o.name!=='Field';o.receiveShadow=true;}});
     this.ball.castShadow=true;
-    const geo=new THREE.SphereGeometry(.2,5,4),mat=new THREE.MeshStandardMaterial({roughness:1});
-    const crowd=new THREE.InstancedMesh(geo,mat,1152);const dummy=new THREE.Object3D();let idx=0;
-    const crowdColors = ['#b7956e', '#bcb6a8', '#214e88', '#172435'].map(color => new THREE.Color(color));
-    // Spectators sit on the stands: drop each seat onto the stand geometry beyond the rope (the stands start ~70.6 m out;
-    // a fixed 53-61 m ring used to float over the outfield, inside the 64 x 70 m rope where deep fielders stand).
+    // Spectators (Stage 8A): torso + head figures in varied clothing, seated on the stand tiers found by ray casts (one
+    // ray per section and row; seats along the row share its height). Placed in a shuffled order so the tier's count
+    // (Performance 1152 / Balanced 2880 / Ultra 5760) thins the crowd evenly instead of emptying whole stands.
+    const torso=new THREE.CylinderGeometry(.16,.21,.56,6),head=new THREE.SphereGeometry(.105,6,4);head.translate(0,.4,0);
+    const geo=mergeGeometries([torso.toNonIndexed(),head.toNonIndexed()])!;torso.dispose();head.dispose();
+    const mat=new THREE.MeshStandardMaterial({roughness:.9});
+    const SECTIONS=48,ROWS=10,SEATS=12,MAX=SECTIONS*ROWS*SEATS;
+    const crowd=new THREE.InstancedMesh(geo,mat,MAX);const dummy=new THREE.Object3D();
+    const crowdColors=['#1f4f9a','#2a63b8','#e06a1c','#f0f0ea','#d9d4c7','#1b1f27','#b8302a','#e8c13a','#5d6670','#2f7a4a','#8a5a3c','#c8d6e8'].map(c=>new THREE.Color(c));
     const stands:THREE.Object3D[]=[stadium.scene];
     this.scene.updateMatrixWorld(true);
     const ray=new THREE.Raycaster(),down=new THREE.Vector3(0,-1,0),from=new THREE.Vector3();
-    for(let section=0;section<48;section++)for(let row=0;row<4;row++)for(let seat=0;seat<6;seat++){
-      const a=section*Math.PI/24+(seat-2.5)*.018,k=1.14+row*0.045,x=Math.sin(a)*64*k,z=Math.cos(a)*70*k;
-      ray.set(from.set(x,40,z),down);ray.far=40;const hit=ray.intersectObjects(stands,true).find(h=>h.point.y>1.5&&h.point.y<30&&Math.hypot(h.point.x/64,h.point.z/70)>1.05);
-      dummy.position.set(x,hit?hit.point.y+.55:-50,z);dummy.scale.set(1,1.5,1);dummy.updateMatrix();crowd.setMatrixAt(idx,dummy.matrix);crowd.setColorAt(idx,crowdColors[idx%4]);idx++;
-    }this.crowd=crowd;this.scene.add(crowd);
+    let seed=1234567;const rnd=()=>{seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;return ((seed>>>0)%100000)/100000;};
+    const order=Array.from({length:MAX},(_,i)=>i);for(let i=MAX-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[order[i],order[j]]=[order[j],order[i]];}
+    let placed=0;
+    for(let section=0;section<SECTIONS;section++)for(let row=0;row<ROWS;row++){
+      const k=1.12+row*0.034,a0=section*Math.PI/24;
+      ray.set(from.set(Math.sin(a0)*64*k,60,Math.cos(a0)*70*k),down);ray.far=60;
+      const hit=ray.intersectObjects(stands,true).find(h=>!h.object.name.includes('Canopy')&&!h.object.name.includes('Floodlight')&&h.point.y>1.5&&h.point.y<26&&Math.hypot(h.point.x/64,h.point.z/70)>1.05);
+      for(let seat=0;seat<SEATS;seat++){
+        const idx=order[(section*ROWS+row)*SEATS+seat],a=a0+(seat-(SEATS-1)/2)*.0105+(rnd()-.5)*.003;
+        const empty=!hit||rnd()<.12;
+        dummy.position.set(Math.sin(a)*64*k,empty?-60:hit!.point.y+.5+rnd()*.06,Math.cos(a)*70*k);
+        dummy.rotation.set(0,a+Math.PI+(rnd()-.5)*.5,0);const sc=.9+rnd()*.2;dummy.scale.set(sc,sc,sc);dummy.updateMatrix();
+        crowd.setMatrixAt(idx,dummy.matrix);crowd.setColorAt(idx,crowdColors[Math.floor(rnd()*crowdColors.length)]);if(!empty)placed++;
+      }
+    }
+    crowd.frustumCulled=false;this.crowd=crowd;this.scene.add(crowd);
+    this.onQuality=q=>{crowd.count=q==='ultra'?MAX:q==='low'?1152:2880;};this.onQuality(this.quality);
+    if(import.meta.env.DEV)(window as unknown as {__crowdPlaced:number}).__crowdPlaced=placed;
   }
   private quality='balanced';private budget=false;private sun!:THREE.DirectionalLight;
   /** Graphics tier: 'low' (Performance), 'balanced', 'ultra'. Ultra: 2x pixel ratio cap, 2048 soft shadows, denser
@@ -292,11 +330,15 @@ export class Stadium {
     if(this.sun&&this.sun.shadow.mapSize.x!==size){this.sun.shadow.mapSize.set(size,size);this.sun.shadow.map?.dispose();this.sun.shadow.map=null;}
     const type=ultra?THREE.PCFSoftShadowMap:THREE.PCFShadowMap;if(this.renderer.shadowMap.type!==type){this.renderer.shadowMap.type=type;this.renderer.shadowMap.needsUpdate=true;}
     if(this.crowd)this.crowd.visible=!this.budget||this.tierCrowd;
+    this.applyGroundFiltering();
     if(tierChanged)this.onQuality?.(quality);
     this.resize();
   }
   /** Tier-dependent scene detail (ground anisotropy, crowd density), set by the scene builders. */
   private onQuality?:(q:string)=>void;
+  /** Ground colour / normal maps: anisotropic filtering by tier (sharp mowing stripes at grazing broadcast angles). */
+  private groundMaps:THREE.Texture[]=[];
+  private applyGroundFiltering(){const a=this.quality==='ultra'?8:this.quality==='low'?1:4,cap=this.renderer.capabilities.getMaxAnisotropy();for(const t of this.groundMaps){const v=Math.min(a,cap);if(t.anisotropy!==v){t.anisotropy=v;t.needsUpdate=true;}}}
   /** Camera batting shares the GPU with pose detection: render at reduced resolution while it is on. */
   setCameraBudget(on:boolean){if(on===this.budget)return;this.budget=on;this.setQuality(this.quality);}
   /** Hardware-adaptive camera-play render tier (adaptive.ts): render scale, shadows and spectators. */
