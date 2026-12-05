@@ -33,6 +33,20 @@ await p.evaluate(plan => {
     const key = f ? ball + ':' + f.textContent : '';
     if (f && key !== seenFlash) { seenFlash = key; out.flashes.push({ ball, plan: off, text: f.textContent, at: ph }); }
     if (ph === 'result' && lastPhase !== 'result') out.results.push({ ball, text: document.querySelector('.delivery-label h2')?.textContent, sub: document.querySelector('.delivery-label p')?.textContent });
+    // Fielding sync: while the engine has the ball in a fielder's hands, and on catch / collect events, the distance from
+    // the rendered ball to that fielder's nearest rendered hand.
+    const sn = window.__snap;
+    if (sn && sn.ballHeld >= 0 && sn.fielders?.[sn.ballHeld] && ph !== 'result' && a.ball.visible) {
+      const ag = sn.fielders[sn.ballHeld], V = a.ball.position.constructor;
+      const actors = [...a.fielders, a.bowler].filter(x => x?.root?.visible);
+      const act = actors.reduce((m, x) => { const d = Math.hypot(x.root.position.x - ag.x, x.root.position.z - ag.z); return !m || d < m.d ? { x, d } : m; }, null);
+      if (act && act.d < 0.5) { const hd = Math.min(...['hand_l', 'hand_r'].map(n => act.x.rig.b(n).getWorldPosition(new V()).distanceTo(a.ball.position)));
+        (out.held ??= []).push({ hd, state: ag.state, role: ag.role }); }
+    }
+    // Throw release: on the first frame the ball has left the holder, distance from the ball to the thrower's hand.
+    if (sn && window.__lastHolder && sn.ballHeld < 0) { const V = a.ball.position.constructor, x = window.__lastHolder; (out.release ??= []).push(Math.min(...['hand_l', 'hand_r'].map(n => x.rig.b(n).getWorldPosition(new V()).distanceTo(a.ball.position)))); window.__lastHolder = null; }
+    if (sn && sn.ballHeld >= 0 && ph !== 'result') { const ag = sn.fielders?.[sn.ballHeld]; const actors = [...a.fielders, a.bowler].filter(x => x?.root?.visible); window.__lastHolder = ag && ag.state === 'throw' ? actors.reduce((m, x) => !m || Math.hypot(x.root.position.x - ag.x, x.root.position.z - ag.z) < Math.hypot(m.root.position.x - ag.x, m.root.position.z - ag.z) ? x : m, null) : null; }
+    for (const e of window.__events ?? []) if ((e.type === 'catch' || e.type === 'collect') && !(window.__seenF ??= new Set()).has(e)) { window.__seenF.add(e); (out.fieldEvents ??= []).push({ type: e.type, ball: [a.ball.position.x, a.ball.position.y, a.ball.position.z].map(v => +v.toFixed(2)) }); }
     lastPhase = ph; requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
@@ -51,5 +65,10 @@ for (const q of await p.evaluate(() => window.__spoken)) console.log(`spoken at 
 for (const r of fb.results) console.log(`ball ${r.ball} result: ${r.text} | ${r.sub}`);
 const onPitch = fb.fieldAtRelease.flatMap((fs, i) => (fs ?? []).filter(([x, z]) => Math.abs(x) < 2.5 && Math.abs(z) < 10.5 && Math.hypot(x, z - 10.06) > 7).map(q => `ball ${i}: ${q}`));
 console.log('fielders drawn on the pitch at release:', onPitch.length ? onPitch : 'none', `(${fb.fieldAtRelease.length} releases checked)`);
+{ const h = fb.held ?? [], q = (x, f) => { const v = [...x].sort((m, n) => m - n); return v.length ? v[Math.floor(v.length * f)] : NaN; };
+  const by = {}; for (const r of h) (by[r.state] ??= []).push(r.hd);
+  console.log(`ball held by a fielder: ${h.length} frames, rendered ball to nearest hand median ${(q(h.map(r => r.hd), .5) * 100).toFixed(1)} cm p95 ${(q(h.map(r => r.hd), .95) * 100).toFixed(1)} cm`);
+  const rl = fb.release ?? []; console.log(`throw release: ${rl.length} throws, ball to thrower's nearest hand on the first free frame median ${(q(rl, .5) * 100).toFixed(1)} cm max ${(Math.max(...rl, 0) * 100).toFixed(1)} cm`);
+  for (const [k, v] of Object.entries(by)) console.log(`  state ${k}: n=${v.length} median ${(q(v, .5) * 100).toFixed(1)} cm p95 ${(q(v, .95) * 100).toFixed(1)} cm`); }
 console.log('page errors:', errs.length ? errs : 'none');
 await b.close();

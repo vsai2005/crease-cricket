@@ -382,6 +382,15 @@ export class Stadium {
     this.updateBails(s,dt);
     this.updatePitchRing(s);
     this.poseAll(this.debug?.shot??s.shot,this.debug?.progress??s.swingProgress,s);
+    // Possession sync (render only): a ball in a fielder's hands is drawn in that fielder's throwing hand (finger
+    // socket, as for the bowler), not at the engine's fixed carry point 0.3 m in front at 1.05 / 1.7 m (37-46 cm from
+    // the drawn hand through the throw wind-up). It stays in the hand as the fielder walks back after the ball.
+    const heldNow=!this.debug&&(s.ballHeld??-1)>=0&&!!s.fielders?.[s.ballHeld!];
+    if(heldNow){const holder=this.actorFor(s.fielders![s.ballHeld!],s);if(holder&&holder.root.visible){holder.root.updateMatrixWorld(true);holder.rig.b('middle_01_r').getWorldPosition(this.ball.position);this.releaseOffset.set(this.ball.position.x-s.ball.x,this.ball.position.y-s.ball.y,this.ball.position.z-s.ball.z);this.releaseOffsetK=1;}}
+    else if(this.releaseOffsetK>0.01&&s.phase!=='result'){
+      // Just thrown: the throw starts from the engine's carry point; blend the drawn ball from the hand to it (~50 ms).
+      this.releaseOffsetK*=Math.exp(-dt/0.05);this.ball.position.addScaledVector(this.releaseOffset,this.releaseOffsetK);
+    }else this.releaseOffsetK=0;
     this.diag?.update(s);
     if(this.debug){this.camera.position.set(...this.debug.pos);this.camera.lookAt(...this.debug.look);this.renderer.shadowMap.needsUpdate=true;this.ballVisibility.draw(this.scene,this.camera,this.ball.position,this.ballVisibilityMode,false,false);return;}
     const view=this.director.update(s,dt,{lobby,hand:this.hand,aspect:this.camera.aspect,replay:this.replaying});
@@ -557,9 +566,26 @@ export class Stadium {
     });
   }
 
+  /** The rendered actor for an engine fielder (keeper, bowler or the n-th outfielder, as poseAll assigns them). */
+  /** Dive lean (radians about the run direction): eases into a full-length dive in ~0.2 s and back up in ~0.4 s
+   * (it used to snap from 52 degrees to upright when the dive state ended). */
+  private tilts=new Map<Actor,number>();
+  private tiltActor(actor:Actor,target:number){
+    const cur=this.tilts.get(actor)??0,rate=(Math.abs(target)>Math.abs(cur)?6.5:3.2)*this.lastDt;
+    const next=cur+THREE.MathUtils.clamp(target-cur,-rate,rate);this.tilts.set(actor,next);actor.root.rotation.z=next;
+  }
+  private releaseOffset=new THREE.Vector3();private releaseOffsetK=0;
+  private actorFor(a:FielderView,s:GameSnapshot):Actor|null{
+    if(a.role==='keeper')return this.fielders[0]??null;
+    if(a.role==='bowler')return this.bowler??null;
+    const k=(s.fielders??[]).filter(x=>x.role==='fielder').indexOf(a);
+    return k>=0?this.fielders[k+1]??null:null;
+  }
+
   private poseFielderActor(actor:Actor,a:FielderView,s:GameSnapshot,i:number,isBowler:boolean){
     const root=actor.root;
     root.position.set(a.x,0,a.z);root.rotation.y=a.facing;const stride=actor.travel();
+    this.tiltActor(actor,a.state==='dive'?1.25*(a.vx>=0?-1:1):0);
     const speed=Math.hypot(a.vx,a.vz);
     const ballNear=Math.hypot(s.ball.x-a.x,s.ball.z-a.z)<2.2;
     const out=s.phase==='result'?s.lastResult?.outcome:undefined;
@@ -569,10 +595,8 @@ export class Stadium {
       root.updateMatrixWorld(true);
       const local=root.worldToLocal(this.tmpB.set(s.ball.x,s.ball.y,s.ball.z));
       poseCatch(actor.rig,local,this.idleClock,0);
-      if(a.state==='dive'){root.rotation.z=THREE.MathUtils.clamp((a.stateTime??0)/0.25,0,1)*0.9*(a.vx>=0?-1:1);root.position.y=0;}else root.rotation.z=0;
       return;
     }
-    root.rotation.z=0;
     // Run cycle from distance (poseFielderRun covers ~1.8 m per cycle: phase = distance / 4.68, as for the bowler's run-up).
     // It advanced with time x speed / 6, i.e. 2.3 m of ground per 1.8 m of stride: the feet slid ~28 % at every speed.
     if(speed>1.2){poseFielderRun(actor.rig,stride/4.68);return;}
