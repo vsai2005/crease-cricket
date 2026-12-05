@@ -5,7 +5,7 @@ import { attachPhoneRelay, decodeFrame, encodeFrame, type PhoneRelay } from '../
 
 let server: Server, relay: PhoneRelay, port = 0;
 beforeAll(async () => {
-  server = createServer((_q, s) => { s.statusCode = 404; s.end(); });
+  server = createServer((q, s) => relay.http(q, s, () => { s.statusCode = 404; s.end(); }));
   relay = attachPhoneRelay(server);
   await new Promise<void>(r => server.listen(0, '127.0.0.1', () => r()));
   port = (server.address() as AddressInfo).port;
@@ -70,5 +70,36 @@ describe('handshake', () => {
     const src = (await import('node:fs')).readFileSync('packages/phone-link/relay.ts', 'utf8');
     const guid = /const GUID = '([^']+)'/.exec(src)![1];
     expect(createHash('sha1').update('dGhlIHNhbXBsZSBub25jZQ==' + guid).digest('base64')).toBe('s3pPLMBiTxaQ9kYGzzhZRbK+xOo=');
+  });
+});
+
+describe('iPhone fallback (HTTP: POST batches in, long-poll out)', () => {
+  const url = (path: string) => `http://127.0.0.1:${port}${path}`;
+  it('POSTed phone messages reach the game socket; game messages reach the phone by polling', async () => {
+    const game = await open('5555', 'game');
+    const got: string[] = []; game.onmessage = e => got.push(String(e.data));
+    const r = await fetch(url('/phone-link/send?room=5555&role=phone'), { method: 'POST', body: ['{"t":"cal"}', '{"t":"pong","a":1,"b":2}'].join(String.fromCharCode(10)) });
+    expect(r.status).toBe(204);
+    await new Promise(res => setTimeout(res, 100));
+    expect(got).toEqual(['{"t":"cal"}', '{"t":"pong","a":1,"b":2}']);
+    const poll = fetch(url('/phone-link/poll?room=5555&since=0')).then(x => x.json());
+    await new Promise(res => setTimeout(res, 50));
+    game.send('{"t":"ping","a":7}');
+    expect(await poll).toEqual({ seq: 1, msgs: ['{"t":"ping","a":7}'] });
+    const empty = await fetch(url('/phone-link/poll?room=5555&since=1')).then(x => x.json()); // waits, then nothing new
+    expect(empty.msgs).toEqual([]);
+    game.close();
+  });
+  it('refuses rooms without a game, bad rooms and oversized batches', async () => {
+    expect((await fetch(url('/phone-link/send?room=7777'), { method: 'POST', body: 'x' })).status).toBe(404);
+    expect((await fetch(url('/phone-link/send?room=77'), { method: 'POST', body: 'x' })).status).toBe(400);
+    const game = await open('6666', 'game');
+    const big = Array.from({ length: 30 }, () => '{"t":"cal"}').join(String.fromCharCode(10));
+    expect((await fetch(url('/phone-link/send?room=6666'), { method: 'POST', body: big })).status).toBe(413);
+    expect((await fetch(url('/phone-link/send?room=6666'), { method: 'POST', body: 'y'.repeat(9000) })).status).toBe(413);
+    game.close();
+  });
+  it('leaves other paths to the next handler', async () => {
+    expect((await fetch(url('/something-else'))).status).toBe(404);
   });
 });

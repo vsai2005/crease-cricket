@@ -14,7 +14,7 @@ export type PhoneMsg =
   | { t: 'pong'; a: number; b: number }
   | { t: 'cal' };
 /** Game -> phone messages. */
-export type GameMsg = { t: 'ping'; a: number } | { t: 'calibrated'; ok: boolean };
+export type GameMsg = { t: 'ping'; a: number } | { t: 'calibrated'; ok: boolean } | { t: 'buzz'; ms: number };
 
 export const MAX_MESSAGE_BYTES = 512;
 export const ROOM_RE = /^\d{4}$/;

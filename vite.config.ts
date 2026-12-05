@@ -4,8 +4,8 @@ import { attachPhoneRelay } from './packages/phone-link/relay.ts';
 /** Free-Style: the phone-as-bat WebSocket relay on the dev and LAN preview servers (not in the static deployment). */
 const phoneLink = (): Plugin => ({
   name: 'crease-phone-link',
-  configureServer(server) { if (server.httpServer) attachPhoneRelay(server.httpServer as never); },
-  configurePreviewServer(server) { if (server.httpServer) attachPhoneRelay(server.httpServer as never); },
+  configureServer(server) { if (server.httpServer) server.middlewares.use(attachPhoneRelay(server.httpServer as never).http); },
+  configurePreviewServer(server) { if (server.httpServer) server.middlewares.use(attachPhoneRelay(server.httpServer as never).http); },
 });
 
 export default defineConfig({

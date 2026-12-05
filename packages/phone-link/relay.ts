@@ -8,7 +8,7 @@
  * never parses or executes message content; receivers validate it (protocol.ts parsePhoneMsg).
  */
 import { createHash } from 'node:crypto';
-import type { IncomingMessage, Server } from 'node:http';
+import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { MAX_MESSAGE_BYTES, ROOM_RE } from './protocol.ts';
 
@@ -42,11 +42,32 @@ export function decodeFrame(buf: Buffer): { fin: boolean; opcode: number; payloa
   return { fin, opcode, payload, used: off + 4 + len };
 }
 
-export interface PhoneRelay { rooms: Map<string, Set<Peer>>; close(): void }
+/** Connect-style middleware (Vite `server.middlewares.use`). */
+export type RelayHttp = (req: IncomingMessage, res: ServerResponse, next: () => void) => void;
+export interface PhoneRelay { rooms: Map<string, Set<Peer>>; http: RelayHttp; close(): void }
+
+/** iPhone fallback limits: one POST carries at most this many messages / bytes; a poll waits at most this long. */
+const HTTP_MAX_LINES = 24, HTTP_MAX_BODY = 8192, POLL_WAIT_MS = 1500, MAILBOX = 32;
 
 /** Attach the relay to an HTTP(S) server. Other upgrade requests (Vite HMR) are left alone. */
 export function attachPhoneRelay(server: Server): PhoneRelay {
   const rooms = new Map<string, Set<Peer>>();
+  // iPhone fallback (Safari refuses a WebSocket to a self-signed certificate even after the page was accepted, but
+  // ordinary requests work): game -> phone messages wait in a small per-room mailbox the phone long-polls; phone ->
+  // game messages arrive as POSTed batches and are forwarded to the game sockets like WebSocket messages.
+  const mail = new Map<string, { seq: number; queue: { seq: number; msg: string }[]; waiters: Set<() => void>; tokens: number; refill: number }>();
+  const mailbox = (room: string) => {
+    let m = mail.get(room);
+    if (!m) {
+      if (mail.size >= MAX_ROOMS) { const oldest = mail.keys().next().value; if (oldest !== undefined) mail.delete(oldest); }
+      m = { seq: 0, queue: [], waiters: new Set(), tokens: RATE_PER_SEC, refill: Date.now() }; mail.set(room, m);
+    }
+    return m;
+  };
+  const post = (room: string, msg: string) => {
+    const m = mailbox(room); m.queue.push({ seq: ++m.seq, msg }); if (m.queue.length > MAILBOX) m.queue.shift();
+    for (const w of [...m.waiters]) w();
+  };
   const drop = (p: Peer, code?: number) => {
     const set = rooms.get(p.room);
     if (set) { set.delete(p); if (!set.size) rooms.delete(p.room); }
@@ -87,11 +108,53 @@ export function attachPhoneRelay(server: Server): PhoneRelay {
         peer.tokens -= 1;
         const out = encodeFrame(f.payload);
         for (const other of rooms.get(room) ?? []) if (other !== peer && other.role !== peer.role) other.socket.write(out);
+        if (peer.role === 'game') post(room, f.payload.toString('utf8'));
       }
     });
     socket.on('error', () => drop(peer));
     socket.on('close', () => drop(peer));
   };
   server.on('upgrade', onUpgrade);
-  return { rooms, close() { server.off('upgrade', onUpgrade); for (const set of rooms.values()) for (const p of [...set]) drop(p); } };
+  const reply = (res: ServerResponse, status: number, body = '') => {
+    res.statusCode = status; res.setHeader('Content-Type', 'application/json'); res.setHeader('Cache-Control', 'no-store'); res.end(body);
+  };
+  const http: RelayHttp = (req, res, next) => {
+    let url: URL;
+    try { url = new URL(req.url ?? '', 'http://relay'); } catch { next(); return; }
+    const kind = url.pathname === `${RELAY_PATH}/send` ? 'send' : url.pathname === `${RELAY_PATH}/poll` ? 'poll' : null;
+    if (!kind) { next(); return; }
+    const room = url.searchParams.get('room') ?? '';
+    if (!ROOM_RE.test(room)) return reply(res, 400, '{"error":"bad room"}');
+    const games = [...(rooms.get(room) ?? [])].filter(p => p.role === 'game');
+    if (!games.length) return reply(res, 404, '{"error":"no game in this room"}');
+    if (kind === 'send') {
+      if (req.method !== 'POST') return reply(res, 405);
+      let size = 0; const chunks: Buffer[] = []; let aborted = false;
+      req.on('data', (c: Buffer) => { size += c.length; if (size > HTTP_MAX_BODY) { aborted = true; reply(res, 413); req.destroy(); } else chunks.push(c); });
+      req.on('end', () => {
+        if (aborted) return;
+        const lines = Buffer.concat(chunks).toString('utf8').split(/\r?\n/).filter(Boolean);
+        if (lines.length > HTTP_MAX_LINES || lines.some(l => Buffer.byteLength(l) > MAX_MESSAGE_BYTES)) return reply(res, 413);
+        const m = mailbox(room), now = Date.now();
+        m.tokens = Math.min(RATE_PER_SEC, m.tokens + (now - m.refill) * RATE_PER_SEC / 1000); m.refill = now;
+        for (const line of lines) {
+          if (m.tokens < 1) break; m.tokens -= 1;
+          const out = encodeFrame(Buffer.from(line, 'utf8'));
+          for (const g of rooms.get(room) ?? []) if (g.role === 'game') g.socket.write(out);
+        }
+        reply(res, 204);
+      });
+      return;
+    }
+    if (req.method !== 'GET') return reply(res, 405);
+    const since = Number(url.searchParams.get('since') ?? 0), m = mailbox(room);
+    const answer = () => { const msgs = m.queue.filter(q => q.seq > since).map(q => q.msg); reply(res, 200, JSON.stringify({ seq: m.seq, msgs })); };
+    if (m.queue.some(q => q.seq > since) || !Number.isFinite(since)) return answer();
+    let done = false;
+    const finish = () => { if (done) return; done = true; m.waiters.delete(finish); clearTimeout(timer); answer(); };
+    const timer = setTimeout(finish, POLL_WAIT_MS);
+    m.waiters.add(finish);
+    req.on('close', () => { if (!done) { done = true; m.waiters.delete(finish); clearTimeout(timer); } });
+  };
+  return { rooms, http, close() { server.off('upgrade', onUpgrade); for (const set of rooms.values()) for (const p of [...set]) drop(p); } };
 }
