@@ -22,10 +22,20 @@ export const ADAPT = { lowPoses: 14, highAge: 200, upPoses: 20, upAge: 160, down
 
 export class AdaptiveRender {
   index = 1; // start balanced: the measured Stage 6 camera-play setting
+  /** Highest tier allowed (the player's graphics setting): 'full' (0) to 'minimal' (3). The
+   * controller still steps DOWN below it when poses suffer; it never steps above it. Balanced and Ultra: 0 (as before).
+   * Performance: 2. */
+  ceiling = 0;
   private badSince = -Infinity;
   private goodSince = -Infinity;
   get tier(): RenderTier { return TIERS[this.index]; }
-  reset() { this.index = 1; this.badSince = this.goodSince = -Infinity; }
+  reset() { this.index = Math.max(1, this.ceiling); this.badSince = this.goodSince = -Infinity; }
+  /** Set the ceiling from the graphics setting; returns the tier when that changed the current one. */
+  setCeiling(c: number): RenderTier | null {
+    this.ceiling = Math.max(0, Math.min(TIERS.length - 1, c));
+    if (this.index < this.ceiling) { this.index = this.ceiling; return this.tier; }
+    return null;
+  }
 
   /** Feed one measurement window (about once a second). Returns the tier when it changed, else null. */
   update(s: WorkloadSample, nowMs: number): RenderTier | null {
@@ -37,7 +47,7 @@ export class AdaptiveRender {
     if (bad && nowMs - this.badSince >= ADAPT.downAfterMs && this.index < TIERS.length - 1) {
       this.index++; this.badSince = -Infinity; return this.tier;
     }
-    if (good && nowMs - this.goodSince >= ADAPT.upAfterMs && this.index > 0) {
+    if (good && nowMs - this.goodSince >= ADAPT.upAfterMs && this.index > this.ceiling) {
       this.index--; this.goodSince = -Infinity; return this.tier;
     }
     return null;

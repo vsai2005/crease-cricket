@@ -17,4 +17,15 @@ describe('hardware-adaptive render tier', () => {
     let up = null; for (let t = 3000; t <= 3000 + ADAPT.upAfterMs + 1000 && !up; t += 1000) up = a.update({ posesPerSec: 24, ageP95Ms: 120 }, t);
     expect(up?.name).toBe('full');
   });
+  it('the graphics setting is a ceiling: Performance never renders above lean, Ultra may reach full; both still step down', () => {
+    const a = new AdaptiveRender();
+    expect(a.setCeiling(2)?.name).toBe('lean');
+    let t = 0; for (let i = 0; i < 40; i++) a.update({ posesPerSec: 25, ageP95Ms: 100 }, (t += 1000));
+    expect(a.tier.name).toBe('lean');
+    for (let i = 0; i < 6; i++) a.update({ posesPerSec: 8, ageP95Ms: 260 }, (t += 1000));
+    expect(a.tier.name).toBe('minimal');
+    const u = new AdaptiveRender(); u.setCeiling(0); t = 0;
+    for (let i = 0; i < 40; i++) u.update({ posesPerSec: 25, ageP95Ms: 100 }, (t += 1000));
+    expect(u.tier.name).toBe('full');
+  });
 });

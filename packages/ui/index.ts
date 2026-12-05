@@ -1,7 +1,8 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
-export type GraphicsQuality = 'balanced' | 'low';
+/** Graphics tier: 'low' = Performance, 'balanced' = Balanced, 'ultra' = Ultra (stored keys kept for saved settings). */
+export type GraphicsQuality = 'low' | 'balanced' | 'ultra';
 
 interface Settings {
   sound: boolean;
@@ -42,7 +43,7 @@ export const useSettingsStore = create<SettingsStore>()(persist((set) => ({
     return {
       ...current,
       sound: typeof saved?.sound === 'boolean' ? saved.sound : current.sound,
-      quality: saved?.quality === 'low' || saved?.quality === 'balanced' ? saved.quality : current.quality,
+      quality: saved?.quality === 'low' || saved?.quality === 'balanced' || saved?.quality === 'ultra' ? saved.quality : current.quality,
       large: typeof saved?.large === 'boolean' ? saved.large : current.large,
       autoBowl: typeof saved?.autoBowl === 'boolean' ? saved.autoBowl : current.autoBowl,
       commentary: typeof saved?.commentary === 'boolean' ? saved.commentary : current.commentary,

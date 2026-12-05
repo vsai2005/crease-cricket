@@ -50,6 +50,7 @@ function App(){
  const [status,setStatus]=useState({state:'stopped',message:'Camera is off',confidence:0,calibration:0});
  const [settings,setSettings]=useState(false),[fps,setFps]=useState(0);
  const {sound,quality,large,autoBowl,commentary:commentaryOn,autoRun,setSound,setQuality,setLarge,setAutoBowl,setCommentary,setAutoRun}=useSettingsStore();
+ const qualityRef=useRef<GraphicsQuality>(quality);
  const autoRunRef=useRef(autoRun);
  useEffect(()=>{autoRunRef.current=autoRun;engine.current.setAutoRun(autoRun);},[autoRun]);
  /** Spoken commentary from confirmed events (browser speech synthesis; null when unavailable). */
@@ -210,6 +211,8 @@ function App(){
     const camPlay=inputRef.current==='camera'&&screenRef.current==='play'&&budgetOn;
     arena.current?.setCameraBudget(camPlay);
     // Once a second: accepted poses and p95 sample age from the motion pipeline drive the render tier.
+    // The graphics setting is the adaptive controller's ceiling (Ultra may reach 'full', Performance stays at 'lean' or below).
+    {const c=qualityRef.current==='low'?2:0;if(c!==adaptive.ceiling){const t=adaptive.setCeiling(c);if(t&&adaptOn){arena.current?.setRenderTier(t);renderFps=t.fps;}}}
     if(camPlay&&adaptOn&&motion.current){adaptAcc+=dt;if(adaptAcc>=1){const st=motion.current.stats;
       if(adaptResults>=0){const n=st.results-adaptResults,ages=st.ages.slice(-Math.max(3,n)).sort((x,y)=>x-y);
         const t=adaptive.update({posesPerSec:n/adaptAcc,ageP95Ms:ages.length?ages[Math.floor(ages.length*.95)]:0},now);
@@ -231,7 +234,8 @@ function App(){
    document.addEventListener('keydown',key);document.addEventListener('visibilitychange',visibility);
    return()=>{alive=false;cancelAnimationFrame(id);arena.current?.dispose();motion.current?.stop();document.removeEventListener('keydown',key);document.removeEventListener('visibilitychange',visibility);};
  },[]);
- useEffect(()=>{arena.current?.setQuality(quality);},[quality]);
+ // ?gfx=performance|balanced|ultra overrides the saved graphics setting (measurement / screenshots).
+ useEffect(()=>{const o=new URLSearchParams(location.search).get('gfx');const q:GraphicsQuality=o==='performance'?'low':o==='balanced'||o==='ultra'?o:quality;arena.current?.setQuality(q);qualityRef.current=q;},[quality]);
  useEffect(()=>{arena.current?.setHandedness(hand);},[hand,loaded]);
  async function begin(){try{const live=input==='camera';engine.current=await createCricketGame({seed:2026,autoRun:autoRunRef.current,difficulty,handedness:hand,target:difficulty==='practice'?18:difficulty==='club'?24:30,batControl:live?'live':'classic',readablePace:live&&control==='easy',assist:live&&control==='easy'?0.12:0,swingAssist:false});auto.current=0;if(input==='camera')navigate('camera');else{enterPlay();}}catch(e){setError(`Physics initialization failed: ${String(e)}`);}}
  async function connect(){
@@ -329,6 +333,7 @@ function App(){
     const mode=e.target.value as BallVisibilityMode;
     setBallVisibility(mode);store('crease.ballVisibility',mode);
    }}><option value="natural">Natural</option><option value="enhanced">Enhanced</option><option value="high">High Visibility</option></select></label>
+   <label>Graphics<select aria-label="Graphics" value={quality} onChange={e=>setQuality(e.target.value as GraphicsQuality)}><option value="low">Performance</option><option value="balanced">Balanced</option><option value="ultra">Ultra</option></select></label>
    <label>Ball pitch marker<select aria-label="Ball pitch marker" value={markerSetting} onChange={e=>setMarkerSetting(e.target.value as MarkerSetting)}><option value="auto">Auto · on in Easy, off in Natural</option><option value="on">Always on</option><option value="off">Off</option></select></label><label>Marker visibility<select aria-label="Marker visibility" value={markerStyle} onChange={e=>setMarkerStyle(e.target.value as 'subtle'|'bright')}><option value="bright">Bright</option><option value="subtle">Subtle</option></select></label><label>Body tracking<select aria-label="Body tracking" value={bodyMode} onChange={e=>setBodyMode(e.target.value as BodyMode)}><option value="off">Bat only (default)</option><option value="balanced">Full body (beta) · you move, your batter moves</option></select></label><p className="tiny">Body tracking changes apply when the camera is next enabled.</p><label>Motion sensitivity <b>{sensitivity.toFixed(1)}×</b><input type="range" min="0.6" max="1.8" step="0.1" value={sensitivity} onChange={e=>setSensitivity(Number(e.target.value))} aria-label="Motion sensitivity"/></label><label>Graphics<select value={quality} onChange={e=>setQuality(e.target.value as GraphicsQuality)}><option value="balanced">Balanced · soft shadows</option><option value="low">Low · integrated graphics</option></select></label><p className="tiny">Camera frames stay on this device. No account or server is needed for play. Motion recognition is an experimental arcade input.</p><button className="primary" onClick={()=>setSettings(false)}>Save settings <span>✓</span></button></section></div>}
   {!playing&&<footer><span>BUILT FOR THE LOVE OF THE GAME</span><span>LOCAL INFERENCE <i/> ZERO UPLOADS</span><a href="/apps/motion-lab/">Motion lab ↗</a></footer>}
  {input==='camera'&&(screen==='camera'||(playing&&status.state!=='ready'&&status.state!=='stopped'))&&<PositionGuide free frameRef={frameRef} video={video} mode={mode} state={status.state} calibration={status.calibration} voice={sound}/>}

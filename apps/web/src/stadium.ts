@@ -203,7 +203,7 @@ export class Stadium {
     this.camera.position.set(2.4, 3.3, 15.5);
     this.camera.lookAt(0, 1.1, -4);
     this.scene.add(new THREE.HemisphereLight('#d5e7ff', '#344e2b', 2.2));
-    const sun = new THREE.DirectionalLight('#ffdbab', 3.1);
+    const sun = this.sun = new THREE.DirectionalLight('#ffdbab', 3.1);
     sun.position.set(-22, 38, -25); sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024); sun.shadow.camera.left = -35; sun.shadow.camera.right = 35;
     sun.shadow.camera.top = 35; sun.shadow.camera.bottom = -35; sun.shadow.normalBias = .04;
@@ -282,8 +282,21 @@ export class Stadium {
       dummy.position.set(x,hit?hit.point.y+.55:-50,z);dummy.scale.set(1,1.5,1);dummy.updateMatrix();crowd.setMatrixAt(idx,dummy.matrix);crowd.setColorAt(idx,crowdColors[idx%4]);idx++;
     }this.crowd=crowd;this.scene.add(crowd);
   }
-  private quality='balanced';private budget=false;
-  setQuality(quality:string) {this.quality=quality;this.renderer.shadowMap.enabled=quality!=='low'&&!(this.budget&&!this.renderKnobs.shadow);if(this.crowd)this.crowd.visible=!this.budget||this.tierCrowd;this.resize();}
+  private quality='balanced';private budget=false;private sun!:THREE.DirectionalLight;
+  /** Graphics tier: 'low' (Performance), 'balanced', 'ultra'. Ultra: 2x pixel ratio cap, 2048 soft shadows, denser
+   * crowd and sharper ground textures. Camera play still steps down through the adaptive tiers (setRenderTier). */
+  setQuality(quality:string) {
+    const tierChanged=quality!==this.quality;this.quality=quality;
+    this.renderer.shadowMap.enabled=quality!=='low'&&!(this.budget&&!this.renderKnobs.shadow);
+    const ultra=quality==='ultra'&&!this.budget,size=ultra?2048:1024;
+    if(this.sun&&this.sun.shadow.mapSize.x!==size){this.sun.shadow.mapSize.set(size,size);this.sun.shadow.map?.dispose();this.sun.shadow.map=null;}
+    const type=ultra?THREE.PCFSoftShadowMap:THREE.PCFShadowMap;if(this.renderer.shadowMap.type!==type){this.renderer.shadowMap.type=type;this.renderer.shadowMap.needsUpdate=true;}
+    if(this.crowd)this.crowd.visible=!this.budget||this.tierCrowd;
+    if(tierChanged)this.onQuality?.(quality);
+    this.resize();
+  }
+  /** Tier-dependent scene detail (ground anisotropy, crowd density), set by the scene builders. */
+  private onQuality?:(q:string)=>void;
   /** Camera batting shares the GPU with pose detection: render at reduced resolution while it is on. */
   setCameraBudget(on:boolean){if(on===this.budget)return;this.budget=on;this.setQuality(this.quality);}
   /** Hardware-adaptive camera-play render tier (adaptive.ts): render scale, shadows and spectators. */
@@ -363,7 +376,7 @@ export class Stadium {
   private resize() {
     const { width, height } = this.host.getBoundingClientRect();
     if (!width || !height) return;
-    const base = this.quality === 'low' ? 1 : Math.min(devicePixelRatio, 1.5);
+    const base = this.quality === 'low' ? 1 : Math.min(devicePixelRatio, this.quality === 'ultra' ? 2 : 1.5);
     const stadiumPixelRatio = this.budget ? Math.max(.3, base * this.renderKnobs.scale) : base;
     this.ballVisibility.resize(width, height, stadiumPixelRatio, this.ballVisibilityMode);
     this.camera.aspect = width / height;
