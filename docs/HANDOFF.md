@@ -214,4 +214,17 @@ playability-pN, HTTPS preview rebuilt (`npm run mobile`, laptop Wi-Fi IP 192.168
     wander); do not loosen it from synthetic clips. NEXT: a real landmark recording of the player stepping forward and
     back (tools/recordpose.mjs, stays on the device) to tune DepthGate.
   - Dev gotcha: editing app source while tools/makeavatarvideo.mjs renders reloads the page and kills the render.
+- [x] P4 review fixes e00fff6: stop palm at the top of the head (STOP_ABOVE_NOSE 0.15, elbow tolerance 0.1, hidden
+  fingers only when clearly above the head, 0.3); body mode stored only on a player change; hint hidden after the
+  commitment point.
+- [x] P5 physics subset
+  - Magnus lift from the spin component perpendicular to the flight (Codex gpt-6.2-sol, reviewed; physics.ts,
+    tests/magnus.test.ts). Air drift had swamped the turn off the pitch, which often went the wrong way. Good length,
+    30 seeds, cm toward the right-hander's off side (post-bounce turn): off-break +1.8 -> -4.1, leg-break -0.6 -> +6.1,
+    googly -1.8 -> -5.9, off-cutter +0.4 -> -4.7, leg-cutter +0.7 -> +5.1 (now all the right way); air drift off-break
+    19.5 -> 8.0, leg-break -21.1 -> -8.4; swing deliveries unchanged.
+  - Keeper depth for pace up to 15 m (was capped at 7 m: fast 6.7 m); slip cordon and gully level with the keeper
+    (were 5.5-6.5 m, in front of a keeper standing back). Edged swings vs pace (pro, 400 balls): caught 31 -> 19,
+    byes 12 -> 6. Balance point to watch in play: fewer catches behind.
+  - Not done (later phases): pitch wear / footmarks, three stumps + bails, bounce friction model, Hawk-Eye / DRS.
 

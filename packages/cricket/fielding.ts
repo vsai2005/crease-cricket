@@ -56,9 +56,17 @@ const PREDICT_DT = 1 / 30;
 const PREDICT_SECONDS = 5;
 
 /** `bowlerSide`: world x sign of the bowler's run-in (bowling.ts bowlerSideX); the bowler's home is on that side. */
+/** Slip cordon depth relative to the keeper (m): the slips stand level with a keeper who stands back, a little wider. */
+const CORDON: Partial<Record<string, number>> = { 'first-slip': 0.4, 'second-slip': 0.9, 'leg-slip': 0.4, gully: 2.5 };
 export function makeField(preset: FieldPreset, hand: 'left' | 'right', keeperDistance: number, bowlerSide: 1 | -1 = 1): Fielder[] {
   return presetPositions(preset, hand).map((p, id) => {
     let { x, z } = p;
+    // Playability V4: the slips were at fixed 5.5-6.5 m from the stumps, in FRONT of a keeper standing back for pace.
+    const cordon = CORDON[p.name];
+    if (cordon !== undefined) {
+      const dx = x, dz = z - WICKET_Z, r = Math.hypot(dx, dz), want = Math.max(r, keeperDistance + cordon);
+      if (r > 1e-6) { x = dx * want / r; z = WICKET_Z + dz * want / r; }
+    }
     if (p.name === 'wicketkeeper') { x = hand === 'left' ? 0.35 : -0.35; z = WICKET_Z + keeperDistance; }
     if (p.name === 'bowler') { x = 0.6 * bowlerSide; z = -8; }
     const role = p.name === 'wicketkeeper' ? 'keeper' : p.name === 'bowler' ? 'bowler' : 'fielder';

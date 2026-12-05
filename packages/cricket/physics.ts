@@ -7,8 +7,8 @@
  * Forces in flight (documented simplified aerodynamic model; no CFD at runtime):
  *  - gravity;
  *  - quadratic drag, Cd = 0.36 (wind-tunnel range for used cricket balls ~0.3-0.45);
- *  - Magnus lift from spin, C_L = min(0.2, 0.6 * S) with spin parameter S = R|w|/|v| (approximation fitted so a
- *    25 rev/s spinner drifts a few tens of centimetres, not metres);
+ *  - Magnus lift from spin, C_L = min(0.2, 0.6 * S_perp) with S_perp = R|w x v_hat|/|v|,
+ *    where v_hat is the direction of air-relative velocity;
  *  - seam side force (swing), C_S = 0.25 * sin(2 * seamAngle) * f(v, wear): conventional swing toward the side the
  *    seam points, fading at high speed; reverse swing (opposite direction) above a critical speed that falls as the
  *    ball wears (new ball ~36 m/s, old ball ~30 m/s). Swing acts only before the first bounce.
@@ -239,16 +239,15 @@ function airAcceleration(ball: Ball, gvx: number, gvy: number, gvz: number): Poi
   acc.x = drag * vx; acc.y = drag * vy - BALL_PHYSICS.gravity; acc.z = drag * vz;
   if (speed < 1e-6) return acc;
   // Magnus: direction w x v, magnitude AERO * C_L * v^2.
-  const w = ball.spin, wl = Math.hypot(w.x, w.y, w.z);
-  if (wl > 1e-6) {
-    const S = BALL_RADIUS * wl / speed;
-    const cl = Math.min(0.2, 0.6 * S);
-    const cx = w.y * vz - w.z * vy, cy = w.z * vx - w.x * vz, cz = w.x * vy - w.y * vx;
-    const cn = Math.hypot(cx, cy, cz);
-    if (cn > 1e-9) {
-      const k = AERO_FACTOR * cl * speed * speed / cn;
-      acc.x += cx * k; acc.y += cy * k; acc.z += cz * k;
-    }
+  const w = ball.spin;
+  const cx = w.y * vz - w.z * vy, cy = w.z * vx - w.x * vz, cz = w.x * vy - w.y * vx;
+  const cn = Math.hypot(cx, cy, cz);
+  if (cn > 1e-9) {
+    const speedSquared = speed * speed;
+    const spinParameter = BALL_RADIUS * cn / speedSquared; // |w x v| / |v| is perpendicular spin.
+    const cl = Math.min(0.2, 0.6 * spinParameter);
+    const k = AERO_FACTOR * cl * speedSquared / cn;
+    acc.x += cx * k; acc.y += cy * k; acc.z += cz * k;
   }
   // Swing (before the first bounce only): horizontal side force perpendicular to the path.
   if (ball.bounces === 0) {

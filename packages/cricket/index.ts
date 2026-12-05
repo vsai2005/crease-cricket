@@ -404,7 +404,8 @@ export class CricketGame {
   private keeperDistance(): number {
     if (this.bowler.style !== 'pace') return 0.75;
     const speed = this.bowler.pace === 'slow' ? 19 : this.bowler.pace === 'medium' ? 29 : this.bowler.pace === 'fast-medium' ? 34 : 39;
-    return Math.max(2.5, Math.min(7, 2.5 + (speed - 20) * 0.22));
+    // Playability V4: a keeper takes genuine pace ~12-15 m back (it was capped at 7 m: fast-medium 5.6 m, fast 6.7 m).
+    return Math.max(2.5, Math.min(15, 2.5 + (speed - 20) * 0.62));
   }
 
   private presetFor(): FieldPreset {
