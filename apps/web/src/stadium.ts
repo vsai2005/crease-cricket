@@ -263,14 +263,16 @@ export class Stadium {
     }
     [batterGltf,bowlerGltf,fielderGltf,fielderLod].forEach(g=>mergeSkinned(g.scene));
     const spawn=(gltf:typeof batterGltf)=>new Actor(clone(gltf.scene));
-    batterGltf.scene.traverse(o=>{if(o instanceof THREE.Mesh){(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{const mm=m as THREE.MeshStandardMaterial;if(mm.name==='Batter_Pads')mm.color.set('#d8cfae');else if(mm.name==='Batter_Gloves')mm.color.set('#e8742a');else if(mm.name==='Batter_Shoes')mm.color.set('#b9c0c8');});}});
+    batterGltf.scene.traverse(o=>{if(o instanceof THREE.Mesh){(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{const mm=m as THREE.MeshStandardMaterial;if(mm.name==='Batter_Pads')mm.color.set('#f7f7f4');else if(mm.name==='Batter_Gloves')mm.color.set('#e8742a');else if(mm.name==='Batter_Shoes')mm.color.set('#b9c0c8');});}});
     // Stage 8A kit: cricket whites are cream, matt fabric with weave and folds; helmets a lacquered navy shell; pads
     // off-white. Applied once per shared material (fielders / bowler share theirs).
     const kitDone=new Set<THREE.Material>();
     for(const g of [batterGltf,bowlerGltf,fielderGltf,fielderLod,equipment])g.scene.traverse(o=>{if(!(o instanceof THREE.Mesh))return;(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{
       const mm=m as THREE.MeshStandardMaterial;if(kitDone.has(mm)||!(mm instanceof THREE.MeshStandardMaterial))return;kitDone.add(mm);
-      if(/KitWhite|Trousers|TeamKit/.test(mm.name)){if(mm.name.startsWith('Batter'))mm.color.set('#efe8d6');mm.roughness=.88;mm.metalness=0;addSurfaceDetail(mm,'cloth');}
-      else if(/Pads|PadWhite/.test(mm.name)){mm.roughness=.7;addSurfaceDetail(mm,'cloth',.6);}
+      // Shirt, trousers and pads in distinct whites (they read as one body suit at the same cream): cream shirt, a
+      // slightly darker trouser, bright synthetic pads with a little sheen.
+      if(/KitWhite|Trousers|TeamKit/.test(mm.name)){if(mm.name.startsWith('Batter'))mm.color.set(mm.name.includes('Trousers')?'#d6ccb6':'#e6dcc7');mm.roughness=.88;mm.metalness=0;addSurfaceDetail(mm,'cloth');}
+      else if(/Pads|PadWhite/.test(mm.name)){mm.roughness=.55;addSurfaceDetail(mm,'cloth',.6);}
       else if(/Helmet$|HelmetShell|Cap$/.test(mm.name)){mm.color.set(mm.name.includes('Cap')?'#121a2b':'#14213d');mm.roughness=mm.name.includes('Cap')?.85:.28;mm.metalness=mm.name.includes('Cap')?0:.15;}
     });});
     this.batter=spawn(batterGltf);this.addGrille(this.batter);this.batter.root.position.set(-.65,0,9.5);this.batter.root.rotation.y=Math.PI;this.scene.add(this.batter.root);
@@ -285,7 +287,7 @@ export class Stadium {
     this.calibrateBowler(2.1);
     this.bowler.root.position.set(.2,0,-10.3);
     // Keeper + nine outfielders (the engine places them; LOD meshes for the outfield).
-    for(let i=0;i<10;i++){const keeper=i===0,f=spawn(keeper?fielderGltf:fielderLod);if(!keeper)f.root.traverse(o=>{if(o instanceof THREE.Mesh)o.castShadow=false;});f.root.position.set(0,0,keeper?13.6:-20-i);this.scene.add(f.root);this.fielders.push(f);}
+    for(let i=0;i<10;i++){const keeper=i===0,f=spawn(keeper?fielderGltf:fielderLod);if(keeper)this.addKeeperGear(f);if(!keeper)f.root.traverse(o=>{if(o instanceof THREE.Mesh)o.castShadow=false;});f.root.position.set(0,0,keeper?13.6:-20-i);this.scene.add(f.root);this.fielders.push(f);}
     for(const [end,z] of [['bowler',-10.06],['striker',10.06]] as const) {
       const e=equipment.scene.clone();['Bat','Helmet','Pads','Ball'].forEach(n=>e.getObjectByName(n)?.removeFromParent());e.position.z=z;this.scene.add(e);
       e.updateMatrixWorld(true);
@@ -399,6 +401,33 @@ gl_FragColor=vec4(c,1.);}`});
     for(let i=0;i<4;i++){const bar=new THREE.Mesh(new THREE.BoxGeometry(.2,.008,.008),mat);bar.position.set(0,.04+i*.035,.125);g.add(bar);}
     for(const x of[-.09,0,.09]){const bar=new THREE.Mesh(new THREE.BoxGeometry(.008,.11,.008),mat);bar.position.set(x,.075,.125);g.add(bar);}
     head.add(g);
+  }
+  /**
+   * Stage 8A keeper gear (procedural): padded gauntlets on the hands and leg guards on the shins. Each piece is placed
+   * from the bones themselves in the bind pose (glove between the wrist and the middle knuckle, pad along calf->foot),
+   * so it follows the IK pose with no orientation guesswork. Sizes in metres; the bone's world scale is compensated.
+   */
+  private addKeeperGear(a:Actor){
+    a.root.updateMatrixWorld(true);
+    const glove=new THREE.MeshStandardMaterial({color:'#f1f1ec',roughness:.7}),cuff=new THREE.MeshStandardMaterial({color:'#e8742a',roughness:.6});
+    const pad=new THREE.MeshStandardMaterial({color:'#f7f7f4',roughness:.55});
+    const world=(b:THREE.Object3D)=>b.getWorldPosition(new THREE.Vector3());
+    const attach=(bone:THREE.Object3D,mesh:THREE.Mesh,at:THREE.Vector3,dir?:THREE.Vector3)=>{
+      const ws=new THREE.Vector3();bone.getWorldScale(ws);mesh.scale.multiplyScalar(1/Math.max(ws.x,1e-4));
+      mesh.position.copy(bone.worldToLocal(at.clone()));
+      if(dir){const o=world(bone),local=bone.worldToLocal(o.clone().add(dir)).sub(bone.worldToLocal(o.clone())).normalize();mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),local);}
+      mesh.castShadow=true;mesh.name='KeeperGear';bone.add(mesh);
+    };
+    for(const side of ['l','r']){
+      const hand=a.rig.b('hand_'+side),knuckle=world(a.rig.b('middle_01_'+side)),wrist=world(hand);
+      const mitt=new THREE.Mesh(new THREE.SphereGeometry(.07,12,8),glove);mitt.scale.set(1.15,.85,1.3);
+      attach(hand,mitt,wrist.clone().lerp(knuckle,.75),knuckle.clone().sub(wrist));
+      const band=new THREE.Mesh(new THREE.CylinderGeometry(.05,.052,.05,12),cuff);attach(hand,band,wrist.clone().lerp(knuckle,.1),knuckle.clone().sub(wrist));
+      const calf=a.rig.b('calf_'+side),knee=world(calf),ankle=world(a.rig.b('foot_'+side)),len=knee.distanceTo(ankle);
+      // Rounded, flattened guard over the shin only (a flat-ended box past the knee and ankle read as a block).
+      const guard=new THREE.Mesh(new THREE.CapsuleGeometry(.062,Math.max(.1,len-.1),4,10),pad);guard.scale.set(1,1,.62);
+      attach(calf,guard,knee.clone().lerp(ankle,.48),ankle.clone().sub(knee));
+    }
   }
   /**
    * Fit the bowler to the engine's release point: pose the release frame, size the bowler so the ball in the hand is at
