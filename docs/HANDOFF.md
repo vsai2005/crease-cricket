@@ -237,4 +237,7 @@ playability-pN, HTTPS preview rebuilt (`npm run mobile`, laptop Wi-Fi IP 192.168
 - Human gates still OPEN (never marked from synthetic data): the player's camera test of P1-P5 on the laptop
   webcam; then one landmark recording of stepping forward / back (tools/recordpose.mjs) to tune DepthGate (P4).
 - Phone-as-bat (Phase 2B of the audit plan) is deferred at the player's request.
+- [x] Keeper cap corrected to 10 m (was 15): this engine's edges off pace first bounce a median 12.8 m behind the
+  stumps, so a 14.3 m keeper let 33 of 43 edges fall short (caught 41 old field -> 27). At 10 m: 9 of 33 short,
+  caught 37, byes 5 per 300 edged pro deliveries.
 
