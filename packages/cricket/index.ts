@@ -634,6 +634,21 @@ export class CricketGame {
     return true;
   }
 
+  /** Engine time of a committed stroke that has not struck yet (Physics V2: the drawn bat bends to meet it), or null. */
+  get pendingImpactTime(): number | null {
+    const st = this.world.stroke;
+    return st && !this.world.batTouched && st.quality !== 'miss' ? st.impactTime : null;
+  }
+  /**
+   * Physics V2: a stroke committed early (phone gyro swing start) gets the swing's final measured shape when it
+   * arrives before the impact. False when there is nothing to refine (already struck, no stroke).
+   */
+  refineSwing(shape: SwingShape): boolean {
+    const st = this.world.stroke, v = validShape(shape);
+    if (!st || this.world.batTouched || !v) return false;
+    st.shape = v;
+    return true;
+  }
   /** This delivery's timed swing could not reach the ball (Easy camera feedback: "out of reach"). */
   get strokeOutOfReach(): boolean { return !!this.world.stroke?.outOfReach; }
 
@@ -653,7 +668,8 @@ export class CricketGame {
     if (this.batControl === 'live' && !this.swingAssist) { this.swingReject = { reason: 'off', timing: null }; return false; }
     if (!SHOTS.includes(shot) || !Number.isFinite(power)) return false;
     // Camera swings are reported when they end (peak + follow-through + inference): allow the full replay history.
-    const lag = Number.isFinite(lagSeconds) ? Math.max(0, Math.min(this.batControl === 'live' ? LIVE_HISTORY : MAX_INPUT_LAG, lagSeconds)) : 0;
+    // A negative lag (up to 0.15 s) is a predicted swing peak still ahead (Physics V2: phone swing start, committed early).
+    const lag = Number.isFinite(lagSeconds) ? Math.max(this.batControl === 'live' ? -0.15 : 0, Math.min(this.batControl === 'live' ? LIVE_HISTORY : MAX_INPUT_LAG, lagSeconds)) : 0;
     const inputTime = w.tick * STEP + this.remainder - lag;
     if (inputTime < this.releaseT) { this.swingReject = { reason: 'early', timing: inputTime - d.contactTime }; return false; }
     if (this.autoHit) return this.autoStroke(shot, power, inputTime, shape);

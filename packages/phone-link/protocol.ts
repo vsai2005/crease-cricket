@@ -127,6 +127,8 @@ export class PhoneSwingDetector {
   private lastEnd = -Infinity;
   private readonly start: number; private readonly minPeak: number; private readonly maxMs: number; private readonly cooldownMs: number;
   constructor(start = 220, minPeak = 380, maxMs = 650, cooldownMs = 450) { this.start = start; this.minPeak = minPeak; this.maxMs = maxMs; this.cooldownMs = cooldownMs; }
+  /** Start time (phone ms) of a swing in progress, or null. */
+  get startedAt(): number | null { return this.cur ? this.cur.start : null; }
   push(ts: number, dps: number): PhoneSwing | null {
     if (!Number.isFinite(ts) || !Number.isFinite(dps)) return null;
     if (!this.cur) {

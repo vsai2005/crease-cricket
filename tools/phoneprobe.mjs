@@ -5,11 +5,11 @@
 //   node tools/phoneprobe.mjs <avatar.y4m> [deliveries=2]   (dev server on :45173)
 import { chromium } from '@playwright/test';
 import { eulerToQuat } from '../packages/phone-link/protocol.ts';
-const [video, nArg] = process.argv.slice(2), N = +(nArg ?? 2);
+const [video, nArg, query = ''] = process.argv.slice(2), N = +(nArg ?? 2);
 const b = await chromium.launch({ channel: 'chrome', headless: !process.env.HEADED, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${video}`, '--enable-unsafe-swiftshader'] });
 const p = await (await b.newContext({ viewport: { width: 1280, height: 720 }, permissions: ['camera'] })).newPage();
 const errs = []; p.on('pageerror', e => errs.push(e.message));
-await p.goto('http://127.0.0.1:45173/');
+await p.goto(`http://127.0.0.1:45173/?${query}`);
 await p.waitForFunction(() => !document.querySelector('.primary')?.disabled, null, { timeout: 120000 });
 await p.click('.primary'); await p.waitForTimeout(300);
 await p.selectOption('select >> nth=2', 'camera'); await p.selectOption('select >> nth=5', 'match');
@@ -37,11 +37,16 @@ await p.evaluate(() => { window.__rejLog = []; let last = null; setInterval(() =
 for (let k = 0; k < N; k++) {
   await p.waitForFunction(() => { const s = window.__snap; return s?.phase === 'bowling' && s.releaseTime !== undefined && s.time > s.contactTime - 0.12; }, null, { timeout: 180000, polling: 'raf' });
   const dirBefore = await p.evaluate(() => { const b = window.__snap?.debug?.bat?.at(-1); if (!b) return null; const d = [b.tip.x - b.grip.x, b.tip.y - b.grip.y, b.tip.z - b.grip.z], n = Math.hypot(...d); return d.map(v => +(v / n).toFixed(2)); });
+  await p.evaluate(() => { window.__minDist = null; const until = performance.now() + 1500; const tick = () => { const a = window.__arena, s = window.__snap;
+    const lb = a?.liveBat; if (lb && s?.ball) { const k = 0.66 / 0.86, sw = { x: lb.grip.x + (lb.tip.x - lb.grip.x) * k, y: lb.grip.y + (lb.tip.y - lb.grip.y) * k, z: lb.grip.z + (lb.tip.z - lb.grip.z) * k };
+      const d = Math.hypot(sw.x - s.ball.x, sw.y - s.ball.y, sw.z - s.ball.z); if (window.__minDist === null || d < window.__minDist) window.__minDist = +d.toFixed(3); }
+    if (performance.now() < until) requestAnimationFrame(tick); }; requestAnimationFrame(tick); });
   swingAt = performance.now(); await new Promise(res => setTimeout(res, 260));
   const verdict = await p.waitForFunction(() => window.__snap?.phase !== 'bowling' && (window.__snap?.verdict?.kind ?? null), null, { timeout: 120000, polling: 100 }).then(h => h.jsonValue()).catch(() => null);
+  const minDist = await p.evaluate(() => window.__minDist ?? null);
   const rejects = await p.evaluate(() => window.__snap?.debug?.rejects ?? null);
   const untrusted = await p.evaluate(() => { const b = window.__snap?.debug?.bat ?? []; return `${b.filter(x => !x.trusted).length}/${b.length}`; });
-  out.push({ dirBefore, verdict, rejects, untrusted });
+  out.push({ dirBefore, verdict, minBatToBallM: minDist, untrusted });
   beta = -70;
   await p.waitForFunction(() => window.__snap?.phase !== 'bowling', null, { timeout: 120000 });
 }

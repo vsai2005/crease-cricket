@@ -13,6 +13,9 @@ export interface PhoneLinkCallbacks {
   /** A gyro swing, times converted to this page's clock. Only after calibration. */
   /** `tipVel`: the bat's sweet-spot velocity (game frame, m/s) around the gyro peak, when it could be measured. */
   onSwing?(s: PhoneSwing & { tipVel: Vec3 | null }): void;
+  /** A swing just started (gyro over its start threshold): its start, the predicted peak (game clock) and the
+   * sweet-spot velocity so far. Lets the game commit the hit early so the drawn bat can meet the ball. */
+  onSwingStart?(s: { startTime: number; predictedPeak: number; tipVel: Vec3 | null }): void;
 }
 
 /** Random 4-digit room code. */
@@ -22,6 +25,8 @@ export const newRoom = () => String(1000 + Math.floor(Math.random() * 9000));
 export const PHONE_STALE_MS = 300;
 /** Distance from the swing's axis to the sweet spot (m): bat + forearms turning with the body. */
 export const SWEET_LEVER_M = 1.1;
+/** Typical time from a swing crossing the start threshold to its peak (ms, phone gyro). */
+export const START_TO_PEAK_MS = 70;
 
 /** Sweet-spot velocity from bat directions around `t` (phone ms): direction change per second x lever. */
 export function tipVelocity(recent: readonly { ts: number; dir: Vec3 }[], t: number, half = 25): Vec3 | null {
@@ -86,9 +91,16 @@ export class PhoneBatLink {
     const at = this.clock.ready ? Math.min(now, Math.max(now - 500, this.clock.toGame(m.ts))) : now;
     const dir = this.model.batDir(m.q);
     if (dir) { this.cb.onDir?.(dir, at); this.recent.push({ ts: m.ts, dir }); if (this.recent.length > 40) this.recent.shift(); }
+    const wasActive = this.swings.startedAt !== null;
     const sw = this.swings.push(m.ts, gyroMagnitude(m.r));
+    const shift = (t: number) => (this.clock.ready ? Math.min(now, this.clock.toGame(t)) : now - (m.ts - t));
+    const started = this.swings.startedAt;
+    if (!wasActive && started !== null) {
+      // The peak is still ahead: not clamped to now.
+      const toGame = (t: number) => (this.clock.ready ? this.clock.toGame(t) : now + (t - m.ts));
+      this.cb.onSwingStart?.({ startTime: shift(started), predictedPeak: toGame(started + START_TO_PEAK_MS), tipVel: tipVelocity(this.recent, m.ts - 16, 16) });
+    }
     if (sw) {
-      const shift = (t: number) => (this.clock.ready ? Math.min(now, this.clock.toGame(t)) : now - (m.ts - t));
       this.cb.onSwing?.({ ...sw, startTime: shift(sw.startTime), peakTime: shift(sw.peakTime), endTime: shift(sw.endTime), tipVel: tipVelocity(this.recent, sw.peakTime) });
     }
   }

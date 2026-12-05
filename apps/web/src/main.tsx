@@ -5,6 +5,7 @@ import { FreeMotionController } from '../../../packages/motion/free';
 import { BAT_LENGTH_M, batToWorld, NEUTRAL_GRIP_WORLD, type BatPose, type ControlMode } from '../../../packages/bat-tracking';
 import { GripFollower, newRoom, PhoneBatLink, SWEET_LEVER_M, type PhoneLinkState } from './phoneBat';
 import { cameraShape, guideShape, phoneShape } from './swingShape';
+import { warpBat } from './contactWarp';
 import type { PhoneSwing, Vec3 as PhoneVec } from '../../../packages/phone-link/protocol';
 import { TO_CLASSIC } from '../../../packages/bat-tracking/swing';
 import { beatTimes, estimateOffset, loadOffset, saveOffset, BEAT_MS, LEAD_IN, SWING_BEATS } from './swingCalibration';
@@ -161,6 +162,7 @@ function App(){
  const batPlayout=useRef(new BatPlayout());
  // Free-Style phases 1-2 (docs/FREESTYLE_PLAN.md): a linked, calibrated phone drives the bat's direction and the swing
  // timing; the camera keeps giving the grip position. Without phone samples for 300 ms the camera bat takes over.
+ const lastHit=useRef<{t:number;point:{x:number;y:number;z:number}}|null>(null);
  const phone=useRef<PhoneBatLink|null>(null),camGrip=useRef(new GripFollower()),[phoneRoom,setPhoneRoom]=useState<string|null>(null),[phoneState,setPhoneState]=useState<PhoneLinkState|'off'>('off');
  const phoneOn=()=>!!phone.current?.active;
  function phoneDir(dir:PhoneVec,atMs:number){if(screenRef.current!=='play')return;const hs=liveOpts.current.hand==='left'?-1:1;
@@ -173,9 +175,16 @@ function App(){
   for(const p of q){if(p.atMs<=phoneLastAt.current)continue;phoneLastAt.current=p.atMs;if(screenRef.current!=='play')continue;engine.current.batSample(p.grip,p.tip,engineLag(nowMs-p.atMs),true);batPlayout.current.push(p.atMs,p.grip,p.tip,nowMs);}
   q.length=0;}
  function phoneSwing(sw:PhoneSwing&{tipVel:PhoneVec|null}){setLastSwing({shot:'straight',power:sw.power,direction:0,at:Date.now(),confidence:1});
-  if(screenRef.current!=='play'||!readyRef.current)return;const lagS=engineLag(performance.now()-sw.peakTime),shape=guideShape(sw.tipVel?phoneShape(sw.tipVel,liveOpts.current.hand==='left'?-1:1):{angleDeg:0,elevDeg:4,speed:sw.peakDps*Math.PI/180*SWEET_LEVER_M},controlRef.current),ok=engine.current.swing('straight',sw.power,lagS,shape);
+  if(screenRef.current!=='play'||!readyRef.current)return;const lagS=engineLag(performance.now()-sw.peakTime),shape=guideShape(sw.tipVel?phoneShape(sw.tipVel,liveOpts.current.hand==='left'?-1:1):{angleDeg:0,elevDeg:4,speed:sw.peakDps*Math.PI/180*SWEET_LEVER_M},controlRef.current),ok=engine.current.refineSwing(shape)||engine.current.swing('straight',sw.power,lagS,shape);
   if(import.meta.env.DEV){const g=window as unknown as {__swings?:unknown[]};(g.__swings??=[]).push({src:'phone',ok,lag:+lagS.toFixed(3),reject:engine.current.swingReject});}}
- function startPhone(){phone.current?.close();const room=newRoom(),link=new PhoneBatLink(room,{onState:setPhoneState,onDir:phoneDir,onSwing:phoneSwing});phone.current=link;setPhoneRoom(room);link.connect();}
+ // Physics V2: commit the hit as soon as the phone's gyro sees a swing start (timed at its predicted peak), so the drawn
+ // bat can bend onto the ball before the impact; the full swing then refines the shot's shape if it is still ahead.
+ function phoneSwingStart(st:{predictedPeak:number;tipVel:PhoneVec|null}){if(screenRef.current!=='play'||!readyRef.current||controlRef.current==='natural')return;
+  const k=engine.current.inputTimeScale||1,lagS=-Math.max(0,(st.predictedPeak-performance.now())/1000)*k,v=st.tipVel;
+  const prov=v?phoneShape({x:v.x*2.2,y:v.y*2.2,z:v.z*2.2},liveOpts.current.hand==='left'?-1:1):{angleDeg:0,elevDeg:4,speed:18};
+  const ok=engine.current.swing('straight',.8,lagS,guideShape({...prov,speed:Math.max(14,prov.speed)},controlRef.current));
+  if(import.meta.env.DEV){const g=window as unknown as {__swings?:unknown[]};(g.__swings??=[]).push({src:'phone-start',ok,lag:+lagS.toFixed(3),reject:engine.current.swingReject});}}
+ function startPhone(){phone.current?.close();const room=newRoom(),link=new PhoneBatLink(room,{onState:setPhoneState,onDir:phoneDir,onSwing:phoneSwing,onSwingStart:phoneSwingStart});phone.current=link;setPhoneRoom(room);link.connect();}
  function stopPhone(){phone.current?.close();phone.current=null;setPhoneRoom(null);setPhoneState('off');}
  /** Wall-clock -> engine-timeline mapping for camera samples. */
  const engineClock=useRef(new EngineClock());
@@ -200,6 +209,7 @@ function App(){
    const budgetOn=new URLSearchParams(location.search).get('budget')!=='0';
    // Camera-play render frame-rate cap: from the adaptive render tier (adaptive.ts), or fixed by ?rfps= for measurement.
    const rq=new URLSearchParams(location.search);
+   const warpOn=rq.get('warp')!=='0'; // ?warp=0: measure the raw drawn bat
    let renderFps=Math.min(60,Math.max(10,Number(rq.get('rfps')??30)||30));
    // Hardware-adaptive render (camera play): off when a render knob is fixed in the URL or ?adapt=0.
    const adaptOn=rq.get('adapt')!=='0'&&!rq.has('rscale')&&!rq.has('rshadow')&&!rq.has('rfps');
@@ -220,6 +230,7 @@ function App(){
     const evs=s.events??[];if(!evs.length)seen.clear();if(import.meta.env.DEV){(window as unknown as {__events:unknown}).__events=evs;(window as unknown as {__snap:unknown}).__snap=s;}
     for(const e of evs){const k=`${e.t.toFixed(4)}|${e.type}|${e.detail??''}|${e.fielder??''}`;if(seen.has(k))continue;seen.add(k);
      gameAudio.current.play(e);if(screenRef.current==='play'&&!player.current.active)commentary.current?.onEvent(e,s);
+     if(e.type==='bat'&&e.x!==undefined&&e.y!==undefined&&e.z!==undefined)lastHit.current={t:e.t,point:{x:e.x,y:e.y,z:e.z}};
      if(e.type==='verdict'&&screenRef.current==='play'){const v=s.verdict&&s.verdict.kind===e.detail?s.verdict:{kind:e.detail as BatVerdict,timing:e.value??null};// Playability V4 feedback: how early / late in ms, a screen glow on a good hit and (camera Easy) the pace ladder.
       const ms=v.timing!=null&&(v.kind==='early'||v.kind==='late')?` · ${Math.round(Math.abs(v.timing)*1000)} ms`:'';
       let pace='';if(inputRef.current==='camera'&&controlRef.current!=='natural'){const before=ladder.current.step;ladder.current=climb(ladder.current,v.kind);if(ladder.current.step!==before){const band=engine.current.setPaceStep(ladder.current.step);if(band)pace=ladder.current.step>before?' · Pace up!':' · Pace down';}}
@@ -260,7 +271,10 @@ function App(){
       const wb=played?{grip:played.grip,tip:played.tip}:pose&&(screenRef.current==='play'||screenRef.current==='camera')?batToWorld(pose,{hand:o.hand,mode:o.control,movement:o.movement,sensitivity:o.sensitivity,neutral:motion.current.neutral}):null;
       if(import.meta.env.DEV)(window as unknown as {__playoutBat:unknown}).__playoutBat=played;
       if(played){inferredFrames.current.push(played.inferredMs>0?1:0);if(inferredFrames.current.length>120)inferredFrames.current.shift();}
-      lastWorldBat.current=wb;if(!player.current.active)arena.current?.setLiveBat(wb);
+      // Physics V2 step 1: the drawn bat (and the hands, by IK) bends to meet the ball at a committed impact and holds on
+      // the contact point for a moment (contactWarp.ts). Drawing only: the physics bat is untouched.
+      const drawnBat=wb&&screenRef.current==='play'&&warpOn?warpBat(wb,{time:s.time,ball:s.ball,pendingImpact:engine.current.pendingImpactTime,lastHit:lastHit.current}):wb;
+      lastWorldBat.current=wb;if(!player.current.active)arena.current?.setLiveBat(drawnBat?{grip:drawnBat.grip,tip:drawnBat.tip}:null);
       const bw=wb&&!player.current.active?motion.current.bodyWorld:null;arena.current?.setLiveBody(bw);
       const edge=bw?.nearEdge?bw.edge:null;if(edge!==edgeRef.current){edgeRef.current=edge;setEdgeHint(edge);}
       motion.current.setFrozen(s.phase==='bowling'||s.phase==='flight');
