@@ -122,10 +122,25 @@ final V3.2 commit. Do not push or deploy.
   - [x] 8A-2 atmospheric sky + prefiltered sky environment — 38bb84c
   - [x] 8A-3 ground detail (surfaceDetail.ts), seat/ad-board tones, crowd on tiers, kit materials — 8492acb
   - [x] ball visibility after 8A-3: `node tools/ballshot.mjs <tag> [gfx]` (dev server :45173); ball readable on the pitch
-  - [ ] lighting + floodlight glow (emissive/sprites, no real-time spot lights)
-  - [ ] procedural pavilion, floodlight towers, live big-screen texture; find the remaining saturated blue band
-  - [ ] broadcast/cinematic cameras for results and replays only (batting camera unchanged)
-  - [ ] characters at material level (skin, gloves, shoes); geometry upgrade blocked (characters are Blender-built)
-  - [ ] final verification, draw calls / triangles per tier, pipeprobe vs V3.2 (15.7 poses/s, 95/151 ms), HTTPS :45174
+  - [x] 8A-4 live big screen (stadiumDressing.ts), floodlight glow on the lamp heads, slate royal seats — b9d500b
+        (the blue bands were Stadium_SeatRoyal, found with `tools/pickmat.mjs`; the ad board was already navy)
+  - [x] 8A-5 broadcast replay (side-on from square leg through the slow-motion contact, cut to follow) and a boundary
+        celebration shot; replay clips start 1.2 s before contact; batting camera unchanged — a9c92df
+        (tests/cameraDirector.test.ts, probe `tools/celebrate.mjs`)
+  - [x] 8A-6 keeper gauntlets + leg guards on the bones; batter shirt / trousers / pads in distinct whites — bed4383
+  - [x] verification 2026-12-05: 605 unit tests, lint, build; e2e 2/3 (see below); ballshot readable; HTTPS :45174
+        (`npm run mobile`) serves the 8A build
+  - Draw calls / triangles (Balanced view, headless): Performance 152 / 267k, Balanced 218 / 456k, Ultra 218 / 629k
+        (before 8A-4: Balanced 201 / 453k). Use `?gfx=performance|balanced|ultra` (`low` is not a URL value).
+  - Pose pipeline, same session and same avatar clip, headless (`tools/pipeprobe.mjs`): 8A 10.5 / 12.1 / 11.8 / 9.7
+        poses/s vs sim-v3.2 12.5 / 11.2 / 11.8; age p50 114-130 vs 116-133 ms. Overlapping; a cost of up to ~7 % is
+        not excluded. Both settle on the 'minimal' adaptive tier. The 15.7 recorded overnight is not reproducible on
+        this machine today, for either build.
+  - e2e "six-ball over" fails its fixed 120 s budget on this machine at sim-v3.2, 5f004d5 and 8A alike (it passed
+        overnight): ~24 s per ball. `tools/overcheck.mjs` runs the same flow with a longer budget: 8A completes in
+        130 s, 6 deliveries, resets, no page errors. The test was left unchanged.
+  - Not done: pavilion (the stands ring the whole ground; a pavilion needs a stand section rebuilt, i.e. a Blender
+        asset), character geometry (faces, hair, gear shapes), new floodlight tower geometry, crowd detail beyond
+        8A-3. Keeper pads are rigid and partly sink into the trousers in a deep crouch.
   Session interrupted once (laptop off) after 8A-3; resumed 2026-12-05. Kage skills (MIT) were read as reference
   only, not installed (they ship scripts).
