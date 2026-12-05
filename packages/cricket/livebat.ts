@@ -265,7 +265,7 @@ export function sweepContact(a: BatSample, b: BatSample, balls: readonly BallSam
   };
   let prevT = t0;
   let prev = gap(t0);
-  if (prev && prev.value <= 0) return buildHit(t0, prev, gripVel, omega);
+  if (prev && prev.value <= 0) return buildHit(t0, assistedFace(prev, opts.assist ?? 0), gripVel, omega);
   for (let i = 1; i <= n; i++) {
     const t = lerp(t0, t1, i / n);
     const cur = gap(t);
@@ -275,6 +275,13 @@ export function sweepContact(a: BatSample, b: BatSample, balls: readonly BallSam
       for (let k = 0; k < 14; k++) {
         const mid = (lo + hi) / 2, g = gap(mid);
         if (g && g.value <= 0) { hi = mid; best = g; } else lo = mid;
+      }
+      // Assisted first touch (no real contact in this interval, see above): if the ball is still closing on the bat at
+      // the end of the interval, a real contact may come in the next one; wait for it (that interval starts inside
+      // the widened bat and resolves there).
+      if ((opts.assist ?? 0) > 0) {
+        const end = gap(t1), before = gap(t1 - Math.min(0.004, (t1 - t0) / 4));
+        if (end && before && end.value < before.value - 1e-6) return null;
       }
       return buildHit(hi, assistedFace(best, opts.assist ?? 0), gripVel, omega);
     }
@@ -296,10 +303,10 @@ function assistedFace<G extends { c: Closest; ball: { position: Point }; frame: 
   if (assist <= 0 || (c.region !== 'inside-edge' && c.region !== 'outside-edge')) return g;
   const b = BAT_GEOMETRY, along = c.along;
   const region: ContactRegion = along >= b.toe - 0.045 ? 'toe' : Math.abs(along - b.sweetCentre) <= b.sweetHalf ? 'sweet-spot' : along < b.sweetCentre ? 'upper-blade' : 'lower-blade';
-  // Face normal on the ball's side of the blade.
+  // Only a ball on the FACE side of the blade: one passing behind it is never turned into a clean hit off the back.
   const toBall = sub(g.ball.position, c.surface), face = g.frame.face;
-  const normal = (toBall.x * face.x + toBall.y * face.y + toBall.z * face.z) >= 0 ? face : mul(face, -1);
-  return { ...g, c: { ...c, region, normal } };
+  if (toBall.x * face.x + toBall.y * face.y + toBall.z * face.z < 0) return g;
+  return { ...g, c: { ...c, region, normal: face } };
 }
 
 function buildHit(

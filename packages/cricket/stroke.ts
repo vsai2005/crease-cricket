@@ -110,8 +110,8 @@ export function classicImpact(
     offset: { x: 0, y: 0, z: 0 }, normal, face: normal, axis: { x: 0, y: -1, z: 0 }, region, grip: { ...ball.position },
   };
   const res = respond(hit, ball.velocity, ball.spin, quality === 'perfect' ? 'perfect' : 'good');
-  // On a straight bat, a ball over 35 cm above the band's reach counts as an edge on the upper blade.
-  const isEdge = res.quality === 'edge' || dh > 0.35;
-  const q: ContactQuality = isEdge ? 'edge' : quality === 'perfect' && region === 'sweet-spot' ? 'perfect' : 'good';
+  // The label follows the physics: a perfectly timed stroke off the toe or the handle end is not "perfect", and an edge
+  // is what the impact model calls an edge (no separate height cut-off).
+  const q: ContactQuality = res.quality === 'edge' ? 'edge' : quality === 'perfect' && region === 'sweet-spot' ? 'perfect' : 'good';
   return { velocity: res.velocity, spin: res.spin, region: res.region, quality: q, along, batSpeed, restitution: res.restitution };
 }

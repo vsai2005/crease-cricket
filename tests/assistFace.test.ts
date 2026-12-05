@@ -39,4 +39,23 @@ describe('Easy-mode contact assist', () => {
     const edge = BAT_GEOMETRY.halfWidth + 0.02;
     for (const assist of [0, 0.12]) expect(['inside-edge', 'outside-edge']).toContain(swing(edge, assist)!.region);
   });
+  it('a ball passing behind the blade is never turned into a clean face hit by assist', () => {
+    // A sideways swing at 6 m/s (+x; the face turns to +x) while the ball comes down the pitch (+z, along the blade's
+    // width) 8 cm BEHIND the blade (-x): it enters the widened bat but never touches the real one.
+    const s = (t: number, x: number) => bat(t, { x, y: at.y + BAT_GEOMETRY.sweetCentre, z: at.z });
+    const hit = sweepContact(s(tc - 0.05, at.x - 0.15), s(tc + 0.05, at.x + 0.45), ballPath({ x: at.x + 0.07, y: at.y, z: at.z }, tc), { assist: 0.12, hand: 1 });
+    expect(hit).not.toBeNull(); // the widened bat does reach it
+    expect(['sweet-spot', 'upper-blade', 'lower-blade', 'toe']).not.toContain(hit!.region);
+  });
+  it('when the ball is still closing on the real edge at the end of a camera interval, assist waits for the next one', () => {
+    const edge = BAT_GEOMETRY.halfWidth + 0.02;
+    const sample = (t: number) => bat(t, { x: at.x + edge, y: at.y + BAT_GEOMETRY.sweetCentre, z: at.z }); // bat still
+    const path = ballPath(at, tc);
+    const real = sweepContact(sample(tc - 0.2), sample(tc + 0.2), path, { assist: 0, hand: 1 })!;
+    expect(['inside-edge', 'outside-edge']).toContain(real.region);
+    const s1 = real.t - 0.002; // the camera sample lands 2 ms before the real edge contact
+    expect(sweepContact(sample(s1 - 0.1), sample(s1), path, { assist: 0.12, hand: 1 })).toBeNull(); // deferred
+    const next = sweepContact(sample(s1), sample(s1 + 0.1), path, { assist: 0.12, hand: 1 })!;
+    expect(['inside-edge', 'outside-edge']).toContain(next.region); // the real edge, not an assisted face hit
+  });
 });

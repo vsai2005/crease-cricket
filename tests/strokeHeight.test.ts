@@ -35,7 +35,8 @@ describe('keyboard stroke height bands', () => {
         expect(rank, atHeight).toBeLessThanOrEqual(qualityRank.perfect);
         if (y < min) expect(rank, atHeight).toBeGreaterThanOrEqual(previousRank);
         if (y > max) expect(rank, atHeight).toBeLessThanOrEqual(previousRank);
-        if (Math.max(min - y, y - max) > 0.35 + 1e-9) expect(quality, atHeight).toBe('edge');
+        // Well outside the band the contact is off the middle (the label follows the impact physics, not a cut-off).
+        if (Math.max(min - y, y - max) > 0.15 + 1e-9) expect(quality, atHeight).not.toBe('perfect');
       }
       previousRank = rank;
     }
