@@ -255,3 +255,22 @@ on the UNCHANGED game skeleton (tools/cricket/human_batter.py; source, licences 
   identical to the old batter (median 0 cm); pose rate unchanged within noise; screenshots via tools/batterlook.mjs.
 - Not changed: the bowler and fielders keep the Quaternius "superhero" body, so they look different from the batter.
 
+
+## Checkpoint 2026-12-06: camera playability (Playability V4 follow-up)
+
+Branch `feature/batter-human`, pushed to GitHub `vsai2005/crease-cricket` (private). Render Blueprint `render.yaml`
+(static site from this branch; the user connects it in the Render dashboard).
+
+Done (commits 2d9f0ec .. 8a2b401):
+1. Camera pipeline: 60 fps request; frame pixels captured at the video-frame callback with their timestamp (skew fix);
+   one blurred/lost frame inside a continuing swing is bridged (BLUR_BRIDGE).
+2. Swing to hit (Easy): recognised swing strikes by timing at its peak, lag-corrected; live windows x1.5.
+3. Timing test (camera check screen): beat calibration -> `crease.swingOffset.v1`; auto timing fix in play.
+4. Beginner (camera default): auto-hit window -0.6 s .. +0.4 s (coyote time), no reach check, crawl pace 36-47 km/h,
+   slow motion 0.5x near the bat, swing-now ring, miss reasons ("too early by N s"...), smaller swings count.
+5. Pace ladder (Beginner/Easy), release tick, gold timing marker, hit glow, early/late in ms.
+
+Evidence: full vitest 667 passed / 1 skipped; lint clean on changed files; tools/beginnerprobe.mjs (fake camera):
+game-time rate 0.48-0.55 near the bat, ring visible, no page errors. NOT yet validated with a human on a real camera.
+
+Next: Free-Style (phone as bat) research + plan in docs/FREESTYLE_PLAN.md, then its phases 1-2.
