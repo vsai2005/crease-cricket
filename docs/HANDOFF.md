@@ -97,3 +97,19 @@ Merged Codex `feature/adaptive-ball-visibility` (846f918, 523f052) with no confl
 - **Stale poses.** `postInferenceAgeLimit`: 1.6 x the device's median age, 250-450 ms (was a fixed 450 ms).
 - **Implausible bat jumps** (chord > 55 m/s) are now untrusted and counted as reject reason 'implausible'.
 - **Frame pairing measured** (`stats.skewCallback` and `stats.skewMedia`, `tools/pipeprobe.mjs`): callback-level skew 0 ms. Owned-frame capture was not added.
+
+## Sim V3.2 + Stage 8A overnight run (2026-12-05) — CONTINUATION CHECKLIST
+Branch `feature/sim-engine-v2` (simulation). Stage 8A goes on a separate branch `feature/graphics-8a` cut from the
+final V3.2 commit. Do not push or deploy.
+- [x] A1 motion recording/replay (`npm run motion:replay`, MOTION_FILE=...) — 29f19be
+- [x] A2 camera miss explained by measured-bat closest approach — d438b39
+- [x] A3 bat-only batter reach solve / planted guard / hip-led turn (tools/ikprobe.mjs) — 4d034d0
+- [x] A4 drawn-bat prediction sweep: no lead is best (documented in playout.ts) — 4451eb6
+- [x] D1 batalign contact-gap metric — 368d3aa
+- [x] B1 outfield grass drag (provisional) + throw-in ETA fix — 49a3d94
+- [x] B2 off-centre twist (long-axis inertia) — a836807
+- [x] B3 release mechanics / crease use / new-batter tactic — 21a0fa2
+- [ ] C fielding: reaction/accel/reach, dive/slide/pickup sync, foot grounding
+- [ ] D verification: npm test, lint, build, serialized e2e, pipeprobe, playfeedback, serve HTTPS (:45174)
+- [ ] Stage 8A on feature/graphics-8a: visual direction, stadium, grass/pitch, characters/kit, lighting/sky/crowd,
+      broadcast cameras, Performance/Balanced/Ultra tiers tied to AdaptiveRender; screenshots in test-results/shots
