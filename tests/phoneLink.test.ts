@@ -104,3 +104,32 @@ describe('game side of the phone link', () => {
     expect(dirs).toHaveLength(1);
   });
 });
+
+import { GripFollower } from '../apps/web/src/phoneBat';
+import { CricketGame } from '../packages/cricket';
+describe('camera grip under 60 Hz phone samples', () => {
+  // A swing: the hands sweep ~1.2 m across in 0.5 s and come back, seen by the camera at 10 Hz.
+  const camGrip = (ms: number) => ({ x: -0.6 + 1.2 * Math.sin(Math.min(1, ms / 500) * Math.PI / 2) - (ms > 500 ? 0.4 * Math.sin(Math.min(1, (ms - 500) / 300) * Math.PI) : 0), y: 0.9, z: 9.1 });
+  const run = (follow: boolean) => {
+    const g = new CricketGame({ seed: 7, difficulty: 'club', batControl: 'live' }); g.start();
+    let s = g.getSnapshot();
+    while (s.time < s.contactTime - 0.5) { g.update(1 / 120); s = g.getSnapshot(); }
+    const f = new GripFollower();
+    let latest = camGrip(0);
+    for (let ms = 0; ms <= 800; ms += 1000 / 60) {
+      if (Math.floor(ms / 100) !== Math.floor((ms - 1000 / 60) / 100) || ms === 0) { latest = camGrip(Math.floor(ms / 100) * 100); f.push(latest, ms); }
+      const grip = follow ? f.at(ms)! : latest;
+      g.update(1 / 60);
+      g.batSample(grip, { x: grip.x, y: grip.y - 0.86, z: grip.z }, 0, true);
+    }
+    return (g as unknown as { batSamples: { trusted: boolean }[] }).batSamples.filter(b => !b.trusted).length;
+  };
+  it('the latest-grip approach is rejected at camera steps (the bug)', () => { expect(run(false)).toBeGreaterThan(0); });
+  it('the follower keeps every phone sample trusted through a fast swing', () => { expect(run(true)).toBe(0); });
+  it('is continuous: no jump when a new camera grip arrives', () => {
+    const f = new GripFollower();
+    f.push({ x: 0, y: 0, z: 0 }, 0); f.push({ x: 1, y: 0, z: 0 }, 100);
+    const before = f.at(149)!.x; f.push({ x: -1, y: 0, z: 0 }, 150);
+    expect(Math.abs(f.at(150)!.x - before)).toBeLessThan(0.02);
+  });
+});

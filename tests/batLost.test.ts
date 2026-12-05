@@ -87,3 +87,23 @@ describe('blur bridge (Playability V4)', () => {
     expect(r.s.liveContact).toBeNull();
   });
 });
+
+describe('slow motion and the implausible-movement guard (Playability V4 Beginner)', () => {
+  // A real, smooth swing: the hands sweep 1.2 m in 0.2 s (peak ~180 m/s^2). Shown at 0.5x game time it spans half
+  // the game seconds: 2x the speed and 4x the acceleration (~720 m/s^2, over MAX_GRIP_ACCEL) in game terms.
+  function swing(gameScale: number, told: number) {
+    const g = new CricketGame({ seed: C.seed, difficulty: 'club', batControl: 'live' }); g.start();
+    g.inputTimeScale = told;
+    step(g, C.t - 0.6);
+    const t0 = g.getSnapshot().time;
+    for (let i = 0; i <= 15; i++) {
+      const tr = i / 60, k = Math.min(1, tr / 0.2), x = -0.6 + 1.2 * k * k * (3 - 2 * k);
+      step(g, t0 + tr * gameScale);
+      const b = bat(x - C.ball.x + 3); g.batSample(b.grip, b.tip, 0, true); // well clear of the ball
+    }
+    return g.getSnapshot().debug?.rejects?.implausible ?? 0;
+  }
+  it('real time: accepted', () => { expect(swing(1, 1)).toBe(0); });
+  it('slow motion without telling the engine: the real swing is rejected (the bug)', () => { expect(swing(0.5, 1)).toBeGreaterThan(0); });
+  it('slow motion with inputTimeScale: accepted', () => { expect(swing(0.5, 0.5)).toBe(0); });
+});

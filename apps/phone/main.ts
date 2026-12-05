@@ -38,7 +38,8 @@ function connect(room: string) {
   const sock = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/phone-link?room=${room}&role=phone`);
   ws = sock;
   say('Connecting…');
-  sock.onopen = () => { say(`Connected to room ${room}. Hold it like a bat, point at the screen, tap Calibrate.`, 'ok'); calEl.disabled = false; };
+  const slow = window.setTimeout(() => { if (sock.readyState !== WebSocket.OPEN) say('Still connecting… Check the same Wi-Fi and the room code. On iPhone, Safari may block this link (self-signed certificate): try Android Chrome.', 'bad'); }, 5000);
+  sock.onopen = () => { window.clearTimeout(slow); say(`Connected to room ${room}. Hold it like a bat, point at the screen, tap Calibrate.`, 'ok'); calEl.disabled = false; };
   sock.onclose = () => { if (ws === sock) { say('Disconnected. Tap Start to reconnect.', 'bad'); calEl.disabled = true; } };
   sock.onmessage = e => {
     let m: GameMsg | null = null;

@@ -80,3 +80,27 @@ export class PhoneBatLink {
     }
   }
 }
+
+/**
+ * The camera grip for 60 Hz phone samples. The camera updates the grip ~10 times a second; using the latest value
+ * makes the grip jump at every camera frame, which the engine rightly rejects as an impossible acceleration (and the
+ * drawn bat stutters). The follower glides from where it is now to each new camera grip over one camera interval, so
+ * the grip is continuous (about one camera interval behind; the phone gives the fast part, the bat's direction).
+ */
+export class GripFollower {
+  private from: Vec3 | null = null; private to: Vec3 | null = null; private start = 0; private span = 100; private lastPush = -Infinity;
+  /** A new camera grip, at wall time `t` (ms, when it arrived). */
+  push(p: Vec3, t: number): void {
+    if (!Number.isFinite(t) || ![p.x, p.y, p.z].every(Number.isFinite)) return;
+    const cur = this.at(t) ?? p;
+    if (Number.isFinite(this.lastPush) && t > this.lastPush) this.span = Math.max(40, Math.min(250, t - this.lastPush));
+    this.lastPush = t; this.from = { ...cur }; this.to = { ...p }; this.start = t;
+  }
+  /** The grip for a phone sample at wall time `t` (ms), or null before any camera grip. */
+  at(t: number): Vec3 | null {
+    if (!this.from || !this.to) return null;
+    const k = Math.max(0, Math.min(1, (t - this.start) / this.span)), f = this.from, g = this.to;
+    return { x: f.x + (g.x - f.x) * k, y: f.y + (g.y - f.y) * k, z: f.z + (g.z - f.z) * k };
+  }
+  reset(): void { this.from = this.to = null; this.lastPush = -Infinity; }
+}

@@ -295,3 +295,11 @@ Plan and research: docs/FREESTYLE_PLAN.md.
 How to try: `npm run mobile`, open https://<wifi-ip>:45174 on the laptop, Camera -> camera check -> "Use phone as bat
 (beta)", open the shown URL on the phone (same Wi-Fi, accept the certificate warning), Start, point at the screen,
 Calibrate. Next: phase 3 (heading drift fusion with the camera, bat-face angle, QR pairing).
+
+Review fixes (same day): GripFollower glides the 10 Hz camera grip under 60 Hz phone samples (latest-grip jumps were
+rejected as impossible accelerations, test reproduces it); phone samples are queued and handed to the engine after
+each update (each at its own capture time); engine.inputTimeScale scales the implausible-movement limits during the
+Beginner slow motion (real swings were rejected there; test reproduces it); auto timing fix skipped for phone swings;
+phone page 5 s connect hint (iPhone Safari may refuse the self-signed cert: prefer Android Chrome); "no phone relay"
+message on the hosted site. Full vitest 689 passed / 1 skipped. Phone probe: 2/2 perfect, implausible near contact 0.
+Known: "out-of-order" rejects while game time is paused (camera tracking pause) are harmless.

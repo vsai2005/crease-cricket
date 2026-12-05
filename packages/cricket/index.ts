@@ -377,6 +377,12 @@ export class CricketGame {
   private world: World;
   private checkpoints: World[] = [];
   private batSamples: BatSample[] = [];
+  /**
+   * Game seconds per real second right now (app slow motion, Playability V4 Beginner: 0.5 near the bat). A player's
+   * real movement then spans fewer game seconds, so it looks faster: the implausible-movement limits scale with it
+   * (speed / k, acceleration / k^2), or real swings in slow motion would be rejected as tracking jumps.
+   */
+  inputTimeScale = 1;
   /** A processed camera frame without a usable bat, not yet settled (batLost / settleLost). */
   private pendingLost: { t: number; count: number; counted: boolean } | null = null;
   /** Lost frames bridged inside a continuing swing (diagnostics). */
@@ -1173,13 +1179,14 @@ export class CricketGame {
     if (prev && prev.trusted && sample.trusted && sample.t > prev.t) {
       const dt = sample.t - prev.t;
       const v = Math.max(Math.hypot(tip.x - prev.tip.x, tip.y - prev.tip.y, tip.z - prev.tip.z), Math.hypot(grip.x - prev.grip.x, grip.y - prev.grip.y, grip.z - prev.grip.z)) / dt;
-      if (v > MAX_CHORD_SPEED) { sample.trusted = false; implausible = true; }
+      const k = Math.max(0.25, Math.min(1, Number.isFinite(this.inputTimeScale) ? this.inputTimeScale : 1));
+      if (v > MAX_CHORD_SPEED / k) { sample.trusted = false; implausible = true; }
       // Impossible acceleration: the grip's velocity changing faster than any swing can (a tracking glitch out and back).
       const pp = this.batSamples.length >= 2 ? this.batSamples[this.batSamples.length - 2] : null;
       if (!implausible && pp && pp.trusted && prev.t > pp.t) {
         const d1 = prev.t - pp.t, v1x = (prev.grip.x - pp.grip.x) / d1, v1y = (prev.grip.y - pp.grip.y) / d1, v1z = (prev.grip.z - pp.grip.z) / d1;
         const v2x = (grip.x - prev.grip.x) / dt, v2y = (grip.y - prev.grip.y) / dt, v2z = (grip.z - prev.grip.z) / dt;
-        if (Math.hypot(v2x - v1x, v2y - v1y, v2z - v1z) / ((d1 + dt) / 2) > MAX_GRIP_ACCEL) { sample.trusted = false; implausible = true; }
+        if (Math.hypot(v2x - v1x, v2y - v1y, v2z - v1z) / ((d1 + dt) / 2) > MAX_GRIP_ACCEL / (k * k)) { sample.trusted = false; implausible = true; }
       }
     }
     if (prev && sample.t <= prev.t) { this.rejects['out-of-order']++; return; } // duplicate / out-of-order
