@@ -197,12 +197,12 @@ export class Stadium {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.25;
     host.appendChild(this.renderer.domElement);
-    this.scene.background = new THREE.Color('#728a9e');
-    this.scene.fog = new THREE.Fog('#8c9aab', 90, 220);
+    this.scene.background = new THREE.Color('#b9c6d3');
+    this.scene.fog = new THREE.Fog('#c9cdd0', 110, 260);
     this.addSky();
     this.camera.position.set(2.4, 3.3, 15.5);
     this.camera.lookAt(0, 1.1, -4);
-    this.scene.add(new THREE.HemisphereLight('#d5e7ff', '#344e2b', 2.2));
+    this.scene.add(new THREE.HemisphereLight('#d5e7ff', '#344e2b', 1.6));
     const sun = this.sun = new THREE.DirectionalLight('#ffdbab', 3.1);
     sun.position.set(-22, 38, -25); sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024); sun.shadow.camera.left = -35; sun.shadow.camera.right = 35;
@@ -309,11 +309,38 @@ export class Stadium {
     this.ballVisibilityMode = mode;
     if (needsResize) this.resize();
   }
+  /**
+   * Sky (Stage 8A): one atmosphere for the visible sky, the reflections and the sun. View-direction gradient (warm
+   * horizon haze -> blue zenith), a small sun disc plus a broad glow on the same direction as the shadow-casting sun,
+   * and drifting fbm clouds thinning toward the horizon. A prefiltered environment (PMREM) is generated once from the
+   * same sky so PBR materials (kit, helmets, seats) get coherent reflections; it is not rebuilt per frame.
+   */
+  private makeSkyMaterial(sunDir:THREE.Vector3,clouds:boolean){
+    return new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,
+      uniforms:{top:{value:new THREE.Color('#2f62a8')},mid:{value:new THREE.Color('#86aedb')},low:{value:new THREE.Color('#efe3cf')},sun:{value:sunDir.clone().normalize()},time:{value:0},clouds:{value:clouds?1:0}},
+      vertexShader:'varying vec3 d;void main(){d=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+      fragmentShader:`uniform vec3 top;uniform vec3 mid;uniform vec3 low;uniform vec3 sun;uniform float time;uniform float clouds;varying vec3 d;
+float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
+float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<5;i++){v+=a*n(p);p*=2.03;a*=.5;}return v;}
+void main(){vec3 v=normalize(d);float t=clamp(v.y,0.,1.);
+vec3 c=mix(low,mid,smoothstep(0.,.22,t));c=mix(c,top,smoothstep(.18,.85,t));
+float s=max(dot(v,sun),0.);c+=vec3(1.,.86,.62)*(pow(s,8.)*.35+pow(s,64.)*.6)+vec3(1.,.97,.9)*smoothstep(.9994,.9998,s)*3.;
+if(clouds>.5&&v.y>.02){vec2 uv=v.xz/(v.y+.12)*1.6+vec2(time*.004,time*.0015);float cl=smoothstep(.52,.78,fbm(uv))*smoothstep(.02,.3,v.y);
+vec3 cc=mix(vec3(.93,.92,.9),vec3(1.,.93,.8),pow(s,4.));c=mix(c,cc,cl*.75);}
+if(v.y<0.)c=mix(low,low*.8,clamp(-v.y*4.,0.,1.));
+gl_FragColor=vec4(c,1.);}`});
+  }
+  private skyMat?:THREE.ShaderMaterial;
   private addSky(){
-    const sky=new THREE.Mesh(new THREE.SphereGeometry(240,24,12),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,
-      uniforms:{top:{value:new THREE.Color('#1c3a6e')},mid:{value:new THREE.Color('#7f9fc4')},low:{value:new THREE.Color('#f0b98a')}},
-      vertexShader:'varying float h;void main(){h=normalize(position).y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader:'uniform vec3 top;uniform vec3 mid;uniform vec3 low;varying float h;void main(){float t=clamp(h,0.,1.);vec3 c=mix(low,mid,smoothstep(0.,.25,t));c=mix(c,top,smoothstep(.2,.8,t));gl_FragColor=vec4(c,1.);}'}));
+    const sunDir=new THREE.Vector3(-22,38,-25).normalize();
+    this.skyMat=this.makeSkyMaterial(sunDir,true);
+    const sky=new THREE.Mesh(new THREE.SphereGeometry(240,32,16),this.skyMat);
+    // Environment: render the same sky (no clouds) into a prefiltered cube once.
+    const pm=new THREE.PMREMGenerator(this.renderer),envScene=new THREE.Scene();
+    envScene.add(new THREE.Mesh(new THREE.SphereGeometry(10,32,16),this.makeSkyMaterial(sunDir,false)));
+    const ground=new THREE.Mesh(new THREE.CircleGeometry(9,24),new THREE.MeshBasicMaterial({color:'#3d5a2c'}));ground.rotation.x=-Math.PI/2;ground.position.y=-1;envScene.add(ground);
+    this.scene.environment=pm.fromScene(envScene,0.02).texture;this.scene.environmentIntensity=0.55;pm.dispose();
     sky.renderOrder=-10;this.scene.add(sky);
     const cv=document.createElement('canvas');cv.width=cv.height=64;const g=cv.getContext('2d')!;
     const gr=g.createRadialGradient(32,32,0,32,32,32);gr.addColorStop(0,'rgba(255,248,225,1)');gr.addColorStop(.25,'rgba(255,236,190,.55)');gr.addColorStop(1,'rgba(255,230,170,0)');g.fillStyle=gr;g.fillRect(0,0,64,64);
@@ -390,7 +417,7 @@ export class Stadium {
     this.ball.visible=!inHand&&!lobby;
     this.ball.position.set(s.ball.x,s.ball.y,s.ball.z);
     if(s.ballOrientation)this.ball.quaternion.set(s.ballOrientation.x,s.ballOrientation.y,s.ballOrientation.z,s.ballOrientation.w);
-    this.idleClock+=dt;this.lastDt=dt;
+    this.idleClock+=dt;this.lastDt=dt;if(this.skyMat)this.skyMat.uniforms.time.value+=dt;
     this.resultClock=s.phase==='result'?this.resultClock+dt:0;
     this.updateBails(s,dt);
     this.updatePitchRing(s);
