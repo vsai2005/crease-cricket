@@ -286,10 +286,14 @@ export class LatestFrameGate<T extends { media: number }> {
   replaced = 0;
   /** Offers rejected as duplicates / non-monotonic. */
   duplicates = 0;
-  offer(frame: T): void {
-    if (!Number.isFinite(frame.media) || frame.media <= this.lastMedia || (this.pending && frame.media <= this.pending.media)) { this.duplicates++; return; }
-    if (this.pending) this.replaced++;
+  /** Offer a frame; returns the frame that will never be processed (the one it replaced, or itself if rejected), so
+   * the caller can release anything it holds (a captured image). */
+  offer(frame: T): T | null {
+    if (!Number.isFinite(frame.media) || frame.media <= this.lastMedia || (this.pending && frame.media <= this.pending.media)) { this.duplicates++; return frame; }
+    const dropped = this.pending;
+    if (dropped) this.replaced++;
     this.pending = frame;
+    return dropped;
   }
   /** The frame to process now, or null (busy, nothing new). Marks it in flight. */
   take(): T | null {
@@ -303,5 +307,6 @@ export class LatestFrameGate<T extends { media: number }> {
   /** Age of the pending frame (ms) at `now`, if it carries a `time` field; null when nothing is pending. */
   peekAge(now: number): number | null { const p = this.pending as unknown as { time?: number } | null; return p && typeof p.time === 'number' ? now - p.time : null; }
   get queued() { return this.pending ? 1 : 0; }
-  reset() { this.pending = null; this.inFlight = false; this.lastMedia = -Infinity; this.replaced = 0; this.duplicates = 0; }
+  /** Clears the gate; returns the pending frame that will never be processed. */
+  reset(): T | null { const p = this.pending; this.pending = null; this.inFlight = false; this.lastMedia = -Infinity; this.replaced = 0; this.duplicates = 0; return p; }
 }

@@ -50,6 +50,19 @@ function simulateCapture(mode: 'latest' | 'legacy') {
 }
 
 describe('LatestFrameGate', () => {
+  // Playability V4: frames carry their pixels (captured at the callback); every frame that will never be processed is
+  // handed back, so its image can be released (no leak at 60 fps).
+  it('hands back every frame that will never be processed: replaced, rejected or reset', () => {
+    const gate = new LatestFrameGate<{ media: number; id: string }>();
+    const a = { media: 1, id: 'a' }, b = { media: 2, id: 'b' }, dup = { media: 2, id: 'dup' }, c = { media: 3, id: 'c' };
+    expect(gate.offer(a)).toBeNull();
+    expect(gate.offer(b)).toBe(a); // replaced before processing
+    expect(gate.offer(dup)).toBe(dup); // rejected as a duplicate
+    expect(gate.take()).toBe(b);
+    gate.done();
+    expect(gate.offer(c)).toBeNull();
+    expect(gate.reset()).toBe(c); // pending at reset
+  });
   it('counts duplicate media times and hands each frame out at most once', () => {
     const gate = new LatestFrameGate<{ media: number; source: string }>();
     const first = { media: 1, source: 'original' };

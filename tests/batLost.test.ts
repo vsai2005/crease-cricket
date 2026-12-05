@@ -55,3 +55,35 @@ describe('tracking loss vs slow inference (Stage 5.2)', () => {
     expect((r?.lost ?? 0) + (r?.untrusted ?? 0)).toBe(0);
   });
 });
+
+// Playability V4: on a laptop at ~10 poses/s the fastest part of a real swing is the frame that blurs out. One lost
+// frame inside a swing that keeps going the same way is bridged; teleports and longer losses still break the sweep.
+describe('blur bridge (Playability V4)', () => {
+  function swing(lost: number, swingFirst = true) {
+    const g = new CricketGame({ seed: C.seed, difficulty: 'club', batControl: 'live' }); g.start();
+    // 10 poses/s at a steady 5 m/s: -0.2 s and -0.1 s on the approach, a lost frame, then +0.1 s beyond the ball (the
+    // straight path crosses the ball's line exactly as it arrives).
+    const at = (k: number) => bat(0.5 * k);
+    if (swingFirst) { step(g, C.t - 0.2); const b0 = at(-2); g.batSample(b0.grip, b0.tip, 0, true); }
+    step(g, C.t - 0.1); let b = at(-1); g.batSample(b.grip, b.tip, 0, true);
+    for (let i = 0; i < lost; i++) { step(g, C.t + 0.01 * (i + 1)); g.batLost(0); }
+    step(g, C.t + 0.1); b = at(1); g.batSample(b.grip, b.tip, 0, true);
+    step(g, C.t + 0.15);
+    return { s: g.getSnapshot(), bridged: g.bridged };
+  }
+  it('one blurred frame inside a continuing swing is swept across: the hit counts', () => {
+    const r = swing(1);
+    expect(r.bridged).toBe(1);
+    expect(r.s.liveContact).toBeTruthy();
+  });
+  it('two lost frames in a row still break the sweep', () => {
+    const r = swing(2);
+    expect(r.bridged).toBe(0);
+    expect(r.s.liveContact).toBeNull();
+  });
+  it('without swing history (a bat that reappears elsewhere) the loss still breaks the sweep', () => {
+    const r = swing(1, false);
+    expect(r.bridged).toBe(0);
+    expect(r.s.liveContact).toBeNull();
+  });
+});

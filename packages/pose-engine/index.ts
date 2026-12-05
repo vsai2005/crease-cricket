@@ -22,7 +22,11 @@ export function urlEngineOptions(): PoseEngineOptions {
 export interface PoseEngine {
   readonly backend: InferenceBackend;
   readonly delegate?: PoseDelegate;
-  infer(video: HTMLVideoElement, timestamp: number): Promise<PoseResult>;
+  /** `shot`: the frame's pixels captured at its callback (capture()); without it the video's current frame is used,
+   * which can be newer than `timestamp` when inference was busy (Playability V4 measured ~31-77 ms). */
+  infer(video: HTMLVideoElement, timestamp: number, shot?: ImageBitmap): Promise<PoseResult>;
+  /** Capture the video's current frame at model input size, now (call it in the frame callback). */
+  capture?(video: HTMLVideoElement): Promise<ImageBitmap>;
   close(): void;
 }
 
@@ -77,9 +81,13 @@ async function createWorkerEngine(signal: AbortSignal, opts: Required<PoseEngine
   return {
     backend: 'worker',
     delegate,
-    async infer(video, timestamp) {
+    capture(video) {
+      const w = opts.inputWidth;
+      return createImageBitmap(video, { resizeWidth: w, resizeHeight: Math.round(w * video.videoHeight / Math.max(1, video.videoWidth)), resizeQuality: 'low' });
+    },
+    async infer(video, timestamp, shot) {
       const t0 = performance.now(), w = opts.inputWidth;
-      const bitmap = await createImageBitmap(video, { resizeWidth: w, resizeHeight: Math.round(w * video.videoHeight / Math.max(1, video.videoWidth)), resizeQuality: 'low' });
+      const bitmap = shot ?? await createImageBitmap(video, { resizeWidth: w, resizeHeight: Math.round(w * video.videoHeight / Math.max(1, video.videoWidth)), resizeQuality: 'low' });
       const t1 = performance.now();
       try {
         const response = await waitForWorker(worker, {
@@ -111,9 +119,10 @@ export async function createMainEngine(signal: AbortSignal, options: PoseEngineO
     return {
       backend: 'main-thread' as const,
       delegate,
-      async infer(video: HTMLVideoElement, timestamp: number) {
+      async infer(video: HTMLVideoElement, timestamp: number, shot?: ImageBitmap) {
         const begin = performance.now();
-        const frame = detectPose(landmarker, video, timestamp, video.videoWidth / video.videoHeight);
+        const frame = detectPose(landmarker, shot ?? video, timestamp, video.videoWidth / video.videoHeight);
+        shot?.close();
         return { frame, inferenceMs: performance.now() - begin };
       },
       close: () => landmarker.close(),

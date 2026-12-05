@@ -198,6 +198,10 @@ export const MAX_GRIP_ACCEL = 450;
  * intervals on the dev laptop: median 107-173 ms, p95 up to 532 ms, max 705 ms; a 0.3 s cap would have blocked
  * 3-18 % of genuine intervals. Not an Easy-mode allowance. */
 export const MAX_SWEEP_GAP = 0.6;
+/** Blur bridge (Playability V4): one lost frame is swept across when the bat was swinging (tip >= minSpeed m/s) and
+ * keeps going the same way (cosine >= minCos) within maxGap s between the trusted samples around it. Two lost frames,
+ * a bat at rest or a change of direction still break the sweep. */
+export const BLUR_BRIDGE = { maxGap: 0.26, minSpeed: 1.5, minCos: 0.5 } as const;
 export type BatRejectReason = 'untrusted' | 'stale' | 'gap' | 'lost' | 'before-release' | 'out-of-order' | 'implausible';
 const PLAN_INTERVAL = 1 / 15;
 const MAX_PLAY_SECONDS = 40;
@@ -346,6 +350,10 @@ export class CricketGame {
   private world: World;
   private checkpoints: World[] = [];
   private batSamples: BatSample[] = [];
+  /** A processed camera frame without a usable bat, not yet settled (batLost / settleLost). */
+  private pendingLost: { t: number; count: number; counted: boolean } | null = null;
+  /** Lost frames bridged inside a continuing swing (diagnostics). */
+  bridged = 0;
   private ballHistory: BallSample[] = [];
   private predicted: PredictedSample[] = [];
   private plans: InterceptPlan[] = [];
@@ -499,7 +507,7 @@ export class CricketGame {
     // Each delivery restarts the world clock at 0 (fresh world), so bat samples from the previous timeline must go:
     // kept, they were all "out of order" until the clock passed the previous ball's end (~5-10 s), i.e. through the
     // whole contact window, so in camera play only an innings' first ball could ever register contact.
-    this.batSamples = [];
+    this.batSamples = []; this.pendingLost = null;
     this.checkpoints = [];
     this.predicted = [];
     this.plans = [];
@@ -612,7 +620,7 @@ export class CricketGame {
     this.history = [];
     this.memory = [];
     this.deliveryCount = 0;
-    this.batSamples = [];
+    this.batSamples = []; this.pendingLost = null;
     this.world = this.freshWorld();
   }
 
@@ -1016,9 +1024,12 @@ export class CricketGame {
    * samples older than MAX_INPUT_LAG break the sweep (they can never create contact).
    */
   /**
-   * Live mode: a camera frame was processed but gave no usable bat (hands hidden, another body, ...). Inserts an
-   * untrusted marker at the last bat position, so no contact can be swept across the moment tracking was lost (a bat
-   * reappearing on the other side of the ball cannot "teleport" through it).
+   * Live mode: a camera frame was processed but gave no usable bat (hands hidden, another body, motion blur...).
+   * Normally an untrusted marker goes in at the last bat position, so no contact can be swept across the moment
+   * tracking was lost (a bat reappearing on the other side of the ball cannot "teleport" through it).
+   * Playability V4: the marker is decided when the next sample arrives (nothing is swept before that). A single lost
+   * frame inside a swing that continues on its path is bridged (see batSample: BLUR_BRIDGE), because on a laptop at
+   * ~10 poses/s the fastest part of a real swing is exactly the frame that blurs out.
    */
   batLost(lagSeconds = 0): void {
     if (this.batControl !== 'live') return;
@@ -1027,9 +1038,34 @@ export class CricketGame {
     const now = this.world.tick * STEP + this.remainder;
     const t = now - Math.min(MAX_INPUT_LAG, Math.max(0, Number.isFinite(lagSeconds) ? lagSeconds : 0));
     if (t <= prev.t) return;
-    this.batSamples.push({ t, grip: { ...prev.grip }, tip: { ...prev.tip }, trusted: false });
-    if (this.batSamples.length > 32) this.batSamples.shift();
-    if ((this.phase === 'bowling' || this.phase === 'flight') && this.inContactWindow(t)) this.rejects.lost++;
+    // Counted now (the verdict may be decided before another sample arrives); taken back if the frame is bridged.
+    const counted = (this.phase === 'bowling' || this.phase === 'flight') && this.inContactWindow(t);
+    if (counted) this.rejects.lost++;
+    if (this.pendingLost) { this.pendingLost.count++; return; }
+    this.pendingLost = { t, count: 1, counted };
+  }
+
+  /** Apply a pending tracking loss before `next` (a new bat sample): bridged, or an untrusted marker as before. */
+  private settleLost(next: BatSample): void {
+    const lost = this.pendingLost;
+    if (!lost) return;
+    this.pendingLost = null;
+    const prev = this.batSamples.at(-1), pp = this.batSamples.length >= 2 ? this.batSamples[this.batSamples.length - 2] : null;
+    if (prev && pp && lost.count === 1 && next.trusted && prev.trusted && pp.trusted && next.t - prev.t <= BLUR_BRIDGE.maxGap) {
+      const d1 = prev.t - pp.t, d2 = next.t - prev.t;
+      const vb = { x: (prev.tip.x - pp.tip.x) / d1, y: (prev.tip.y - pp.tip.y) / d1, z: (prev.tip.z - pp.tip.z) / d1 };
+      const va = { x: (next.tip.x - prev.tip.x) / d2, y: (next.tip.y - prev.tip.y) / d2, z: (next.tip.z - prev.tip.z) / d2 };
+      const sb = Math.hypot(vb.x, vb.y, vb.z), sa = Math.hypot(va.x, va.y, va.z);
+      if (sb >= BLUR_BRIDGE.minSpeed && sa > 1e-6 && (vb.x * va.x + vb.y * va.y + vb.z * va.z) / (sb * sa) >= BLUR_BRIDGE.minCos) {
+        this.bridged++;
+        if (lost.counted) this.rejects.lost--;
+        return; // a continuing swing: sweep straight across the blurred frame
+      }
+    }
+    if (prev && lost.t > prev.t) {
+      this.batSamples.push({ t: lost.t, grip: { ...prev.grip }, tip: { ...prev.tip }, trusted: false });
+      if (this.batSamples.length > 32) this.batSamples.shift();
+    }
   }
 
   /** Samples that matter for contact: from release until the latest possible (late-compensated) contact. */
@@ -1048,6 +1084,7 @@ export class CricketGame {
     const valid = [grip.x, grip.y, grip.z, tip.x, tip.y, tip.z].every(Number.isFinite);
     if (!valid) return;
     const sample: BatSample = { t: now - lag, grip: { ...grip }, tip: { ...tip }, trusted: trusted && okLag };
+    this.settleLost(sample);
     const prev = this.batSamples.at(-1);
     // Unsupported movement: a chord faster than any human swing (toe or grip > MAX_CHORD_SPEED between two poses) is a
     // tracking jump (hands swapped, another body, a misdetection), never a stroke: the sample cannot create contact.

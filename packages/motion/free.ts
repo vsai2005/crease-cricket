@@ -88,7 +88,9 @@ export class FreeMotionController {
   private lastArrival = -Infinity;
   private dropped = 0;
   private confidence = 0;
-  private gate = new LatestFrameGate<{ time: number; media: number }>();
+  /** Frames waiting for inference, with their pixels captured at the callback (`shot`) so image and timestamp match. */
+  private gate = new LatestFrameGate<{ time: number; media: number; shot?: Promise<ImageBitmap | null>; captureDelay?: number }>();
+  private static release(f: { shot?: Promise<ImageBitmap | null> } | null) { void f?.shot?.then(b => b?.close()); }
   private lastResultAt = 0;
   private newestSeen: { time: number; media: number } | null = null;
   readonly stats: PipelineStats = { framesSeen: 0, processed: 0, droppedBefore: 0, droppedAfter: 0, results: 0, gaps: [], ages: [], infer: [], prepare: [], roundtrip: [], skewMedia: [], skewCallback: [], legacy: LEGACY_PIPELINE };
@@ -123,7 +125,7 @@ export class FreeMotionController {
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && this.engine) this.lose('Camera paused while the page was hidden.'); }, { signal });
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: {
-        width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 },
+        width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 60 }, // Playability V4: 60 where the webcam can (less blur); no minimum
         ...(options.deviceId ? { deviceId: { exact: options.deviceId } } : { facingMode: { ideal: 'user' } }) } });
       if (signal.aborted) { stream.getTracks().forEach(t => t.stop()); return; }
       this.stream = stream;
@@ -163,7 +165,7 @@ export class FreeMotionController {
     this.stream = undefined;
     this.engine?.close(); this.engine = undefined;
     this.lastMediaTime = -Infinity; this.clock = new FrameClock(); this.ages = []; this.intervals = []; this.lastArrival = -Infinity;
-    this.gate.reset();
+    FreeMotionController.release(this.gate.reset());
   }
 
   private fail(message: string) { this.release(); this.report('error', message); }
@@ -217,7 +219,10 @@ export class FreeMotionController {
       if (signal.aborted) return;
       this.stats.framesSeen++;
       this.newestSeen = { time, media: mediaTime };
-      this.gate.offer({ time, media: mediaTime });
+      // Capture the pixels now (they belong to this callback's timestamp), then queue; release anything dropped.
+      const engine = this.engine, video = this.video;
+      const shot = engine?.capture && video && video.readyState >= 2 ? engine.capture(video).catch(() => null) : undefined;
+      FreeMotionController.release(this.gate.offer({ time, media: mediaTime, shot, captureDelay: shot && video ? (video.currentTime - mediaTime) * 1000 : undefined }));
       this.pump();
       arm();
     };
@@ -242,20 +247,26 @@ export class FreeMotionController {
     }
     const f = this.gate.take();
     if (!f) return;
-    void this.frame(f.time, f.media).finally(() => { this.gate.done(); this.pump(true); });
+    void this.frame(f.time, f.media, f.shot, f.captureDelay).finally(() => { this.gate.done(); this.pump(true); });
   }
 
-  private async frame(time: number, mediaTime: number) {
+  private async frame(time: number, mediaTime: number, shotPromise?: Promise<ImageBitmap | null>, captureDelay?: number) {
     const engine = this.engine, video = this.video, signal = this.abort?.signal;
+    const skip = () => { FreeMotionController.release({ shot: shotPromise }); };
     if (!engine || !video || !signal || signal.aborted || document.visibilityState === 'hidden' || video.readyState < 2
-      || !Number.isFinite(mediaTime) || mediaTime <= this.lastMediaTime) return;
+      || !Number.isFinite(mediaTime) || mediaTime <= this.lastMediaTime) { skip(); return; }
     this.lastMediaTime = mediaTime;
-    if (!this.clock.accept(time, performance.now(), adaptiveFrameAgeLimit(this.ages))) { this.dropped++; this.stats.droppedBefore++; return; }
+    if (!this.clock.accept(time, performance.now(), adaptiveFrameAgeLimit(this.ages))) { skip(); this.dropped++; this.stats.droppedBefore++; return; }
     this.stats.processed++;
+    const shot = shotPromise ? await shotPromise : null;
     { const push = (a: number[], v: number) => { if (Number.isFinite(v)) { a.push(v); if (a.length > 600) a.shift(); } };
-      push(this.stats.skewMedia, (video.currentTime - mediaTime) * 1000); push(this.stats.skewCallback, this.newestSeen ? this.newestSeen.time - time : NaN); }
+      // Diagnostic only: video.currentTime minus the frame's mediaTime. On a live camera stream the two clocks differ by
+      // a constant offset (~-70 ms measured both before and after the Playability V4 capture fix), so this does NOT
+      // measure pixel-to-timestamp skew; with a captured shot the pixels are this callback's frame by construction.
+      push(this.stats.skewMedia, shot ? (captureDelay ?? NaN) : (video.currentTime - mediaTime) * 1000);
+      push(this.stats.skewCallback, this.newestSeen ? this.newestSeen.time - time : NaN); }
     let result;
-    try { result = await engine.infer(video, time); }
+    try { result = await engine.infer(video, time, shot ?? undefined); }
     catch (error) {
       if (signal.aborted) return;
       if (engine.backend === 'main-thread') { this.fail('Camera pose inference stopped. Restart the camera to try again.'); return; }
