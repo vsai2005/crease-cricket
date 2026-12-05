@@ -73,18 +73,23 @@ describe('stop and lowering', () => {
     expect(recognizer.pending).toBeNull();
   });
 
-  // Playability V4 (first human test: the stop gesture never fired): a hand just above the head is enough.
-  it('stops for a hand raised just above the head, not at shoulder height, never from the batting grip', () => {
-    const raisedTo = (t: number, wristY: number) => { const f = stance(t); put(f, LM.rElbow, 0.37, 0.30); put(f, LM.rWrist, 0.36, wristY);
-      put(f, LM.rIndex, 0.35, wristY - 0.04); put(f, LM.rPinky, 0.33, wristY - 0.03); return f; };
-    const justAbove = 0.22 - 0.08 * TORSO; // nose at 0.22: wrist 8 % of a torso above it
-    const r = new GestureRecognizer({ handedness: 'right' });
-    expect(r.update(raisedTo(0, justAbove), 'pre-delivery')).toBeNull();
-    expect(r.update(raisedTo(300, justAbove), 'pre-delivery')?.type).toBe('stop');
-    const s = new GestureRecognizer({ handedness: 'right' });
-    for (let t = 0; t <= 1000; t += 100) expect(s.update(raisedTo(t, 0.34), 'pre-delivery')).toBeNull(); // shoulder height
-    const g = new GestureRecognizer({ handedness: 'right' });
-    for (let t = 0; t <= 1000; t += 100) expect(g.update(stance(t), 'pre-delivery')).toBeNull(); // batting stance, grip
+  // Playability V4 (first human test: the stop gesture never fired): a palm at the top of the head is enough, with a
+  // vertical forearm (elbow about shoulder height); touching the head or the batting grip / backlift never stops.
+  it('stops for a palm at the top of the head, not at the forehead, a head touch or the batting grip', () => {
+    const nose = 0.22;
+    const raisedTo = (t: number, above: number, fingers = 0.95, elbowY = 0.34 + 0.05 * TORSO) => { const f = stance(t);
+      const wy = nose - above * TORSO; put(f, LM.rElbow, 0.37, elbowY); put(f, LM.rWrist, 0.36, wy);
+      put(f, LM.rIndex, 0.35, wy - 0.04, 0, fingers); put(f, LM.rPinky, 0.33, wy - 0.03, 0, fingers); return f; };
+    const stops = (frames: (t: number) => PoseFrame) => { const r = new GestureRecognizer({ handedness: 'right' });
+      let out = null; for (let t = 0; t <= 600 && !out; t += 100) out = r.update(frames(t), 'pre-delivery'); return out?.type === 'stop'; };
+    expect(stops(t => raisedTo(t, 0.2))).toBe(true); // top of the head, palm visible, elbow just below the shoulder
+    expect(stops(t => raisedTo(t, 0.08))).toBe(false); // forehead height
+    expect(stops(t => raisedTo(t, 0.2, 0.2))).toBe(false); // fingers hidden (a hand on the head or helmet)
+    expect(stops(t => raisedTo(t, 0.4, 0.2))).toBe(true); // fingers hidden but clearly above the head
+    expect(stops(t => raisedTo(t, 0.2, 0.95, 0.34 + 0.2 * TORSO))).toBe(false); // elbow well below the shoulder
+    expect(stops(t => stance(t))).toBe(false); // stance, grip at the hips
+    expect(stops(t => grip(stance(t), 0.47, nose - 0.2 * TORSO))).toBe(false); // high backlift: hands together at the head
+    expect(stops(t => raisedTo(t, 0.15 * 0.98))).toBe(false); // just below the threshold
   });
 
   it('discounts an occluded palm and rejects visible fingers held below the wrist', () => {

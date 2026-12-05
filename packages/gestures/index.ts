@@ -40,8 +40,15 @@ const HAND_GAP_T = 0.45;
 const LOWER_MS = 300;
 const TAP_WINDOW_MS = 1500;
 const TAP_DIP_T = 0.08;
-/** Stop gesture: how far the raised wrist must be above the nose, in torso lengths. */
-export const STOP_ABOVE_NOSE = 0.05;
+/** Stop gesture: how far the raised wrist must be above the nose, in torso lengths (about the top of the head; the
+ * original 0.25 was well above it). */
+export const STOP_ABOVE_NOSE = 0.15;
+/** A raised hand whose fingers the camera cannot see counts only when it is clearly above the head (a hand touching the
+ * head or helmet hides its fingers). */
+export const STOP_OCCLUDED_ABOVE_NOSE = 0.3;
+/** The raised arm's elbow may be this far below its shoulder (torso lengths): a vertical forearm holding a palm at the
+ * top of the head keeps the elbow near shoulder height. */
+export const STOP_ELBOW_TOL = 0.1;
 /** Stop gesture hold (ms). */
 export const STOP_MS = 300;
 // Landmark coordinates are stored as float32, so an inclusive motion threshold needs rounding room.
@@ -207,16 +214,17 @@ export class GestureRecognizer {
     const rightDown = rightWrist.y > rightShoulder.y;
 
     if (beforeDelivery) {
-      // Stop: one hand raised above the head (Playability V4: the wrist had to be a quarter torso above the nose, which
-      // a natural "stop" hand often is not; the first human test never triggered it). The other hand is down and the
-      // hands are apart, so the batting grip never qualifies.
+      // Stop: one hand raised to the top of the head or above, palm up (Playability V4: the wrist had to be a quarter
+      // torso above the nose with the elbow above the shoulder; the first human test never triggered it). The other
+      // hand is down and the hands are apart, so the batting grip never qualifies.
+      const elbowTol = STOP_ELBOW_TOL * this.scale;
       if (rightDown && nose.y - leftWrist.y >= STOP_ABOVE_NOSE * this.scale
-        && leftElbow.y < leftShoulder.y && leftArmConfidence >= this.minConfidence) {
-        return this.checkPalm(frame, 'left', leftWrist, Math.min(headConfidence, leftArmConfidence));
+        && leftElbow.y < leftShoulder.y + elbowTol && leftArmConfidence >= this.minConfidence) {
+        return this.checkPalm(frame, 'left', leftWrist, Math.min(headConfidence, leftArmConfidence), nose.y - leftWrist.y);
       }
       if (leftDown && nose.y - rightWrist.y >= STOP_ABOVE_NOSE * this.scale
-        && rightElbow.y < rightShoulder.y && rightArmConfidence >= this.minConfidence) {
-        return this.checkPalm(frame, 'right', rightWrist, Math.min(headConfidence, rightArmConfidence));
+        && rightElbow.y < rightShoulder.y + elbowTol && rightArmConfidence >= this.minConfidence) {
+        return this.checkPalm(frame, 'right', rightWrist, Math.min(headConfidence, rightArmConfidence), nose.y - rightWrist.y);
       }
     }
 
@@ -286,12 +294,14 @@ export class GestureRecognizer {
     return command;
   }
 
-  private checkPalm(frame: PoseFrame, arm: Handedness, wrist: Point, confidence: number): GestureCommand | null {
+  private checkPalm(frame: PoseFrame, arm: Handedness, wrist: Point, confidence: number, aboveNose: number): GestureCommand | null {
     const index = landmark(frame, arm === 'left' ? LM.lIndex : LM.rIndex);
     const pinky = landmark(frame, arm === 'left' ? LM.lPinky : LM.rPinky);
     const fingerConfidence = Math.min(index.v, pinky.v);
-    // Occluded fingers fall back to the raised arm with a 20% confidence penalty.
+    // Occluded fingers fall back to the raised arm with a 20% confidence penalty, but only for a hand clearly above the
+    // head: one touching the head or helmet hides its fingers too.
     if (fingerConfidence < this.minConfidence) {
+      if (aboveNose < STOP_OCCLUDED_ABOVE_NOSE * this.scale) return this.clearCandidates();
       return this.confirm('stop', this.stopMs, confidence * 0.8, arm);
     }
     if (index.y >= wrist.y || pinky.y >= wrist.y) return this.clearCandidates();
