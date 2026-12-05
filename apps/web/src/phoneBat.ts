@@ -11,7 +11,8 @@ export interface PhoneLinkCallbacks {
   /** Bat direction (unit, grip -> toe, game frame) sampled at `atMs`. Only after calibration. */
   onDir?(dir: Vec3, atMs: number): void;
   /** A gyro swing, times converted to this page's clock. Only after calibration. */
-  onSwing?(s: PhoneSwing): void;
+  /** `tipVel`: the bat's sweet-spot velocity (game frame, m/s) around the gyro peak, when it could be measured. */
+  onSwing?(s: PhoneSwing & { tipVel: Vec3 | null }): void;
 }
 
 /** Random 4-digit room code. */
@@ -19,6 +20,17 @@ export const newRoom = () => String(1000 + Math.floor(Math.random() * 9000));
 
 /** How long without a phone sample before the phone counts as gone (the camera bat takes over again). */
 export const PHONE_STALE_MS = 300;
+/** Distance from the swing's axis to the sweet spot (m): bat + forearms turning with the body. */
+export const SWEET_LEVER_M = 1.1;
+
+/** Sweet-spot velocity from bat directions around `t` (phone ms): direction change per second x lever. */
+export function tipVelocity(recent: readonly { ts: number; dir: Vec3 }[], t: number, half = 25): Vec3 | null {
+  let a: { ts: number; dir: Vec3 } | null = null, b: { ts: number; dir: Vec3 } | null = null;
+  for (const r of recent) { if (r.ts <= t - half && (!a || r.ts > a.ts)) a = r; if (r.ts >= t + half && (!b || r.ts < b.ts)) b = r; }
+  if (!a || !b || b.ts - a.ts > 200) return null;
+  const dt = (b.ts - a.ts) / 1000;
+  return { x: (b.dir.x - a.dir.x) / dt * SWEET_LEVER_M, y: (b.dir.y - a.dir.y) / dt * SWEET_LEVER_M, z: (b.dir.z - a.dir.z) / dt * SWEET_LEVER_M };
+}
 
 export class PhoneBatLink {
   readonly model = new PhoneBatModel();
@@ -28,6 +40,7 @@ export class PhoneBatLink {
   private pinger = 0;
   private lastQ: [number, number, number, number] | null = null;
   private lastSeq = -1;
+  private recent: { ts: number; dir: Vec3 }[] = [];
   state: PhoneLinkState = 'connecting';
   lastSampleAt = -Infinity;
   hz = 0;
@@ -72,11 +85,11 @@ export class PhoneBatLink {
     // On the game clock when sampled; never in the future, never older than 0.5 s (a bad clock estimate).
     const at = this.clock.ready ? Math.min(now, Math.max(now - 500, this.clock.toGame(m.ts))) : now;
     const dir = this.model.batDir(m.q);
-    if (dir) this.cb.onDir?.(dir, at);
+    if (dir) { this.cb.onDir?.(dir, at); this.recent.push({ ts: m.ts, dir }); if (this.recent.length > 40) this.recent.shift(); }
     const sw = this.swings.push(m.ts, gyroMagnitude(m.r));
     if (sw) {
       const shift = (t: number) => (this.clock.ready ? Math.min(now, this.clock.toGame(t)) : now - (m.ts - t));
-      this.cb.onSwing?.({ ...sw, startTime: shift(sw.startTime), peakTime: shift(sw.peakTime), endTime: shift(sw.endTime) });
+      this.cb.onSwing?.({ ...sw, startTime: shift(sw.startTime), peakTime: shift(sw.peakTime), endTime: shift(sw.endTime), tipVel: tipVelocity(this.recent, sw.peakTime) });
     }
   }
 }

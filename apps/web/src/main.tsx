@@ -3,7 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { CricketGame, createCricketGame, type Shot, type Difficulty } from '../../../packages/cricket';
 import { FreeMotionController } from '../../../packages/motion/free';
 import { BAT_LENGTH_M, batToWorld, NEUTRAL_GRIP_WORLD, type BatPose, type ControlMode } from '../../../packages/bat-tracking';
-import { GripFollower, newRoom, PhoneBatLink, type PhoneLinkState } from './phoneBat';
+import { GripFollower, newRoom, PhoneBatLink, SWEET_LEVER_M, type PhoneLinkState } from './phoneBat';
+import { cameraShape, guideShape, phoneShape } from './swingShape';
 import type { PhoneSwing, Vec3 as PhoneVec } from '../../../packages/phone-link/protocol';
 import { TO_CLASSIC } from '../../../packages/bat-tracking/swing';
 import { beatTimes, estimateOffset, loadOffset, saveOffset, BEAT_MS, LEAD_IN, SWING_BEATS } from './swingCalibration';
@@ -171,8 +172,8 @@ function App(){
  function flushPhone(){const q=phoneQueue.current;if(!q.length)return;const nowMs=performance.now();
   for(const p of q){if(p.atMs<=phoneLastAt.current)continue;phoneLastAt.current=p.atMs;if(screenRef.current!=='play')continue;engine.current.batSample(p.grip,p.tip,engineLag(nowMs-p.atMs),true);batPlayout.current.push(p.atMs,p.grip,p.tip,nowMs);}
   q.length=0;}
- function phoneSwing(sw:PhoneSwing){setLastSwing({shot:'straight',power:sw.power,direction:0,at:Date.now(),confidence:1});
-  if(screenRef.current!=='play'||!readyRef.current)return;const lagS=engineLag(performance.now()-sw.peakTime),ok=engine.current.swing('straight',sw.power,lagS);
+ function phoneSwing(sw:PhoneSwing&{tipVel:PhoneVec|null}){setLastSwing({shot:'straight',power:sw.power,direction:0,at:Date.now(),confidence:1});
+  if(screenRef.current!=='play'||!readyRef.current)return;const lagS=engineLag(performance.now()-sw.peakTime),shape=guideShape(sw.tipVel?phoneShape(sw.tipVel,liveOpts.current.hand==='left'?-1:1):{angleDeg:0,elevDeg:4,speed:sw.peakDps*Math.PI/180*SWEET_LEVER_M},controlRef.current),ok=engine.current.swing('straight',sw.power,lagS,shape);
   if(import.meta.env.DEV){const g=window as unknown as {__swings?:unknown[]};(g.__swings??=[]).push({src:'phone',ok,lag:+lagS.toFixed(3),reject:engine.current.swingReject});}}
  function startPhone(){phone.current?.close();const room=newRoom(),link=new PhoneBatLink(room,{onState:setPhoneState,onDir:phoneDir,onSwing:phoneSwing});phone.current=link;setPhoneRoom(room);link.connect();}
  function stopPhone(){phone.current?.close();phone.current=null;setPhoneRoom(null);setPhoneState('off');}
@@ -334,7 +335,7 @@ function App(){
     // measured at the swing's peak (when the bat crosses the hitting zone) and corrected for camera lag. The shot and
     // its power come from the swing itself. Natural keeps physical contact only (the engine refuses swing() there).
     // A physical hit that already happened wins (swing() is refused once the bat touched the ball).
-    {const lagS=engineLag(performance.now()-e.peakTime+swingOffset.current),ok=engine.current.swing(classic,Math.max(.35,e.power),lagS); // + this player's measured camera delay (timing test)
+    {const lagS=engineLag(performance.now()-e.peakTime+swingOffset.current),ok=engine.current.swing(classic,Math.max(.35,e.power),lagS,guideShape(cameraShape(e),controlRef.current)); // Physics V2: the swing itself shapes the shot // + this player's measured camera delay (timing test)
      if(import.meta.env.DEV){const g=window as unknown as {__swings?:unknown[]};(g.__swings??=[]).push({ok,lag:+lagS.toFixed(3),reject:engine.current.swingReject,snap:{phase:engine.current.getSnapshot().phase,t:+engine.current.getSnapshot().time.toFixed(2),contact:+engine.current.getSnapshot().contactTime.toFixed(2)}});}}
    },
    onStatus:s=>{logEvent({type:'status',state:s.state,message:s.message,confidence:+s.confidence.toFixed(2)});readyRef.current=s.state==='ready';setStatus(s);if(pausesPlay(s.state)&&screenRef.current==='play'&&sessionRef.current!=='free'){const ph=engine.current.getSnapshot().phase;if(ph!=='paused'&&ph!=='complete'){engine.current.pause();trackPaused.current=true;}}},

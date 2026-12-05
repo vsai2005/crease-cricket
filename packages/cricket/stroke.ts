@@ -50,6 +50,22 @@ function dir(angleDeg: number, elevDeg: number, hand: 1 | -1): Point {
 }
 const norm = (p: Point): Point => { const l = Math.hypot(p.x, p.y, p.z) || 1; return { x: p.x / l, y: p.y / l, z: p.z / l }; };
 
+/**
+ * Physics V2: the player's measured swing (phone gyro or camera hands) instead of a template's fixed values.
+ * angleDeg: where the bat is swung toward (0 = back at the bowler, + = off side, - = leg side; handedness-relative).
+ * elevDeg: bat path elevation at contact (+ rising). speed: bat speed at the sweet spot (m/s).
+ */
+export interface SwingShape { angleDeg: number; elevDeg: number; speed: number }
+
+/** The template a measured swing behaves like (height band, cross-bat edges, face). */
+export function templateFor(shape: SwingShape): Shot {
+  const a = shape.angleDeg;
+  if (shape.speed < 5) return 'defend';
+  if (a <= -65) return shape.elevDeg < 3 ? 'sweep' : 'pull';
+  if (shape.elevDeg >= 14) return 'loft';
+  return a >= 18 ? 'cover' : 'straight';
+}
+
 export interface ClassicImpact { velocity: Point; spin: Point; region: ContactRegion; quality: ContactQuality; along: number; batSpeed: number; restitution: number }
 
 /** The ball's line turns the stroke (deg per metre of x at contact, bounded): wider outside off goes squarer. */
@@ -62,8 +78,9 @@ export const LINE_MAX_DEG = 15;
  */
 export function classicImpact(
   shot: Shot, quality: Exclude<ContactQuality, 'miss'>, power: number, timingFraction: number, handedness: Handedness,
-  ball: { position: Point; velocity: Point; spin: Point }, t: number,
+  ball: { position: Point; velocity: Point; spin: Point }, t: number, shape?: SwingShape,
 ): ClassicImpact {
+  if (shape) shot = templateFor(shape);
   const T = STROKES[shot], profile = SHOT_PROFILES[shot];
   const hand: 1 | -1 = handedness === 'left' ? -1 : 1;
   const p = clamp(power, 0, 1);
@@ -72,16 +89,22 @@ export function classicImpact(
   const lo = profile.horizontalAngleDeg[0], hi = profile.horizontalAngleDeg[1];
   const spread = clamp(f / 0.64, -1, 1);
   const lineDeg = clamp(ball.position.x * hand * LINE_DEG_PER_M, -LINE_MAX_DEG, LINE_MAX_DEG);
-  const angle = (lo + hi) / 2 + spread * (hi - lo) / 2 + lineDeg;
+  // Measured swing: its own direction; timing still turns the face a little (early = more toward the leg side for a
+  // right-hander's straight bat, as before) and the ball's line adds its share.
+  const angle = shape ? clamp(shape.angleDeg, -170, 110) + spread * 12 + lineDeg * 0.5 : (lo + hi) / 2 + spread * (hi - lo) / 2 + lineDeg;
+  const swingElev = shape ? clamp(shape.elevDeg, -15, 40) : T.swingElev;
   // The batter adjusts to the ball within the band, opening the face by up to 6 degrees across that range.
   const [minHeight, maxHeight] = T.heightBand;
   const adaptedHeight = clamp(ball.position.y, minHeight, maxHeight);
   const dh = ball.position.y - adaptedHeight;
   const faceLift = 6 * (adaptedHeight - T.height) / (maxHeight - minHeight);
-  let faceElev = T.faceElev + faceLift, region: ContactRegion, along: number = BAT_GEOMETRY.sweetCentre;
+  // A rising swing opens the face with it (loft); a level or chopping swing keeps it closed over the ball.
+  let faceElev = (shape ? T.faceElev + (swingElev - T.swingElev) * 0.8 : T.faceElev) + faceLift, region: ContactRegion, along: number = BAT_GEOMETRY.sweetCentre;
   let normal: Point;
-  const batSpeed = shot === 'defend' ? T.speed * (0.4 + 0.6 * p) : T.speed * (0.62 + 0.38 * p) * (1 - 0.25 * Math.abs(spread) ** 2);
-  const batVelocity = (() => { const d = dir(angle, T.swingElev, hand); return { x: d.x * batSpeed, y: d.y * batSpeed, z: d.z * batSpeed }; })();
+  const mistimed = 1 - 0.25 * Math.abs(spread) ** 2;
+  const batSpeed = shape ? clamp(shape.speed, 0.5, 38) * mistimed
+    : shot === 'defend' ? T.speed * (0.4 + 0.6 * p) : T.speed * (0.62 + 0.38 * p) * mistimed;
+  const batVelocity = (() => { const d = dir(angle, swingElev, hand); return { x: d.x * batSpeed, y: d.y * batSpeed, z: d.z * batSpeed }; })();
   if (quality === 'edge' && shot !== 'defend') {
     // Timing edge: the ball takes the edge of the blade and carries on toward the keeper / slips (early) or fine leg
     // (late). The edge's surface normal points mostly sideways; thinner edges deflect less.

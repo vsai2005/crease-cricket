@@ -18,7 +18,7 @@ import {
   type Ball, type Point, type Quat, type WicketCast,
 } from './physics';
 import { contactVerdict, missVerdict, type VerdictInfo } from './verdict';
-import { classicImpact } from './stroke';
+import { classicImpact, type SwingShape } from './stroke';
 import { BAT_GEOMETRY, batAt, closestOnBat, estimateFace, respond, sampleDir, sweepContact, type BallSample, type BatSample, type ContactRegion, type LiveHit, type LiveQuality } from './livebat';
 import { canReachBall, classifyTiming, PERFECT_TIMING_FRACTION, SHOTS, type ContactQuality, type Handedness, type Range, type Shot, type ShotProfile } from './shots';
 import { bowlerFor, bowlerSideX, bowlingTimeline, chooseDelivery, releasePoint, PACE_BANDS, shotSide, solveDelivery, type BowlingTimeline, type PaceBand, type BallMemory, type BowlerProfile, type LengthKind, type SolvedDelivery, type Variation } from './bowling';
@@ -41,6 +41,7 @@ export { SHOTS, SHOT_PROFILES, strikeVelocity } from './shots';
 export { BAT_GEOMETRY } from './livebat';
 export { verdictLabel, type BatVerdict, type VerdictInfo } from './verdict';
 export type { Ball, Delivery, DeliveryType, Point, Quat } from './physics';
+export type { SwingShape } from './stroke';
 export type { Difficulty, ContactQuality, Handedness, Range, Shot, ShotProfile };
 export type { LaunchAngles } from './physics';
 export type { ContactRegion, Variation, LengthKind, Dismissal, PitchKind, OutfieldKind, FieldPreset };
@@ -186,7 +187,7 @@ export const PITCH_MARKER_MAX_Z = WICKET_Z - 0.25;
 
 export type LiveContact = { time: number; point: Point; batSpeed: number; quality: LiveQuality; exitSpeed: number; region?: ContactRegion };
 
-type Swing = { shot: Shot; power: number; inputTime: number; timingError: number; impactTime: number; quality: ContactQuality; /** Timed but the ball was out of the stroke's reach (wide / too high): not a timing miss. */ outOfReach?: boolean };
+type Swing = { shot: Shot; power: number; /** Physics V2: the measured swing (overrides the shot template). */ shape?: SwingShape; inputTime: number; timingError: number; impactTime: number; quality: ContactQuality; /** Timed but the ball was out of the stroke's reach (wide / too high): not a timing miss. */ outOfReach?: boolean };
 
 const DEFAULT_SEED = 0x43524541;
 const FOLLOW_THROUGH = 0.43;
@@ -194,6 +195,9 @@ const EPSILON = 1e-10;
 /** Live mode: how long an unstruck outcome waits for latency-compensated bat samples (s). */
 const LIVE_GRACE = 0.2;
 const SWING_REPORT_GRACE = 0.45;
+/** A measured swing shape only if every number is usable (it comes from sensors). */
+const validShape = (s?: SwingShape): SwingShape | undefined =>
+  s && [s.angleDeg, s.elevDeg, s.speed].every(Number.isFinite) && s.speed >= 0 ? { angleDeg: s.angleDeg, elevDeg: s.elevDeg, speed: s.speed } : undefined;
 /** Beginner auto-hit window (s) around the ball's arrival at the bat. */
 export const AUTO_HIT = { early: 0.6, late: 0.4 } as const;
 /** Why the last swing() did not become a stroke (camera feedback: "too early", "too late"...). */
@@ -606,7 +610,7 @@ export class CricketGame {
    * the last moment the bat can reach the ball strikes at that last moment ("coyote time"); timing only changes the
    * quality (perfect inside the perfect band, otherwise good) and takes power off a mistimed swing.
    */
-  private autoStroke(shot: Shot, power: number, inputTime: number): boolean {
+  private autoStroke(shot: Shot, power: number, inputTime: number, shape?: SwingShape): boolean {
     const w = this.world, d = this.delivery!;
     const timingError = inputTime - d.contactTime;
     if (timingError < -AUTO_HIT.early) { this.swingReject = { reason: 'early', timing: timingError }; return false; }
@@ -618,7 +622,7 @@ export class CricketGame {
     const impactTime = Math.min(Math.max(d.contactTime, inputTime), d.lastContactTime - STEP);
     // The impact model sees the timing inside its window (a coyote-time swing reads as "late", not as a wild error).
     const shown = Math.max(-this.earlyWin, Math.min(late, timingError));
-    const stroke = { shot, power: p, inputTime, timingError: shown, quality, impactTime };
+    const stroke = { shot, power: p, inputTime, timingError: shown, quality, impactTime, shape: validShape(shape) };
     w.shot = shot; w.strokeAttempted = true; this.swingReject = null;
     const now = w.tick * STEP;
     if (impactTime < now - 1e-9) {
@@ -643,7 +647,7 @@ export class CricketGame {
    * Classic (keyboard) stroke, or Easy-mode assistance in live mode.
    * @param lagSeconds how long ago the swing actually happened (camera capture-to-detection delay).
    */
-  swing(shot: Shot = 'straight', power = 0.74, lagSeconds = 0): boolean {
+  swing(shot: Shot = 'straight', power = 0.74, lagSeconds = 0, shape?: SwingShape): boolean {
     const w = this.world, d = this.delivery;
     if ((this.phase !== 'bowling' && this.phase !== 'flight') || !d || w.stroke || w.batTouched || w.stage === 'dead' || w.stage === 'result') { this.swingReject = { reason: 'busy', timing: null }; return false; }
     if (this.batControl === 'live' && !this.swingAssist) { this.swingReject = { reason: 'off', timing: null }; return false; }
@@ -652,7 +656,7 @@ export class CricketGame {
     const lag = Number.isFinite(lagSeconds) ? Math.max(0, Math.min(this.batControl === 'live' ? LIVE_HISTORY : MAX_INPUT_LAG, lagSeconds)) : 0;
     const inputTime = w.tick * STEP + this.remainder - lag;
     if (inputTime < this.releaseT) { this.swingReject = { reason: 'early', timing: inputTime - d.contactTime }; return false; }
-    if (this.autoHit) return this.autoStroke(shot, power, inputTime);
+    if (this.autoHit) return this.autoStroke(shot, power, inputTime, shape);
     if (inputTime >= d.lastContactTime) {
       this.swingReject = { reason: 'late', timing: inputTime - d.contactTime };
       // Too late to reach the ball. Not a stroke for the Laws (LBW / leg byes already decided), but the player did swing:
@@ -669,7 +673,7 @@ export class CricketGame {
     w.shot = shot;
     w.strokeAttempted = true;
     w.stroke = {
-      shot, power: Math.max(0, Math.min(1, power)), inputTime, timingError, quality,
+      shot, power: Math.max(0, Math.min(1, power)), inputTime, timingError, quality, shape: validShape(shape),
       impactTime: quality === 'miss' ? inputTime + 0.115 : Math.max(d.contactTime, inputTime),
     };
     if (quality === 'miss') w.contactQuality = 'miss';
@@ -970,7 +974,7 @@ export class CricketGame {
         const lateWindow = Math.min(this.lateWin, d.lastContactTime - d.contactTime);
         const timingWindow = w.stroke.timingError <= 0 ? this.earlyWin : lateWindow;
         // Template swing through the bat-ball impulse model: exit speed and direction come from the contact (stroke.ts).
-        const imp = classicImpact(w.stroke.shot, w.stroke.quality, w.stroke.power, w.stroke.timingError / timingWindow, this.handedness, w.ball, w.stroke.impactTime);
+        const imp = classicImpact(w.stroke.shot, w.stroke.quality, w.stroke.power, w.stroke.timingError / timingWindow, this.handedness, w.ball, w.stroke.impactTime, w.stroke.shape);
         this.strike(w.stroke.impactTime, { ...w.ball.position }, imp.velocity, imp.spin, imp.quality);
         this.setVerdict(contactVerdict({ quality: imp.quality, timing: w.stroke.timingError, early: this.earlyWin, late: lateWindow, classicShot: w.stroke.shot, region: imp.region }), w.stroke.impactTime);
         const remaining = time - Math.max(w.stroke.impactTime, time - STEP) - (before > 0 ? 0 : 0);
