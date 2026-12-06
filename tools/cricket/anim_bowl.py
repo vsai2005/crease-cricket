@@ -23,7 +23,7 @@ except ModuleNotFoundError:
 FPS = 30
 D2R = math.pi / 180
 # Key times (s) and channels. Angles in degrees; feet / pelvis in metres (game character frame).
-T = [0.0, 0.14, 0.30, 0.44, 0.55, 0.65, 0.7333, 0.84, 1.0, 1.25, 1.6]
+T = [0.0, 0.14, 0.30, 0.44, 0.55, 0.65, 22 / 30, 0.84, 1.0, 1.25, 1.6]
 K = {
     # hips: turn (+ = toward the character's left), lean forward; shoulders add their own extra turn (overlap)
     "turn":   [-55, -75, -92, -70, -40, -10, 8, 30, 45, 35, 15],
@@ -38,10 +38,18 @@ K = {
     "rx": [-0.06, -0.08, -0.04, -0.03, -0.02, -0.02, 0.0, 0.06, 0.08, -0.06, -0.12],
     "ry": [0.09, 0.30, 0.09, 0.09, 0.10, 0.14, 0.18, 0.32, 0.20, 0.09, 0.09],
     "rz": [-0.25, -0.05, -0.18, -0.20, -0.22, -0.18, -0.12, 0.20, 0.55, 0.72, 0.80],
-    # arms: angle in the bowling plane (0 = straight down, 90 = forward, 180 = straight up, 270 = behind)
-    "bowl":   [20, 330, 290, 250, 215, 195, 182, 120, 50, 20, 10],
-    "front":  [40, 150, 170, 150, 110, 70, 40, 340, 320, 330, 20],
-    "frontx": [0.10, 0.05, 0.02, 0.05, 0.12, 0.18, 0.22, 0.25, 0.22, 0.18, 0.15],
+    # arms: unwrapped angle in the bowling plane (0/360 = straight down, 90/450 = forward, 180 = straight up, 270 = behind).
+    # Unwrapped so Catmull-Rom never jumps across 0/360: bowl decreases monotonically through one continuous over-arm circle
+    # (gather near chest/chin -> down past hip -> back behind body -> up & over the top -> vertical release -> down & across to left hip).
+    "bowl":   [425, 374, 316, 276, 244, 213, 180, 128, 62, 18, 8],
+    "bowlr":  [0.30, 0.48, 0.56, 0.56, 0.56, 0.56, 0.56, 0.56, 0.48, 0.40, 0.48],
+    "bowlx":  [0.09, -0.02, -0.05, -0.05, -0.04, -0.04, -0.02, 0.06, 0.26, 0.30, 0.02],
+    # bowling wrist flexion (local Z deg: - = slightly cocked back, 0 = firm behind ball at release, + = post-release snap)
+    "wrist":  [-6, -8, -10, -12, -14, -12, 0, 22, 12, 4, 0],
+    # front (left) arm: rises high pointing at batter at BFC, pulls down & tucks into left side by release, swings back in follow-through
+    "front":  [65, 120, 148, 128, 85, 48, 25, -15, -42, -25, 12],
+    "frontr": [0.34, 0.44, 0.50, 0.48, 0.40, 0.33, 0.30, 0.36, 0.44, 0.44, 0.46],
+    "frontx": [0.04, 0.02, 0.00, 0.04, 0.10, 0.14, 0.12, 0.18, 0.22, 0.18, 0.12],
 }
 
 
@@ -129,20 +137,25 @@ def build(preview_dir: str | None = None):
         tg["foot_r"].location = G(v["rx"], v["ry"], v["rz"])
         tg["pole_leg_l"].location = G(v["lx"] + 0.1, 0.6, v["lz"] + 0.8)
         tg["pole_leg_r"].location = G(v["rx"] - 0.1, 0.6, v["rz"] + 0.8)
-        # Arms in the bowling plane from the posed shoulders; elbows point down / out.
+        # Arms in the bowling plane from the posed shoulders.
+        # pole_arm_r purely to the right (-X, perpendicular to the YZ bowling plane): with pole_angle=-pi/2, upperarm_r's
+        # elbow tip (-Z local) stays perpendicular to the plane with zero twist, and the palm (-X local) faces forward (-Y)
+        # toward the batter at release (a = 180 deg).
         bpy.context.view_layer.update()
         shr = (W @ bone("upperarm_r").matrix).to_translation()
         shl = (W @ bone("upperarm_l").matrix).to_translation()
         a, b = v["bowl"] * D2R, v["front"] * D2R
-        tg["hand_r"].location = shr + Vector((-0.04, -math.sin(a) * 0.56, -math.cos(a) * 0.56))
-        tg["hand_l"].location = shl + Vector((v["frontx"], -math.sin(b) * 0.5, -math.cos(b) * 0.5))
-        tg["pole_arm_r"].location = shr + Vector((-0.6, 0.3, -0.3))
-        tg["pole_arm_l"].location = shl + Vector((0.6, 0.0, -0.4))
+        tg["hand_r"].location = shr + Vector((v["bowlx"], -math.sin(a) * v["bowlr"], -math.cos(a) * v["bowlr"]))
+        tg["hand_l"].location = shl + Vector((v["frontx"], -math.sin(b) * v["frontr"], -math.cos(b) * v["frontr"]))
+        tg["pole_arm_r"].location = shr + Vector((-1.0, 0.0, 0.0))
+        tg["pole_arm_l"].location = shl + Vector((0.8, 0.35, 0.0))
+        bone("hand_r").rotation_quaternion = Matrix.Rotation(v["wrist"] * D2R, 3, "Z").to_quaternion()
         for o in tg.values():
             o.keyframe_insert("location", frame=f)
         for n in ("pelvis", "spine_02", "spine_03", "Head"):
             bone(n).keyframe_insert("rotation_quaternion", frame=f)
             bone(n).keyframe_insert("location", frame=f)
+        bone("hand_r").keyframe_insert("rotation_quaternion", frame=f)
 
     # Bake the IK result to plain bone keys (what the game plays), then drop the handles.
     bpy.ops.pose.select_all(action="SELECT")
