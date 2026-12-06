@@ -11,6 +11,7 @@ import type { Handedness, MotionDiagnostics, MotionState, MotionStatus, Movement
 import { createMainEngine, createPoseEngine, type PoseEngine } from '../pose-engine/index.ts';
 import { toWorld, type BodyMode, type BodyState, type WorldBody } from '../body-tracking/index.ts';
 import { cameraError, modelErrorCause } from './index.ts';
+import { cameraModeLabel, fullViewConstraints, type CameraRange } from './cameraMode.ts';
 
 export interface FreeMotionOptions {
   handedness: Handedness;
@@ -68,6 +69,8 @@ export interface PipelineStats {
   /** Image-to-timestamp skew at inference dispatch (ms): the video's current frame vs the stamped frame (media time),
    * and the newest frame callback seen vs the stamped frame's time. > 0 means the image read is newer than its stamp. */
   skewMedia: number[]; skewCallback: number[];
+  /** Camera mode actually delivered, e.g. "640x360 30 fps (16:9, full view)" (Mirror plan phase 1). */
+  camera?: string;
   legacy: boolean;
 }
 
@@ -129,6 +132,10 @@ export class FreeMotionController {
         ...(options.deviceId ? { deviceId: { exact: options.deviceId } } : { facingMode: { ideal: 'user' } }) } });
       if (signal.aborted) { stream.getTracks().forEach(t => t.stop()); return; }
       this.stream = stream;
+      await useFullView(stream);
+      const vt = stream.getVideoTracks()[0];
+      this.stats.camera = vt ? cameraModeLabel(vt.getSettings(), vt.getCapabilities?.() as CameraRange | undefined) : undefined;
+      if (signal.aborted) return;
       for (const track of stream.getVideoTracks()) track.addEventListener('ended', () => this.fail('The camera disconnected. Reconnect it and start again.'), { signal });
       video.muted = true; video.playsInline = true; video.srcObject = stream; await video.play();
     } catch (error) { this.fail(cameraError(error)); return; }
@@ -304,4 +311,15 @@ export class FreeMotionController {
     if (out.pose?.trusted && this.state !== 'ready') this.report('ready', 'Ready to play. Swing naturally.');
     if (out.event) this.callbacks.onSwing?.(out.event);
   }
+}
+
+/** Re-apply the sensor's native aspect when the browser cropped it (see cameraMode.ts). Best effort: a camera that
+ * refuses keeps the first mode. */
+async function useFullView(stream: MediaStream) {
+  const track = stream.getVideoTracks()[0];
+  if (!track?.getCapabilities) return;
+  try {
+    const c = fullViewConstraints(track.getCapabilities() as CameraRange, track.getSettings());
+    if (c) await track.applyConstraints({ ...c, frameRate: { ideal: 60 } });
+  } catch { /* keep the first mode */ }
 }

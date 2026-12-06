@@ -58,6 +58,16 @@ function waitForWorker(worker: Worker, message: WorkerRequest, signal: AbortSign
   });
 }
 
+/**
+ * Model input size. `inputWidth` is the width of a 4:3 frame; the row count (inputWidth * 3/4, 240 by default) is kept
+ * for every aspect, so a wide (16:9) full-view frame gets a wider input (427x240) instead of fewer rows: the player
+ * stays the same size to the model (Mirror plan phase 1).
+ */
+export function inputSize(inputWidth: number, videoWidth: number, videoHeight: number) {
+  const h = Math.round(inputWidth * 3 / 4), a = videoWidth > 0 && videoHeight > 0 ? videoWidth / videoHeight : 4 / 3;
+  return { resizeWidth: Math.max(1, Math.round(h * Math.max(a, 4 / 3))), resizeHeight: Math.max(1, Math.round(h * Math.max(a, 4 / 3) / a)) };
+}
+
 const WORKER_INIT_TIMEOUT_MS = 60000; // phones can need well over 25 s for the first WASM + model load
 const FRAME_TIMEOUT_MS = 10000; // warm-up already ran during init; this only guards a hung worker
 
@@ -82,12 +92,11 @@ async function createWorkerEngine(signal: AbortSignal, opts: Required<PoseEngine
     backend: 'worker',
     delegate,
     capture(video) {
-      const w = opts.inputWidth;
-      return createImageBitmap(video, { resizeWidth: w, resizeHeight: Math.round(w * video.videoHeight / Math.max(1, video.videoWidth)), resizeQuality: 'low' });
+      return createImageBitmap(video, { ...inputSize(opts.inputWidth, video.videoWidth, video.videoHeight), resizeQuality: 'low' });
     },
     async infer(video, timestamp, shot) {
-      const t0 = performance.now(), w = opts.inputWidth;
-      const bitmap = shot ?? await createImageBitmap(video, { resizeWidth: w, resizeHeight: Math.round(w * video.videoHeight / Math.max(1, video.videoWidth)), resizeQuality: 'low' });
+      const t0 = performance.now();
+      const bitmap = shot ?? await createImageBitmap(video, { ...inputSize(opts.inputWidth, video.videoWidth, video.videoHeight), resizeQuality: 'low' });
       const t1 = performance.now();
       try {
         const response = await waitForWorker(worker, {
