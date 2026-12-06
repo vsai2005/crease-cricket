@@ -48,3 +48,31 @@ describe('commentary', () => {
     expect(r.said).toHaveLength(1);
   });
 });
+
+import { contextKey } from '../apps/web/src/commentary';
+describe('contextual commentary (round 3)', () => {
+  it('talks about the ball: yorker dug out, slower ball, googly, ducked bouncer', () => {
+    const d = (length: string, variation: string) => ({ deliveryInfo: { length, variation } }) as unknown as Pick<GameSnapshot, 'deliveryInfo'>;
+    expect(contextKey('defended', d('yorker', 'seam-up'))).toBe('yorkerDug');
+    expect(contextKey('miss', d('good', 'slower-ball'))).toBe('slowerFooled');
+    expect(contextKey('edge', d('good', 'googly'))).toBe('googly');
+    expect(contextKey('left', d('bouncer', 'seam-up'))).toBe('bouncerDuck');
+    expect(contextKey('perfect', d('full', 'seam-up'))).toBe('perfect');
+  });
+  it('calls a direct-hit run out and a catch settled in the deep', () => {
+    const r = rig();
+    r.c.onEvent(ev('dismissal', 5, 'run-out'), snap(5, { events: [{ type: 'throw', t: 4.5, detail: 'direct' }] } as Partial<GameSnapshot>));
+    expect(r.said.at(-1)).toMatch(/Direct hit/); r.finish();
+    r.c.onEvent(ev('dismissal', 7, 'caught'), snap(7, { events: [{ type: 'catch', t: 6.9, x: 5, z: -30 }] } as Partial<GameSnapshot>));
+    expect(r.said.at(-1)).toMatch(/Settles under it/);
+  });
+  it('follows the chase late on, and calls the win', () => {
+    const r = rig();
+    r.c.onEvent(ev('run', 5), snap(5, { target: 20, score: 14, balls: 4, overs: 1 } as Partial<GameSnapshot>));
+    expect(r.said.at(-1)).toBe('6 needed off 2 balls.'); r.finish();
+    r.c.onEvent(ev('boundary', 6, undefined, 4), snap(6, { target: 20, score: 16, balls: 5, overs: 1 } as Partial<GameSnapshot>));
+    expect(r.said.at(-1)).toBe("That's four!"); r.finish();
+    r.c.onEvent(ev('boundary', 7, undefined, 4), snap(7, { target: 20, score: 20, balls: 6, overs: 1 } as Partial<GameSnapshot>));
+    expect(r.said.at(-1)).toBe("They've done it!"); // the winning hit is called as the win
+  });
+});

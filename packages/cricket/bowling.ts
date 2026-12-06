@@ -346,7 +346,15 @@ export interface BowlingContext {
   /** Ball wear 0..1 (grows through the innings). */
   wear: number;
   pitchKind: string;
+  /** Round 3 player bowling: what the player asked for (the bowler's accuracy still applies). */
+  request?: BowlRequest | null;
 }
+
+/** Player bowling (round 3): a requested length, line and variation for the next ball. */
+export type BowlLine = 'wide-off' | 'off' | 'middle' | 'leg';
+export interface BowlRequest { length?: LengthKind; line?: BowlLine; variation?: Variation }
+/** Intended line (x at the pitch, off side positive, before the handedness sign) for each requested line. */
+export const BOWL_LINES: Record<BowlLine, number> = { 'wide-off': 0.42, off: 0.21, middle: 0.0, leg: -0.14 };
 
 const DIFFICULTY_ERROR: Record<Difficulty, number> = { practice: 0.6, club: 1, pro: 0.75 };
 
@@ -379,7 +387,8 @@ export function chooseDelivery(ctx: BowlingContext, random: () => number): Deliv
     if (v === 'reverse-swing' && ctx.wear < 0.4) w *= 0.1;
     return w;
   });
-  const variation = pick(b.variations, vWeights, random);
+  const picked = pick(b.variations, vWeights, random);
+  const variation = ctx.request?.variation && b.variations.includes(ctx.request.variation) ? ctx.request.variation : picked;
 
   // Length.
   const lengths: LengthKind[] = ['yorker', 'full', 'good', 'short', 'bouncer'];
@@ -401,9 +410,14 @@ export function chooseDelivery(ctx: BowlingContext, random: () => number): Deliv
     if ((lastLen === 'full' || lastLen === 'yorker') && l === 'short' && !spin) w *= 1.4;
     return w;
   });
-  let length = pick(lengths, lWeights, random);
+  const pickedLength = pick(lengths, lWeights, random);
+  let length: LengthKind = ctx.request?.length && ctx.request.length !== 'full-toss' ? ctx.request.length : pickedLength;
   // Line: off-stump channel by default; move away from the batter's scoring side.
-  let line = 0.12 + (random() - 0.5) * 0.12;
+  // Realism loop 3: the corridor of uncertainty, about the 4th-5th stump line (0.16-0.26 m from middle). On off stump
+  // (0.12 +- 0.06) a batter leaving every ball was out 53-78 % of the time; real bowlers hit the stumps far less.
+  let line = 0.21 + (random() - 0.5) * 0.1;
+  // The practice machine is set just outside off, where it can be hit (a coach's setting, not a wicket-taking line).
+  if (ctx.difficulty === 'practice') line += 0.07;
   if (legRuns > offRuns + 2) line += 0.16;
   if (offRuns > legRuns + 2) line -= 0.1;
   if (newBatter) line -= 0.06;
@@ -411,6 +425,7 @@ export function chooseDelivery(ctx: BowlingContext, random: () => number): Deliv
   if (recent.length >= 2 && recent.slice(-2).every(m => m.side === 'none' && m.runs === 0 && !m.wicket)) line -= 0.08;
   // Pitch just outside off and turn in to threaten off/middle (+0.18 pitched so wide that a 17 cm off-break missed
   // the stumps: 3 % of off-breaks would have hit them).
+  if (ctx.request?.line) line = BOWL_LINES[ctx.request.line]; // the player's line replaces the plan's (variation offsets below still apply)
   if (variation === 'off-break' || variation === 'googly') line += 0.08;
   if (variation === 'leg-break') line -= 0.12; // pitch on leg/middle, turn away
   if (variation === 'inswinger') line += 0.2;

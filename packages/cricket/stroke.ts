@@ -120,7 +120,9 @@ export function classicImpact(
     region = dh > 0 ? 'outside-edge' : 'inside-edge';
   } else {
     // On the face: timing and height move the contact along the blade (sweet spot ~18 cm from the toe).
-    along = clamp(BAT_GEOMETRY.sweetCentre + f * 0.09 - (T.crossBat ? 0 : dh * 0.7), 0.22, BAT_GEOMETRY.toe - 0.01);
+    // Measured swings (Physics V2): mistiming moves the contact further along the blade (+-15 cm: toward the toe when
+    // late, the splice when early), as a real mistimed drive does; templates keep their tuned +-9 cm.
+    along = clamp(BAT_GEOMETRY.sweetCentre + f * (shape ? 0.15 : 0.09) - (T.crossBat ? 0 : dh * 0.7), 0.22, BAT_GEOMETRY.toe - 0.01);
     // A straight bat meeting a ball that is higher than intended has the face tilted back under it (it pops up); lower
     // is dug out (into the ground).
     faceElev = T.crossBat ? faceElev + dh * 30 : faceElev + clamp(dh * 40, -12, 24);
@@ -128,9 +130,16 @@ export function classicImpact(
     const g = BAT_GEOMETRY;
     region = along >= g.toe - 0.045 ? 'toe' : Math.abs(along - g.sweetCentre) <= g.sweetHalf ? 'sweet-spot' : along < g.sweetCentre ? 'upper-blade' : 'lower-blade';
   }
+  // Measured swings: a mistimed one also meets the ball off the bat's centre line (up to 3.5 cm across the face), so
+  // the bat twists and gives less (effective mass): the pace loss comes from the physics, not a scripted penalty.
+  const axis = { x: 0, y: -1, z: 0 }, lateral = shape && region !== 'outside-edge' && region !== 'inside-edge' ? clamp((Math.abs(f) - 0.25) / 0.75, 0, 1) * 0.035 : 0;
+  const side = norm({ x: axis.y * normal.z - axis.z * normal.y, y: axis.z * normal.x - axis.x * normal.z, z: axis.x * normal.y - axis.y * normal.x });
+  const grip = { ...ball.position }, surface = {
+    x: grip.x + axis.x * along + side.x * lateral * Math.sign(f || 1), y: grip.y + axis.y * along, z: grip.z + axis.z * along + side.z * lateral * Math.sign(f || 1),
+  };
   const hit: LiveHit = {
-    t, point: { ...ball.position }, surface: { ...ball.position }, batVelocity, along, s: along / BAT_GEOMETRY.toe,
-    offset: { x: 0, y: 0, z: 0 }, normal, face: normal, axis: { x: 0, y: -1, z: 0 }, region, grip: { ...ball.position },
+    t, point: { ...ball.position }, surface: lateral > 0 ? surface : { ...ball.position }, batVelocity, along, s: along / BAT_GEOMETRY.toe,
+    offset: { x: 0, y: 0, z: 0 }, normal, face: normal, axis, region, grip,
   };
   const res = respond(hit, ball.velocity, ball.spin, quality === 'perfect' ? 'perfect' : 'good');
   // The label follows the physics: a perfectly timed stroke off the toe or the handle end is not "perfect", and an edge

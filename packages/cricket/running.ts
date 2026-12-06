@@ -9,6 +9,8 @@ import { BOWLER_CREASE_Z, STRIKER_CREASE_Z } from './config';
 
 export interface RunnerParams { maxSpeed: number; accel: number; decel: number; turnTime: number; batReach: number }
 /** A club cricketer in pads: ~6.5 m/s top speed; singles take ~3.2-3.6 s (measured club running is ~3-4 s). */
+/** Extra reach (m) of a full-length dive for the crease. */
+export const DIVE_REACH = 0.7;
 export const RUNNER: RunnerParams = { maxSpeed: 6.5, accel: 4.2, decel: 6.5, turnTime: 0.35, batReach: 1.05 };
 
 export type RunnerState = 'set' | 'backing-up' | 'running' | 'turning' | 'stopping' | 'returning' | 'stopped' | 'out';
@@ -90,7 +92,8 @@ export function stepRunner(r: Runner, dt: number, p: RunnerParams = RUNNER): boo
   // The bat is grounded and slid ahead of the body in the last 2.5 m before the crease.
   const crease = creaseZ(r.target);
   const toCrease = (crease - r.z) * dir;
-  r.ground = toCrease < 2.5 && toCrease > -1 ? r.z + dir * p.batReach : r.z + dir * 0.2;
+  // A diving batter (round 3: a tight run) stretches bat and body ~0.7 m further toward the crease.
+  r.ground = toCrease < 2.5 && toCrease > -1 ? r.z + dir * (p.batReach + (r.diving ? DIVE_REACH : 0)) : r.z + dir * 0.2;
   return !madeBefore && inGround(r, r.target);
 }
 

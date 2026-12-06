@@ -26,6 +26,7 @@ await phone.click('#cal');
 await game.waitForFunction(() => /calibrated/.test(document.querySelector('.phone-pair')?.textContent ?? ''), null, { timeout: 10000 });
 await phone.waitForFunction(() => /Calibrated/.test(document.getElementById('status')?.textContent ?? ''), null, { timeout: 10000 });
 await game.waitForTimeout(1500);
+{ const fs = await import('node:fs'); fs.mkdirSync('test-results/shots', { recursive: true }); const el = await game.$('.phone-pair'); if (el) fs.writeFileSync('test-results/shots/pairing.png', await el.screenshot()); }
 const gameCard = await game.evaluate(() => document.querySelector('.phone-pair')?.textContent);
 const phoneStats = await phone.evaluate(() => document.getElementById('stats')?.textContent);
 console.log(JSON.stringify({ room, phoneStatus, phoneAfterCal: await phone.evaluate(() => document.getElementById('status')?.textContent), phoneStats, gameCard: /Status:[^R]*/.exec(gameCard ?? '')?.[0], errors: errs.length ? errs : 'none' }));

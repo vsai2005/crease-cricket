@@ -40,7 +40,11 @@ export function guideShape(s: SwingShape, level: 'beginner' | 'easy' | 'natural'
   if (level === 'natural') return s;
   const g = level === 'beginner' ? 0.55 : 0.3;
   const angleDeg = s.angleDeg * (1 - g) + clamp(s.angleDeg, -70, 60) * g;
-  const elevDeg = s.elevDeg * (1 - g) + clamp(s.elevDeg, -2, level === 'beginner' ? 22 : 28) * g;
+  // Lift is guided harder than direction: high swings are what get caught (shot lab: 12/14 Beginner catches had
+  // 15-24 deg of lift), so Beginner keeps most shots along the ground or just over the infield.
+  // Realism loop 5: Easy lost a wicket ~1 ball in 7 (caught 8 %); its lift guidance is now stronger too.
+  const gE = level === 'beginner' ? 0.8 : 0.55;
+  const elevDeg = s.elevDeg * (1 - gE) + clamp(s.elevDeg, -2, level === 'beginner' ? 12 : 18) * gE;
   const speed = s.speed < 5 ? s.speed : Math.max(s.speed, level === 'beginner' ? 15 : 11); // a block stays a block
   return { angleDeg, elevDeg, speed };
 }

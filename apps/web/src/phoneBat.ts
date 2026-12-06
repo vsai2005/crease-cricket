@@ -45,6 +45,8 @@ export class PhoneBatLink {
   private pinger = 0;
   private lastQ: [number, number, number, number] | null = null;
   private lastSeq = -1;
+  private stopped = false;
+  private retry = 0;
   private recent: { ts: number; dir: Vec3 }[] = [];
   state: PhoneLinkState = 'connecting';
   lastSampleAt = -Infinity;
@@ -58,10 +60,11 @@ export class PhoneBatLink {
     const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/phone-link?room=${this.room}&role=game`);
     this.ws = ws; this.set('connecting');
     ws.onopen = () => { this.set('waiting-phone'); this.ping(); this.pinger = window.setInterval(() => this.ping(), 1000); };
-    ws.onclose = () => { window.clearInterval(this.pinger); if (this.ws === ws) this.set('closed'); };
+    // Realism loop 4: reconnect by itself (Wi-Fi blip, preview restart); the calibration is kept.
+    ws.onclose = () => { window.clearInterval(this.pinger); if (this.ws === ws) { this.set('closed'); if (!this.stopped) this.retry = window.setTimeout(() => { if (!this.stopped) this.connect(); }, 1500); } };
     ws.onmessage = e => this.receive(String(e.data));
   }
-  close(): void { window.clearInterval(this.pinger); const ws = this.ws; this.ws = null; ws?.close(); this.set('closed'); }
+  close(): void { this.stopped = true; window.clearTimeout(this.retry); window.clearInterval(this.pinger); const ws = this.ws; this.ws = null; ws?.close(); this.set('closed'); }
   /** Recalibrate from the phone's current orientation (same as the phone's Calibrate button). */
   calibrate(): boolean {
     const ok = !!this.lastQ && this.model.calibrate(this.lastQ);
@@ -71,6 +74,8 @@ export class PhoneBatLink {
   }
 
   private set(s: PhoneLinkState) { if (this.state !== s) { this.state = s; this.cb.onState?.(s); } }
+  /** Vibrate the phone briefly (contact feel; Android only, iPhone has no web vibration). */
+  buzz(ms: number): void { this.send({ t: 'buzz', ms: Math.max(5, Math.min(80, Math.round(ms))) }); }
   private send(m: unknown) { if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m)); }
   private ping() { this.send({ t: 'ping', a: performance.now() }); }
 
@@ -83,7 +88,7 @@ export class PhoneBatLink {
     if (m.seq <= this.lastSeq && this.lastSeq - m.seq < 1000) return; // duplicate / out of order (a phone restart resets seq)
     this.lastSeq = m.seq;
     this.lastQ = [m.q[0], m.q[1], m.q[2], m.q[3]];
-    if (this.state === 'waiting-phone' || this.state === 'connecting') this.set('linked');
+    if (this.state === 'waiting-phone' || this.state === 'connecting' || this.state === 'closed') this.set(this.model.calibrated ? 'calibrated' : 'linked');
     this.lastSampleAt = now;
     this.count++; if (now - this.countFrom >= 1000) { this.hz = Math.round(this.count * 1000 / (now - this.countFrom)); this.count = 0; this.countFrom = now; }
     if (!this.model.calibrated) return;

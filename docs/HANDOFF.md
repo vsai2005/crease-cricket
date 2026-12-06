@@ -303,3 +303,72 @@ Beginner slow motion (real swings were rejected there; test reproduces it); auto
 phone page 5 s connect hint (iPhone Safari may refuse the self-signed cert: prefer Android Chrome); "no phone relay"
 message on the hosted site. Full vitest 689 passed / 1 skipped. Phone probe: 2/2 perfect, implausible near contact 0.
 Known: "out-of-order" rejects while game time is paused (camera tracking pause) are harmless.
+
+## Checkpoint 2026-12-06 (night): Physics V2 + iPhone link (NOT committed: user asked for no git prompts; commit
+## and push when they are back: `git add -A && git commit && git push origin feature/batter-human`)
+
+Committed earlier tonight: 404b640 (iPhone HTTPS fallback), 4241ad0 (swing shapes the shot), b24631a (contact warp).
+Uncommitted on disk since b24631a:
+- Physics V2 step 3: measured swings mistimed move the contact +-15 cm along the blade and up to 3.5 cm off the
+  centre line (physics takes the pace off: >25 % for a badly mistimed swing). Test: physicsV2 tuning.
+- Step 4: impactFeel.ts (hit-stop 45-100 ms, camera kick by exit speed, edge bat shudder, phone buzz on Android),
+  reduced-motion respected. Test: impactFeel.
+- Step 5/6: shot lab (tests/shotLab.test.ts): 60 varied Beginner swings. Found and fixed: (a) late Beginner swings
+  were LBW (coyote replay struck after the pad contact; now strikes before it: engine padT), (b) too many catches
+  (12%): Beginner lift guidance stronger, Beginner mistiming x0.6. Now (120 swings): 0 LBW, 3 % caught, 28 % fours.
+- Affected suites: 303 passed.
+Next: realism research + plan (fielding, catching, keeping, running) in docs/REALISM_PLAN.md, then implement.
+
+## Realism loop (docs/REALISM_PLAN.md). Uncommitted (no git until the user is back).
+
+Iteration 1 (fielding), measured with tests/zz_matchlab.test.ts (N=150, club):
+- Baseline: ~1 dive and ~1 misfield per ball; ground stops ~62 %; throws fumbled repeatedly at the stumps.
+- Root causes fixed: (1) ground fielding was penalised as "low ball" (catch rule) -> height rule split by catch / ground;
+  difficulty ~ stretch^2; (2) dives planned at dying balls -> dive only when the ball is still > 8 m/s; (3) throws
+  coming in were dived at and fielded as ground balls -> taken standing with catch skill; (4) "stretch" was the ball's
+  distance on entering reach (a ball straight at a fielder = full stretch) -> sideways closest approach; (5) fielder
+  accel 4.5 -> 5.5 m/s^2 (10 m sprint ~1.9 s). CricketGame.attemptLog for diagnostics.
+- After: routine stops 91-96 %, stretching 72-75 %, dives 50-57 %, throws taken 97 %, catches 57-69 % (most chances are
+  full-stretch dives; regulation catches are rare in random-swing labs). Fours 21-26 % remain: driven by the lab's hard
+  swings (35+ m/s exits go for four 8/9 - physically right). Fielding/running/catching suites: 455 passed.
+
+Iteration 2 (running): phantom-run bug fixed; batter call estimate calibrated to fielders' real gather time; non-striker
+backs up after a hit and returns on "No!"; fielding standard by difficulty; harder return catches; Beginner running
+partner judges well. Labs: `LAB=1 npx vitest run tests/lab_match.test.ts | tests/lab_run.test.ts`. Full suite: 62
+files passed (labs skipped by default). Details: docs/REALISM_PLAN.md iteration 2.
+
+Iteration 3 (bowling line): default line moved from on off stump to the corridor (practice machine just outside off);
+left-alone dismissals 53-78 % -> 8-38 %; tests/lab_bowl.test.ts (LAB=1). Full suite 708 passed.
+
+Iteration 4 (phone link): automatic reconnect on both ends (calibration kept); pairing QR on the camera card
+(packages/phone-link/qr.ts: dependency-free QR encoder, byte mode, level M, versions 1-6; tests/qr.test.ts decodes
+it scanner-style: format bits, Reed-Solomon, text round-trip, published capacity/format tables); in-play phone badge
+(rate, or "camera bat" when idle/reconnecting). tools/iphoneprobe.mjs: paired + calibrated, QR screenshot OK.
+
+Iteration 5 + end of realism loop: Easy mistiming x0.8 / lift cap 18; realistic-input lab: fours 13 %, 0.90 runs/ball,
+catches 79 %. Benchmarks table and an honest rating vs the best cricket games are in docs/REALISM_PLAN.md (overall
+gameplay realism ~4 -> ~7; bat-ball 3 -> 7.5). Remaining gaps listed there (human validation first).
+Preview server (npm run mobile) was stopped by Claude Code for low memory at ~03:05; restart it when needed.
+Nothing tonight is committed after b24631a: commit + push when the user is back.
+
+Round 2 iteration 1: keeper takes 85 % -> 97 % (standing intercepts preferred over dives; keeper takes with gloves);
+sixes verified (lab_six). Fielding suites 486 passed.
+Round 2 iteration 2: skied catches settled at chest height (49/80 attempted, 84 % held; was 9 attempts at 2.4 m).
+End of round 2 (2026-12-06): keeper 97 % takes, skiers 84 % settled, field visuals screenshot-checked
+(tools/fieldshot.mjs). Full suite 712 passed, tsc clean. Rating ~7.3 overall (docs/REALISM_PLAN.md). Remaining items need a
+human play-test or large features. Still uncommitted (no git per user): commit + push when they are back.
+
+Round 3 iteration 1: player bowling engine (requestDelivery + AI batter, packages/cricket/aiBatter.ts), labs
+lab_bowlmix / lab_playerbowl, tests/playerBowling.test.ts. Full suite 716 passed. UI next.
+Round 3 iteration 2: bowling UI (setup "You play", BowlPanel.tsx, keys 1-5 / ZXCV / A D / Space). Browser check pending
+memory.
+Round 3 iteration 3: directional keyboard batting (arrow keys aim / loft / ground, keyAim.ts). Browser checks pending
+(low memory).
+Round 3 iteration 4: captain's field (setField + panel row), AI batter respects good length (realistic economy).
+Round 3 iteration 5: run-risk cue (engine runRisk + HUD pill next to Run / Stay); SAFE 6 % vs DANGER 68 % run-outs.
+Round 3 iteration 6: contextual commentary (deliveryInfo in snapshots; ball / fielding / chase lines).
+Round 3 iteration 7: quick pick-up-and-throw + direct hits from the ring (29 % hit rate), lab_throw.
+Round 3 iteration 8: footwork (charge, key F) + stumpings; AI batter charges spin. Full suite 727 passed.
+Round 3 iteration 9: batters dive for the crease on tight runs (running.ts DIVE_REACH). Full suite 727 passed.
+Round 3 iteration 10: wagon wheel + innings stats on the results card (shotDir in history). End of round 3: overall ~8
+(details in docs/REALISM_PLAN.md). Presentation 6.5 needs visual work (browser + human), blocked by low memory.

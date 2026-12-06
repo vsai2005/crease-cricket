@@ -65,3 +65,23 @@ describe('measured swing shapes', () => {
     expect(guideShape(wild, 'natural')).toEqual(wild);
   });
 });
+
+import { classicImpact } from '../packages/cricket/stroke';
+describe('Physics V2 tuning: where the bat meets the ball matters (Bower 2012: impact location strongly changes rebound)', () => {
+  const out = (f: number, bat = 24, vin = 20) => {
+    const r = classicImpact('straight', 'good', 0.8, f, 'right', { position: { x: 0, y: 0.35, z: 9.2 }, velocity: { x: 0, y: -1, z: vin }, spin: { x: 0, y: 0, z: 0 } }, 1, { angleDeg: 0, elevDeg: 4, speed: bat });
+    return { speed: Math.hypot(r.velocity.x, r.velocity.y, r.velocity.z), region: r.region };
+  };
+  it('a middled measured swing is fastest; a badly mistimed one loses at least a quarter of its pace', () => {
+    const mid = out(0), late = out(0.9), early = out(-0.9);
+    expect(mid.region).toBe('sweet-spot');
+    expect(late.speed).toBeLessThan(mid.speed * 0.75);
+    expect(early.speed).toBeLessThan(mid.speed * 0.8);
+  });
+  it('exit speeds stay in a believable range (club bat speeds 15-30 m/s at 47-120 km/h bowling)', () => {
+    for (const vin of [13, 22, 33]) for (const bat of [15, 22, 30]) {
+      const s = out(0, bat, vin).speed;
+      expect(s).toBeGreaterThan(18); expect(s).toBeLessThanOrEqual(46);
+    }
+  });
+});

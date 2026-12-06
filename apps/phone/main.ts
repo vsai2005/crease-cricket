@@ -38,7 +38,8 @@ function wsLink(room: string, gen: number, onFail: () => void): Link {
   const timer = window.setTimeout(() => { if (sock.readyState !== WebSocket.OPEN) { sock.close(); fail(); } }, 2500);
   sock.onopen = () => { window.clearTimeout(timer); if (gen === generation) connected('WebSocket', room); };
   sock.onerror = () => { window.clearTimeout(timer); fail(); };
-  sock.onclose = () => { if (gen === generation && !failed && link?.kind === 'WebSocket') { say('Disconnected. Tap Start to reconnect.', 'bad'); calEl.disabled = true; } };
+  // Realism loop 4: a dropped link reconnects by itself (same room); the game keeps the calibration.
+  sock.onclose = () => { if (gen === generation && !failed && link?.kind === 'WebSocket') { say('Connection lost. Reconnecting…', 'bad'); window.setTimeout(() => { if (gen === generation) connect(room); }, 1500); } };
   sock.onmessage = e => onGameMessage(String(e.data));
   return { kind: 'WebSocket', get open() { return sock.readyState === WebSocket.OPEN; }, send: m => { if (sock.readyState === WebSocket.OPEN) sock.send(m); }, close: () => sock.close() };
 }

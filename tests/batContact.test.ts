@@ -235,8 +235,11 @@ describe('engine contact rules', () => {
     expect(g.getSnapshot().liveContact).toBeNull();
   });
   it('late contact rewinds once without teleporting the displayed ball', () => {
-    const { t, ball } = contactPoint(3);
-    const g = live(3);
+    // A delivery reaching the batting point at bat height (seed 3 became a ball at the batter's toes when realism loop 3
+    // moved the bowling line; the test is about the rewind, not that ball).
+    let seed = 3; while (seed < 60) { const y = contactPoint(seed).ball.y; if (y > 0.3 && y < 1.0) break; seed++; }
+    const { t, ball } = contactPoint(seed);
+    const g = live(seed);
     let shownBefore: P | null = null;
     // Integer sample index (see liveBat.test.ts): sample 12 (t + 0.1) is the first late one, independent of rounding.
     for (let k = 0; k <= 15; k++) {

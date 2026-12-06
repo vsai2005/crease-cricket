@@ -39,8 +39,9 @@ export interface Fielder {
 }
 
 export const FIELDER_PARAMS: FielderParams = {
-  maxSpeed: 7.2, accel: 4.5, decel: 7, turnRate: 7, reaction: 0.22,
-  reach: 0.85, diveReach: 1.6, catchSkill: 0.86, groundSkill: 0.9, throwSpeed: 27, throwAccuracy: 0.85,
+  // accel 5.5: a club fielder covers 10 m from standing in ~1.9 s (10 m sprint tests); 4.5 left them late, diving.
+  maxSpeed: 7.2, accel: 5.5, decel: 7, turnRate: 7, reaction: 0.22,
+  reach: 0.85, diveReach: 1.6, catchSkill: 0.86, groundSkill: 0.93, throwSpeed: 27, throwAccuracy: 0.85,
 };
 export const KEEPER_PARAMS: FielderParams = {
   maxSpeed: 6.0, accel: 5.5, decel: 8, turnRate: 9, reaction: 0.12,
@@ -58,7 +59,23 @@ const PREDICT_SECONDS = 5;
 /** `bowlerSide`: world x sign of the bowler's run-in (bowling.ts bowlerSideX); the bowler's home is on that side. */
 /** Slip cordon depth relative to the keeper (m): the slips stand level with a keeper who stands back, a little wider. */
 const CORDON: Partial<Record<string, number>> = { 'first-slip': 0.4, 'second-slip': 0.9, 'leg-slip': 0.4, gully: 2.5 };
-export function makeField(preset: FieldPreset, hand: 'left' | 'right', keeperDistance: number, bowlerSide: 1 | -1 = 1): Fielder[] {
+/**
+ * Realism loop 2: fielding standard by level (a practice / club side fields worse than a professional one). Scales
+ * speed, acceleration, reaction and hands; the keeper keeps most of his skill.
+ */
+export type FieldingStandard = 'club' | 'good' | 'pro';
+export function paramsFor(base: FielderParams, standard: FieldingStandard, keeper: boolean): FielderParams {
+  const k = standard === 'club' ? -1 : standard === 'pro' ? 1 : 0, kk = keeper ? 0.5 : 1;
+  return {
+    ...base,
+    maxSpeed: base.maxSpeed + 0.4 * k * kk, accel: base.accel + 0.5 * k * kk, reaction: base.reaction - 0.03 * k * kk,
+    catchSkill: Math.min(0.97, base.catchSkill + 0.05 * k * kk), groundSkill: Math.min(0.98, base.groundSkill + 0.03 * k * kk),
+    throwSpeed: base.throwSpeed + 2 * k * kk, throwAccuracy: Math.min(0.95, base.throwAccuracy + 0.04 * k * kk),
+  };
+}
+/** The bowler fields from his follow-through: off balance, later to react, a hot return catch is a hard chance. */
+const bowlerHands = (p: FielderParams, role: string): FielderParams => role === 'bowler' ? { ...p, catchSkill: p.catchSkill - 0.18, reaction: p.reaction + 0.06 } : p;
+export function makeField(preset: FieldPreset, hand: 'left' | 'right', keeperDistance: number, bowlerSide: 1 | -1 = 1, standard: FieldingStandard = 'good'): Fielder[] {
   return presetPositions(preset, hand).map((p, id) => {
     let { x, z } = p;
     // Playability V4: the slips were at fixed 5.5-6.5 m from the stumps, in FRONT of a keeper standing back for pace.
@@ -74,7 +91,7 @@ export function makeField(preset: FieldPreset, hand: 'left' | 'right', keeperDis
       id, position: p.name, role, x, z, vx: 0, vz: 0, facing: Math.atan2(-x, -z),
       homeX: x, homeZ: z, state: role === 'keeper' ? 'keep' : 'ready', stateTime: 0, targetX: x, targetZ: z,
       runThrough: false, planTime: 0, diveX: 0, diveZ: 0, hasBall: false,
-      params: role === 'keeper' ? { ...KEEPER_PARAMS } : { ...FIELDER_PARAMS }, lastAction: '',
+      params: bowlerHands(paramsFor(role === 'keeper' ? KEEPER_PARAMS : FIELDER_PARAMS, standard, role === 'keeper'), role), lastAction: '',
     };
     return f;
   });
@@ -124,6 +141,27 @@ export interface InterceptPlan { fielder: number; t: number; x: number; z: numbe
  */
 export function planIntercept(f: Fielder, path: readonly PredictedSample[], now: number, reactionLeft: number, ballStruckInAir: boolean): InterceptPlan {
   const p = f.params;
+  // Round 2 iteration 2: a skied catch is taken at chest height after settling under it, not at full stretch overhead
+  // where the ball first dips below 2.45 m (every skier attempt was at 2.33-2.45 m; only 9 of 80 skiers were attempted).
+  if (ballStruckInAir) {
+    for (let i = 1; i < path.length; i++) {
+      const s = path[i];
+      if (beyondRope(s.x, s.z, p.reach - ROPE_MARGIN)) break;
+      if (s.bounces > 0) break;
+      const prev = path[i - 1];
+      if (s.y > 1.6 || s.y >= prev.y) continue; // descending, at a comfortable height
+      if (timeToReach(f, s.x, s.z, reactionLeft) - p.reach / p.maxSpeed <= s.t - now) return { fielder: f.id, t: s.t, x: s.x, z: s.z, y: s.y, catchable: true, dive: false, feasible: true };
+    }
+  }
+  // Round 2: a standing intercept anywhere along the path beats a dive at an earlier point (the keeper dived at balls
+  // coming straight to him because the first reachable sample needed a dive; waiting a moment made it a routine take).
+  for (let i = 1; i < path.length; i++) {
+    const s = path[i];
+    if (beyondRope(s.x, s.z, p.reach - ROPE_MARGIN)) break;
+    const airborne = s.bounces === 0 && ballStruckInAir;
+    if (s.y > CATCH_MAX_HEIGHT || (!airborne && s.y > 1.6)) continue;
+    if (timeToReach(f, s.x, s.z, reactionLeft) - p.reach / p.maxSpeed <= s.t - now) return { fielder: f.id, t: s.t, x: s.x, z: s.z, y: s.y, catchable: airborne, dive: false, feasible: true };
+  }
   for (let i = 1; i < path.length; i++) {
     const s = path[i];
     if (beyondRope(s.x, s.z, p.reach - ROPE_MARGIN)) break; // beyond the rope: unreachable
@@ -131,9 +169,9 @@ export function planIntercept(f: Fielder, path: readonly PredictedSample[], now:
     if (s.y > CATCH_MAX_HEIGHT) continue;
     if (!airborne && s.y > 1.6) continue; // bouncing ball above a comfortable pickup height
     const avail = s.t - now;
-    const need = timeToReach(f, s.x, s.z, reactionLeft) - p.reach / p.maxSpeed;
-    if (need <= avail) return { fielder: f.id, t: s.t, x: s.x, z: s.z, y: s.y, catchable: airborne, dive: false, feasible: true };
-    if (avail < 0.9 && s.y < 1.9) {
+    // Dive only for a ball that is still quick (> 8 m/s): a slow ball is run down, never dived at (realism loop 1:
+    // deep fielders dived at balls dying in the outfield, then fumbled).
+    if (avail < 0.9 && s.y < 1.9 && s.speed > 8) {
       const dx = s.x - f.x, dz = s.z - f.z, d = Math.hypot(dx, dz);
       if (d > p.reach && d <= p.reach + p.diveReach && timeToReach(f, s.x - dx / d * (p.reach + p.diveReach * 0.8), s.z - dz / d * (p.reach + p.diveReach * 0.8), reactionLeft) <= avail) {
         return { fielder: f.id, t: s.t, x: s.x, z: s.z, y: s.y, catchable: airborne, dive: true, feasible: true };
@@ -218,8 +256,13 @@ export function reachContact(f: Fielder, from: Point, to: Point, reach: number, 
 
 /** Probability that an attempt succeeds: skill reduced by ball speed, stretch, height extremes and a dive. */
 export function attemptProbability(skill: number, ballSpeed: number, stretch: number, height: number, dive: boolean, catching: boolean): number {
-  let difficulty = 0.18 * Math.max(0, ballSpeed - 12) / 20 + 0.25 * Math.max(0, Math.min(1, stretch)) + (dive ? 0.3 : 0);
-  if (height < 0.25 || height > 2.0) difficulty += 0.12;
+  // Realism loop 1: a fielder in position (small stretch) almost always takes it; difficulty grows with the square of
+  // the stretch (a ball at the edge of reach), with pace and with a dive. Height: a catch below the knees or above the
+  // head is harder; for ground fielding a low ball is the normal case and only an awkward bounce (waist height) adds.
+  // Targets: catch efficiency 75-89 % (MacDonald, 2011 World Cup), routine ground stops ~95 %.
+  const s = Math.max(0, Math.min(1, stretch));
+  let difficulty = 0.15 * Math.max(0, ballSpeed - 12) / 20 + 0.3 * s * s + (dive ? 0.25 : 0);
+  if (catching ? height < 0.25 || height > 2.0 : height > 0.35 && height < 1.0) difficulty += catching ? 0.12 : 0.05;
   if (catching && height > 1.7 && ballSpeed > 20) difficulty += 0.08;
   return Math.max(0.04, Math.min(0.985, skill * (1 - difficulty) + 0.08));
 }
