@@ -242,3 +242,20 @@ Research basis:
   - forward defence: 0.64 m stride, lean 30, bat angled down, hands ahead.
   - Strips: drive1-strip.png, def1-strip.png (tools/shotstrip.mjs + tools/strip.py).
 - Full suite 753 passed / 9 skipped.
+
+### Loop round 1 (2026-12-06): umpires; Codex modelling of bat, stumps, floodlights, roof trusses
+- Umpires:
+  - `human_players.py` role 'umpire': MakeHuman on the fielder skeleton, wide-brim hat; built on Colab.
+  - Game: two umpires, at the bowler's end 2 m behind the stumps (leans in to watch the delivery) and at square leg
+    (flips for left-handers). Light-blue shirt, dark trousers (tinted in game). `poseUmpire`.
+  - Screenshots ump-bowlend.png / ump-sqleg.png.
+  - To fix: the hat crown is too tall (reads as a chef's hat).
+- Codex (gpt-6.2-sol, high, workspace-write; scripts only, reviewed by Claude, built on Colab):
+  - bat: 965 mm, 64 mm spine, 40 mm edges, rounded toe, concave face, splice, ribbed round grip, rear sticker.
+    Origin unchanged, so the hand socket placement holds.
+  - stumps 711 x 35 mm with bail grooves; barrel-and-spigot bails.
+  - 32 steel roof trusses under the canopy; four tapered lattice floodlight towers with platforms and 6x4 lamp grids.
+  - Estimated triangles: equipment ~9k (budget 30k), stadium ~65k (budget 120k).
+- Installed: stadium 2.76 MB, equipment 306 KB. Assets 21/21.
+- PENDING: visual check of the new stadium / equipment. Only 514 MB free; screenshots skipped.
+- Gotcha: `codex exec` needs `< /dev/null` in the background, or it waits on stdin.

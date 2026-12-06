@@ -911,128 +911,151 @@ def _build_stands(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
         seat_mat_fn=lambda r: mats["Stadium_SeatOrange"] if r in (0, 7) else mats["Stadium_SeatRoyal"],
     )
 
-    # 5. Exterior vertical architectural concrete piers & radial roof trusses (32 around oval)
+    # 5. Exterior piers and radial cantilever trusses tucked under the scalloped canopy.
     num_piers = 32
+    roof_inner, roof_outer = 16.2, 37.6
+    roof_inner_z, roof_outer_z = 33.55, 30.65
+    roof_angles = [i * math.tau / (num_piers * 4) for i in range(num_piers * 4)]
+    roof_steel = mats["Stadium_SteelDark"]
+
+    def roof_wave(theta: float, dr: float, z: float) -> float:
+        inner_weight = (roof_outer - dr) / (roof_outer - roof_inner)
+        return z + 0.42 * math.cos(theta * 16.0) * inner_weight
+
     for i in range(num_piers):
-        theta = i * math.tau / num_piers
-        pt, normal, tangent = _oval_point_and_normal(OVAL_RX, OVAL_RY, theta, 36.4)
+        theta = roof_angles[i * 4]
+        pt, _, tangent = _oval_point_and_normal(OVAL_RX, OVAL_RY, theta, 36.4)
         yaw = math.atan2(tangent.y, tangent.x)
         mb.add_box(pt + Vector((0.0, 0.0, 15.5)), (1.15, 1.85, 31.0), mats["Stadium_Concrete"], rot_z=yaw)
 
-        # Cantilevered steel roof truss extending inward to dr = 16.5 m
-        p_out_top = pt + Vector((0.0, 0.0, 30.8))
-        p_in_top, _, _ = _oval_point_and_normal(OVAL_RX, OVAL_RY, theta, 16.5)
-        p_in_top.z = 33.4
-        p_out_bot = pt + Vector((0.0, 0.0, 29.0))
-        p_in_bot = _oval_point_and_normal(OVAL_RX, OVAL_RY, theta, 19.0)[0]
-        p_in_bot.z = 32.0
+        upper, lower = [], []
+        for dr, depth in ((36.4, 1.80), (31.4, 2.55), (26.4, 2.05), (21.4, 1.15), (16.4, 0.0)):
+            node, _, _ = _oval_point_and_normal(OVAL_RX, OVAL_RY, theta, dr)
+            t = (dr - roof_inner) / (roof_outer - roof_inner)
+            soffit = roof_inner_z + (roof_outer_z - roof_inner_z) * t
+            node.z = roof_wave(theta, dr, soffit) - 0.16
+            upper.append(node)
+            lower.append(node - Vector((0.0, 0.0, depth)))
 
-        mb.add_cylinder(p_out_top, p_in_top, 0.24, 0.16, 6, mats["Stadium_SteelDark"], smooth=False)
-        mb.add_cylinder(p_out_bot, p_in_bot, 0.20, 0.14, 6, mats["Stadium_SteelDark"], smooth=False)
-        mb.add_cylinder(p_out_bot, p_in_top, 0.12, 0.12, 6, mats["Stadium_SteelDark"], smooth=False)
+        mb.add_cylinder(upper[0], upper[-1], 0.23, 0.16, 6, roof_steel, smooth=False)
+        for a, b in zip(lower, lower[1:]):
+            mb.add_cylinder(a, b, 0.19, 0.19, 6, roof_steel, smooth=False)
+        for i, (top, bottom) in enumerate(zip(upper[1:-1], lower[1:-1]), start=1):
+            mb.add_cylinder(top, bottom, 0.10, 0.10, 4, roof_steel, smooth=True)
+            a, b = (lower[i - 1], top) if i % 2 else (upper[i - 1], bottom)
+            mb.add_cylinder(a, b, 0.12, 0.12, 4, roof_steel, smooth=True)
 
-    # 6. Sweeping scalloped roof canopy
+    # 6. Scalloped canopy and inner compression beam linking the rafter tips.
     roof_profile = [
-        (16.2, 33.55),
-        (37.6, 30.65),
-        (37.6, 31.10),
-        (16.2, 34.00),
+        (roof_inner, roof_inner_z),
+        (roof_outer, roof_outer_z),
+        (roof_outer, roof_outer_z + 0.45),
+        (roof_inner, roof_inner_z + 0.45),
     ]
-
-    def roof_wave(theta: float, dr: float, z: float) -> float:
-        inner_weight = max(0.0, min(1.0, (37.6 - dr) / (37.6 - 16.2)))
-        return z + 0.42 * math.cos(theta * 16.0) * inner_weight
-
     mb.add_swept_profile_arc(
         roof_profile,
         OVAL_RX,
         OVAL_RY,
-        full_ring,
+        roof_angles,
         mats["Stadium_RoofCanopy"],
         closed_ring=True,
         z_mod_fn=roof_wave,
     )
 
-    # Inner roof compression ring beam
-    mb.add_oval_tube(
-        OVAL_RX + 16.4,
-        OVAL_RY + 16.4,
-        z_center=33.35,
-        tube_radius=0.22,
-        major_segments=64,
-        minor_segments=6,
-        mat=mats["Stadium_SteelDark"],
-        smooth=False,
+    mb.add_swept_profile_arc(
+        [(16.23, 33.16), (16.62, 33.16), (16.62, 33.51), (16.23, 33.51)],
+        OVAL_RX, OVAL_RY, roof_angles, roof_steel,
+        closed_ring=True, z_mod_fn=roof_wave,
     )
 
     return mb.finish("Stands")
 
 
 def _build_floodlights(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
-    """Build four tall floodlight towers with tapered pylons, forks, and LED lamp arrays."""
+    """Build four tubular lattice towers with service decks and raked LED arrays."""
     mb = MeshBuilder()
-    azimuths_deg = (42.0, 138.0, 222.0, 318.0)
+    tower = mats["Stadium_FloodlightTower"]
+    steel = mats["Stadium_SteelDark"]
+    lamp = mats["Stadium_FloodlightLamp"]
+    vertical = Vector((0.0, 0.0, 1.0))
+    corners = ((-1, -1), (1, -1), (1, 1), (-1, 1))
 
-    for deg in azimuths_deg:
+    for deg in (42.0, 138.0, 222.0, 318.0):
         theta = math.radians(deg)
-        base_pt, normal, tangent = _oval_point_and_normal(OVAL_RX, OVAL_RY, theta, 39.2)
-        inward = -normal
+        base_pt, normal, tangent = _oval_point_and_normal(OVAL_RX, OVAL_RY, theta, 42.0)
+        mast_foot = base_pt + vertical * 0.95
+        mast_top = base_pt - normal * 3.0 + vertical * 44.0
+        mb.add_cylinder(base_pt, mast_foot, 3.25, 2.95, 8, mats["Stadium_Concrete"], smooth=False)
 
-        # Octagonal concrete plinth (z = 0..3.2 m)
-        mb.add_cylinder(base_pt, base_pt + Vector((0.0, 0.0, 3.2)), 1.85, 1.55, 8, mats["Stadium_Concrete"], smooth=False)
+        # Taper the footprint and tube diameters. Alternating bracing keeps all
+        # four sides of each bay open and transfers the head load into the legs.
+        rings = []
+        for frac in (0.0, 0.16, 0.33, 0.50, 0.67, 0.83, 1.0):
+            center = mast_foot.lerp(mast_top, frac)
+            half_w = 2.05 - 1.20 * frac
+            half_d = 1.55 - 0.87 * frac
+            rings.append([center + tangent * (x * half_w) + normal * (y * half_d) for x, y in corners])
 
-        # Tapered octagonal pylon leaning slightly inward toward the pitch
-        pylon_bot = base_pt + Vector((0.0, 0.0, 3.2))
-        pylon_top = base_pt + inward * 4.2 + Vector((0.0, 0.0, 44.0))
-        mb.add_cylinder(pylon_bot, pylon_top, 1.35, 0.68, 8, mats["Stadium_FloodlightTower"], smooth=True)
+        for foot, top in zip(rings[0], rings[-1]):
+            mb.add_cylinder(foot, top, 0.24, 0.14, 8, tower)
+        for ring in rings:
+            for i in range(4):
+                mb.add_cylinder(ring[i], ring[(i + 1) % 4], 0.11, 0.11, 6, steel, cap_ends=False)
+        for bay, (low, high) in enumerate(zip(rings, rings[1:])):
+            for i in range(4):
+                j = (i + 1) % 4
+                a, b = (low[i], high[j]) if (bay + i) % 2 == 0 else (low[j], high[i])
+                mb.add_cylinder(a, b, 0.12, 0.09, 6, tower, cap_ends=False)
 
-        # Structural steel collar rings along pylon
-        for frac in (0.25, 0.5, 0.75, 0.96):
-            c_pt = pylon_bot.lerp(pylon_top, frac)
-            c_rad = 1.35 + (0.68 - 1.35) * frac + 0.14
-            c_dir = (pylon_top - pylon_bot).normalized()
-            mb.add_cylinder(c_pt - c_dir * 0.22, c_pt + c_dir * 0.22, c_rad, c_rad, 8, mats["Stadium_SteelDark"], smooth=False)
-
-        # Maintenance platform at top of pylon
+        # Service deck with knee rails and braces back to the mast.
         yaw = math.atan2(tangent.y, tangent.x)
-        mb.add_box(pylon_top, (4.2, 2.4, 0.35), mats["Stadium_SteelDark"], rot_z=yaw)
+        deck = mast_top + normal * 0.42
+        mb.add_box(deck, (4.6, 3.3, 0.24), steel, rot_z=yaw)
+        rail_feet = [
+            deck + tangent * (x * 2.18) + normal * (y * 1.53) + vertical * 0.12
+            for x, y in corners
+        ]
+        for foot, leg in zip(rail_feet, rings[-1]):
+            mb.add_cylinder(foot, foot + vertical * 1.08, 0.055, 0.055, 6, steel)
+            mb.add_cylinder(leg - vertical * 1.3, foot - vertical * 0.20, 0.13, 0.095, 6, steel)
+        for z in (0.47, 1.06):
+            for a, b in zip(rail_feet, rail_feet[1:] + rail_feet[:1]):
+                mb.add_cylinder(a + vertical * z, b + vertical * z, 0.047, 0.047, 6, steel, cap_ends=False)
 
-        # Twin Y-fork arms rising to the head frame
-        head_center = pylon_top + inward * 1.4 + Vector((0.0, 0.0, 6.2))
-        for side in (-1.0, 1.0):
-            arm_bot = pylon_top + tangent * (side * 1.1)
-            arm_top = head_center + tangent * (side * 3.4) - Vector((0.0, 0.0, 1.4))
-            mb.add_cylinder(arm_bot, arm_top, 0.34, 0.24, 6, mats["Stadium_FloodlightTower"], smooth=False)
-
-        # Angled floodlight head frame (aimed down toward pitch center)
+        # The frame's local +Y points down at the pitch. Open rails behind the
+        # lamp housings let the separate fixtures read from the side.
+        head_center = mast_top - normal * 1.25 + vertical * 5.4
         aim_dir = (Vector((0.0, 0.0, 2.0)) - head_center).normalized()
-        right_dir = aim_dir.cross(Vector((0.0, 0.0, 1.0))).normalized()
+        right_dir = aim_dir.cross(vertical).normalized()
         up_dir = right_dir.cross(aim_dir).normalized()
-
         frame_rot = Matrix((right_dir, aim_dir, up_dir)).transposed()
-        frame_w = 11.6
-        frame_h = 6.8
-        frame_d = 0.55
+        euler = frame_rot.to_euler("XYZ")
+        frame_w, frame_h = 11.3, 6.2
 
         def head_box(lx: float, ly: float, lz: float, sx: float, sy: float, sz: float, mat: bpy.types.Material) -> None:
             world_pos = head_center + frame_rot @ Vector((lx, ly, lz))
-            euler = frame_rot.to_euler("XYZ")
             mb.add_box(world_pos, (sx, sy, sz), mat, rot_x=euler.x, rot_y=euler.y, rot_z=euler.z)
 
-        # Outer steel perimeter frame & backing plate
-        head_box(0.0, -0.20, 0.0, frame_w, 0.28, frame_h, mats["Stadium_SteelDark"])
-        head_box(0.0, 0.0, frame_h * 0.5, frame_w + 0.36, frame_d, 0.34, mats["Stadium_SteelDark"])
-        head_box(0.0, 0.0, -frame_h * 0.5, frame_w + 0.36, frame_d, 0.34, mats["Stadium_SteelDark"])
-        head_box(-frame_w * 0.5, 0.0, 0.0, 0.34, frame_d, frame_h, mats["Stadium_SteelDark"])
-        head_box(frame_w * 0.5, 0.0, 0.0, 0.34, frame_d, frame_h, mats["Stadium_SteelDark"])
+        for side in (-1, 1):
+            head_box(0.0, -0.16, side * frame_h * 0.5, frame_w + 0.24, 0.38, 0.26, steel)
+            head_box(side * frame_w * 0.5, -0.16, 0.0, 0.24, 0.38, frame_h, steel)
+            head_box(side * 3.35, -0.37, 0.0, 0.28, 0.29, frame_h, tower)
+            arm_base = mast_top + tangent * (side * 0.72) + vertical * 0.10
+            arm_tip = head_center + frame_rot @ Vector((side * 3.35, -0.42, -1.42))
+            mb.add_cylinder(arm_base, arm_tip, 0.30, 0.19, 8, tower)
 
-        # 6x4 array of emissive LED lamp panels
-        cols, rows = 6, 4
-        for c in range(cols):
-            lx = (c - (cols - 1) * 0.5) * 1.75
-            for r in range(rows):
-                lz = (r - (rows - 1) * 0.5) * 1.45
-                head_box(lx, 0.05, lz, 1.42, 0.22, 1.12, mats["Stadium_FloodlightLamp"])
+        # 6 x 4 grid of boxed fixtures with field-facing emissive lenses.
+        for row in range(4):
+            lz = (row - 1.5) * 1.40
+            head_box(0.0, -0.13, lz, frame_w, 0.29, 0.24, steel)
+            for col in range(6):
+                lx = (col - 2.5) * 1.72
+                head_box(lx, 0.20, lz, 1.43, 0.49, 1.08, steel)
+                lens = [
+                    head_center + frame_rot @ Vector((lx + dx, 0.447, lz + dz))
+                    for dx, dz in ((-0.63, -0.46), (-0.63, 0.46), (0.63, 0.46), (0.63, -0.46))
+                ]
+                mb.add_quad(*lens, lamp)
 
     return mb.finish("Floodlights")
 
@@ -1130,7 +1153,7 @@ def build() -> Path:
         format="GLB",
         modifications=(
             "Original procedural stadium with 20.12 m pitch, 70 m oval boundary, "
-            "three-tier stands with steps and radial aisles, roof canopy, four floodlight towers, "
+            "three-tier stands with steps and radial aisles, steel-trussed roof, four lattice floodlight towers, "
             "sight screen, scoreboard frame, and perimeter ad boards"
         ),
         status="built by headless Blender harness, structurally verified",

@@ -10,7 +10,7 @@ import { BOWLER_CREASE_Z } from '../../../packages/cricket/config';
 import { bowlingClipTime } from '../../../packages/animation';
 import { bowlerApproach, RELEASE_BEHIND_FOOT } from '../../../packages/cricket/bowling';
 import { HumanRig } from './rig';
-import { poseBatter, poseBowler, poseFielder, poseCelebrate, poseRun, poseCatch, poseFielderRun, poseFielderWalk, poseBowlerRunup, poseThrow, poseDismissed, poseBatterLive, poseBatterBody, type LiveBody } from './poses';
+import { poseBatter, poseBowler, poseFielder, poseCelebrate, poseRun, poseCatch, poseFielderRun, poseFielderWalk, poseBowlerRunup, poseUmpire, poseThrow, poseDismissed, poseBatterLive, poseBatterBody, type LiveBody } from './poses';
 import type { WorldBody } from '../../../packages/body-tracking';
 import { CameraDirector } from './cameraDirector';
 import { addSurfaceDetail } from './surfaceDetail';
@@ -165,6 +165,7 @@ export class Stadium {
   private batPivot = new THREE.Group();
   /** Smoothed facing per actor (Graphics V2: characters turn toward where they walk). */
   private heading = new Map<Actor, number>();
+  private umpires:Actor[]=[];
   private batPivot2 = new THREE.Group();
   ready: Promise<void>;
   private observer: ResizeObserver;
@@ -304,6 +305,9 @@ export class Stadium {
     this.calibrateBowler(2.1);
     this.bowler.root.position.set(.55,0,-12); // beside the stumps on the right-arm-over side (bowlerSideX), behind the crease
     // Keeper + nine outfielders (the engine places them; LOD meshes for the outfield).
+    // Graphics V2: two umpires (MakeHuman, built on Colab: human_players.py 'umpire'): behind the stumps at the bowler's
+    // end and at square leg. Optional asset: the game runs without it.
+    try{const ug=await loader.loadAsync('/assets/umpire.glb');for(let i=0;i<2;i++){const u=spawn(ug);u.root.traverse(o=>{if(o instanceof THREE.Mesh){if(i===1)o.castShadow=false;(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{const mm=m as THREE.MeshStandardMaterial;if(mm.name==='Umpire_Trousers')mm.color.set('#2b2f38');else if(mm.name==='Umpire_Shirt')mm.color.set('#cfe1f5');});}});this.scene.add(u.root);this.umpires.push(u);}}catch(e){console.warn("umpire asset not loaded",e);}
     for(let i=0;i<10;i++){const keeper=i===0,f=spawn(keeper?fielderGltf:fielderLod);if(keeper)this.addKeeperGear(f);if(!keeper)f.root.traverse(o=>{if(o instanceof THREE.Mesh)o.castShadow=false;});f.root.position.set(0,0,keeper?13.6:-20-i);this.scene.add(f.root);this.fielders.push(f);}
     for(const [end,z] of [['bowler',-10.06],['striker',10.06]] as const) {
       const e=equipment.scene.clone();['Bat','Helmet','Pads','Ball'].forEach(n=>e.getObjectByName(n)?.removeFromParent());e.position.z=z;this.scene.add(e);
@@ -720,6 +724,13 @@ gl_FragColor=vec4(c,1.);}`});
     // Keeper + outfielders from the authoritative fielding state.
     const outfield=fielders.filter(x=>x.role==='fielder');
     const keeper=fielders.find(x=>x.role==='keeper');
+    // Umpires: bowler's end behind the stumps (crouching to watch the delivery), square leg on the batter's leg side.
+    const h=this.hand==='left'?-1:1,watching=s.phase==='bowling'&&(s.stage==='runup'||s.stage==='delivery')?1:0;
+    this.umpires.forEach((u,i)=>{
+      if(i===0){u.root.position.set(-0.45,0,BOWLER_CREASE_Z-3.4);u.root.rotation.y=0;}
+      else{u.root.position.set(14*h,0,9.2);u.root.rotation.y=-Math.PI/2*h;}
+      poseUmpire(u.rig,this.idleClock+i*1.7,i===0?watching:0);
+    });
     this.fielders.forEach((actor,i)=>{
       if(this.debug){
         if(i===0&&this.debug.mode==='catch'){actor.root.updateMatrixWorld(true);poseCatch(actor.rig,new THREE.Vector3(0.1,1.0,0.5),this.idleClock,this.debug.k??0);}

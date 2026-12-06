@@ -257,6 +257,21 @@ export function poseCatch(rig: HumanRig, ball: THREE.Vector3, t: number, celebra
  * sprint, and below 1.2 m/s the standing pose slid across the grass. Upright, +/-0.33 m steps (one cycle ~1.32 m:
  * phase = distance / 3.43 at this 2.6 Hz base, so the feet stay planted), low foot lift, relaxed arm swing.
  */
+/** Graphics V2: an umpire standing at his position (upright, hands clasped in front, a slight weight sway). The
+ * bowler's-end umpire leans a little forward into a watching crouch as the ball is delivered (`watch` 0..1). */
+export function poseUmpire(rig: HumanRig, t: number, watch = 0) {
+  const sway = Math.sin(t * 0.9) * 0.01;
+  applyBody(rig, {
+    turn: 0, lean: (4 + watch * 14) * D2R, drop: 0.02 + watch * 0.08, shift: sway,
+    footL: V(0.16, FOOT_Y, 0.02), footR: V(-0.16, FOOT_Y, -0.02), footYawL: 10 * D2R, footYawR: -10 * D2R, headYaw: 0, headPitch: 0.05 + watch * 0.1,
+  });
+  applyArms(rig, [
+    { side: 'l', pos: V(0.05, 0.98 - watch * 0.06, 0.2 + watch * 0.06), fingers: V(-0.6, -0.4, 0.4) },
+    { side: 'r', pos: V(-0.05, 0.98 - watch * 0.06, 0.2 + watch * 0.06), fingers: V(0.6, -0.4, 0.4) },
+  ], 0.4);
+  rig.grip('l', 0.5); rig.grip('r', 0.5);
+}
+
 export function poseFielderWalk(rig: HumanRig, t: number) {
   const ph = t * Math.PI * 2 * 2.6, s = Math.sin(ph), c = Math.cos(ph);
   const lift = (x: number) => FOOT_Y + Math.max(0, x) * 0.07;

@@ -15,14 +15,15 @@ except ImportError:
     from common import PUBLIC_ASSETS_DIR, export_scene_glb, upsert_manifest_entry
 
 # Official cricket equipment dimensions in metres (Blender Z-up -> glTF Y-up on export).
-BAT_LENGTH = 0.960
+BAT_LENGTH = 0.965
 BAT_BLADE_WIDTH = 0.108
 BALL_RADIUS = 0.0356
 BALL_DIAMETER = BALL_RADIUS * 2.0  # 0.0712 m
 STUMP_HEIGHT = 0.711
 STUMPS_TOTAL_WIDTH = 0.2286
-STUMP_RADIUS = 0.0180
-STUMP_OUTER_OFFSET = STUMPS_TOTAL_WIDTH * 0.5 - STUMP_RADIUS  # 0.0963 m
+STUMP_RADIUS = 0.0175
+STUMP_OUTER_OFFSET = STUMPS_TOTAL_WIDTH * 0.5 - STUMP_RADIUS
+BAIL_SPIGOT_RADIUS = 0.0046
 
 
 def _hex_to_linear_rgb(hex_color: str) -> tuple[float, float, float]:
@@ -77,6 +78,7 @@ def _create_materials() -> dict[str, bpy.types.Material]:
     """Create PBR materials for the cricket equipment kit."""
     specs = [
         ("Equipment_BatWillow", "#D9B77C", 0.52, 0.00),
+        ("Equipment_BatCane", "#EBD6A4", 0.58, 0.00),
         ("Equipment_BatGrip", "#182129", 0.85, 0.00),
         ("Equipment_BatSticker", "#FF7A18", 0.35, 0.08),
         ("Equipment_BallLeather", "#9E1B24", 0.28, 0.02),
@@ -385,12 +387,14 @@ class MeshBuilder:
         cap_start: bool = True,
         cap_end: bool = True,
         smooth: bool = True,
+        face_materials: dict[tuple[int, int], bpy.types.Material] | None = None,
     ) -> None:
         """Connect ordered CCW point rings into a manifold lofted surface."""
         if len(rings) < 2 or len(rings[0]) < 3:
             return
         m = len(rings[0])
         bm_rings = [[self.bm.verts.new(pt) for pt in ring] for ring in rings]
+        face_materials = face_materials or {}
 
         for r_idx in range(len(bm_rings) - 1):
             r0 = bm_rings[r_idx]
@@ -403,7 +407,7 @@ class MeshBuilder:
                 u1 = (s + 1) / m
                 self._make_face(
                     [r0[s], r0[s_next], r1[s_next], r1[s]],
-                    mat,
+                    face_materials.get((r_idx, s), mat),
                     uvs=[(u0, v0), (u1, v0), (u1, v1), (u0, v1)],
                     smooth=smooth,
                 )
@@ -492,82 +496,96 @@ def _bat_section_ring(
     z: float,
     half_w: float,
     front_y: float,
-    edge_y: float,
-    spine_y: float,
-    edge_thick: float,
+    edge_depth: float,
+    spine_depth: float,
+    splice_fraction: float,
+    back_inlay_fraction: float,
 ) -> list[Vector]:
-    """Build a 12-point CCW cross-section ring for the cricket bat blade."""
-    # Front (-Y) is slightly cambered; back (+Y) peaks along a crisp central spine.
-    pts_xy = [
-        (0.0, front_y - 0.0020),
-        (half_w * 0.58, front_y - 0.0010),
-        (half_w * 0.96, front_y + 0.0015),
-        (half_w, edge_y),
-        (half_w * 0.96, edge_y + edge_thick * 0.85),
-        (half_w * 0.45, edge_y + edge_thick + 0.55 * (spine_y - edge_y - edge_thick)),
-        (0.0, spine_y),
-        (-half_w * 0.45, edge_y + edge_thick + 0.55 * (spine_y - edge_y - edge_thick)),
-        (-half_w * 0.96, edge_y + edge_thick * 0.85),
-        (-half_w, edge_y),
-        (-half_w * 0.96, front_y + 0.0015),
-        (-half_w * 0.58, front_y - 0.0010),
+    """Build a CCW section with a shallow dish on the face and a raised back."""
+    dish = min(0.0015, half_w * 0.04)
+    bevel = min(0.003, half_w * 0.15)
+    edge_back_y = front_y + edge_depth
+    spine_y = front_y + spine_depth
+    spine_rise = spine_y - edge_back_y
+    right_side = [
+        (splice_fraction, front_y + dish * (1.0 - (splice_fraction / 0.94) ** 2)),
+        (0.62, front_y + dish * (1.0 - (0.62 / 0.94) ** 2)),
+        (0.94, front_y),
+        (1.0, front_y + bevel),
+        (1.0, edge_back_y - bevel),
+        (0.94, edge_back_y),
+        (0.70, spine_y - spine_rise * 0.70 ** 1.2),
+        (back_inlay_fraction, spine_y - spine_rise * back_inlay_fraction ** 1.2),
     ]
-    return [Vector((x, y, z)) for x, y in pts_xy]
+    return [
+        Vector((0.0, front_y + dish, z)),
+        *(Vector((half_w * x, y, z)) for x, y in right_side),
+        Vector((0.0, spine_y, z)),
+        *(Vector((-half_w * x, y, z)) for x, y in reversed(right_side)),
+    ]
 
 
 def _build_bat(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
-    """Build a full-size 0.96 m cricket bat with 0.108 m blade width and rounded handle."""
+    """Build a full-size cricket bat around the existing grip pivot."""
     mb = MeshBuilder()
-    half_w = BAT_BLADE_WIDTH * 0.5  # 0.054 m -> exact 0.108 m span
+    half_w = BAT_BLADE_WIDTH * 0.5
+    toe_z = -0.780
+    sticker_bottom, sticker_top = -0.565, -0.353
+    splice_tip = -0.300
 
-    # Local Z spans [-0.780, +0.180] = 0.960 m exact; placed at z=0.780 so toe rests at z=0.
-    toe_specs = [
-        (-0.780, half_w * 0.88, -0.015, -0.012, 0.006, 0.006),
-        (-0.768, half_w * 0.95, -0.016, -0.013, 0.012, 0.008),
+    # Z, fraction of full width, face edge Y, edge depth, spine depth,
+    # front splice width fraction, rear sticker or splice width fraction.
+    sections = [
+        (toe_z, 0.82, -0.0130, 0.019, 0.026, 0.24, 0.40),
+        (-0.776, 0.92, -0.0160, 0.021, 0.029, 0.24, 0.40),
+        (-0.767, 0.98, -0.0180, 0.024, 0.033, 0.24, 0.40),
+        (-0.748, 1.00, -0.0190, 0.029, 0.041, 0.24, 0.40),
+        (-0.680, 1.00, -0.0190, 0.036, 0.054, 0.24, 0.40),
+        (-0.605, 1.00, -0.0200, 0.039, 0.061, 0.24, 0.40),
+        (sticker_bottom, 1.00, -0.0205, 0.040, 0.064, 0.24, 0.18),
+        (-0.535, 1.00, -0.0205, 0.040, 0.064, 0.24, 0.60),
+        (-0.400, 0.99, -0.0190, 0.038, 0.059, 0.24, 0.58),
+        (sticker_top, 0.98, -0.0180, 0.036, 0.054, 0.24, 0.44),
+        (splice_tip, 0.97, -0.0170, 0.034, 0.048, 0.015, 0.015),
+        (-0.230, 0.96, -0.0160, 0.031, 0.041, 0.15, 0.15),
+        (-0.181, 0.87, -0.0150, 0.028, 0.035, 0.30, 0.30),
+        (-0.147, 0.54, -0.0140, 0.025, 0.030, 0.50, 0.50),
+        (-0.126, 0.29, -0.0125, 0.024, 0.026, 0.59, 0.59),
     ]
+    rings = [_bat_section_ring(z, half_w * width, *shape) for z, width, *shape in sections]
+    ring_size = len(rings[0])
+    spine = ring_size // 2
+    face_materials = {}
+    cane = mats["Equipment_BatCane"]
+    for row, (z, *_) in enumerate(sections[:-1]):
+        if sticker_bottom <= z < sticker_top:
+            for edge in (spine - 1, spine):
+                face_materials[row, edge] = mats["Equipment_BatSticker"]
+        if z >= splice_tip:
+            for edge in (ring_size - 1, 0, spine - 1, spine):
+                face_materials[row, edge] = cane
     mb.add_loft(
-        [_bat_section_ring(*spec) for spec in toe_specs],
-        mats["Equipment_BatGrip"],
-        cap_start=True,
-        cap_end=True,
-        smooth=True,
-    )
-
-    # English willow blade (z = -0.768 to -0.130) with sweet-spot swell around z = -0.530.
-    blade_specs = [
-        (-0.768, half_w * 0.95, -0.016, -0.013, 0.012, 0.008),
-        (-0.730, half_w, -0.017, -0.014, 0.022, 0.014),
-        (-0.620, half_w, -0.018, -0.014, 0.036, 0.020),
-        (-0.530, half_w, -0.018, -0.014, 0.043, 0.022),
-        (-0.380, half_w, -0.017, -0.013, 0.038, 0.019),
-        (-0.240, half_w * 0.96, -0.016, -0.012, 0.028, 0.015),
-        (-0.170, half_w * 0.72, -0.014, -0.010, 0.019, 0.012),
-        (-0.130, 0.022, -0.011, -0.006, 0.012, 0.010),
-    ]
-    mb.add_loft(
-        [_bat_section_ring(*spec) for spec in blade_specs],
+        rings,
         mats["Equipment_BatWillow"],
-        cap_start=True,
-        cap_end=True,
-        smooth=True,
+        face_materials=face_materials,
     )
 
-    # Subtle rear sticker accent panel tucked inside the blade shoulders.
-    mb.add_box(
-        (0.0, 0.028, -0.450),
-        (0.056, 0.006, 0.220),
-        mats["Equipment_BatSticker"],
-        rot_x=math.radians(2.0),
+    # Exposed cane neck overlaps the splice and enters the rubber sleeve.
+    handle_origin = (0.0, 0.0, 0.0)
+    handle_axis = (0.0, 0.0, 1.0)
+    mb.add_lathe(
+        handle_origin, handle_axis,
+        [(-0.134, 0.0110), (-0.124, 0.0118), (-0.095, 0.0122)],
+        12, cane,
     )
 
-    # Rounded cane splice neck + ribbed rubber grip + rounded end knob peaking at z = +0.180.
+    # Circular ribbed rubber sleeve and rounded butt flare.
     grip_profile: list[tuple[float, float]] = [
-        (-0.145, 0.0175),
-        (-0.115, 0.0150),
-        (-0.095, 0.0145),
+        (-0.100, 0.0128),
+        (-0.096, 0.0148),
     ]
     num_ribs = 12
-    rib_z0 = -0.095
+    rib_z0 = -0.091
     rib_z1 = 0.155
     for idx in range(num_ribs):
         za = rib_z0 + (rib_z1 - rib_z0) * (idx / num_ribs)
@@ -578,23 +596,21 @@ def _build_bat(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
         (0.155, 0.0150),
         (0.165, 0.0185),
         (0.173, 0.0175),
-        (0.178, 0.0110),
-        (0.180, 0.0000),
+        (0.181, 0.0110),
+        (toe_z + BAT_LENGTH, 0.0000),
     ])
     mb.add_lathe(
-        (0.0, 0.0, 0.0),
-        (0.0, 0.0, 1.0),
+        handle_origin,
+        handle_axis,
         grip_profile,
-        16,
+        12,
         mats["Equipment_BatGrip"],
         cap_bottom=True,
         cap_top=False,
         smooth=True,
-        rx_scale=1.06,
-        ry_scale=0.94,
     )
 
-    return mb.finish("Bat", location=(-0.50, 0.0, 0.780))
+    return mb.finish("Bat", location=(-0.50, 0.0, -toe_z))
 
 
 def _build_ball(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
@@ -658,35 +674,49 @@ def _build_ball(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
 
 
 def _build_stumps(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
-    """Build three 0.711 m high turned wooden stumps spanning 0.2286 m total width."""
+    """Build three rounded stumps with a transverse bail groove across each crown."""
     mb = MeshBuilder()
-
-    # Exact 0.711 m height and 0.0180 m radius (16 segments -> exact +/- 0.0180 m extrema).
-    stump_profile = [
-        (0.000, STUMP_RADIUS),
-        (0.570, STUMP_RADIUS),
-        (0.585, 0.0170),
-        (0.600, STUMP_RADIUS),
-        (0.665, STUMP_RADIUS),
-        (0.678, 0.0170),
-        (0.690, STUMP_RADIUS),
-        (0.706, STUMP_RADIUS),
-        (0.711, 0.0145),
-        (0.708, 0.0070),
-        (0.707, 0.0000),
+    wood = mats["Equipment_StumpWood"]
+    crown_r = 0.0155
+    # Sample the groove more closely than the rest of the rim. The two sides of
+    # the crown share these samples so the groove runs straight along X.
+    crown_y = (-crown_r, -0.0143, -0.011, -0.0074, -0.0054, -0.003, 0.0,
+               0.003, 0.0054, 0.0074, 0.011, 0.0143, crown_r)
+    groove_r = 0.0055
+    groove_depths = [
+        max(0.0, BAIL_SPIGOT_RADIUS - groove_r + math.sqrt(max(0.0, groove_r**2 - y**2)))
+        for y in crown_y
     ]
+    crown_angles = [math.asin(y / crown_r) for y in crown_y]
 
+    # Height, radius, groove depth multiplier. The cut opens through the rolled rim.
+    stump_profile = [
+        (0.000, STUMP_RADIUS, 0.0),
+        (0.702, STUMP_RADIUS, 0.0),
+        (0.708, 0.0169, 1.0),
+        (STUMP_HEIGHT, crown_r, 1.0),
+    ]
     for x_pos in (-STUMP_OUTER_OFFSET, 0.0, STUMP_OUTER_OFFSET):
-        mb.add_lathe(
-            (x_pos, 0.0, 0.0),
-            (0.0, 0.0, 1.0),
-            stump_profile,
-            16,
-            mats["Equipment_StumpWood"],
-            cap_bottom=True,
-            cap_top=False,
-            smooth=True,
-        )
+        rings = []
+        for height, radius, depth_scale in stump_profile:
+            rim = [
+                (radius * math.cos(angle), radius * math.sin(angle), height - depth * depth_scale)
+                for angle, depth in zip(crown_angles, groove_depths)
+            ]
+            right = [mb.bm.verts.new((x_pos + x, y, z)) for x, y, z in rim]
+            left = [right[0], *(mb.bm.verts.new((x_pos - x, y, z)) for x, y, z in rim[1:-1]), right[-1]]
+            rings.append(right + left[-2:0:-1])
+
+        mb._make_face(list(reversed(rings[0])), wood)
+        for low, high in zip(rings, rings[1:]):
+            for i in range(len(low)):
+                j = (i + 1) % len(low)
+                mb._make_face([low[i], low[j], high[j], high[i]], wood, smooth=True)
+
+        mb._make_face([right[0], right[1], left[1]], wood, smooth=True)
+        for i in range(1, len(right) - 2):
+            mb._make_face([right[i], right[i + 1], left[i + 1], left[i]], wood, smooth=True)
+        mb._make_face([right[-2], right[-1], left[-2]], wood, smooth=True)
 
     return mb.finish("Stumps", location=(0.0, 0.0, 0.0))
 
@@ -695,43 +725,34 @@ def _build_bails(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
     """Build two turned wooden bails resting across the top of the three stumps."""
     mb = MeshBuilder()
 
-    # Each bail spans 0.104 m between outer stump cup and middle stump cup.
-    bail_z = STUMP_HEIGHT + 0.0055
+    # The 54 mm barrel sits between the stumps. The longer spigot faces out so
+    # the two short spigots can share the middle groove without touching.
+    bail_z = STUMP_HEIGHT + 0.00035
+    spigot_r = BAIL_SPIGOT_RADIUS
     bail_profile = [
         (0.000, 0.0000),
-        (0.002, 0.0045),
-        (0.022, 0.0050),
-        (0.026, 0.0085),
-        (0.036, 0.0110),
-        (0.052, 0.0115),
-        (0.068, 0.0110),
-        (0.078, 0.0085),
-        (0.082, 0.0050),
-        (0.102, 0.0045),
-        (0.104, 0.0000),
+        (0.0015, spigot_r),
+        (0.0206, spigot_r),
+        (0.0214, 0.0090),
+        (0.0230, 0.0104),
+        (0.0476, 0.0110),
+        (0.0722, 0.0104),
+        (0.0738, 0.0090),
+        (0.0746, spigot_r),
+        (0.1080, spigot_r),
+        (0.1095, 0.0000),
     ]
 
-    # Left bail from x=-0.106 to x=-0.002; right bail from x=+0.002 to x=+0.106.
-    mb.add_lathe(
-        (-0.106, 0.0, bail_z),
-        (1.0, 0.0, 0.0),
-        bail_profile,
-        14,
-        mats["Equipment_BailWood"],
-        cap_bottom=False,
-        cap_top=False,
-        smooth=True,
-    )
-    mb.add_lathe(
-        (0.002, 0.0, bail_z),
-        (1.0, 0.0, 0.0),
-        bail_profile,
-        14,
-        mats["Equipment_BailWood"],
-        cap_bottom=False,
-        cap_top=False,
-        smooth=True,
-    )
+    for side in (-1.0, 1.0):
+        mb.add_lathe(
+            (side * 0.0013, 0.0, bail_z),
+            (side, 0.0, 0.0),
+            bail_profile,
+            12,
+            mats["Equipment_BailWood"],
+            cap_bottom=False,
+            cap_top=False,
+        )
 
     return mb.finish("Bails", location=(0.0, 0.0, 0.0))
 
@@ -1071,8 +1092,8 @@ def build() -> Path:
         source_url="tools/cricket/equipment.py",
         format="GLB",
         modifications=(
-            "Original procedural cricket equipment: 0.96 m bat with 0.108 m blade and rounded handle, "
-            "0.0356 m radius ball with raised seam, 0.711 m stumps spanning 0.2286 m with two bails, "
+            "Original procedural cricket equipment: 0.965 m bat with a 0.108 m bowed blade and cane splice, "
+            "0.0356 m radius ball with raised seam, 0.711 m grooved stumps spanning 0.2286 m with two bails, "
             "batting pads, and helmet with protective steel grille"
         ),
         status="built by headless Blender harness, structurally verified",

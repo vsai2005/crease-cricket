@@ -21,7 +21,7 @@ files = []
 if os.path.exists(f'{A}/stadium.glb') and 'stadium' in steps:
     sh(f'{GT} optimize {A}/stadium.glb /content/out/stadium.glb --compress meshopt --texture-compress ktx2 --simplify false --join false --flatten false --palette false --instance false')
     files.append('stadium.glb')
-for name in ('batter', 'bowler', 'fielder', 'fielder_lod'):  # fielder_lod exists once 'lod' ran
+for name in ('batter', 'bowler', 'fielder', 'fielder_lod', 'umpire'):  # fielder_lod exists once 'lod' ran
     src = f'{A}/{name}.glb'
     if not os.path.exists(src) or 'characters' not in steps and not (name == 'batter' and 'human_batter' in steps):
         continue
