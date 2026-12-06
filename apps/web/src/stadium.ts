@@ -60,8 +60,15 @@ class Actor {
 }
 
 type BailState = { obj: THREE.Object3D; home: THREE.Vector3; homeQ: THREE.Quaternion; vel: THREE.Vector3; spin: THREE.Vector3; flying: boolean };
-type FieldClipName = 'Field_Ready' | 'Field_Walk' | 'Field_Run' | 'Field_Pickup' | 'Field_Throw' | 'Field_Catch' | 'Field_Dive';
-const FIELD_CLIP_NAMES: readonly FieldClipName[] = ['Field_Ready', 'Field_Walk', 'Field_Run', 'Field_Pickup', 'Field_Throw', 'Field_Catch', 'Field_Dive'];
+type FieldClipName =
+  | 'Field_Ready' | 'Field_Walk' | 'Field_Run' | 'Field_Pickup' | 'Field_Throw' | 'Field_Catch' | 'Field_Dive'
+  | 'Keep_Crouch' | 'Keep_Rise' | 'Keep_Take' | 'Keep_DiveR' | 'Keep_DiveL' | 'Keep_Stump';
+const FIELD_CLIP_NAMES: readonly FieldClipName[] = [
+  'Field_Ready', 'Field_Walk', 'Field_Run', 'Field_Pickup', 'Field_Throw', 'Field_Catch', 'Field_Dive',
+  'Keep_Crouch', 'Keep_Rise', 'Keep_Take', 'Keep_DiveR', 'Keep_DiveL', 'Keep_Stump',
+];
+type UmpClipName = 'Ump_Stand' | 'Ump_Watch' | 'Ump_Out' | 'Ump_Four' | 'Ump_Six' | 'Ump_Wide' | 'Ump_NoBall';
+const UMP_CLIP_NAMES: readonly UmpClipName[] = ['Ump_Stand', 'Ump_Watch', 'Ump_Out', 'Ump_Four', 'Ump_Six', 'Ump_Wide', 'Ump_NoBall'];
 
 /** Optional physics diagnostics (?physdiag=1): the colliders and contact data the engine actually used. */
 class PhysicsDiagnostics {
@@ -163,7 +170,7 @@ export class Stadium {
   private hand: 'left' | 'right' = 'right';
   private idleClock = 0;
   /** Dev/test only: fixed camera for visual inspection and forced clip pose. */
-  debug?: { pos: [number, number, number]; look: [number, number, number]; shot?: Shot; progress?: number; outcome?: string; runT?: number; blend?: number; mode?: 'catch'|'run'|'throw'|'walk'|'pickup'|'dive'; k?: number; bowlT?: number };
+  debug?: { pos: [number, number, number]; look: [number, number, number]; shot?: Shot; progress?: number; outcome?: string; runT?: number; blend?: number; mode?: 'catch'|'run'|'throw'|'walk'|'pickup'|'dive'|'keep-crouch'|'keep-rise'|'keep-take'|'keep-diveR'|'keep-diveL'|'keep-stump'; k?: number; bowlT?: number; ump?: UmpClipName };
   private batPivot = new THREE.Group();
   /** Smoothed facing per actor (Graphics V2: characters turn toward where they walk). */
   private heading = new Map<Actor, number>();
@@ -243,6 +250,58 @@ export class Stadium {
   }
   private fieldClipDuration(actor:Actor,clip:FieldClipName,fallback:number):number{
     return this.fieldMixers.get(actor)?.actions.get(clip)?.getClip().duration||fallback;
+  }
+  /** Latched keeper dive side (Keep_DiveR vs Keep_DiveL) so recovery continues the same dive clip. */
+  private keeperDiveClip:'Keep_DiveR'|'Keep_DiveL'='Keep_DiveR';
+  private keeperWasDiving=false;
+  /** Hand-keyed umpire clips "Ump_*" (tools/cricket/anim_umpire.py, built in Blender on Colab): one mixer per umpire. */
+  private umpMixers=new Map<Actor,{mixer:THREE.AnimationMixer;actions:Map<UmpClipName,THREE.AnimationAction>}>();
+  private umpState:Array<{clip:UmpClipName;clock:number}>=[];
+  private bindUmpClips(actor:Actor,clips:readonly (readonly [UmpClipName,THREE.AnimationClip])[]){
+    if(!clips.length)return;
+    const mixer=new THREE.AnimationMixer(actor.root);
+    const actions=new Map<UmpClipName,THREE.AnimationAction>();
+    for(const [name,clip] of clips){
+      const act=mixer.clipAction(clip);
+      act.play();act.paused=true;act.enabled=false;
+      actions.set(name,act);
+    }
+    this.umpMixers.set(actor,{mixer,actions});
+  }
+  /** Pose an umpire actor from umpire.glb's clips (?umpclip=0 = procedural fallback). */
+  private poseUmpClipAt(actor:Actor,clip:UmpClipName,time:number,loop=false):boolean{
+    const entry=this.umpMixers.get(actor);
+    if(!entry)return false;
+    const action=entry.actions.get(clip);
+    if(!action)return false;
+    actor.rig.reset();
+    for(const [k,a] of entry.actions)a.enabled=k===clip;
+    const dur=action.getClip().duration||1;
+    let t=time;
+    if(loop){t=t%dur;if(t<0)t+=dur;}
+    else t=Math.max(0,Math.min(dur,t));
+    action.time=t;
+    entry.mixer.update(0);
+    return true;
+  }
+  private umpClipDuration(actor:Actor,clip:UmpClipName,fallback:number):number{
+    return this.umpMixers.get(actor)?.actions.get(clip)?.getClip().duration||fallback;
+  }
+  private umpireSignalClip(s:GameSnapshot,out:string|undefined,wicketCelebration:boolean):UmpClipName|null{
+    if(s.phase==='result'||this.debug?.outcome!==undefined){
+      const lr=s.lastResult;
+      if(wicketCelebration||(s.phase==='result'&&lr?.wicket))return 'Ump_Out';
+      if(out==='six')return 'Ump_Six';
+      if(out==='four')return 'Ump_Four';
+      if(out==='wide'||(s.phase==='result'&&lr?.extra==='wide'))return 'Ump_Wide';
+      if(out==='no-ball'||(s.phase==='result'&&lr?.extra==='no-ball'))return 'Ump_NoBall';
+      return null;
+    }
+    if(s.stage==='in-play'&&s.calls?.length){
+      if(s.calls.includes('wide'))return 'Ump_Wide';
+      if(s.calls.includes('no-ball'))return 'Ump_NoBall';
+    }
+    return null;
   }
   private batPivot2 = new THREE.Group();
   ready: Promise<void>;
@@ -403,13 +462,25 @@ export class Stadium {
     // Keeper + nine outfielders (the engine places them; LOD meshes for the outfield).
     // Graphics V2: two umpires (MakeHuman, built on Colab: human_players.py 'umpire'): behind the stumps at the bowler's
     // end and at square leg. Optional asset: the game runs without it.
-    try{const ug=await loader.loadAsync('/assets/umpire.glb');for(let i=0;i<2;i++){const u=spawn(ug);u.root.traverse(o=>{if(o instanceof THREE.Mesh){if(i===1)o.castShadow=false;(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{const mm=m as THREE.MeshStandardMaterial;if(mm.name==='Umpire_Trousers')mm.color.set('#2b2f38');else if(mm.name==='Umpire_Shirt')mm.color.set('#cfe1f5');});}});this.scene.add(u.root);this.umpires.push(u);}}catch(e){console.warn("umpire asset not loaded",e);}
+    const useUmpClip=new URLSearchParams(location.search).get('umpclip')!=='0';
+    try{
+      const ug=await loader.loadAsync('/assets/umpire.glb');
+      const umpClips:Array<readonly [UmpClipName,THREE.AnimationClip]>=useUmpClip
+        ?UMP_CLIP_NAMES.map(name=>[name,ug.animations.find(c=>c.name===name)] as const).filter((x):x is readonly [UmpClipName,THREE.AnimationClip]=>!!x[1])
+        :[];
+      for(let i=0;i<2;i++){
+        const u=spawn(ug);
+        u.root.traverse(o=>{if(o instanceof THREE.Mesh){if(i===1)o.castShadow=false;(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{const mm=m as THREE.MeshStandardMaterial;if(mm.name==='Umpire_Trousers')mm.color.set('#2b2f38');else if(mm.name==='Umpire_Shirt')mm.color.set('#cfe1f5');});}});
+        this.bindUmpClips(u,umpClips);
+        this.scene.add(u.root);this.umpires.push(u);
+      }
+    }catch(e){console.warn("umpire asset not loaded",e);}
     const useFieldClip=new URLSearchParams(location.search).get('fieldclip')!=='0';
     const fieldClips:Array<readonly [FieldClipName,THREE.AnimationClip]>=useFieldClip
       ?FIELD_CLIP_NAMES.map(name=>[name,fielderGltf.animations.find(c=>c.name===name)] as const).filter((x):x is readonly [FieldClipName,THREE.AnimationClip]=>!!x[1])
       :[];
     if(fieldClips.length&&this.bowler)this.bindFieldClips(this.bowler,fieldClips);
-    for(let i=0;i<10;i++){const keeper=i===0,f=spawn(keeper?fielderGltf:fielderLod);if(keeper)this.addKeeperGear(f);if(!keeper){f.root.traverse(o=>{if(o instanceof THREE.Mesh)o.castShadow=false;});this.bindFieldClips(f,fieldClips);}f.root.position.set(0,0,keeper?13.6:-20-i);this.scene.add(f.root);this.fielders.push(f);}
+    for(let i=0;i<10;i++){const keeper=i===0,f=spawn(keeper?fielderGltf:fielderLod);if(keeper)this.addKeeperGear(f);else f.root.traverse(o=>{if(o instanceof THREE.Mesh)o.castShadow=false;});this.bindFieldClips(f,fieldClips);f.root.position.set(0,0,keeper?13.6:-20-i);this.scene.add(f.root);this.fielders.push(f);}
     for(const [end,z] of [['bowler',-10.06],['striker',10.06]] as const) {
       const e=equipment.scene.clone();['Bat','Helmet','Pads','Ball'].forEach(n=>e.getObjectByName(n)?.removeFromParent());e.position.z=z;this.scene.add(e);
       e.updateMatrixWorld(true);
@@ -852,16 +923,31 @@ gl_FragColor=vec4(c,1.);}`});
     // Keeper + outfielders from the authoritative fielding state.
     const outfield=fielders.filter(x=>x.role==='fielder');
     const keeper=fielders.find(x=>x.role==='keeper');
-    // Umpires: bowler's end behind the stumps (crouching to watch the delivery), square leg on the batter's leg side.
+    // Umpires: bowler's end behind the stumps (watching during run-up / delivery, signalling on result), square leg idle.
     const h=this.hand==='left'?-1:1,watching=s.phase==='bowling'&&(s.stage==='runup'||s.stage==='delivery')?1:0;
+    const umpSignal=this.umpireSignalClip(s,out,wicketCelebration);
     this.umpires.forEach((u,i)=>{
       if(i===0){u.root.position.set(-0.45,0,BOWLER_CREASE_Z-3.4);u.root.rotation.y=0;}
       else{u.root.position.set(14*h,0,9.2);u.root.rotation.y=-Math.PI/2*h;}
-      poseUmpire(u.rig,this.idleClock+i*1.7,i===0?watching:0);
+      const wantClip:UmpClipName=i===0?(this.debug?.ump??umpSignal??(watching?'Ump_Watch':'Ump_Stand')):'Ump_Stand';
+      const st=this.umpState[i]??(this.umpState[i]={clip:'Ump_Stand',clock:0});
+      if(st.clip!==wantClip){st.clip=wantClip;st.clock=0;}
+      else st.clock+=this.lastDt;
+      const clipTime=this.debug?.ump&&i===0
+        ?(this.debug.k??0)*this.umpClipDuration(u,wantClip,1.2)
+        :wantClip==='Ump_Stand'?this.idleClock+i*1.7:st.clock;
+      if(!this.poseUmpClipAt(u,wantClip,clipTime,wantClip==='Ump_Stand')){
+        poseUmpire(u.rig,this.idleClock+i*1.7,i===0?watching:0);
+      }
     });
     this.fielders.forEach((actor,i)=>{
       if(this.debug){
-        if(i===0&&this.debug.mode==='catch'){actor.root.updateMatrixWorld(true);poseCatch(actor.rig,new THREE.Vector3(0.1,1.0,0.5),this.idleClock,this.debug.k??0);}
+        if(i===0&&this.debug.mode==='keep-crouch'){if(!this.poseFielderClipAt(actor,'Keep_Crouch',this.idleClock,true))poseFielder(actor.rig,this.idleClock,1);}
+        else if(i===0&&this.debug.mode==='keep-rise'){const k=this.debug.k??0;if(!this.poseFielderClipAt(actor,'Keep_Rise',k*this.fieldClipDuration(actor,'Keep_Rise',0.6)))poseFielder(actor.rig,this.idleClock,1-k);}
+        else if(i===0&&this.debug.mode==='keep-take'){const k=this.debug.k??0;if(!this.poseFielderClipAt(actor,'Keep_Take',k*this.fieldClipDuration(actor,'Keep_Take',0.6)))poseCatch(actor.rig,new THREE.Vector3(0,1.0,0.4),this.idleClock,0);}
+        else if(i===0&&(this.debug.mode==='keep-diveR'||this.debug.mode==='keep-diveL')){const k=this.debug.k??0,clip=this.debug.mode==='keep-diveR'?'Keep_DiveR':'Keep_DiveL';if(!this.poseFielderClipAt(actor,clip,k*this.fieldClipDuration(actor,clip,1.0)))poseCatch(actor.rig,new THREE.Vector3(clip==='Keep_DiveR'?-0.6:0.6,0.4,0.3),this.idleClock,0);}
+        else if(i===0&&this.debug.mode==='keep-stump'){const k=this.debug.k??0;if(!this.poseFielderClipAt(actor,'Keep_Stump',k*this.fieldClipDuration(actor,'Keep_Stump',0.6)))poseCatch(actor.rig,new THREE.Vector3(0.1,0.75,0.6),this.idleClock,0);}
+        else if(i===0&&this.debug.mode==='catch'){actor.root.updateMatrixWorld(true);poseCatch(actor.rig,new THREE.Vector3(0.1,1.0,0.5),this.idleClock,this.debug.k??0);}
         else if(this.debug.mode==='run'){if(!(i>0&&this.poseFielderClipAt(actor,'Field_Run',this.idleClock,true)))poseFielderRun(actor.rig,this.idleClock);}
         else if(this.debug.mode==='walk'){if(!(i>0&&this.poseFielderClipAt(actor,'Field_Walk',this.idleClock,true)))poseFielderWalk(actor.rig,this.idleClock);}
         else if(this.debug.mode==='throw'&&i===1){
@@ -871,6 +957,7 @@ gl_FragColor=vec4(c,1.);}`});
         }
         else if(this.debug.mode==='pickup'&&i===1){const k=this.debug.k??0;if(!this.poseFielderClipAt(actor,'Field_Pickup',k*this.fieldClipDuration(actor,'Field_Pickup',0.7)))poseCatch(actor.rig,new THREE.Vector3(-0.2,0.1,0.35),this.idleClock,0);}
         else if(this.debug.mode==='dive'&&i===1){const k=this.debug.k??0;if(!this.poseFielderClipAt(actor,'Field_Dive',k*this.fieldClipDuration(actor,'Field_Dive',1.0)))poseCatch(actor.rig,new THREE.Vector3(-0.5,0.4,0.3),this.idleClock,0);}
+        else if(i===0&&this.poseFielderClipAt(actor,'Keep_Crouch',this.idleClock,true)){/* posed from clip */}
         else if(i>0&&this.poseFielderClipAt(actor,'Field_Ready',this.idleClock+i*.19,true)){/* posed from clip */}
         else if((f+i)%4===0)poseFielder(actor.rig,this.idleClock+i*.9,i===0?1:0);
         return;
@@ -901,21 +988,63 @@ gl_FragColor=vec4(c,1.);}`});
   private poseFielderActor(actor:Actor,a:FielderView,s:GameSnapshot,i:number,isBowler:boolean){
     const root=actor.root;
     root.position.set(a.x,0,a.z);const stride=actor.travel();
+    const isKeeper=a.role==='keeper';
     // Graphics V2: face the way they walk / run when moving (returning to a position, chasing); face the engine's
-    // facing (ball / batter) only when standing or playing the ball. They walked backwards to their spots before.
+    // facing (ball / batter) only when standing or playing the ball. Keepers stay facing the pitch while keeping or
+    // diving laterally so Keep_DiveR / Keep_DiveL dive across the line of the ball.
     const sp=Math.hypot(a.vx,a.vz),busy=a.state==='catch'||a.state==='collect'||a.state==='dive'||a.state==='throw'||a.state==='prepare-throw';
-    const want=sp>0.4&&!busy?Math.atan2(a.vx,a.vz):a.facing;
+    const pitchFace=Math.atan2(-a.x,-a.z);
+    const keepFacingPitch=isKeeper&&(a.state==='keep'||a.state==='dive'||(a.state==='recover'&&a.action==='dived'));
+    const want=keepFacingPitch?pitchFace:sp>0.4&&!busy?Math.atan2(a.vx,a.vz):a.facing;
     const cur=this.heading.get(actor)??want;let d=want-cur;d=Math.atan2(Math.sin(d),Math.cos(d));
     const head=cur+d*Math.min(1,this.lastDt*8);this.heading.set(actor,head);root.rotation.y=head;
-    // Keeper stays procedural (ball-tracking poseCatch); outfielders and the bowler-as-fielder use keyed Field_* clips when available.
-    const useClip=a.role!=='keeper'&&this.fieldMixers.has(actor);
-    const hasDiveClip=useClip&&!!this.fieldMixers.get(actor)?.actions.has('Field_Dive');
+    if(isKeeper){
+      if(a.state==='dive'){
+        if(!this.keeperWasDiving){
+          // Project (ball - keeper) onto keeper's local +X (left) axis: (cos(pitchFace), -sin(pitchFace)).
+          const dx=s.ball.x-a.x,dz=s.ball.z-a.z;
+          const localX=dx*Math.cos(pitchFace)-dz*Math.sin(pitchFace);
+          const sideX=Math.abs(localX)>0.05?localX:a.vx*Math.cos(pitchFace)-a.vz*Math.sin(pitchFace);
+          this.keeperDiveClip=sideX<0?'Keep_DiveR':'Keep_DiveL';
+          this.keeperWasDiving=true;
+        }
+      }else this.keeperWasDiving=false;
+    }
+    const mixerEntry=this.fieldMixers.get(actor);
+    const hasKeeperClips=isKeeper&&!!mixerEntry?.actions.has('Keep_Crouch');
+    const useClip=!isKeeper&&!!mixerEntry;
+    const hasDiveClip=isKeeper?!!mixerEntry?.actions.has(this.keeperDiveClip):useClip&&!!mixerEntry?.actions.has('Field_Dive');
     this.tiltActor(actor,a.state==='dive'&&!hasDiveClip?1.25*(a.vx>=0?-1:1):0);
     const speed=Math.hypot(a.vx,a.vz);
     const ballDist=Math.hypot(s.ball.x-a.x,s.ball.z-a.z);
     const ballNear=ballDist<2.2;
     const out=s.phase==='result'?s.lastResult?.outcome:undefined;
-    if(a.role==='keeper'&&s.phase==='result'&&out==='caught'&&a.hasBall===false&&a.action==='caught'){root.updateMatrixWorld(true);poseCatch(actor.rig,new THREE.Vector3(0,1.2,0.4),this.idleClock,Math.min(1,this.resultClock/0.5));return;}
+    if(hasKeeperClips){
+      const stumped=out==='stumped'||(s.phase==='result'&&s.lastResult?.dismissal==='stumped')||!!s.events?.some(e=>e.type==='dismissal'&&e.detail==='stumped');
+      if(stumped&&this.poseFielderClipAt(actor,'Keep_Stump',this.resultClock))return;
+      if(a.state==='throw'||a.state==='prepare-throw'){
+        const k=a.state==='prepare-throw'?Math.min(0.48,0.3+(a.stateTime??0)*0.5):Math.min(1,0.48+(a.stateTime??0)/0.22*0.12+Math.max(0,(a.stateTime??0)-0.22)*0.7);
+        const dur=this.fieldClipDuration(actor,'Field_Throw',0.8);
+        const throwT=k<=0.6?(k/0.6)*0.45:0.45+((k-0.6)/0.4)*Math.max(0.05,dur-0.45);
+        if(this.poseFielderClipAt(actor,'Field_Throw',throwT))return;
+      }
+      if(a.state==='dive'&&this.poseFielderClipAt(actor,this.keeperDiveClip,a.stateTime??0))return;
+      if(a.state==='recover'&&a.action==='dived'&&this.poseFielderClipAt(actor,this.keeperDiveClip,0.45+(a.stateTime??0)))return;
+      if((a.state==='catch'||a.state==='collect')&&this.poseFielderClipAt(actor,'Keep_Take',0.12+(a.stateTime??0)*1.2))return;
+      if(s.phase==='result'&&(a.action==='caught'||(a.action==='collected'&&this.resultClock<0.6))&&speed<0.8&&this.poseFielderClipAt(actor,'Keep_Take',0.26+this.resultClock))return;
+      if(speed>2.2&&this.poseFielderClipAt(actor,'Field_Run',(stride/1.8)*this.fieldClipDuration(actor,'Field_Run',0.7667),true))return;
+      if(speed>0.6&&a.state!=='keep'&&this.poseFielderClipAt(actor,'Field_Walk',(stride/1.32)*this.fieldClipDuration(actor,'Field_Walk',0.9),true))return;
+      const ballIncoming=(s.stage==='delivery'||(s.stage==='in-play'&&s.ball.z<=a.z+0.5))&&!a.hasBall&&(s.ballHeld??-1)<0&&s.phase!=='result';
+      if(ballIncoming){
+        const startZ=THREE.MathUtils.clamp(s.delivery?.pitch?.z??s.pitchPrediction?.z??2.0,-2.0,7.0);
+        if(s.ball.z>=startZ){
+          const riseK=THREE.MathUtils.clamp((s.ball.z-startZ)/Math.max(2.5,a.z-0.5-startZ),0,1);
+          if(this.poseFielderClipAt(actor,'Keep_Rise',riseK*this.fieldClipDuration(actor,'Keep_Rise',0.6)))return;
+        }
+      }
+      if(this.poseFielderClipAt(actor,'Keep_Crouch',this.idleClock,true))return;
+    }
+    if(isKeeper&&s.phase==='result'&&out==='caught'&&a.hasBall===false&&a.action==='caught'){root.updateMatrixWorld(true);poseCatch(actor.rig,new THREE.Vector3(0,1.2,0.4),this.idleClock,Math.min(1,this.resultClock/0.5));return;}
     if(a.state==='throw'||a.state==='prepare-throw'){
       const k=a.state==='prepare-throw'?Math.min(0.48,0.3+(a.stateTime??0)*0.5):Math.min(1,0.48+(a.stateTime??0)/0.22*0.12+Math.max(0,(a.stateTime??0)-0.22)*0.7);
       if(useClip){
@@ -955,7 +1084,7 @@ gl_FragColor=vec4(c,1.);}`});
     if(isBowler||(this.frame+i)%3===0)poseFielder(actor.rig,this.idleClock+i*.9,s.stage==='delivery'||a.role==='keeper'?1:0);
   }
 
-  dispose(){this.observer.disconnect();this.bowlMixer?.stopAllAction();this.batMixer?.stopAllAction();this.fieldMixers.forEach(e=>e.mixer.stopAllAction());this.fieldMixers.clear();this.scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});this.ballVisibility.dispose();this.renderer.dispose();this.renderer.domElement.remove();}
+  dispose(){this.observer.disconnect();this.bowlMixer?.stopAllAction();this.batMixer?.stopAllAction();this.fieldMixers.forEach(e=>e.mixer.stopAllAction());this.fieldMixers.clear();this.umpMixers.forEach(e=>e.mixer.stopAllAction());this.umpMixers.clear();this.scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});this.ballVisibility.dispose();this.renderer.dispose();this.renderer.domElement.remove();}
 }
 
 /** Graphics V2: a copy of the geometry with float attributes. Meshopt-compressed assets store quantized (normalized

@@ -84,6 +84,12 @@ const EXPECTED_CHARACTER_CLIPS = {
     'Field_Throw',
     'Field_Catch',
     'Field_Dive',
+    'Keep_Crouch',
+    'Keep_Rise',
+    'Keep_Take',
+    'Keep_DiveR',
+    'Keep_DiveL',
+    'Keep_Stump',
   ], // hand-keyed (tools/cricket/anim_field.py); old Ready / Throw / Celebrate dropped
 } as const;
 const SHOT_CLIP_NAMES = [
@@ -1409,7 +1415,7 @@ interface AnimationReport {
 }
 
 describe('cricket animation clips acceptance criteria', () => {
-  it('checks all 15 named animation clips exist in the right GLBs with durations in (0.3s, 3.0s]', () => {
+  it('checks all 21 named animation clips exist in the right GLBs with durations in (0.3s, 3.0s]', () => {
     const entries = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf-8')) as ManifestEntry[];
 
     for (const asset of CHARACTER_ASSETS) {

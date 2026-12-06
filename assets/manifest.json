@@ -670,11 +670,11 @@
     "license": "CC0-1.0",
     "source_url": "https://quaternius.com/packs/universalbasecharacters.html",
     "format": "GLB",
-    "modifications": "Imported Quaternius humanoid normalized to 1.80 m height with feet at y=0, preserved 65-joint skeleton and skin weights, 1024 px texture cap, material-tinted cricket fielder variant (royal blue coloured team kit with gold trim); added cricket rig sockets (Socket_BatGrip, Socket_BatGrip_L, Socket_Ball, Socket_Helmet) and Root_Motion bone; hand-keyed 30 fps animation clips (Field_Ready, Field_Walk, Field_Run, Field_Pickup, Field_Throw, Field_Catch, Field_Dive)",
+    "modifications": "Imported Quaternius humanoid normalized to 1.80 m height with feet at y=0, preserved 65-joint skeleton and skin weights, 1024 px texture cap, material-tinted cricket fielder variant (royal blue coloured team kit with gold trim); added cricket rig sockets (Socket_BatGrip, Socket_BatGrip_L, Socket_Ball, Socket_Helmet) and Root_Motion bone; hand-keyed 30 fps animation clips (Field_Ready, Field_Walk, Field_Run, Field_Pickup, Field_Throw, Field_Catch, Field_Dive, Keep_Crouch, Keep_Rise, Keep_Take, Keep_DiveR, Keep_DiveL, Keep_Stump)",
     "status": "built by headless Blender harness, structurally verified",
     "path": "public/assets/fielder.glb",
-    "bytes": 2204800,
-    "sha256": "b9a61b537d4fa19ef823f2735ff2b6cf92fb06c265cc4a1eb3218dd90b2ab57a",
+    "bytes": 2554420,
+    "sha256": "bafa8d8cf1da3689332d3328494ba6186c8c7f98cabe4d1155ec3568be1df528",
     "acquired": "2026-12-02",
     "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
     "license_path": "assets/licenses/cc0-1.0.txt",
@@ -743,7 +743,7 @@
       "joints": 70,
       "uv_primitives": 7,
       "weighted_primitives": 7,
-      "animations": 7,
+      "animations": 13,
       "external_files": []
     }
   },

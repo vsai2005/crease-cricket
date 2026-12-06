@@ -11,6 +11,12 @@ Clips (all 30 fps; looping clips use periodic Catmull-Rom with identical first a
   "Field_Throw"  0.80 s      (24 f): crow-hop, side-on, throwing arm back, front arm pointing at target, release 0.45 s
   "Field_Catch"  0.70 s      (21 f): two-handed catch at chest height (hands meet, give with the ball), then hold
   "Field_Dive"   1.00 s      (30 f): full-length dive to the fielder's right, arm extended, land on side, get-up start
+  "Keep_Crouch"  1.00 s loop (30 f): deep keeper's squat behind the stumps, gloves together low in front, slight rock
+  "Keep_Rise"    0.60 s      (18 f): rises from the squat with the bounce of the ball, gloves up together to take it
+  "Keep_Take"    0.60 s      (18 f): gloves take the ball at chest / waist height, give with it, then hold
+  "Keep_DiveR"   1.00 s      (30 f): full-length keeper dive to the right with both gloves extended
+  "Keep_DiveL"   1.00 s      (30 f): full-length keeper dive to the left with both gloves extended
+  "Keep_Stump"   0.60 s      (18 f): quick stumping swipe of the gloves across the stumps
 
 Character frame used for the keys (same as poses.ts, right-handed thrower):
   +x = character's left, -x = character's right, +y = up, +z = forward.
@@ -329,6 +335,233 @@ DIVE_K = {
     "gr":      [0.15, 0.12, 0.90, 0.92, 0.92, 0.90],
 }
 
+# ---- 8. Keep_Crouch (1.00 s loop -> 30 frames, 0..30) ----
+# Deep wicket-keeper squat behind the stumps: thighs near horizontal, balanced on the balls of the feet,
+# gloves cupped low together in front of the knees, eyes locked down the pitch, slight athletic rock.
+KEEP_CROUCH_END = 30
+KEEP_CROUCH_DUR = KEEP_CROUCH_END / FPS  # 1.000 s
+KEEP_CROUCH_T = [i * KEEP_CROUCH_DUR / 8 for i in range(9)]
+KEEP_CROUCH_K = {
+    "turn":    [1.5, 1.0, -0.5, -1.5, -1.5, -1.0, 0.5, 1.5, 1.5],
+    "sturn":   [-1.5, -1.0, 0.5, 1.5, 1.5, 1.0, -0.5, -1.5, -1.5],
+    "lean":    [35, 37, 36, 34, 35, 37, 36, 34, 35],
+    "roll":    [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    "drop":    [0.44, 0.46, 0.45, 0.42, 0.44, 0.46, 0.45, 0.42, 0.44],
+    "shift":   [0.05, 0.06, 0.055, 0.04, 0.05, 0.06, 0.055, 0.04, 0.05],
+    "px":      [0.018, 0.010, -0.008, -0.018, -0.018, -0.010, 0.008, 0.018, 0.018],
+    # Head stays level and up so eyes look straight down the pitch from the low squat.
+    "hpitch":  [-10, -11, -10.5, -9, -10, -11, -10.5, -9, -10],
+    "hyaw":    [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    # Wide squat stance, toes turned slightly out, weight poised on the balls of the feet.
+    "lx":      [0.27, 0.27, 0.27, 0.265, 0.27, 0.27, 0.27, 0.265, 0.27],
+    "ly":      [0.020, 0.025, 0.022, 0.016, 0.020, 0.025, 0.022, 0.016, 0.020],
+    "lz":      [0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04],
+    "lyaw":    [18, 18, 18, 18, 18, 18, 18, 18, 18],
+    "lpitch":  [14, 16, 15, 12, 14, 16, 15, 12, 14],
+    "rx":      [-0.27, -0.27, -0.27, -0.265, -0.27, -0.27, -0.27, -0.265, -0.27],
+    "ry":      [0.020, 0.025, 0.022, 0.016, 0.020, 0.025, 0.022, 0.016, 0.020],
+    "rz":      [-0.02, -0.02, -0.02, -0.02, -0.02, -0.02, -0.02, -0.02, -0.02],
+    "ryaw":    [-18, -18, -18, -18, -18, -18, -18, -18, -18],
+    "rpitch":  [14, 16, 15, 12, 14, 16, 15, 12, 14],
+    # Gloves together low in front of knees (17 cm wrist spacing lets the padded gauntlets touch cleanly).
+    "hlx":     [0.090, 0.088, 0.084, 0.082, 0.084, 0.086, 0.090, 0.092, 0.090],
+    "hly":     [0.40, 0.38, 0.39, 0.42, 0.40, 0.38, 0.39, 0.42, 0.40],
+    "hlz":     [0.45, 0.46, 0.455, 0.44, 0.45, 0.46, 0.455, 0.44, 0.45],
+    "hrx":     [-0.082, -0.084, -0.088, -0.090, -0.088, -0.086, -0.082, -0.080, -0.082],
+    "hry":     [0.40, 0.38, 0.39, 0.42, 0.40, 0.38, 0.39, 0.42, 0.40],
+    "hrz":     [0.45, 0.46, 0.455, 0.44, 0.45, 0.46, 0.455, 0.44, 0.45],
+    "gl":      [0.14, 0.14, 0.14, 0.14, 0.14, 0.14, 0.14, 0.14, 0.14],
+    "gr":      [0.14, 0.14, 0.14, 0.14, 0.14, 0.14, 0.14, 0.14, 0.14],
+}
+
+# ---- 9. Keep_Rise (0.60 s -> 18 frames, 0..18) ----
+# Smooth athletic rise from Keep_Crouch with the bounce of the ball: hips lift cleanly, head stays steady,
+# gloves rise together from low cup up to waist/chest taking height.
+KEEP_RISE_END = 18
+KEEP_RISE_T = [0.00, 0.14, 0.30, 0.46, 0.60]
+KEEP_RISE_K = {
+    "turn":    [0, 0, 0, 0, 0],
+    "sturn":   [0, 0, 0, 0, 0],
+    "lean":    [35, 31, 24, 18, 16],
+    "roll":    [0, 0, 0, 0, 0],
+    "drop":    [0.44, 0.37, 0.25, 0.17, 0.14],
+    "shift":   [0.05, 0.06, 0.06, 0.05, 0.04],
+    "px":      [0.00, 0.00, 0.00, 0.00, 0.00],
+    "hpitch":  [-10, -8, -4, -2, -1],
+    "hyaw":    [0, 0, 0, 0, 0],
+    # Feet settle flat as the keeper rises out of the squat.
+    "lx":      [0.27, 0.27, 0.26, 0.25, 0.25],
+    "ly":      [0.020, 0.014, 0.005, 0.00, 0.00],
+    "lz":      [0.04, 0.05, 0.07, 0.08, 0.08],
+    "lyaw":    [18, 16, 14, 12, 12],
+    "lpitch":  [14, 10, 4, 0, 0],
+    "rx":      [-0.27, -0.27, -0.26, -0.25, -0.25],
+    "ry":      [0.020, 0.014, 0.005, 0.00, 0.00],
+    "rz":      [-0.02, -0.02, -0.03, -0.04, -0.04],
+    "ryaw":    [-18, -16, -14, -12, -12],
+    "rpitch":  [14, 10, 4, 0, 0],
+    # Gloves stay close together and track up smoothly with the bounce.
+    "hlx":     [0.086, 0.086, 0.084, 0.080, 0.078],
+    "hly":     [0.40, 0.56, 0.78, 0.96, 1.02],
+    "hlz":     [0.45, 0.47, 0.49, 0.49, 0.47],
+    "hrx":     [-0.086, -0.086, -0.084, -0.080, -0.078],
+    "hry":     [0.40, 0.56, 0.78, 0.96, 1.02],
+    "hrz":     [0.45, 0.47, 0.49, 0.49, 0.47],
+    "gl":      [0.14, 0.13, 0.12, 0.12, 0.12],
+    "gr":      [0.14, 0.13, 0.12, 0.12, 0.12],
+}
+
+# ---- 10. Keep_Take (0.60 s -> 18 frames, 0..18) ----
+# Gloves take the ball cleanly at waist/chest height (0.12 s), give softly backward into the body with knee
+# cushion (0.26 s), then hold securely ready to return or break the stumps (0.44..0.60 s).
+KEEP_TAKE_END = 18
+KEEP_TAKE_T = [0.00, 0.12, 0.26, 0.44, 0.60]
+KEEP_TAKE_K = {
+    "turn":    [0, 0, 3, 2, 0],
+    "sturn":   [0, 0, 3, 2, 0],
+    "lean":    [16, 18, 11, 13, 13],
+    "roll":    [0, 0, 0, 0, 0],
+    "drop":    [0.14, 0.13, 0.23, 0.16, 0.14],
+    "shift":   [0.04, 0.08, -0.04, 0.01, 0.02],
+    "px":      [0.00, 0.00, 0.00, 0.00, 0.00],
+    "hpitch":  [-1, -2, 8, 5, 3],
+    "hyaw":    [0, 0, 0, 0, 0],
+    "lx":      [0.25, 0.25, 0.26, 0.25, 0.25],
+    "ly":      [0.00, 0.00, 0.00, 0.00, 0.00],
+    "lz":      [0.08, 0.10, 0.10, 0.08, 0.08],
+    "lyaw":    [12, 12, 12, 12, 12],
+    "lpitch":  [0, 0, 0, 0, 0],
+    "rx":      [-0.25, -0.25, -0.26, -0.25, -0.25],
+    "ry":      [0.00, 0.00, 0.00, 0.00, 0.00],
+    "rz":      [-0.04, -0.04, -0.04, -0.04, -0.04],
+    "ryaw":    [-12, -12, -12, -12, -12],
+    "rpitch":  [0, 0, 0, 0, 0],
+    # Gloves meet the ball out in front (z=0.52), give softly to sternum (z=0.25), then hold poised (z=0.30).
+    "hlx":     [0.078, 0.072, 0.068, 0.070, 0.072],
+    "hly":     [1.02, 1.06, 0.96, 1.04, 1.05],
+    "hlz":     [0.47, 0.52, 0.25, 0.30, 0.31],
+    "hrx":     [-0.078, -0.072, -0.068, -0.070, -0.072],
+    "hry":     [1.02, 1.06, 0.96, 1.04, 1.05],
+    "hrz":     [0.47, 0.52, 0.25, 0.30, 0.31],
+    # Open cupped gloves at take (0.12 s), closing firmly around the ball through the give and hold.
+    "gl":      [0.12, 0.10, 0.86, 0.84, 0.82],
+    "gr":      [0.12, 0.10, 0.86, 0.84, 0.82],
+}
+
+# ---- 11 & 12. Keep_DiveR / Keep_DiveL (1.00 s -> 30 frames, 0..30) ----
+# Full-length wicket-keeper dive to the right (-X) / left (+X): launches out of the keeper crouch with BOTH
+# gloves extended together toward the edge/wide, lands on the side protecting the take, then starts pushing up.
+KEEP_DIVE_END = 30
+KEEP_DIVE_T = [0.00, 0.18, 0.40, 0.66, 0.85, 1.00]
+KEEP_DIVER_K = {
+    "turn":    [-10, -8, -6, -14, -8, -4],
+    "sturn":   [-6, -4, -4, -6, -4, 0],
+    "lean":    [28, 8, 10, 34, 38, 28],
+    # Positive roll = dive toward keeper's right (-X) via Blender R_y(-roll).
+    "roll":    [28, 82, 86, 56, 28, 12],
+    "py":      [0.54, 0.58, 0.23, 0.34, 0.50, 0.64],
+    "shift":   [0.06, 0.08, 0.08, 0.06, 0.08, 0.08],
+    "px":      [-0.10, -0.24, -0.28, -0.16, -0.06, -0.02],
+    "hpitch":  [-2, -10, -6, 12, 10, 4],
+    "hyaw":    [-18, -26, -20, -10, -4, 0],
+    "lx":      [0.28, 0.64, 0.54, 0.34, 0.25, 0.23],
+    "ly":      [0.01, 0.46, 0.18, 0.02, 0.00, 0.00],
+    "lz":      [-0.02, -0.04, -0.02, 0.14, 0.20, 0.20],
+    "lyaw":    [12, 12, 14, 12, 12, 12],
+    "lpitch":  [16, 28, 20, 8, 4, 0],
+    "rx":      [-0.34, 0.54, 0.52, 0.18, -0.10, -0.22],
+    "ry":      [0.04, 0.30, 0.05, 0.02, 0.00, 0.00],
+    "rz":      [0.08, 0.08, 0.06, -0.12, -0.10, -0.06],
+    "ryaw":    [-28, -14, -12, -16, -14, -12],
+    "rpitch":  [8, 26, 18, 12, 8, 4],
+    # Both gloves reach out together toward -X during full stretch (0.18..0.40), then right glove cradles ball
+    # while left hand braces on turf to start the push-up.
+    "hlx":     [-0.22, -1.08, -1.02, -0.20, 0.08, 0.24],
+    "hly":     [0.64, 0.64, 0.32, 0.12, 0.30, 0.72],
+    "hlz":     [0.42, 0.32, 0.34, 0.38, 0.38, 0.34],
+    "hrx":     [-0.44, -1.24, -1.20, -0.40, -0.22, -0.18],
+    "hry":     [0.56, 0.52, 0.22, 0.44, 0.66, 0.82],
+    "hrz":     [0.38, 0.26, 0.28, 0.32, 0.32, 0.30],
+    # Both gloves open at full reach, snapping shut on impact to secure the catch.
+    "gl":      [0.14, 0.10, 0.86, 0.20, 0.25, 0.30],
+    "gr":      [0.14, 0.10, 0.90, 0.92, 0.92, 0.90],
+}
+
+
+def _mirror_dive_channels(src: dict[str, list[float]]) -> dict[str, list[float]]:
+    """Mirror a right-side dive channel table cleanly to the keeper's left (+X)."""
+    neg = lambda xs: [-x for x in xs]
+    return {
+        "turn": neg(src["turn"]),
+        "sturn": neg(src["sturn"]),
+        "lean": list(src["lean"]),
+        "roll": neg(src["roll"]),
+        "py": list(src["py"]),
+        "shift": list(src["shift"]),
+        "px": neg(src["px"]),
+        "hpitch": list(src["hpitch"]),
+        "hyaw": neg(src["hyaw"]),
+        "lx": neg(src["rx"]),
+        "ly": list(src["ry"]),
+        "lz": list(src["rz"]),
+        "lyaw": neg(src["ryaw"]),
+        "lpitch": list(src["rpitch"]),
+        "rx": neg(src["lx"]),
+        "ry": list(src["ly"]),
+        "rz": list(src["lz"]),
+        "ryaw": neg(src["lyaw"]),
+        "rpitch": list(src["lpitch"]),
+        "hlx": neg(src["hrx"]),
+        "hly": list(src["hry"]),
+        "hlz": list(src["hrz"]),
+        "hrx": neg(src["hlx"]),
+        "hry": list(src["hly"]),
+        "hrz": list(src["hlz"]),
+        "gl": list(src["gr"]),
+        "gr": list(src["gl"]),
+    }
+
+
+KEEP_DIVEL_K = _mirror_dive_channels(KEEP_DIVER_K)
+
+# ---- 13. Keep_Stump (0.60 s -> 18 frames, 0..18) ----
+# Quick stumping swipe of the gloves at the stumps: gather to the side (0.00..0.10 s) -> explosive lunge &
+# two-gloved whip across the bails at stump height (0.24 s) -> follow-through (0.38 s) -> rise & show ball (0.60 s).
+KEEP_STUMP_END = 18
+KEEP_STUMP_T = [0.00, 0.10, 0.24, 0.38, 0.60]
+KEEP_STUMP_K = {
+    "turn":    [-16, -24, 18, 28, 10],
+    "sturn":   [-10, -14, 16, 20, 6],
+    "lean":    [28, 32, 38, 28, 14],
+    "roll":    [4, 6, -4, -6, 0],
+    "drop":    [0.30, 0.34, 0.32, 0.22, 0.12],
+    "shift":   [0.04, 0.08, 0.28, 0.24, 0.12],
+    "px":      [-0.08, -0.10, 0.04, 0.06, 0.02],
+    # Eyes locked on the bails during the swipe, then flick up toward the square-leg umpire.
+    "hpitch":  [10, 12, 16, 8, -4],
+    "hyaw":    [-6, -8, 4, 8, 4],
+    # Front left foot lunges forward toward the stumps; back right foot drives off the toes.
+    "lx":      [0.24, 0.26, 0.22, 0.22, 0.22],
+    "ly":      [0.00, 0.02, 0.00, 0.00, 0.00],
+    "lz":      [0.14, 0.24, 0.46, 0.46, 0.32],
+    "lyaw":    [14, 14, 10, 10, 12],
+    "lpitch":  [0, 4, 0, 0, 0],
+    "rx":      [-0.24, -0.24, -0.22, -0.22, -0.22],
+    "ry":      [0.00, 0.01, 0.04, 0.02, 0.00],
+    "rz":      [-0.08, -0.10, -0.16, -0.14, -0.10],
+    "ryaw":    [-18, -22, -26, -20, -14],
+    "rpitch":  [8, 12, 22, 14, 4],
+    # Gloves gather slightly right -> whip forward/across the bails (y~0.74, z~0.70) -> lift in appeal.
+    "hlx":     [-0.10, -0.14, 0.20, 0.34, 0.12],
+    "hly":     [0.76, 0.72, 0.74, 0.88, 1.12],
+    "hlz":     [0.42, 0.46, 0.66, 0.56, 0.36],
+    "hrx":     [-0.26, -0.30, 0.06, 0.20, -0.06],
+    "hry":     [0.76, 0.72, 0.74, 0.88, 1.18],
+    "hrz":     [0.42, 0.48, 0.72, 0.58, 0.36],
+    "gl":      [0.78, 0.82, 0.85, 0.82, 0.75],
+    "gr":      [0.90, 0.92, 0.92, 0.90, 0.88],
+}
+
 CLIP_ORDER = (
     "Field_Ready",
     "Field_Walk",
@@ -337,6 +570,12 @@ CLIP_ORDER = (
     "Field_Throw",
     "Field_Catch",
     "Field_Dive",
+    "Keep_Crouch",
+    "Keep_Rise",
+    "Keep_Take",
+    "Keep_DiveR",
+    "Keep_DiveL",
+    "Keep_Stump",
 )
 
 
@@ -576,8 +815,9 @@ def build(
 
         if dive:
             pelvis_pos = (W @ bone("pelvis").matrix).to_translation()
-            knee_l = (pelvis_pos + tg["foot_l"].location) * 0.5 + Vector((0.0, -0.85, 0.15))
-            knee_r = (pelvis_pos + tg["foot_r"].location) * 0.5 + Vector((0.0, -0.85, 0.05))
+            z_l, z_r = (0.15, 0.05) if roll >= 0 else (0.05, 0.15)
+            knee_l = (pelvis_pos + tg["foot_l"].location) * 0.5 + Vector((0.0, -0.85, z_l))
+            knee_r = (pelvis_pos + tg["foot_r"].location) * 0.5 + Vector((0.0, -0.85, z_r))
             tg["pole_leg_l"].location = knee_l
             tg["pole_leg_r"].location = knee_r
             foot_roll = Matrix.Rotation(-roll * 0.82 * D2R, 3, "Y")
@@ -775,6 +1015,147 @@ def build(
 
     build_one("Field_Dive", DIVE_END, DIVE_T, DIVE_K, loop=False, dive=True, hand_fn=hands_dive)
 
+    # 8. Keep_Crouch (1.00 s loop)
+    def hands_keep_crouch(v, _t, shl, shr, tg):
+        tg["hand_l"].location = clamp_reach(G(v["hlx"], v["hly"], v["hlz"]), shl, arm_len["l"] * 0.96)
+        tg["hand_r"].location = clamp_reach(G(v["hrx"], v["hry"], v["hrz"]), shr, arm_len["r"] * 0.96)
+        tg["pole_arm_l"].location = shl + G(0.45, -0.25, -0.25)
+        tg["pole_arm_r"].location = shr + G(-0.45, -0.25, -0.25)
+        # Classic wicket-keeper low cup: fingertips down-forward, palms facing forward and up.
+        tg["hand_l"].rotation_quaternion = hand_world_quat("l", G(-0.08, -0.76, 0.64), G(-0.25, 0.62, 0.74))
+        tg["hand_r"].rotation_quaternion = hand_world_quat("r", G(0.08, -0.76, 0.64), G(0.25, 0.62, 0.74))
+
+    build_one("Keep_Crouch", KEEP_CROUCH_END, KEEP_CROUCH_T, KEEP_CROUCH_K, loop=True, hand_fn=hands_keep_crouch)
+
+    # 9. Keep_Rise (0.60 s)
+    def hands_keep_rise(v, t, shl, shr, tg):
+        tg["hand_l"].location = clamp_reach(G(v["hlx"], v["hly"], v["hlz"]), shl, arm_len["l"] * 0.96)
+        tg["hand_r"].location = clamp_reach(G(v["hrx"], v["hry"], v["hrz"]), shr, arm_len["r"] * 0.96)
+        tg["pole_arm_l"].location = shl + G(0.55, -0.35, -0.18)
+        tg["pole_arm_r"].location = shr + G(-0.55, -0.35, -0.18)
+        # Transition smoothly from low cup (fingers down-forward) to waist/chest cup (fingers forward-up).
+        k = max(0.0, min(1.0, t / (KEEP_RISE_END / FPS)))
+        fy = -0.76 * (1.0 - k) + 0.35 * k
+        fz = 0.64 * (1.0 - k) + 0.92 * k
+        px = 0.25 + 0.25 * k
+        py = 0.62 * (1.0 - k) + 0.28 * k
+        pz = 0.74 + 0.08 * k
+        tg["hand_l"].rotation_quaternion = hand_world_quat("l", G(-0.10, fy, fz), G(-px, py, pz))
+        tg["hand_r"].rotation_quaternion = hand_world_quat("r", G(0.10, fy, fz), G(px, py, pz))
+
+    build_one("Keep_Rise", KEEP_RISE_END, KEEP_RISE_T, KEEP_RISE_K, loop=False, hand_fn=hands_keep_rise)
+
+    # 10. Keep_Take (0.60 s)
+    def hands_keep_take(v, t, shl, shr, tg):
+        tg["hand_l"].location = clamp_reach(G(v["hlx"], v["hly"], v["hlz"]), shl, arm_len["l"] * 0.96)
+        tg["hand_r"].location = clamp_reach(G(v["hrx"], v["hry"], v["hrz"]), shr, arm_len["r"] * 0.96)
+        tg["pole_arm_l"].location = shl + G(0.62, -0.42, -0.12)
+        tg["pole_arm_r"].location = shr + G(-0.62, -0.42, -0.12)
+        # Open gloves face the ball on meet (0.12 s), then close inward to cradle through the soft give.
+        hold = max(0.0, min(1.0, (t - 0.12) / 0.14))
+        tg["hand_l"].rotation_quaternion = hand_world_quat(
+            "l", G(-0.12 - 0.10 * hold, 0.35 - 0.15 * hold, 0.92 - 0.12 * hold), G(-0.50 - 0.32 * hold, 0.28 - 0.10 * hold, 0.82 - 0.42 * hold)
+        )
+        tg["hand_r"].rotation_quaternion = hand_world_quat(
+            "r", G(0.12 + 0.10 * hold, 0.35 - 0.15 * hold, 0.92 - 0.12 * hold), G(0.50 + 0.32 * hold, 0.28 - 0.10 * hold, 0.82 - 0.42 * hold)
+        )
+
+    build_one("Keep_Take", KEEP_TAKE_END, KEEP_TAKE_T, KEEP_TAKE_K, loop=False, hand_fn=hands_keep_take)
+
+    # 11 & 12. Keep_DiveR & Keep_DiveL (1.00 s each)
+    kdiver_rf = (
+        [-0.70, -0.92, -0.90, 0.10, 0.25, 0.20],
+        [-0.15, 0.05, 0.05, 0.20, 0.25, 0.10],
+        [0.68, 0.38, 0.42, 0.95, 0.93, 0.96],
+    )
+    kdiver_rp = (
+        [0.25, 0.20, 0.22, 0.70, 0.75, 0.75],
+        [0.55, 0.65, 0.65, 0.50, 0.45, 0.35],
+        [0.75, 0.72, 0.72, 0.40, 0.35, 0.35],
+    )
+    kdiver_lf = (
+        [-0.55, -0.88, -0.85, -0.05, 0.00, 0.05],
+        [-0.15, 0.02, 0.02, -0.25, -0.20, -0.25],
+        [0.80, 0.46, 0.52, 0.96, 0.96, 0.95],
+    )
+    kdiver_lp = (
+        [-0.20, -0.15, -0.18, 0.00, -0.20, -0.60],
+        [-0.45, -0.58, -0.62, -0.95, -0.85, -0.45],
+        [0.85, 0.78, 0.74, -0.25, 0.20, 0.45],
+    )
+
+    def make_hands_keep_dive(sign: int):
+        # sign = +1 for Keep_DiveR (dive to -X), -1 for Keep_DiveL (mirrored to +X).
+        def _fn(v, t, shl, shr, tg):
+            wl = clamp_reach(G(v["hlx"], v["hly"], v["hlz"]), shl, arm_len["l"] * 0.97)
+            wr = clamp_reach(G(v["hrx"], v["hry"], v["hrz"]), shr, arm_len["r"] * 0.97)
+            tg["hand_l"].location = wl
+            tg["hand_r"].location = wr
+            if sign > 0:
+                tg["pole_arm_r"].location = shr + G(-0.20, 0.15, -0.75)
+                tg["pole_arm_l"].location = shl + G(0.40, 0.45, -0.45)
+                rf = tuple(catmull(KEEP_DIVE_T, ch, t) for ch in kdiver_rf)
+                rp = tuple(catmull(KEEP_DIVE_T, ch, t) for ch in kdiver_rp)
+                lf = tuple(catmull(KEEP_DIVE_T, ch, t) for ch in kdiver_lf)
+                lp = tuple(catmull(KEEP_DIVE_T, ch, t) for ch in kdiver_lp)
+                tg["hand_r"].rotation_quaternion = hand_world_quat("r", G(*rf), G(*rp))
+                tg["hand_l"].rotation_quaternion = hand_world_quat("l", G(*lf), G(*lp))
+            else:
+                tg["pole_arm_l"].location = shl + G(0.20, 0.15, -0.75)
+                tg["pole_arm_r"].location = shr + G(-0.40, 0.45, -0.45)
+                # Mirror right-dive hand orientations onto opposite hands (negate X).
+                lf_src = tuple(catmull(KEEP_DIVE_T, ch, t) for ch in kdiver_rf)
+                lp_src = tuple(catmull(KEEP_DIVE_T, ch, t) for ch in kdiver_rp)
+                rf_src = tuple(catmull(KEEP_DIVE_T, ch, t) for ch in kdiver_lf)
+                rp_src = tuple(catmull(KEEP_DIVE_T, ch, t) for ch in kdiver_lp)
+                tg["hand_l"].rotation_quaternion = hand_world_quat("l", G(-lf_src[0], lf_src[1], lf_src[2]), G(-lp_src[0], lp_src[1], lp_src[2]))
+                tg["hand_r"].rotation_quaternion = hand_world_quat("r", G(-rf_src[0], rf_src[1], rf_src[2]), G(-rp_src[0], rp_src[1], rp_src[2]))
+
+        return _fn
+
+    build_one("Keep_DiveR", KEEP_DIVE_END, KEEP_DIVE_T, KEEP_DIVER_K, loop=False, dive=True, hand_fn=make_hands_keep_dive(1))
+    build_one("Keep_DiveL", KEEP_DIVE_END, KEEP_DIVE_T, KEEP_DIVEL_K, loop=False, dive=True, hand_fn=make_hands_keep_dive(-1))
+
+    # 13. Keep_Stump (0.60 s)
+    stump_rf = (
+        [-0.25, -0.30, 0.35, 0.48, 0.10],
+        [-0.10, -0.15, 0.05, 0.32, 0.65],
+        [0.95, 0.92, 0.92, 0.80, 0.72],
+    )
+    stump_rp = (
+        [0.65, 0.70, 0.60, 0.50, 0.72],
+        [0.20, 0.15, -0.10, 0.10, 0.25],
+        [0.70, 0.68, 0.78, 0.85, 0.62],
+    )
+    stump_lf = (
+        [-0.15, -0.20, 0.25, 0.36, -0.05],
+        [-0.10, -0.15, 0.05, 0.28, 0.55],
+        [0.96, 0.94, 0.95, 0.86, 0.80],
+    )
+    stump_lp = (
+        [-0.70, -0.72, -0.55, -0.55, -0.75],
+        [0.15, 0.15, 0.10, 0.20, 0.25],
+        [0.68, 0.65, 0.82, 0.80, 0.60],
+    )
+
+    def hands_keep_stump(v, t, shl, shr, tg):
+        tg["hand_l"].location = clamp_reach(G(v["hlx"], v["hly"], v["hlz"]), shl, arm_len["l"] * 0.96)
+        tg["hand_r"].location = clamp_reach(G(v["hrx"], v["hry"], v["hrz"]), shr, arm_len["r"] * 0.97)
+        tg["pole_arm_l"].location = shl + G(0.55, -0.30, -0.20)
+        tg["pole_arm_r"].location = shr + G(-0.55, -0.30, -0.20)
+        tg["hand_r"].rotation_quaternion = hand_world_quat(
+            "r",
+            G(*(catmull(KEEP_STUMP_T, ch, t) for ch in stump_rf)),
+            G(*(catmull(KEEP_STUMP_T, ch, t) for ch in stump_rp)),
+        )
+        tg["hand_l"].rotation_quaternion = hand_world_quat(
+            "l",
+            G(*(catmull(KEEP_STUMP_T, ch, t) for ch in stump_lf)),
+            G(*(catmull(KEEP_STUMP_T, ch, t) for ch in stump_lp)),
+        )
+
+    build_one("Keep_Stump", KEEP_STUMP_END, KEEP_STUMP_T, KEEP_STUMP_K, loop=False, hand_fn=hands_keep_stump)
+
     for name, act, _end in baked_actions:
         track = arm.animation_data.nla_tracks.new()
         track.name = name
@@ -818,6 +1199,12 @@ def _render_previews(arm, baked_actions, preview_dir: str):
         "Field_Throw": ((0, 4, 8, 11, 14, 18, 24), (-4.8, -0.35, 1.10), (0.0, -0.25, 0.95)),
         "Field_Catch": ((0, 5, 9, 14, 21), (-3.2, -3.6, 1.10), (0.0, -0.10, 0.95)),
         "Field_Dive": ((0, 5, 12, 19, 25, 30), (-0.2, -5.2, 0.95), (-0.25, 0.0, 0.55)),
+        "Keep_Crouch": ((0, 8, 15, 22, 30), (-3.4, -3.0, 0.90), (0.0, -0.10, 0.65)),
+        "Keep_Rise": ((0, 4, 9, 14, 18), (-3.8, -2.6, 0.95), (0.0, -0.10, 0.80)),
+        "Keep_Take": ((0, 4, 8, 13, 18), (-3.0, -3.6, 1.05), (0.0, -0.10, 0.92)),
+        "Keep_DiveR": ((0, 5, 12, 19, 25, 30), (-0.2, -5.2, 0.95), (-0.25, 0.0, 0.55)),
+        "Keep_DiveL": ((0, 5, 12, 19, 25, 30), (0.2, -5.2, 0.95), (0.25, 0.0, 0.55)),
+        "Keep_Stump": ((0, 3, 7, 12, 18), (-3.8, -2.4, 1.00), (0.0, -0.25, 0.80)),
     }
 
     for clip_name, action, end in baked_actions:

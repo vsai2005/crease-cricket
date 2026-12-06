@@ -1,7 +1,7 @@
-# Graphics V2 (runs ON the VM): bake the seven hand-keyed fielding clips ("Field_Ready", "Field_Walk",
-# "Field_Run", "Field_Pickup", "Field_Throw", "Field_Catch", "Field_Dive") into fielder.glb
-# (tools/cricket/anim_field.py, with preview frames), then compress textures to KTX2 into
-# /content/out/fielder_ktx.glb. Needs the MakeHuman fielder.glb on the VM.
+# Graphics V2 (runs ON the VM): bake the 13 hand-keyed fielding + wicket-keeper clips ("Field_Ready", "Field_Walk",
+# "Field_Run", "Field_Pickup", "Field_Throw", "Field_Catch", "Field_Dive", "Keep_Crouch", "Keep_Rise", "Keep_Take",
+# "Keep_DiveR", "Keep_DiveL", "Keep_Stump") into fielder.glb (tools/cricket/anim_field.py, with preview frames),
+# then compress textures to KTX2 into /content/out/fielder_ktx.glb. Needs the MakeHuman fielder.glb on the VM.
 #
 # Note on fielder_lod.glb: fielder_lod.glb shares the identical 70-joint skeleton and bone names as
 # fielder.glb, and apps/web/src/stadium.ts loads both together and binds fielder.glb's AnimationClips onto
