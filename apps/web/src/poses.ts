@@ -21,7 +21,7 @@ type Key = {
   backFoot?: number; // back-foot z offset
 };
 
-const STANCE: Key = { p: 0, grip: [0.1, 1.0, 0.36], bat: [-16, 0, 0], turn: -62, lean: 12, drop: 0.07, shift: 0, stride: 0.0 };
+const STANCE: Key = { p: 0, grip: [0.1, 1.0, 0.36], bat: [-16, 0, 0], turn: -62, lean: 16, drop: 0.11, shift: 0, stride: 0.0 };
 const BACKLIFT: Key = { p: 0.17, grip: [0.12, 1.36, 0.12], bat: [112, 0, -8], turn: -72, lean: 8, drop: 0.05, shift: -0.02, stride: 0.02 };
 
 const SHOT_KEYS: Record<Shot, [Key, Key]> = {
@@ -66,6 +66,28 @@ function sampleKeys(keys: Key[], p: number): Key {
 export type BatterPose = { top: THREE.Vector3; batQuat: THREE.Quaternion; bottom: THREE.Vector3 };
 
 /** Pose the batter; returns bat orientation (character frame) and the hand positions the bat must follow. */
+/**
+ * Graphics V2: seat the bottom hand ON the handle. Arm IK places the wrists; the bat hangs from the top hand's palm
+ * socket, so a wrist target 15 cm down the bat left the bottom palm several cm off the handle (the "floating glove" in
+ * the player's screenshot). Measure both palm sockets and move the bottom wrist target by the error (3 passes).
+ */
+function seatBottomHand(rig: HumanRig, topSide: 'l' | 'r', bottomSide: 'l' | 'r', batQuat: THREE.Quaternion, top: THREE.Vector3, bottom: THREE.Vector3, wrap: THREE.Vector3) {
+  const sock = (s: 'l' | 'r') => rig.root.getObjectByName(s === 'l' ? 'Socket_BatGrip_L' : 'Socket_BatGrip');
+  const inv = new THREE.Matrix4(), pTop = new THREE.Vector3(), pBot = new THREE.Vector3();
+  const up = V(0, 1, 0).applyQuaternion(batQuat), target = bottom.clone();
+  for (let i = 0; i < 3; i++) {
+    rig.root.updateMatrixWorld(true);
+    const a = sock(topSide), b = sock(bottomSide);
+    if (!a || !b) return;
+    inv.copy(rig.root.matrixWorld).invert();
+    a.getWorldPosition(pTop).applyMatrix4(inv); b.getWorldPosition(pBot).applyMatrix4(inv);
+    const err = pTop.clone().addScaledVector(up, -0.13).sub(pBot);
+    if (err.length() < 0.004) return;
+    target.add(err);
+    applyArms(rig, [{ side: topSide, pos: top, fingers: wrap }, { side: bottomSide, pos: target, fingers: wrap }]);
+  }
+}
+
 export function poseBatter(rig: HumanRig, shot: Shot, progress: number, hand: 'left' | 'right', idle: number): { batQuat: THREE.Quaternion; topSide: 'l' | 'r' } {
   const h = hand === 'left' ? -1 : 1;
   let k: Key;
@@ -89,14 +111,31 @@ export function poseBatter(rig: HumanRig, shot: Shot, progress: number, hand: 'l
   body.footYawL = h * (frontL ? -62 : -88) * D2R;
   body.footYawR = h * (frontL ? -88 : -62) * D2R;
   applyBody(rig, body);
-  const batQuat = yaw(k.bat[1] * D2R * h).multiply(pitch(k.bat[0] * D2R)).multiply(roll(k.bat[2] * D2R * h));
+  let batQuat = yaw(k.bat[1] * D2R * h).multiply(pitch(k.bat[0] * D2R)).multiply(roll(k.bat[2] * D2R * h));
   const topSide: 'l' | 'r' = frontL ? 'l' : 'r', bottomSide: 'l' | 'r' = frontL ? 'r' : 'l';
-  const up = V(0, 1, 0).applyQuaternion(batQuat);
+  let up = V(0, 1, 0).applyQuaternion(batQuat);
   const top = V(k.grip[0] * h, k.grip[1], k.grip[2]);
+  if (progress <= 0) {
+    // Graphics V2: in the stance the hands rest together just below and in front of the shoulders' midpoint (as real
+    // batters hold the bat at the top of the thighs). A fixed grip point was up to 78 cm from the bottom hand's
+    // shoulder with a 56 cm arm, so that glove floated off the handle (the player's screenshot).
+    rig.root.updateMatrixWorld(true);
+    const inv = rig.root.matrixWorld.clone().invert(), sl = new THREE.Vector3(), sr = new THREE.Vector3();
+    rig.b('upperarm_l').getWorldPosition(sl).applyMatrix4(inv); rig.b('upperarm_r').getWorldPosition(sr).applyMatrix4(inv);
+    const mid = sl.add(sr).multiplyScalar(0.5);
+    // In front of the chest: a side-on batter's chest faces the off side (-X for a right-hander, see the toes).
+    top.set(mid.x - 0.16 * h, mid.y - 0.42 + (k.grip[1] - STANCE.grip[1]), mid.z + 0.02);
+    // Real stance: the bat rests on the ground just in front of the back foot's toes (tapped there), angled back from
+    // the hands, not held upright in front of the pads. Back foot: z -0.2; toes point to the off side (-X right-handed).
+    const toe = V(-0.16 * h, 0.03, -0.1 + Math.sin(idle * 2.2) * 0.01);
+    batQuat = batQuatFromBlade(toe.clone().sub(top));
+    up = V(0, 1, 0).applyQuaternion(batQuat);
+  }
   const bottom = top.clone().addScaledVector(up, -0.15);
   // Fingers wrap across the handle (perpendicular to blade, along the bat face normal).
   const wrap = V(0, 0, 1).applyQuaternion(batQuat);
   applyArms(rig, [{ side: topSide, pos: top, fingers: wrap }, { side: bottomSide, pos: bottom, fingers: wrap }]);
+  seatBottomHand(rig, topSide, bottomSide, batQuat, top, bottom, wrap);
   rig.grip('l', 1); rig.grip('r', 1);
   return { batQuat, topSide };
 }
@@ -304,9 +343,10 @@ export function poseBatterLive(rig: HumanRig, grip: THREE.Vector3, blade: THREE.
   // target is beyond 92 % of its arm's length, shift the pelvis toward it (lateral / forward), lean and crouch.
   // Bounded pelvis offset; the feet take a short step after a large hip shift so the legs are not stretched.
   const sh = new THREE.Vector3(), d = new THREE.Vector3();
-  for (let it = 0; it < 4; it++) {
+  // Graphics V2 / G5: 6 passes and wider bounds: a pull at full reach left a hand up to 9.5 cm off the handle with 3.
+  for (let it = 0; it < 7; it++) {
     applyBody(rig, body);
-    if (it === 3) break;
+    if (it === 6) break;
     let worst = 0; const move = new THREE.Vector3();
     for (const [side, target] of [[topSide, grip], [bottomSide, bottom]] as const) {
       rig.b(`upperarm_${side}`).getWorldPosition(sh); rig.root.worldToLocal(sh);
@@ -315,8 +355,8 @@ export function poseBatterLive(rig: HumanRig, grip: THREE.Vector3, blade: THREE.
       if (ex > worst) { worst = ex; move.copy(d).normalize().multiplyScalar(ex); }
     }
     if (worst < 0.005) break;
-    body.side = THREE.MathUtils.clamp((body.side ?? 0) + move.x, -0.35, 0.35);
-    body.shift = THREE.MathUtils.clamp(body.shift + move.z * 0.8, -0.25, 0.4);
+    body.side = THREE.MathUtils.clamp((body.side ?? 0) + move.x, -0.5, 0.5);
+    body.shift = THREE.MathUtils.clamp(body.shift + move.z * 0.9, -0.35, 0.5);
     if (move.y < 0) { body.drop = THREE.MathUtils.clamp(body.drop - move.y * 0.6, 0.02, 0.6); body.lean = THREE.MathUtils.clamp(body.lean - move.y * 0.9, -0.1, 0.75); }
     const stepX = (body.side ?? 0) * 0.5, stepZ = Math.max(0, body.shift - 0.15) * 0.6;
     body.footL = V(stepX, FOOT_Y, (frontL ? 0.3 + stride + stepZ : -0.2));
@@ -325,6 +365,7 @@ export function poseBatterLive(rig: HumanRig, grip: THREE.Vector3, blade: THREE.
   const batQuat = batQuatFromBlade(blade);
   const wrap = V(0, 0, 1).applyQuaternion(batQuat);
   applyArms(rig, [{ side: topSide, pos: grip, fingers: wrap }, { side: bottomSide, pos: bottom, fingers: wrap }]);
+  seatBottomHand(rig, topSide, bottomSide, batQuat, grip, bottom, wrap);
   rig.grip('l', 1); rig.grip('r', 1);
   return { batQuat, topSide };
 }

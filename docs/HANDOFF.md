@@ -392,3 +392,24 @@ ball a little faster.
    Offline replay: recordpose.mjs now records `world`; recordings are in the job tmp, never committed.
 3. Pace: crawl 12-15 m/s (43-54 km/h), gentle 15-19 m/s (54-68 km/h).
 Human gate OPEN: real webcam (diag row says full view?), step forward / back / sideways and watch the batter, ball pace.
+
+## Round 3 loop, iteration 11 (2026-12-06): PARTIAL (usage limit)
+LBW ball-tracking panel + run-rate score bug added (apps/web/src/BallTracking.tsx, main.tsx, style.css, lbw.ts fields).
+Typecheck clean; no tests or screenshot yet. Uncommitted (the loop forbids git). Next: tests/ballTracking.test.ts, a
+screenshot, then continue the loop (presentation 6.5 is the lowest area).
+The Graphics V2 plan (docs/GRAPHICS_PLAN.md) is waiting for the user's "go".
+
+## Graphics V2 G0 (2026-12-06): Colab Blender pipeline + compressed assets. See docs/GRAPHICS_PLAN.md "Progress".
+Colab VM "gfx" is kept RUNNING for the next jobs (`tools/colab/gfx.sh stop` when Graphics V2 is finished).
+R3 iteration 11 (LBW ball tracking + score bug) completed with tests (docs/REALISM_PLAN.md).
+Uncommitted: the loop forbids git.
+
+## Graphics V2 rounds 1-3 (2026-12-06), all built with Blender on Colab (docs/GRAPHICS_PLAN.md "Progress")
+- Done: compressed assets (31.4 -> ~10.5 MB first load); realistic pads, helmet grille, padded white gloves; realistic
+  pitch; MakeHuman bowler + fielders (whites, caps); MakeHuman-based crowd (139 triangles, tinted shirts);
+  hands on the handle in every frame, drive and pull (ikprobe 0.0 cm). Full suite 753 passed / 9 skipped.
+- Workflow: `tools/colab/gfx.sh up | job <job.py> <out> | stop`, then `python tools/colab/install_assets.py <out>`.
+  Jobs: job_all.py (stadium + characters), job_players.py (MakeHuman bowler / fielders), job_crowd.py.
+- Not done: stadium shell (roof, pavilion), baked lighting / tone mapping, fully seated crowd pose, deeper pads,
+  crowd.glb manifest entry. Presentation rating stays 7 until those land (docs/REALISM_PLAN.md).
+- Uncommitted: the loop forbids git. The Colab VM was stopped at the end; `gfx.sh up` re-creates it (~3 min).

@@ -41,7 +41,11 @@ export function padContact(pad: Pad, from: Point, to: Point): number {
 export interface LbwInput {
   pitch: Point | null; impact: Point; ballAtImpact: Ball; hand: 1 | -1; batFirst: boolean; strokeAttempted: boolean;
 }
-export interface LbwDecision { out: boolean; reason: string; pitchedOutsideLeg: boolean; inLine: boolean; wouldHit: boolean; predicted: Point[] }
+export interface LbwDecision {
+  out: boolean; reason: string; pitchedOutsideLeg: boolean; inLine: boolean; wouldHit: boolean; predicted: Point[];
+  /** Ball-tracking graphic inputs (round 3 presentation): where it pitched and hit the pad, batting hand, bat first. */
+  pitch?: Point | null; impact?: Point; hand?: 1 | -1; batFirst?: boolean;
+}
 
 const STUMP_HALF = WICKET_WIDTH / 2;
 
@@ -70,5 +74,5 @@ export function decideLbw(input: LbwInput, scratch: Ball): LbwDecision {
   else if (!inLine && !outsideOffNoShot) reason = legSide(impact.x) ? 'Not out: impact outside leg' : 'Not out: impact outside off (shot offered)';
   else if (!wouldHit) reason = 'Not out: missing the stumps';
   else { out = true; reason = 'Out: LBW'; }
-  return { out, reason, pitchedOutsideLeg, inLine, wouldHit, predicted };
+  return { out, reason, pitchedOutsideLeg, inLine, wouldHit, predicted, pitch: pitch ? { ...pitch } : null, impact: { ...impact }, hand, batFirst: input.batFirst };
 }

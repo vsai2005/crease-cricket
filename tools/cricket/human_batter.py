@@ -265,6 +265,54 @@ def _gloves_from_hands(body, arm) -> None:
     _rebind(gloves, arm)
 
 
+def _navy():
+    return next((m for m in bpy.data.materials if m.name == "Batter_PadStraps"), None) or _flat("Batter_PadStraps", (0.04, 0.07, 0.16), 0.5)
+
+
+def _glove_rolls(arm, joints) -> None:
+    """Graphics V2: batting-glove finger rolls (padded tubes along each finger and thumb segment, white with a navy
+    roll on the back of the hand), each bound to its own finger bone so the glove bends with the grip. The glove
+    shell alone read as a smooth white / orange blob."""
+    white = next((m for m in bpy.data.materials if m.name == "Batter_Gloves"), None) or _flat("Batter_Gloves", (0.93, 0.93, 0.92), 0.7)
+    navy = _navy()  # shared with the pad straps (material budget: 12 per character)
+    parts = []
+    for s in "lr":
+        for f, r in (("index", 0.0115), ("middle", 0.012), ("ring", 0.0115), ("pinky", 0.0105), ("thumb", 0.0125)):
+            for n in (1, 2, 3):
+                bone = f"{f}_{n:02d}_{s}"
+                if bone not in joints:
+                    continue
+                head, tail = joints[bone]
+                if (tail - head).length < 0.008:
+                    continue
+                o = _tube(head, tail, r, 10)
+                parts.append((o, white, bone))
+        hb = f"hand_{s}"
+        if hb in joints and f"middle_01_{s}" in joints:
+            wrist, knuckle = joints[hb][0], joints[f"middle_01_{s}"][0]
+            o = _tube(wrist + (knuckle - wrist) * 0.15, wrist + (knuckle - wrist) * 0.9, 0.024, 12)
+            parts.append((o, navy, hb))
+    if not parts:
+        return
+    for o, mat, bone in parts:
+        bpy.context.view_layer.objects.active = o
+        o.select_set(True)
+        bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+        o.data.materials.clear()
+        o.data.materials.append(mat)
+        vg = o.vertex_groups.new(name=bone)
+        vg.add(range(len(o.data.vertices)), 1.0, "REPLACE")
+    bpy.ops.object.select_all(action="DESELECT")
+    for o, _, _ in parts:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = parts[0][0]
+    bpy.ops.object.join()
+    rolls = bpy.context.view_layer.objects.active
+    rolls.name = "BatterGloveRolls"
+    bpy.ops.object.shade_smooth()
+    _rebind(rolls, arm)
+
+
 def _equipment_piece(name):
     before = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=str(EQUIPMENT_GLB))
@@ -357,11 +405,12 @@ def _helmet(arm, body, joints) -> None:
         o.rotation_euler = d.to_track_quat("Z", "Y").to_euler()
         parts.append((o, steel))
     gw = half_w * 0.86
-    for z in (brow_z - 0.055, brow_z - 0.105):
-        bar((cx - gw, face_y + 0.035, z), (cx - gw * 0.55, face_y, z))
-        bar((cx - gw * 0.55, face_y, z), (cx + gw * 0.55, face_y, z))
-        bar((cx + gw * 0.55, face_y, z), (cx + gw, face_y + 0.035, z))
-    bar((cx, face_y, brow_z - 0.01), (cx, face_y, brow_z - 0.115))
+    for z in (brow_z - 0.035, brow_z - 0.062, brow_z - 0.09, brow_z - 0.118):  # titanium grille: four bars
+        bar((cx - gw, face_y + 0.035, z), (cx - gw * 0.55, face_y, z), 0.0038)
+        bar((cx - gw * 0.55, face_y, z), (cx + gw * 0.55, face_y, z), 0.0038)
+        bar((cx + gw * 0.55, face_y, z), (cx + gw, face_y + 0.035, z), 0.0038)
+    for x in (-0.22, 0.0, 0.22):
+        bar((cx + gw * x, face_y, brow_z - 0.01), (cx + gw * x, face_y, brow_z - 0.125), 0.0038)
     for side in (-1, 1):
         bar((cx + side * gw, face_y + 0.035, brow_z - 0.01), (cx + side * gw, face_y + 0.035, brow_z - 0.105))
 
@@ -382,43 +431,67 @@ def _helmet(arm, body, joints) -> None:
     _bind_rigid(helmet, arm, "Head")
 
 
+def _tube(p0, p1, r, verts=10):
+    """A capped cylinder from p0 to p1 (world), returned as a new mesh object."""
+    p0, p1 = Vector(p0), Vector(p1)
+    d = p1 - p0
+    bpy.ops.mesh.primitive_cylinder_add(vertices=verts, radius=r, depth=d.length, location=(p0 + p1) / 2)
+    o = bpy.context.active_object
+    o.rotation_euler = d.to_track_quat("Z", "Y").to_euler()
+    return o
+
+
 def _pads(arm, joints) -> None:
-    """Equipment batting pads: split into the two pads, each fitted along its shin and bound to the calf."""
-    pads = _equipment_piece("Pads")
-    bpy.context.view_layer.objects.active = pads
-    bpy.ops.object.mode_set(mode="EDIT")
-    bpy.ops.mesh.separate(type="LOOSE")
-    bpy.ops.object.mode_set(mode="OBJECT")
-    parts = [o for o in bpy.context.selected_objects if o.type == "MESH"]
-    centres = {o: sum(_world_bounds(o), Vector()) / 2 for o in parts}
-    mid = sum((c.x for c in centres.values()), 0.0) / len(parts)
-    groups = [[o for o in parts if centres[o].x < mid], [o for o in parts if centres[o].x >= mid]]
-    groups = [g for g in groups if g] or [parts]
-    mat = _flat("Batter_Pads", (0.96, 0.96, 0.94), 0.55)
-    for side, group in zip("rl", groups):  # world -x is the batter's right in Blender's front view
-        bpy.ops.object.select_all(action="DESELECT")
-        for o in group:
-            o.select_set(True)
-        bpy.context.view_layer.objects.active = group[0]
-        if len(group) > 1:
-            bpy.ops.object.join()
-        pad = bpy.context.view_layer.objects.active
-        pad.rotation_euler = (0, 0, 3.14159265)  # the equipment pads face +y (backward on the batter)
-        bpy.ops.object.transform_apply(location=False, rotation=True, scale=False)
+    """Graphics V2 batting pads, modelled on modern cricket pads (the old ones were stacked cylinders): seven vertical
+    cane rolls over the shin, a three-roll knee section, a thigh section, side wings and three navy straps behind the
+    calf. Each pad follows its own shin (knee -> ankle) and is bound to the calf bone."""
+    import math
+    white = _flat("Batter_Pads", (0.95, 0.95, 0.93), 0.62)
+    navy = _navy()
+    for side in "rl":
         knee, ankle = joints[f"calf_{side}"][0], joints[f"foot_{side}"][0]
-        lo, hi = _world_bounds(pad)
-        length = (knee - ankle).length + 0.12
-        s = length / max(1e-6, hi.z - lo.z)
-        pad.scale = (s, s, s)
-        bpy.context.view_layer.update()
-        lo, hi = _world_bounds(pad)
-        centre = (knee + ankle) / 2 + Vector((0, -0.04, 0.02))  # in front of the shin
-        pad.location += centre - (lo + hi) / 2
-        bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-        for slot in pad.material_slots:
-            slot.material = mat
-        if not pad.material_slots:
-            pad.data.materials.append(mat)
+        up = (knee - ankle).normalized()
+        front = Vector((0, -1, 0))
+        front = (front - up * front.dot(up)).normalized()
+        right = up.cross(front).normalized()
+        R = 0.060  # cane rolls sit on the shin (0.074 floated ~3 cm in front of the leg in the side view)
+        ring = lambda c, a, r: c + front * (math.cos(a) * r) + right * (math.sin(a) * r)
+        parts = []
+        bottom = ankle - up * 0.035 + front * 0.012         # over the instep
+        roll_lo = knee + up * 0.10  # the cane rolls run straight through the knee (real pads), not stopping under rings
+        for k in range(7):                                  # shin cane rolls
+            a = (k - 3) / 3 * 1.15
+            parts.append((_tube(ring(bottom, a, R + 0.004), ring(roll_lo, a, R + 0.004), 0.0225), white))  # fat cane rolls: depth in profile
+        for h in (0.035,):                                  # ONE knee bolster (three stacked rings read as doughnuts)
+            c = knee + up * h
+            pts = [ring(c, -1.35 + 2.7 * i / 8, R + 0.014) for i in range(9)]
+            for i in range(8):
+                parts.append((_tube(pts[i], pts[i + 1], 0.03, 8), white))
+        top = knee + up * 0.21
+        for k in range(5):                                  # thigh section
+            a = (k - 2) / 2 * 0.8
+            parts.append((_tube(ring(knee + up * 0.12, a, R + 0.006), ring(top, a, R + 0.006), 0.021), white))
+        for sgn in (-1, 1):                                 # side wings
+            a = sgn * 1.55
+            parts.append((_tube(ring(bottom + up * 0.06, a, R), ring(knee + up * 0.1, a, R), 0.019), white))
+        for h in (0.07, 0.27, 0.46):                        # straps behind the calf
+            c = ankle + up * h
+            pts = [ring(c, 1.55 + (2 * math.pi - 3.1) * i / 8, 0.058) for i in range(9)]
+            for i in range(8):
+                parts.append((_tube(pts[i], pts[i + 1], 0.006, 6), navy))
+        for o, mat in parts:
+            bpy.context.view_layer.objects.active = o
+            o.select_set(True)
+            bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+            o.data.materials.clear()
+            o.data.materials.append(mat)
+        bpy.ops.object.select_all(action="DESELECT")
+        for o, _ in parts:
+            o.select_set(True)
+        bpy.context.view_layer.objects.active = parts[0][0]
+        bpy.ops.object.join()
+        pad = bpy.context.view_layer.objects.active
+        bpy.ops.object.shade_smooth()
         _bind_rigid(pad, arm, f"calf_{side}")
         pad.name = f"BatterPad_{side}"
 
@@ -505,6 +578,7 @@ def build_scene() -> dict:
     for o in human:
         _rebind(o, game_arm)
     _gloves_from_hands(body, game_arm)
+    _glove_rolls(game_arm, joints)
     _helmet(game_arm, body, joints)
     _pads(game_arm, joints)
     mp_arm_data = mp_arm.data
@@ -527,9 +601,19 @@ def _preview(outdir: str) -> None:
         if o.type == "ARMATURE":
             o.data.pose_position = "REST"
     scene = bpy.context.scene
-    scene.render.engine = "BLENDER_WORKBENCH"
-    scene.display.shading.color_type = "TEXTURE"
-    scene.display.shading.light = "STUDIO"
+    scene.render.engine = "CYCLES"  # Graphics V2: true materials (Workbench showed flat colours as grey)
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = 24
+    scene.cycles.use_denoising = True
+    world = scene.world or bpy.data.worlds.new("PreviewWorld")
+    scene.world = world
+    world.use_nodes = True
+    world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.55, 0.62, 0.72, 1.0)
+    world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.9
+    sun = bpy.data.objects.new("PreviewSun", bpy.data.lights.new("PreviewSun", "SUN"))
+    sun.data.energy = 3.5
+    sun.rotation_euler = (0.9, 0.2, -0.6)
+    scene.collection.objects.link(sun)
     scene.render.resolution_x, scene.render.resolution_y = 700, 1000
     cam = bpy.data.objects.new("PreviewCam", bpy.data.cameras.new("PreviewCam"))
     scene.collection.objects.link(cam)

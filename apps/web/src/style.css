@@ -107,3 +107,9 @@ kbd{font-family:inherit;font-size:9px;opacity:.7;border:1px solid currentColor;p
 .wagon svg{width:168px;height:168px;flex:none}
 .wagon-stats{display:grid;gap:8px}
 .wagon-stats strong{display:block;font-size:20px}
+
+/* Round 3 presentation: TV score bug + LBW ball tracking */
+.score-bug{border-left:1px solid var(--line);padding-left:18px}.score-bug small{display:block;color:var(--gold);font-size:10px;margin-top:4px}
+.ball-tracking{position:absolute;right:4.5%;bottom:190px;width:230px;z-index:7;background:#0b1426e8;border:1px solid var(--line);padding:12px}
+.ball-tracking svg{width:100%;height:150px;display:block;margin:8px 0}.bt-row{display:flex;justify-content:space-between;font-size:11px;padding:4px 8px;margin:2px 0}
+.bt-row.against{background:#b3261e}.bt-row.saves{background:#1e7a3c}.bt-out,.bt-notout{display:block;text-align:center;font-family:'Barlow Condensed',sans-serif;font-size:26px;margin-top:6px}.bt-out{color:#ff6b5b}.bt-notout{color:#9bdfba}

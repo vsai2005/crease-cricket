@@ -833,22 +833,18 @@ describe('stadium.glb premium geometry acceptance criteria', () => {
       const node = nodes[nodeIndex];
       if (node.mesh !== undefined) {
         for (const primitive of meshes[node.mesh].primitives) {
-          const posAccessorIdx = primitive.attributes.POSITION;
-          const accessor = accessors[posAccessorIdx];
-          expect(accessor.componentType).toBe(5126);
+          // Graphics V2: the stadium may be meshopt-compressed and quantized (KHR_mesh_quantization: integer positions,
+          // dequantized by the node transform), so the extent comes from the accessor bounds that glTF requires on
+          // POSITION, transformed by the node's world matrix (8 box corners).
+          const accessor = accessors[primitive.attributes.POSITION] as { componentType: number; type: string; normalized?: boolean; min?: number[]; max?: number[] };
           expect(accessor.type).toBe('VEC3');
-          expect(accessor.bufferView).toBeTypeOf('number');
-
-          const view = bufferViews[accessor.bufferView as number];
-          const baseOffset = (view.byteOffset ?? 0) + (accessor.byteOffset ?? 0);
-          const stride = view.byteStride ?? 12;
-
-          for (let i = 0; i < accessor.count; i++) {
-            const offset = baseOffset + i * stride;
-            const lx = bin.readFloatLE(offset);
-            const ly = bin.readFloatLE(offset + 4);
-            const lz = bin.readFloatLE(offset + 8);
-            const [wx, wy, wz] = transformPoint(worldMatrix, lx, ly, lz);
+          expect(accessor.min).toHaveLength(3);
+          expect(accessor.max).toHaveLength(3);
+          const scaleOf: Record<number, number> = { 5120: 127, 5121: 255, 5122: 32767, 5123: 65535 };
+          const dq = (v: number) => (accessor.normalized && scaleOf[accessor.componentType] ? Math.max(-1, v / scaleOf[accessor.componentType]) : v);
+          const lo = accessor.min!.map(dq), hi = accessor.max!.map(dq);
+          for (const cx of [lo[0], hi[0]]) for (const cy of [lo[1], hi[1]]) for (const cz of [lo[2], hi[2]]) {
+            const [wx, wy, wz] = transformPoint(worldMatrix, cx, cy, cz);
             if (wx < minX) minX = wx;
             if (wy < minY) minY = wy;
             if (wz < minZ) minZ = wz;

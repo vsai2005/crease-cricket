@@ -267,3 +267,16 @@ Reconnects by itself; scan-to-pair QR (own encoder, scanner-style round-trip tes
 | Running | 7 | 8 | run-risk cue, dives for the crease | animation check |
 | Presentation | 5.5 | 6.5 | contextual commentary, wagon wheel + stats | 3D art / animation / cameras (large visual work) |
 | Overall | ~7.3 | ~8 | | |
+
+### R3 iteration 11 (presentation: LBW ball tracking + TV score bug)
+- `apps/web/src/BallTracking.tsx`: Hawk-Eye-style panel after an LBW appeal (stage dead / result).
+  - PITCHING / IMPACT / WICKETS rows: red = supports out, green = saves.
+  - Top-down path from behind the bowler: pitch -> pad, then the engine's predicted path dashed to the stumps.
+  - OUT / NOT OUT verdict.
+  - It reads the engine's own LbwDecision, which now also carries pitch, impact, hand and batFirst (lbw.ts), so the
+    graphic cannot disagree with the decision.
+- HUD score bug: current run rate; in a chase, runs needed, balls left and the required rate.
+- Tests: tests/ballTracking.test.ts (6: in line / outside leg / outside off with a shot / bat first / SSR render /
+  score bug). LBW suites: 106 passed. Not screenshot-checked (memory).
+- Presentation 6.5 -> 7: TV-standard decision and score graphics. Above 8 needs the 3D art of Graphics V2
+  (docs/GRAPHICS_PLAN.md: stadium, crowd, people, lighting), which is now in progress on Colab.

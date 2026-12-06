@@ -264,11 +264,13 @@ def _generate_pitch_maps(seed: int) -> tuple[np.ndarray, np.ndarray]:
     warp_x = (_periodic_value_noise(h, w, 24, 12, rng) - np.float32(0.5)) * np.float32(0.9)
 
     # Two-scale Voronoi crack network.
-    primary_edge = _voronoi_edge_distance(h, w, 40, 20, rng, warp_y=warp_y, warp_x=warp_x)
-    hairline_edge = _voronoi_edge_distance(h, w, 80, 40, rng, warp_y=warp_y * np.float32(1.4), warp_x=warp_x * np.float32(1.4))
+    # Graphics V2: real pitches show FINE hairline cracks in dry patches, not 15 cm 'mud tile' cells (40x20 cells,
+    # 88 % darkening everywhere read as dried mud tiles in game).
+    primary_edge = _voronoi_edge_distance(h, w, 110, 55, rng, warp_y=warp_y, warp_x=warp_x)
+    hairline_edge = _voronoi_edge_distance(h, w, 190, 95, rng, warp_y=warp_y * np.float32(1.4), warp_x=warp_x * np.float32(1.4))
 
-    primary_cracks = np.float32(1.0) - _smoothstep(0.012, 0.058, primary_edge)
-    hairline_cracks = (np.float32(1.0) - _smoothstep(0.008, 0.042, hairline_edge)) * np.float32(0.55)
+    primary_cracks = (np.float32(1.0) - _smoothstep(0.004, 0.022, primary_edge)) * np.float32(0.7)
+    hairline_cracks = (np.float32(1.0) - _smoothstep(0.003, 0.016, hairline_edge)) * np.float32(0.35)
 
     # Worn footmark & scuff zones around popping creases (v ~ 0.06 & 0.94 -> 0.04..0.20, 0.80..0.96)
     # plus lighter good-length bounce wear bands (v ~ 0.31 & 0.69).
@@ -290,9 +292,11 @@ def _generate_pitch_maps(seed: int) -> tuple[np.ndarray, np.ndarray]:
 
     # Cracks intensify in the dry center strip and around worn crease patches.
     dry_strip = np.exp(-((u - np.float32(0.50)) / np.float32(0.38)) ** 2).astype(np.float32)
+    dry_patches = _smoothstep(0.42, 0.70, soil_fbm)  # cracks open only where the surface has dried out
     crack_intensity = np.clip(
         np.maximum(primary_cracks, hairline_cracks)
-        * (np.float32(0.45) + np.float32(0.55) * dry_strip + np.float32(0.45) * crease_wear),
+        * (np.float32(0.15) + np.float32(0.85) * dry_patches)
+        * (np.float32(0.35) + np.float32(0.40) * dry_strip + np.float32(0.45) * crease_wear),
         0.0,
         1.0,
     ).astype(np.float32)
@@ -312,8 +316,8 @@ def _generate_pitch_maps(seed: int) -> tuple[np.ndarray, np.ndarray]:
         worn_earth * (crease_wear[:, :, None] * np.float32(0.75))
     )
     pitch_rgb = pitch_rgb * (np.float32(1.0) - grass_fringe[:, :, None]) + edge_grass * grass_fringe[:, :, None]
-    pitch_rgb = pitch_rgb * (np.float32(1.0) - crack_intensity[:, :, None] * np.float32(0.88)) + (
-        crack_dark * (crack_intensity[:, :, None] * np.float32(0.88))
+    pitch_rgb = pitch_rgb * (np.float32(1.0) - crack_intensity[:, :, None] * np.float32(0.6)) + (
+        crack_dark * (crack_intensity[:, :, None] * np.float32(0.6))
     )
     pitch_rgb = np.clip(pitch_rgb, 0.0, 1.0).astype(np.float32)
 
@@ -327,7 +331,10 @@ def _generate_pitch_maps(seed: int) -> tuple[np.ndarray, np.ndarray]:
         0.0,
         1.0,
     ).astype(np.float32)
-    pitch_normal = _height_to_normal_rgb(pitch_height, strength=3.0, tileable=False)
+    # Live grass cover: a faint green tint away from the worn areas (a prepared pitch is straw with some green).
+    cover = (np.float32(0.10) + np.float32(0.10) * soil_fbm) * (np.float32(1.0) - crease_wear)
+    pitch_rgb = np.clip(pitch_rgb * (np.float32(1.0) - cover[:, :, None]) + np.array([0.46, 0.52, 0.30], dtype=np.float32)[None, None, :] * cover[:, :, None], 0.0, 1.0).astype(np.float32)
+    pitch_normal = _height_to_normal_rgb(pitch_height, strength=1.8, tileable=False)
     return pitch_rgb, pitch_normal
 
 

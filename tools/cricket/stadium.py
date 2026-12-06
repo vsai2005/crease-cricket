@@ -93,7 +93,7 @@ def _make_material(
 
 
 def _create_materials() -> dict[str, bpy.types.Material]:
-    """Create all 19 Stadium* materials using the Horizon palette."""
+    """Create all 22 Stadium* materials using the Horizon palette."""
     specs = [
         ("Stadium_Grass", "#2D5D40", 0.92, 0.0, None, 0.0),
         ("Stadium_OutfieldApron", "#234733", 0.95, 0.0, None, 0.0),
@@ -114,6 +114,9 @@ def _create_materials() -> dict[str, bpy.types.Material]:
         ("Stadium_ScoreboardScreen", "#0A1A36", 0.20, 0.10, "#1649B8", 0.35),
         ("Stadium_AdBoardPanel", "#1649B8", 0.35, 0.05, "#1649B8", 0.15),
         ("Stadium_SightScreen", "#F4F7FA", 0.92, 0.0, None, 0.0),
+        ("Stadium_PavilionWhite", "#EEE7D8", 0.80, 0.0, None, 0.0),
+        ("Stadium_PavilionRoof", "#8E3B2E", 0.70, 0.0, None, 0.0),
+        ("Stadium_PavilionGlass", "#1B2A3A", 0.15, 0.30, "#3A5A7A", 0.2),
     ]
     return {
         name: _make_material(
@@ -1073,6 +1076,29 @@ def _build_scoreboard(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
     return mb.finish("Scoreboard")
 
 
+def _build_pavilion(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
+    """Graphics V2: a classic cricket pavilion at the south end (opposite the scoreboard): three storeys of balconies
+    with navy railings, columns, glazed bands, a red pitched roof and a clock tower, on the upper deck."""
+    mb = MeshBuilder()
+    white, roof, glass, navy = mats["Stadium_PavilionWhite"], mats["Stadium_PavilionRoof"], mats["Stadium_PavilionGlass"], mats["Stadium_StandsNavy"]
+    y0, base, w, h, d = -99.0, 18.0, 34.0, 15.0, 10.0
+    front = y0 + d / 2
+    mb.add_box((0.0, y0, base + h / 2), (w, d, h), white)
+    for i, z in enumerate((base + 1.5, base + 6.0, base + 10.5)):
+        mb.add_box((0.0, front + 0.06, z + 2.0), (w - 2.0, 0.2, 2.6), glass)            # glazed band
+        mb.add_box((0.0, front + 1.1, z), (w + 0.6, 2.2, 0.35), white)                 # balcony slab
+        mb.add_box((0.0, front + 2.15, z + 0.6), (w + 0.6, 0.12, 1.0), navy)           # railing
+    for k in range(9):                                                                  # columns
+        x = -16.0 + k * 4.0
+        mb.add_cylinder((x, front + 2.0, base), (x, front + 2.0, base + h), 0.32, 0.32, 10, white)
+    for sgn in (-1, 1):                                                                 # pitched roof
+        mb.add_box((0.0, y0 + sgn * 2.55, base + h + 2.0), (w + 1.2, 6.4, 0.4), roof, rot_x=sgn * -0.62)
+    mb.add_box((0.0, y0 + 2.0, base + h + 5.0), (4.2, 4.2, 5.5), white)               # clock tower
+    mb.add_box((0.0, y0 + 2.0, base + h + 8.2), (4.8, 4.8, 0.5), roof)
+    mb.add_cylinder((0.0, y0 + 4.05, base + h + 5.4), (0.0, y0 + 4.25, base + h + 5.4), 1.3, 1.3, 20, navy)
+    return mb.finish("Pavilion")
+
+
 def build() -> Path:
     """Build the procedural cricket stadium, export public/assets/stadium.glb, and update the manifest."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -1089,6 +1115,7 @@ def build() -> Path:
     _build_stands(mats)
     _build_floodlights(mats)
     _build_scoreboard(mats)
+    _build_pavilion(mats)
 
     output_path = PUBLIC_ASSETS_DIR / "stadium.glb"
     exported = export_scene_glb(output_path, export_animations=False)

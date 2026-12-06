@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { GameSnapshot, Shot, FielderView, RunnerView } from '../../../packages/cricket';
@@ -202,14 +204,16 @@ export class Stadium {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.25;
+    this.renderer.toneMappingExposure = 1.3;
     host.appendChild(this.renderer.domElement);
     this.scene.background = new THREE.Color('#b9c6d3');
     this.scene.fog = new THREE.Fog('#c9cdd0', 110, 260);
     this.addSky();
     this.camera.position.set(2.4, 3.3, 15.5);
     this.camera.lookAt(0, 1.1, -4);
-    this.scene.add(new THREE.HemisphereLight('#d5e7ff', '#344e2b', 1.6));
+    // Graphics V2 lighting: the ground bounce was strong grass green (#344e2b), so every down-facing surface (roof
+    // underside, stand fascias) read green; real grass bounce is a subtle olive-grey. Exposure trimmed for the baked AO.
+    this.scene.add(new THREE.HemisphereLight('#d5e7ff', '#5b5f52', 1.6));
     const sun = this.sun = new THREE.DirectionalLight('#ffdbab', 3.1);
     sun.position.set(-22, 38, -25); sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024); sun.shadow.camera.left = -35; sun.shadow.camera.right = 35;
@@ -229,16 +233,17 @@ export class Stadium {
     this.observer = new ResizeObserver(()=>this.resize()); this.observer.observe(host); this.resize();
   }
   private async load() {
-    const loader = new GLTFLoader();
+    // Graphics V2: assets may be meshopt-compressed with KTX2 (Basis) textures (built on Colab, docs/GRAPHICS_PLAN.md).
+    const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(new KTX2Loader().setTranscoderPath('/basis/').detectSupport(this.renderer));
     const [stadium, batterGltf, bowlerGltf, fielderGltf, fielderLod, equipment] = await Promise.all(['/assets/stadium.glb','/assets/batter.glb','/assets/bowler.glb','/assets/fielder.glb','/assets/fielder_lod.glb','/assets/equipment.glb'].map(p=>loader.loadAsync(p)));
     stadium.scene.updateMatrixWorld(true);
     const batches=new Map<string,{material:THREE.Material,geometries:THREE.BufferGeometry[],canopy:boolean}>();
     stadium.scene.traverse(o=>{if(o instanceof THREE.Mesh&&!Array.isArray(o.material)){
       const canopy=o.name.includes('Canopy'),key=o.material.uuid+canopy;
       let group=batches.get(key);if(!group){group={material:o.material,geometries:[],canopy};batches.set(key,group);}
-      group.geometries.push(o.geometry.clone().applyMatrix4(o.matrixWorld));
+      group.geometries.push(floatGeometry(o.geometry).applyMatrix4(o.matrixWorld));
     }});
-    batches.forEach(group=>{const geometry=mergeGeometries(group.geometries);if(geometry){const mesh=new THREE.Mesh(geometry,group.material);mesh.name='stadium_batch'+(group.canopy?'_canopy':'');mesh.receiveShadow=true;mesh.castShadow=group.canopy;this.scene.add(mesh);}group.geometries.forEach(g=>g.dispose());});
+    batches.forEach(group=>{const geometry=mergeGeometries(group.geometries);if(geometry){if(geometry.getAttribute('color')&&group.material instanceof THREE.MeshStandardMaterial)group.material.vertexColors=true; /* Graphics V2: baked AO (tools/cricket/stadium_ao.py) */const mesh=new THREE.Mesh(geometry,group.material);mesh.name='stadium_batch'+(group.canopy?'_canopy':'');mesh.receiveShadow=true;mesh.castShadow=group.canopy;this.scene.add(mesh);}group.geometries.forEach(g=>g.dispose());});
     for (const material of new Set([...batches.values()].map(group => group.material))) {
       if (!(material instanceof THREE.MeshStandardMaterial)) continue;
       if (material.name === 'Stadium_Pitch' || material.name === 'Stadium_Grass') {
@@ -271,7 +276,7 @@ export class Stadium {
     }
     [batterGltf,bowlerGltf,fielderGltf,fielderLod].forEach(g=>mergeSkinned(g.scene));
     const spawn=(gltf:typeof batterGltf)=>new Actor(clone(gltf.scene));
-    batterGltf.scene.traverse(o=>{if(o instanceof THREE.Mesh){(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{const mm=m as THREE.MeshStandardMaterial;if(mm.name==='Batter_Pads')mm.color.set('#f7f7f4');else if(mm.name==='Batter_Gloves')mm.color.set('#e8742a');else if(mm.name==='Batter_Shoes'&&!mm.map)mm.color.set('#b9c0c8');});}});
+    batterGltf.scene.traverse(o=>{if(o instanceof THREE.Mesh){(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{const mm=m as THREE.MeshStandardMaterial;if(mm.name==='Batter_Pads')mm.color.set('#f7f7f4');else if(mm.name==='Batter_Gloves')mm.color.set('#f1f1ec');else if(mm.name==='Batter_Shoes'&&!mm.map)mm.color.set('#b9c0c8');});}});
     // The MakeHuman batter (tools/cricket/human_batter.py) brings its own helmet grille and textured cream kit.
     let ownGrille=false;batterGltf.scene.traverse(o=>{if(o instanceof THREE.Mesh)(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{if(m.name==='Batter_HelmetGrille')ownGrille=true;});});
     // Stage 8A kit: cricket whites are cream, matt fabric with weave and folds; helmets a lacquered navy shell; pads
@@ -281,7 +286,7 @@ export class Stadium {
       const mm=m as THREE.MeshStandardMaterial;if(kitDone.has(mm)||!(mm instanceof THREE.MeshStandardMaterial))return;kitDone.add(mm);
       // Shirt, trousers and pads in distinct whites (they read as one body suit at the same cream): cream shirt, a
       // slightly darker trouser, bright synthetic pads with a little sheen.
-      if(/KitWhite|Trousers|TeamKit/.test(mm.name)){if(mm.name.startsWith('Batter')&&!mm.map)mm.color.set(mm.name.includes('Trousers')?'#d6ccb6':'#e6dcc7');mm.roughness=.88;mm.metalness=0;addSurfaceDetail(mm,'cloth');}
+      if(/KitWhite|Trousers|TeamKit/.test(mm.name)){if(mm.name.startsWith('Batter')&&!mm.map)mm.color.set(mm.name.includes('Trousers')?'#d6ccb6':'#e6dcc7');if(mm.map)mm.color.setScalar(mm.name.includes('Trousers')?1.12:1.2); /* Graphics V2: the cream-tinted kit texture read dull grey (~0.76) in game */mm.roughness=.88;mm.metalness=0;addSurfaceDetail(mm,'cloth');}
       else if(/Pads|PadWhite/.test(mm.name)){mm.roughness=.55;addSurfaceDetail(mm,'cloth',.6);}
       else if(/Helmet$|HelmetShell|Cap$/.test(mm.name)){mm.color.set(mm.name.includes('Cap')?'#121a2b':'#14213d');mm.roughness=mm.name.includes('Cap')?.85:.28;mm.metalness=mm.name.includes('Cap')?0:.15;}
     });});
@@ -308,9 +313,14 @@ export class Stadium {
     // Spectators (Stage 8A): torso + head figures in varied clothing, seated on the stand tiers found by ray casts (one
     // ray per section and row; seats along the row share its height). Placed in a shuffled order so the tier's count
     // (Performance 1152 / Balanced 2880 / Ultra 5760) thins the crowd evenly instead of emptying whole stands.
-    const torso=new THREE.CylinderGeometry(.16,.21,.56,6),head=new THREE.SphereGeometry(.105,6,4);head.translate(0,.4,0);
-    const geo=mergeGeometries([torso.toNonIndexed(),head.toNonIndexed()])!;torso.dispose();head.dispose();
-    const mat=new THREE.MeshStandardMaterial({roughness:.9});
+    // Graphics V2: a seated MakeHuman spectator built on Colab (tools/colab/job_crowd.py, ~600 triangles, vertex colours:
+    // skin / trousers / shoes, alpha 0 on the shirt + cap = tinted per spectator). Falls back to the torso + head figure.
+    let geo:THREE.BufferGeometry,seatLift=.5,mat:THREE.MeshStandardMaterial;
+    try{const g=await loader.loadAsync('/assets/crowd.glb');let found:THREE.BufferGeometry|undefined;g.scene.traverse(o=>{if(!found&&o instanceof THREE.Mesh)found=floatGeometry(o.geometry);});if(!found)throw new Error('no mesh');geo=found;seatLift=.42;
+      mat=new THREE.MeshStandardMaterial({roughness:.85,vertexColors:true});
+      mat.onBeforeCompile=sh=>{sh.vertexShader=sh.vertexShader.replace('#include <color_vertex>',['#if defined( USE_COLOR_ALPHA )','vColor = vec4( color.rgb, 1.0 );','#ifdef USE_INSTANCING_COLOR','vColor.rgb = mix( instanceColor.rgb, color.rgb, color.a );','#endif','#else','#include <color_vertex>','#endif'].join(String.fromCharCode(10)));};
+    }catch{const torso=new THREE.CylinderGeometry(.16,.21,.56,6),head=new THREE.SphereGeometry(.105,6,4);head.translate(0,.4,0);
+      geo=mergeGeometries([torso.toNonIndexed(),head.toNonIndexed()])!;torso.dispose();head.dispose();mat=new THREE.MeshStandardMaterial({roughness:.9});}
     const SECTIONS=48,ROWS=10,SEATS=12,MAX=SECTIONS*ROWS*SEATS;
     const crowd=new THREE.InstancedMesh(geo,mat,MAX);const dummy=new THREE.Object3D();
     const crowdColors=['#1f4f9a','#2a63b8','#e06a1c','#f0f0ea','#d9d4c7','#1b1f27','#b8302a','#e8c13a','#5d6670','#2f7a4a','#8a5a3c','#c8d6e8'].map(c=>new THREE.Color(c));
@@ -327,13 +337,13 @@ export class Stadium {
       for(let seat=0;seat<SEATS;seat++){
         const idx=order[(section*ROWS+row)*SEATS+seat],a=a0+(seat-(SEATS-1)/2)*.0105+(rnd()-.5)*.003;
         const empty=!hit||rnd()<.12;
-        dummy.position.set(Math.sin(a)*64*k,empty?-60:hit!.point.y+.5+rnd()*.06,Math.cos(a)*70*k);
+        dummy.position.set(Math.sin(a)*64*k,empty?-60:hit!.point.y+seatLift+rnd()*.06,Math.cos(a)*70*k);
         dummy.rotation.set(0,a+Math.PI+(rnd()-.5)*.5,0);const sc=.9+rnd()*.2;dummy.scale.set(sc,sc,sc);dummy.updateMatrix();
         crowd.setMatrixAt(idx,dummy.matrix);crowd.setColorAt(idx,crowdColors[Math.floor(rnd()*crowdColors.length)]);if(!empty)placed++;
       }
     }
     crowd.frustumCulled=false;this.crowd=crowd;this.scene.add(crowd);
-    this.onQuality=q=>{crowd.count=q==='ultra'?MAX:q==='low'?1152:2880;};this.onQuality(this.quality);
+    this.onQuality=q=>{crowd.count=q==='ultra'?MAX:q==='low'?900:2400;};this.onQuality(this.quality);
     if(import.meta.env.DEV)(window as unknown as {__crowdPlaced:number}).__crowdPlaced=placed;
   }
   private quality='balanced';private budget=false;private sun!:THREE.DirectionalLight;
@@ -761,4 +771,18 @@ gl_FragColor=vec4(c,1.);}`});
   }
 
   dispose(){this.observer.disconnect();this.scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});this.ballVisibility.dispose();this.renderer.dispose();this.renderer.domElement.remove();}
+}
+
+/** Graphics V2: a copy of the geometry with float attributes. Meshopt-compressed assets store quantized (normalized
+ * integer) positions / normals / uvs, which applyMatrix4 and mergeGeometries cannot transform or combine. */
+export function floatGeometry(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const out = g.clone();
+  for (const [name, a] of Object.entries(out.attributes)) {
+    if (a instanceof THREE.InterleavedBufferAttribute || !(a.array instanceof Float32Array) || a.normalized) {
+      const f = new Float32Array(a.count * a.itemSize);
+      for (let i = 0; i < a.count; i++) for (let k = 0; k < a.itemSize; k++) f[i * a.itemSize + k] = a.getComponent(i, k);
+      out.setAttribute(name, new THREE.BufferAttribute(f, a.itemSize));
+    }
+  }
+  return out;
 }
