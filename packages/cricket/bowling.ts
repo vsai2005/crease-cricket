@@ -22,8 +22,8 @@ export type Variation =
 export const PACE_BANDS: Record<PaceBand, readonly [number, number]> = {
   // Camera play, Easy (readablePace steps the bowling machine down to it): ~10 camera poses/s on a laptop see the
   // ball only once or twice through the hitting zone at 21 m/s; at 13-17 m/s it is in reach for longer.
-  crawl: [10, 13], // 36-47 km/h: camera Beginner's first balls (Playability V4)
-  gentle: [13, 17], // 47-61 km/h
+  crawl: [12, 15], // 43-54 km/h: camera Beginner's first balls (Playability V4: 10-13; Mirror plan: a little faster)
+  gentle: [15, 19], // 54-68 km/h (was 13-17; Mirror plan: a little faster)
   slow: [17, 22], // 61-79 km/h: contact practice
   medium: [27, 31], // 97-112 km/h
   'fast-medium': [32, 36], // 115-130 km/h
