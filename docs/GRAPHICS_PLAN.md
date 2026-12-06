@@ -259,3 +259,16 @@ Research basis:
 - Installed: stadium 2.76 MB, equipment 306 KB. Assets 21/21.
 - PENDING: visual check of the new stadium / equipment. Only 514 MB free; screenshots skipped.
 - Gotcha: `codex exec` needs `< /dev/null` in the background, or it waits on stdin.
+
+### Hand-keyed bowling action clip (2026-12-06, player's choice: Hitwicket-style keyed animation, not mocap)
+- `tools/cricket/anim_bowl.py`, Blender on Colab (`job_anim_bowl.py` / `job_bowlclip.py`), animated the way an
+  animator does it:
+  - IK handles on the hands and feet with elbow / knee poles; hips, shoulder overlap and a head kept on the target.
+  - 11 key poses on Catmull-Rom curves (30 fps, 1.6 s): gather, jump with the front knee up, side-on back-foot
+    contact (front arm high, bowling arm back), braced front-foot contact, release at 0.7333 s with the arm vertical,
+    deep follow-through, recovery over the feet.
+  - Baked to bone keys as clip "Bowl" in bowler.glb; leftover "ArmatureAction" helper actions are deleted.
+- Game: AnimationMixer plays "Bowl" by clip time (`poseBowlerAt`) for the action, the release calibration and the
+  debug view. `?bowlclip=0` = the old procedural action, for comparison.
+- Asset test expects 3 bowler clips; manifest animations 3. Assets 21/21. In-game strip: clip1-strip.png.
+- The run-up is still the procedural run-up cycle (next, if the player likes the action).
