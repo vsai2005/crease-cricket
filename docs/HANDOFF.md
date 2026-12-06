@@ -372,3 +372,23 @@ Round 3 iteration 8: footwork (charge, key F) + stumpings; AI batter charges spi
 Round 3 iteration 9: batters dive for the crease on tight runs (running.ts DIVE_REACH). Full suite 727 passed.
 Round 3 iteration 10: wagon wheel + innings stats on the results card (shotDir in history). End of round 3: overall ~8
 (details in docs/REALISM_PLAN.md). Presentation 6.5 needs visual work (browser + human), blocked by low memory.
+
+## Mirror batter (2026-12-06) — docs/MIRROR_PLAN.md, commits 0b3631f / f32cfab / ea901bf
+Player request: the game batter copies the player (forward / back / sideways), the camera uses the whole webcam picture,
+ball a little faster.
+1. Full view: Chrome crops a 16:9 webcam to the 640x480 asked for. packages/motion/cameraMode.ts re-applies the
+   sensor's native aspect from getCapabilities (16:9 -> 640x360; 4:3 stays). Model input keeps 240 rows (427x240 wide).
+   Previews follow the video aspect. MotionDiag "Pipeline" row shows e.g. "640x360 30 fps (16:9, full view)" or CROPPED.
+   Not verifiable with the 640x480 y4m clips: unit tests only (tests/fullView.test.ts).
+2. Forward / back: the torso-length cue wandered +/-10 cm, so DepthGate ignored < 15 cm and a 0.5 m dolly moved the
+   batter 0.08-0.12 m. Now `bodyDistance` (root.ts) fits all core image landmarks to MediaPipe's world landmarks
+   (PoseFrame.world, passed through the worker): real inference still sd 2.5 cm (torso 10 cm wander); BodyDepth
+   (track.ts) follows 1:1 above a 6 cm sticky deadband, holds during swings / quick pose changes. Live (v3trace,
+   avatar clip): 0.5 m dolly -> 0.45-0.5 m; still clip drawn pelvis spread 0.3 mm (batterjitter); 10 / 20 cm steps
+   read 12-13 / 22-23 cm (replay). Frames without world landmarks keep the old torso + DepthGate path.
+   Rejected (measured): per-joint perspective correction with world z (still drift 7-12 cm), smoothed world z.
+   Known: a lean straight toward the camera reads a few cm nearer (10 deg -> ~7 cm); the avatar clip's lateral step
+   also reads ~0.2 m in depth with both cues (clip artefact suspected, not investigated).
+   Offline replay: recordpose.mjs now records `world`; recordings are in the job tmp, never committed.
+3. Pace: crawl 12-15 m/s (43-54 km/h), gentle 15-19 m/s (54-68 km/h).
+Human gate OPEN: real webcam (diag row says full view?), step forward / back / sideways and watch the batter, ball pace.
