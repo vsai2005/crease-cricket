@@ -287,6 +287,11 @@ def build(preview_dir: str | None = None):
                  cam_loc=(5.0, -0.5, 1.1), look_at=(0, -0.5, 0.95))
         _preview(arm, runup_action, preview_dir, (0, 6, 12, 17, RUN_END), "runup", RUN_END,
                  cam_loc=(5.0, 0.0, 1.1), look_at=(0, 0.0, 0.95))
+    # The old generated clips "Run_Up" / "Deliver" (animations.py) are superseded by "RunUp" / "Bowl" and were never
+    # played at runtime; re-exporting them truncated Run_Up to 0.23 s, so they are dropped.
+    for a in list(bpy.data.actions):
+        if a.name in ("Run_Up", "Deliver"):
+            bpy.data.actions.remove(a)
     out = export_scene_glb(PUBLIC_ASSETS_DIR / "bowler.glb", export_animations=True, export_apply=False,
                            export_animation_mode="ACTIONS")
     print("[anim_bowl] baked Bowl frames", end + 1, "RunUp frames", RUN_END + 1, "->", out)
