@@ -10,7 +10,7 @@ import { BOWLER_CREASE_Z } from '../../../packages/cricket/config';
 import { bowlingClipTime } from '../../../packages/animation';
 import { bowlerApproach, RELEASE_BEHIND_FOOT } from '../../../packages/cricket/bowling';
 import { HumanRig } from './rig';
-import { poseBatter, poseBowler, poseFielder, poseCelebrate, poseRun, poseCatch, poseFielderRun, poseThrow, poseDismissed, poseBatterLive, poseBatterBody, type LiveBody } from './poses';
+import { poseBatter, poseBowler, poseFielder, poseCelebrate, poseRun, poseCatch, poseFielderRun, poseFielderWalk, poseThrow, poseDismissed, poseBatterLive, poseBatterBody, type LiveBody } from './poses';
 import type { WorldBody } from '../../../packages/body-tracking';
 import { CameraDirector } from './cameraDirector';
 import { addSurfaceDetail } from './surfaceDetail';
@@ -161,8 +161,10 @@ export class Stadium {
   private hand: 'left' | 'right' = 'right';
   private idleClock = 0;
   /** Dev/test only: fixed camera for visual inspection and forced clip pose. */
-  debug?: { pos: [number, number, number]; look: [number, number, number]; shot?: Shot; progress?: number; outcome?: string; runT?: number; blend?: number; mode?: 'catch'|'run'|'throw'; k?: number };
+  debug?: { pos: [number, number, number]; look: [number, number, number]; shot?: Shot; progress?: number; outcome?: string; runT?: number; blend?: number; mode?: 'catch'|'run'|'throw'|'walk'; k?: number; bowlT?: number };
   private batPivot = new THREE.Group();
+  /** Smoothed facing per actor (Graphics V2: characters turn toward where they walk). */
+  private heading = new Map<Actor, number>();
   private batPivot2 = new THREE.Group();
   ready: Promise<void>;
   private observer: ResizeObserver;
@@ -685,7 +687,7 @@ gl_FragColor=vec4(c,1.);}`});
       const relX=rel?rel.x-this.bowlerOffset.x:b.position.x,relZ=(rel?rel.z:BOWLER_CREASE_Z-.025-RELEASE_BEHIND_FOOT)-this.bowlerOffset.z;
       const markZ=relZ+(tl?bowlerApproach(tl,0).offset:0);
       const runup=s.phase==='bowling'&&s.stage==='runup',inAction=runup||(s.stage==='delivery'&&s.time<relT+0.7)||!bowlerAgent;
-      if(this.debug){poseBowler(this.bowler.rig,bowlingClipTime(s.time,RELEASE_TIME));}
+      if(this.debug){poseBowler(this.bowler.rig,this.debug.bowlT??bowlingClipTime(s.time,RELEASE_TIME));}
       else if(s.phase==='complete'){poseBowler(this.bowler.rig,0);} // over finished: stay where the bowler is
       else if(s.phase==='ready'&&tl){
         // Walk back to the mark at the progress main.tsx reports (paused during replays and pauses), then stand.
@@ -695,7 +697,7 @@ gl_FragColor=vec4(c,1.);}`});
           const k=w.k,e=k*k*(3-2*k);
           const nx=this.walkFrom.x+(relX-this.walkFrom.x)*e,nz=this.walkFrom.z+(markZ-this.walkFrom.z)*e;
           this.bowlerStride+=Math.hypot(nx-b.position.x,nz-b.position.z);b.position.set(nx,0,nz);b.rotation.y=Math.PI;
-          poseFielderRun(this.bowler.rig,this.bowlerStride/4.68);
+          poseFielderWalk(this.bowler.rig,this.bowlerStride/3.43); // a walk back, not a slow sprint
         }else{b.position.set(relX,0,markZ);b.rotation.y=0;poseBowler(this.bowler.rig,0);}
       }else if(inAction&&tl){
         const a=bowlerApproach(tl,s.time);
@@ -751,7 +753,13 @@ gl_FragColor=vec4(c,1.);}`});
 
   private poseFielderActor(actor:Actor,a:FielderView,s:GameSnapshot,i:number,isBowler:boolean){
     const root=actor.root;
-    root.position.set(a.x,0,a.z);root.rotation.y=a.facing;const stride=actor.travel();
+    root.position.set(a.x,0,a.z);const stride=actor.travel();
+    // Graphics V2: face the way they walk / run when moving (returning to a position, chasing); face the engine's
+    // facing (ball / batter) only when standing or playing the ball. They walked backwards to their spots before.
+    const sp=Math.hypot(a.vx,a.vz),busy=a.state==='catch'||a.state==='collect'||a.state==='dive'||a.state==='throw'||a.state==='prepare-throw';
+    const want=sp>0.4&&!busy?Math.atan2(a.vx,a.vz):a.facing;
+    const cur=this.heading.get(actor)??want;let d=want-cur;d=Math.atan2(Math.sin(d),Math.cos(d));
+    const head=cur+d*Math.min(1,this.lastDt*8);this.heading.set(actor,head);root.rotation.y=head;
     this.tiltActor(actor,a.state==='dive'?1.25*(a.vx>=0?-1:1):0);
     const speed=Math.hypot(a.vx,a.vz);
     const ballNear=Math.hypot(s.ball.x-a.x,s.ball.z-a.z)<2.2;
@@ -766,7 +774,8 @@ gl_FragColor=vec4(c,1.);}`});
     }
     // Run cycle from distance (poseFielderRun covers ~1.8 m per cycle: phase = distance / 4.68, as for the bowler's run-up).
     // It advanced with time x speed / 6, i.e. 2.3 m of ground per 1.8 m of stride: the feet slid ~28 % at every speed.
-    if(speed>1.2){poseFielderRun(actor.rig,stride/4.68);return;}
+    if(speed>2.2){poseFielderRun(actor.rig,stride/4.68);return;}
+    if(speed>0.4){poseFielderWalk(actor.rig,stride/3.43);return;}
     if(isBowler||(this.frame+i)%3===0)poseFielder(actor.rig,this.idleClock+i*.9,s.stage==='delivery'||a.role==='keeper'?1:0);
   }
 

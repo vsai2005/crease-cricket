@@ -218,3 +218,27 @@ Research basis:
 - Pads: ONE knee bolster across the cane rolls, which now run straight through the knee (three stacked knee rings read
   as doughnuts). Built on Colab (`job_batter.py`: MPFB install if needed + batter + KTX2), batter 2.9 MB, assets 21/21,
   screenshot look-knee-front.png. VM stopped afterwards.
+
+### Animation pass (2026-12-06): walking, bowling action, batting shots (player: "bowler goes backwards")
+- Backwards walking:
+  - Cause: after the follow-through the bowler (and every fielder) is posed from the engine agent with
+    `rotation.y = a.facing` (toward the ball / batter) even while walking back to a spot. They moonwalked.
+  - Below 1.2 m/s the standing pose slid across the grass.
+  - Now: moving faster than 0.4 m/s and not playing the ball, they face the direction of travel (smoothed turn,
+    8 / s). New `poseFielderWalk` (upright, +/-0.33 m steps, phase from distance so the feet stay planted) up to
+    2.2 m/s, the run cycle above. The bowler's walk-back uses the walk.
+  - Checked: tools/frontcheck.mjs (root +z = toes at rotation 0), tools/walkshots.mjs.
+- Bowling action (`poseBowler`): real phases keyed:
+  - gather / bound: arms up, front knee lifting;
+  - back-foot contact: ~88 deg side-on, leaning back, front arm high at the batter, ball hand low behind;
+  - front-foot contact: braced stride, front arm pulling down;
+  - release: unchanged (tall, arm vertical);
+  - follow-through: trunk 40 deg over the front leg, arm across the body, back leg swinging through.
+  - Strip: test-results/shots/bowl1-strip.png (tools/bowlaction.mjs, dev `debug.bowlT`).
+  - releaseprobe: hand-ball gap only along the flight (57-75 cm at the sparse headless frame rate; heights match).
+- Batting shots (SHOT_KEYS):
+  - straight / cover drives: 0.72 m front-foot stride, knee bent (drop 0.18-0.19), lean 28-30, bat vertical by the
+    front pad.
+  - forward defence: 0.64 m stride, lean 30, bat angled down, hands ahead.
+  - Strips: drive1-strip.png, def1-strip.png (tools/shotstrip.mjs + tools/strip.py).
+- Full suite 753 passed / 9 skipped.

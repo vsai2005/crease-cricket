@@ -26,12 +26,13 @@ const BACKLIFT: Key = { p: 0.17, grip: [0.12, 1.36, 0.12], bat: [112, 0, -8], tu
 
 const SHOT_KEYS: Record<Shot, [Key, Key]> = {
   straight: [
-    { p: BATTING_CONTACT_PROGRESS, grip: [0.04, 0.98, 0.58], bat: [-10, 0, 0], turn: -34, lean: 22, drop: 0.1, shift: 0.14, stride: 0.42 },
-    { p: 0.72, grip: [0.04, 1.5, 0.4], bat: [-155, 0, -10], turn: -10, lean: 14, drop: 0.07, shift: 0.14, stride: 0.42 },
+    // Graphics V2: a real front-foot drive: long stride (0.72 m), front knee bent, head over the ball, bat vertical by the front pad.
+    { p: BATTING_CONTACT_PROGRESS, grip: [0.04, 0.9, 0.7], bat: [-8, 0, 0], turn: -40, lean: 30, drop: 0.19, shift: 0.3, stride: 0.72 },
+    { p: 0.72, grip: [0.04, 1.5, 0.5], bat: [-155, 0, -10], turn: -12, lean: 18, drop: 0.12, shift: 0.3, stride: 0.72 },
   ],
   cover: [
-    { p: BATTING_CONTACT_PROGRESS, grip: [-0.14, 1.0, 0.56], bat: [-12, -34, -6], turn: -26, lean: 22, drop: 0.1, shift: 0.14, stride: 0.46 },
-    { p: 0.72, grip: [-0.1, 1.5, 0.36], bat: [-140, -55, -8], turn: 6, lean: 12, drop: 0.07, shift: 0.14, stride: 0.46 },
+    { p: BATTING_CONTACT_PROGRESS, grip: [-0.16, 0.92, 0.66], bat: [-12, -34, -6], turn: -30, lean: 28, drop: 0.18, shift: 0.28, stride: 0.72 },
+    { p: 0.72, grip: [-0.1, 1.5, 0.44], bat: [-140, -55, -8], turn: 6, lean: 16, drop: 0.11, shift: 0.28, stride: 0.72 },
   ],
   pull: [
     { p: BATTING_CONTACT_PROGRESS, grip: [0.22, 1.18, 0.4], bat: [-78, 28, 18], turn: 8, lean: 4, drop: 0.12, shift: -0.1, stride: -0.05, backFoot: -0.3 },
@@ -42,8 +43,9 @@ const SHOT_KEYS: Record<Shot, [Key, Key]> = {
     { p: 0.72, grip: [0.34, 0.7, 0.28], bat: [-72, 96, 10], turn: 38, lean: 26, drop: 0.5, shift: 0.22, stride: 0.62, backFoot: -0.42 },
   ],
   defend: [
-    { p: BATTING_CONTACT_PROGRESS, grip: [0.04, 0.96, 0.52], bat: [-6, 0, 0], turn: -48, lean: 18, drop: 0.1, shift: 0.1, stride: 0.36 },
-    { p: 0.72, grip: [0.04, 0.98, 0.5], bat: [-8, 0, 0], turn: -50, lean: 18, drop: 0.09, shift: 0.1, stride: 0.36 },
+    // Forward defence: long soft stride, head over the front knee, bat angled down beside the front pad, hands ahead.
+    { p: BATTING_CONTACT_PROGRESS, grip: [0.04, 0.88, 0.66], bat: [-14, 0, 0], turn: -50, lean: 30, drop: 0.18, shift: 0.26, stride: 0.64 },
+    { p: 0.72, grip: [0.04, 0.9, 0.64], bat: [-16, 0, 0], turn: -52, lean: 30, drop: 0.17, shift: 0.26, stride: 0.64 },
   ],
   loft: [
     { p: BATTING_CONTACT_PROGRESS, grip: [0.0, 1.1, 0.6], bat: [-32, 0, 0], turn: -30, lean: 10, drop: 0.08, shift: 0.14, stride: 0.4 },
@@ -142,32 +144,47 @@ export function poseBatter(rig: HumanRig, shot: Shot, progress: number, hand: 'l
 
 // ---- Bowler ---------------------------------------------------------------------------------
 
-// Bowling arm angle (deg, 180 = straight up). Release (0.7333) is with the arm straight and vertical: the highest point
-// of the arc, where the engine releases the ball (stadium.ts calibrates the bowler to that point).
-const BOWL_ARM: [number, number][] = [[0, 345], [0.28, 300], [0.5, 215], [0.7333, 182], [1.1, 78], [1.6, 12]];
-const BOWL_OFF: [number, number][] = [[0, 20], [0.3, 125], [0.55, 135], [0.7333, 60], [1.1, 25], [1.6, 10]];
 function track(keys: [number, number][], t: number): number {
   if (t <= keys[0][0]) return keys[0][1];
   for (let i = 1; i < keys.length; i++) if (t <= keys[i][0]) { const [t0, v0] = keys[i - 1], [t1, v1] = keys[i]; return lerp(v0, v1, smooth((t - t0) / (t1 - t0))); }
   return keys[keys.length - 1][1];
 }
 
+/**
+ * Graphics V2 bowling action (right-arm fast), keyed on real phases instead of one gather blend: bound / gather (in the
+ * air, arms up at the chin), back-foot contact (side-on ~90 deg, leaning back, front knee high, front arm high at the
+ * batter, bowling arm down behind), front-foot contact (long braced stride, front arm pulling down), release (UNCHANGED
+ * from before: tall over the braced front leg, arm vertical; the engine's release point and the bowler-geometry checks
+ * depend on it), follow-through (trunk flexes over the front leg, the arm sweeps across the body, the back leg swings
+ * through). Times in clip seconds (release 0.7333).
+ */
+const BOWL_T = [0, 0.3, 0.55, 0.7333, 1.0, 1.6];
+const BOWL_KEYS = {
+  turn: [-60, -88, -40, 8, 42, 18],
+  lean: [-3, -9, 10, 22, 40, 14],
+  drop: [0.0, 0.07, 0.11, 0.03, 0.16, 0.06],
+  shift: [0.0, -0.05, 0.18, 0.25, 0.42, 0.3],
+  fLx: [0.04, 0.06, 0.02, 0.0, 0.0, 0.02], fLy: [0.24, 0.34, 0, 0, 0, 0], fLz: [0.28, 0.5, 0.73, 0.73, 0.81, 0.85],
+  fRx: [0.0, 0.0, 0.0, 0.0, 0.12, 0.14], fRy: [0.12, 0, 0.02, 0.05, 0.18, 0], fRz: [-0.12, -0.18, -0.22, -0.22, 0.45, 1.1],
+  bowl: [345, 300, 230, 182, 70, 12],
+  off: [190, 160, 95, 60, 330, 10],
+  yawR: [-70, -88, -84, -78, -30, -10], yawL: [-10, -35, -20, -20, -10, 0],
+};
+const bk = (k: keyof typeof BOWL_KEYS, t: number) => track(BOWL_T.map((tt, i) => [tt, BOWL_KEYS[k][i]] as [number, number]), t);
+
 export function poseBowler(rig: HumanRig, clipTime: number) {
-  const t = clipTime, release = 0.7333;
-  const gather = smooth(Math.min(1, t / release));
-  const follow = smooth(Math.max(0, Math.min(1, (t - release) / 0.5)));
+  const t = Math.max(0, clipTime);
+  const fy = (y: number) => FOOT_Y + y;
   const body: BodyPose = {
-    // Load down in the gather, then brace up over a straight front leg into release (tallest at release), then dip
-    // into the follow-through.
-    turn: lerp(-38, 8, gather) * D2R * (1 - follow * 0.4), lean: (lerp(6, 22, gather) - follow * 6) * D2R, drop: 0.03 + 0.11 * Math.sin(Math.PI * gather) * (1 - follow) + follow * 0.07, shift: gather * 0.25,
-    footL: V(0.0, FOOT_Y, 0.18 + gather * 0.55 + follow * 0.08), footR: V(0.0, FOOT_Y, -0.32 + gather * 0.1 - follow * 0.1 + follow * 0.55),
-    footYawL: -20 * D2R, footYawR: -78 * D2R, headYaw: -gather * 0.1, headPitch: 0.1,
+    turn: bk('turn', t) * D2R, lean: bk('lean', t) * D2R, drop: bk('drop', t), shift: bk('shift', t),
+    footL: V(bk('fLx', t), fy(bk('fLy', t)), bk('fLz', t)), footR: V(bk('fRx', t), fy(bk('fRy', t)), bk('fRz', t)),
+    footYawL: bk('yawL', t) * D2R, footYawR: bk('yawR', t) * D2R, headYaw: -bk('turn', t) * D2R * 0.85, headPitch: 0.1,
   };
   applyBody(rig, body);
   const arc = (psi: number, r: number, shoulderX: number) => { const a = psi * D2R; return V(shoulderX, 1.38 + 0.02 - Math.cos(a) * r + 0.07, 0.04 + Math.sin(a) * r); };
-  // Bowling arm at full reach (straight arm, as the Laws require at release); the other arm stays bent.
-  const bowl = arc(track(BOWL_ARM, t), 0.49, -0.2);
-  const off = arc(track(BOWL_OFF, t), 0.36, 0.2);
+  // Bowling arm at full reach (straight arm, as the Laws require at release); the front arm leads, then pulls down.
+  const bowl = arc(bk('bowl', t), 0.49, -0.2);
+  const off = arc(bk('off', t), 0.4, 0.2);
   // Lean forward carries the shoulders; add it to targets so the arm stays attached.
   const leanZ = Math.sin(body.lean) * 0.5 + body.shift;
   bowl.z += leanZ; off.z += leanZ; bowl.y -= body.drop; off.y -= body.drop;
@@ -235,6 +252,25 @@ export function poseCatch(rig: HumanRig, ball: THREE.Vector3, t: number, celebra
 }
 
 /** Outfield fielder running (no bat): alternating strides and arm pump. */
+/**
+ * Graphics V2: a walk (fielders and the bowler walking back). The run cycle at walking speed looked like a slow-motion
+ * sprint, and below 1.2 m/s the standing pose slid across the grass. Upright, +/-0.33 m steps (one cycle ~1.32 m:
+ * phase = distance / 3.43 at this 2.6 Hz base, so the feet stay planted), low foot lift, relaxed arm swing.
+ */
+export function poseFielderWalk(rig: HumanRig, t: number) {
+  const ph = t * Math.PI * 2 * 2.6, s = Math.sin(ph), c = Math.cos(ph);
+  const lift = (x: number) => FOOT_Y + Math.max(0, x) * 0.07;
+  applyBody(rig, {
+    turn: s * 4 * D2R, lean: 4 * D2R, drop: 0.02 + Math.abs(c) * 0.015, shift: 0.02,
+    footL: V(0.11, lift(c), s * 0.33), footR: V(-0.11, lift(-c), -s * 0.33), footYawL: 0, footYawR: 0, headYaw: 0, headPitch: 0.05,
+  });
+  applyArms(rig, [
+    { side: 'l', pos: V(0.24, 0.86, 0.06 - s * 0.16), fingers: V(0, -1, 0.2) },
+    { side: 'r', pos: V(-0.24, 0.86, 0.06 + s * 0.16), fingers: V(0, -1, 0.2) },
+  ], 0.3);
+  rig.grip('l', 0.3); rig.grip('r', 0.3);
+}
+
 export function poseFielderRun(rig: HumanRig, t: number) {
   const ph = t * Math.PI * 2 * 2.6, s = Math.sin(ph), c = Math.cos(ph);
   const lift = (x: number) => FOOT_Y + Math.max(0, x) * 0.22;
