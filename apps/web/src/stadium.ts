@@ -10,7 +10,7 @@ import { BOWLER_CREASE_Z } from '../../../packages/cricket/config';
 import { bowlingClipTime } from '../../../packages/animation';
 import { bowlerApproach, RELEASE_BEHIND_FOOT } from '../../../packages/cricket/bowling';
 import { HumanRig } from './rig';
-import { poseBatter, poseBowler, poseFielder, poseCelebrate, poseRun, poseCatch, poseFielderRun, poseFielderWalk, poseThrow, poseDismissed, poseBatterLive, poseBatterBody, type LiveBody } from './poses';
+import { poseBatter, poseBowler, poseFielder, poseCelebrate, poseRun, poseCatch, poseFielderRun, poseFielderWalk, poseBowlerRunup, poseThrow, poseDismissed, poseBatterLive, poseBatterBody, type LiveBody } from './poses';
 import type { WorldBody } from '../../../packages/body-tracking';
 import { CameraDirector } from './cameraDirector';
 import { addSurfaceDetail } from './surfaceDetail';
@@ -705,8 +705,8 @@ gl_FragColor=vec4(c,1.);}`});
         const x=b.position.x+(relX-b.position.x)*Math.min(1,this.lastDt*4);
         if(a.phase==='runup'||a.phase==='mark'){
           const z=relZ+a.offset;this.bowlerStride+=Math.max(0,z-b.position.z);b.position.set(x,0,z);b.rotation.y=0;
-          // poseFielderRun cycles 2.6 Hz with ~1.8 m per cycle: phase from distance keeps the feet planted (no slide).
-          poseFielderRun(this.bowler.rig,this.bowlerStride/4.68);
+          // Run-up cycle (2.6 Hz, ~1.9 m per cycle): phase from distance keeps the feet planted (no slide).
+          poseBowlerRunup(this.bowler.rig,this.bowlerStride/4.8);
         }else{
           // Follow-through: blend from the release spot to the engine's bowler agent so the hand-over to the fielding
           // agent (after release + 0.7 s) is seamless instead of a jump.

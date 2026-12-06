@@ -271,6 +271,27 @@ export function poseFielderWalk(rig: HumanRig, t: number) {
   rig.grip('l', 0.3); rig.grip('r', 0.3);
 }
 
+/**
+ * Graphics V2: the bowler's run-up (the fielders' run cycle held both arms out in front like a tray). Forward lean,
+ * arms pumping alternately with bent elbows (front hand to the chest, back hand past the hip), the ball carried in the
+ * bowling (right) hand close to the chest, knees driving. Same stride / phase as the run cycle, so the feet stay planted.
+ */
+export function poseBowlerRunup(rig: HumanRig, t: number) {
+  const ph = t * Math.PI * 2 * 2.6, s = Math.sin(ph), c = Math.cos(ph);
+  const lift = (x: number) => FOOT_Y + Math.max(0, x) * 0.26;
+  applyBody(rig, {
+    turn: s * 6 * D2R, lean: 13 * D2R, drop: 0.06 + Math.abs(c) * 0.03, shift: 0.08,
+    footL: V(0.11, lift(c), s * 0.48), footR: V(-0.11, lift(-c), -s * 0.48), footYawL: 0, footYawR: 0, headYaw: 0, headPitch: -0.05,
+  });
+  // Arms opposite to the legs (left arm forward with the right leg). Forward = up to the chest, back = past the hip.
+  const arm = (k: number, x: number, ball: boolean) => V(x, 1.0 + Math.max(0, k) * 0.2 + (ball ? 0.04 : 0), 0.06 + k * (ball ? 0.2 : 0.28));
+  applyArms(rig, [
+    { side: 'l', pos: arm(-s, 0.2, false), fingers: V(0, 0.5, 1) },
+    { side: 'r', pos: arm(s, -0.18, true), fingers: V(0, 0.8, 0.6) },
+  ], 0.55);
+  rig.grip('l', 0.6); rig.grip('r', 0.9);
+}
+
 export function poseFielderRun(rig: HumanRig, t: number) {
   const ph = t * Math.PI * 2 * 2.6, s = Math.sin(ph), c = Math.cos(ph);
   const lift = (x: number) => FOOT_Y + Math.max(0, x) * 0.22;
