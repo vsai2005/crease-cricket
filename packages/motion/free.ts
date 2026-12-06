@@ -134,7 +134,7 @@ export class FreeMotionController {
       this.stream = stream;
       await useFullView(stream);
       const vt = stream.getVideoTracks()[0];
-      this.stats.camera = vt ? cameraModeLabel(vt.getSettings(), vt.getCapabilities?.() as CameraRange | undefined) : undefined;
+      try { this.stats.camera = vt?.getSettings ? cameraModeLabel(vt.getSettings(), vt.getCapabilities?.() as CameraRange | undefined) : undefined; } catch { this.stats.camera = undefined; }
       if (signal.aborted) return;
       for (const track of stream.getVideoTracks()) track.addEventListener('ended', () => this.fail('The camera disconnected. Reconnect it and start again.'), { signal });
       video.muted = true; video.playsInline = true; video.srcObject = stream; await video.play();
@@ -317,7 +317,7 @@ export class FreeMotionController {
  * refuses keeps the first mode. */
 async function useFullView(stream: MediaStream) {
   const track = stream.getVideoTracks()[0];
-  if (!track?.getCapabilities) return;
+  if (!track?.getCapabilities || !track.getSettings || !track.applyConstraints) return;
   try {
     const c = fullViewConstraints(track.getCapabilities() as CameraRange, track.getSettings());
     if (c) await track.applyConstraints({ ...c, frameRate: { ideal: 60 } });

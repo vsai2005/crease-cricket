@@ -11,7 +11,39 @@
  */
 import type { PoseFrame } from '../motion-sdk/index.ts';
 import { DEPTH_TRUST, landmark, MIN_VISIBILITY, type Vec3 } from '../bat-tracking/index.ts';
-import { clamp, DepthGate, JointTrack, SlowChannel, type TorsoShape, type TrackState } from './track.ts';
+import { BodyDepth, clamp, DepthGate, JointTrack, SlowChannel, type TorsoShape, type TrackState } from './track.ts';
+
+/** Landmarks used by the whole-body depth fit: nose, ears, shoulders, hips, knees, ankles (not the swinging arms). */
+const BODY_IDS = [0, 7, 8, 11, 12, 23, 24, 25, 26, 27, 28] as const;
+
+/**
+ * Mirror plan phase 2: distance of the body from the camera from ALL visible core joints, not only the torso length.
+ * MediaPipe's world landmarks are a metric 3D skeleton (hip-centred, camera-aligned); a 2D similarity fit (scale +
+ * in-plane rotation, Procrustes) of the image landmarks to that skeleton gives image units per metre, s, and the
+ * distance is f / s. Bending, crouching and turning change both point sets alike, so the fit is far steadier than the
+ * torso length (measured on real inference: still body ~2.5 cm spread vs ~+/-10 cm). Returns NaN when unavailable.
+ */
+export function bodyDistance(frame: PoseFrame, f: number): number {
+  const L = frame.landmarks, W = frame.world, a = frame.aspectRatio > 0 ? frame.aspectRatio : 4 / 3;
+  if (!W || W.length < 33 * 3 || !L || L.length < 33 * 4) return NaN;
+  const ids = BODY_IDS.filter(i => L[i * 4 + 3] >= 0.5 && Number.isFinite(W[i * 3]) && Number.isFinite(W[i * 3 + 1]));
+  if (ids.length < 6 || !ids.some(i => i === 23 || i === 24) || !ids.some(i => i === 11 || i === 12)) return NaN;
+  // Weak perspective (no per-joint depth correction): correcting with MediaPipe's per-joint world z was measured on real
+  // inference to raise the still-body noise from 2.5 to 4.1 cm sd (7-12 cm drawn drift) without removing the swing bias;
+  // smoothing that z (0.3-1 s) did not help. Cost: a forward lean toward the camera reads a few cm nearer.
+  const n = ids.length;
+  let px = 0, py = 0, wx = 0, wy = 0;
+  for (const i of ids) { px += L[i * 4] * a; py += L[i * 4 + 1]; wx += W[i * 3]; wy += W[i * 3 + 1]; }
+  px /= n; py /= n; wx /= n; wy /= n;
+  let dot = 0, cross = 0, ww = 0;
+  for (const i of ids) {
+    const ix = L[i * 4] * a - px, iy = L[i * 4 + 1] - py, bx = W[i * 3] - wx, by = W[i * 3 + 1] - wy;
+    dot += ix * bx + iy * by; cross += ix * by - iy * bx; ww += bx * bx + by * by;
+  }
+  if (!(ww > 0.05)) return NaN; // a skeleton under ~0.2 m across is not a usable fit
+  const s = Math.hypot(dot, cross) / ww;
+  return s > 0 ? f / s : NaN;
+}
 
 export const TORSO_M = 0.5;
 export const DEFAULT_VFOV_DEG = 50;
@@ -24,7 +56,7 @@ type ContactReading = { id: number; y: number; opticalZ: number };
 type GroundAnchor = { id: number; ray: number; distance: number; heights: number[] };
 const median = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1];
 
-export type RootCue = 'torso' | 'torso+ground' | 'hold';
+export type RootCue = 'body' | 'torso' | 'torso+ground' | 'hold';
 export interface RootSample {
   t: number;
   /** Pelvis offset from the reference, camera frame metres: x = camera right, y = up, z = away from the camera. */
@@ -67,6 +99,11 @@ export class RootEstimator {
   // +/-0.17 m at 3.2 m) and a 3 cm backlash deadband let the batter shuffle by 20 cm.
   // Stage 5.3: depth is evidence-gated (DepthGate), replacing the sticky 10 cm deadband that real noise exceeded.
   private pz = new DepthGate(2.5);
+  /** Whole-body depth channel (used when the pose engine supplies world landmarks; decided on the first measurement). */
+  private bz = new BodyDepth();
+  private bodyCue: boolean | null = null;
+  /** The depth rule that decided the last update (diagnostics). */
+  get depthBranch() { return this.bodyCue ? this.bz.branch : this.pz.branch; }
   // Shoulder channels drive the bat offset: the deadband keeps a stationary player's bat identical to Motion V2
   // (measured: 8 mm deadband let 1.2 cm of landmark noise through; 15 mm holds it under 1 cm).
   // The shoulders are pelvis + a separately filtered LEAN vector (shoulder midpoint minus pelvis, relative to the
@@ -104,6 +141,7 @@ export class RootEstimator {
   reset() {
     this.ref = null; this.refFrames = []; this.zs = []; this.fys = []; this.groundAnchors = []; this.footRef = null; this.dzs = []; this.shape = null; this.cur = null; this.setPitch([]); this.last = null; this.track.reset();
     for (const c of [this.px, this.py, this.pz, this.sx, this.sy, this.sz]) c.reset();
+    this.bz.reset(); this.bodyCue = null;
   }
   /** Re-centre: the player's current position becomes the reference (no character jump: outputs snap to 0). */
   recenter() {
@@ -148,6 +186,7 @@ export class RootEstimator {
       this.calibrateContacts();
       this.refFrames = [];
       for (const c of [this.px, this.py, this.pz, this.sx, this.sy, this.sz]) c.snap(0, t);
+      this.bz.snap(0, t);
     }
     const r = this.ref, live = raw ?? held;
     const tracked = this.track.state === 'tracked';
@@ -158,9 +197,11 @@ export class RootEstimator {
       ? {
         x: this.px.update(live.x - r.x, t),
         y: this.py.update(this.levelY(liveY - refY, live.z - r.z), t),
-        z: this.pz.update(this.levelZ(liveY, live.z) - zRef, t, stepping, hold || !!raw?.poseChanging, raw?.shape, ground),
+        z: this.bodyCue
+          ? this.bz.update(this.levelZ(liveY, live.z) - zRef, t, hold || !!raw?.poseChanging)
+          : this.pz.update(this.levelZ(liveY, live.z) - zRef, t, stepping, hold || !!raw?.poseChanging, raw?.shape, ground),
       }
-      : { x: this.px.value, y: this.py.value, z: this.pz.value };
+      : { x: this.px.value, y: this.py.value, z: this.bodyCue ? this.bz.value : this.pz.value };
     const torsoY = -live.ty / live.s + r.ty / r.s;
     const torsoZ = (live.sz - live.z) - (r.sz - r.z);
     const lean = tracked
@@ -174,7 +215,7 @@ export class RootEstimator {
     const edge = this.edgeOf(frame, live);
     return this.last = {
       t, pelvis, shoulders, distance: live.z, scale: live.s, stableScale: this.f / Math.max(0.3, r.z + this.cosPitch * pelvis.z - this.sinPitch * pelvis.y), confidence: this.track.confidence, state: this.track.state,
-      cue: !tracked ? 'hold' : Number.isFinite(ground) ? 'torso+ground' : 'torso',
+      cue: !tracked ? 'hold' : this.bodyCue ? 'body' : Number.isFinite(ground) ? 'torso+ground' : 'torso',
       nearEdge: edge !== null, edge, calibrated: true, horizon: this.horizon,
     };
   }
@@ -241,7 +282,7 @@ export class RootEstimator {
     const ray = this.groundRay(raw.fy);
     if (!Number.isFinite(ray)) return NaN;
     if (!this.footRef) {
-      if (this.ref && !this.frozen) this.footRef = { fy: raw.fy, z: refZ + this.pz.value };
+      if (this.ref && !this.frozen) this.footRef = { fy: raw.fy, z: refZ + (this.bodyCue ? this.bz.value : this.pz.value) };
       return NaN;
     }
     return this.footRef.z * ray / this.groundRay(this.footRef.fy);
@@ -291,7 +332,11 @@ export class RootEstimator {
     const tx = (sm.x - cx) * k - (hm.x - cx), ty = (sm.y - cy) * k - (hm.y - cy);
     const torsoImg = Math.min(Math.hypot(tx, ty, dz), l2 * MAX_LEAN_CORRECTION);
     const zTorso = this.f * TORSO_M / torsoImg;
-    this.zs.push(zTorso); if (this.zs.length > 5) this.zs.shift();
+    const zBody = bodyDistance(frame, this.f);
+    if (this.bodyCue === null) this.bodyCue = Number.isFinite(zBody);
+    if (this.bodyCue && !Number.isFinite(zBody)) return null; // body mode: no fit this frame -> hold (never mix cues)
+    // Body cue: median of 3 (it is steady; less lag). Torso cue: median of 5 (spikes).
+    this.zs.push(this.bodyCue ? zBody : zTorso); if (this.zs.length > (this.bodyCue ? 3 : 5)) this.zs.shift();
     const z = median([...this.zs]);
     const s = this.f / z;
     const x = (hm.x - 0.5 * a) / s;

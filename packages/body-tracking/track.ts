@@ -113,6 +113,8 @@ export class DepthGate {
   private lastNoiseUpdate = -Infinity;
   private fusedMove = false;
   sigma = 0;
+  /** Which rule decided the last update (diagnostics: tools/v3trace.mjs). */
+  branch = '';
   constructor(private maxRate = 2.5) {}
   reset() { this.lastFootT = -Infinity; this.lastNoiseUpdate = -Infinity; this.footHist = []; this.fusedSince = -Infinity; this.fusedMove = false; this.recentHist = []; this.longHist = []; this.noiseHist = []; this.out = null; this.moving = false; this.lastEvidence = -Infinity; this.lastT = -Infinity; this.lastPoseChange = -Infinity; this.settledShape = null; this.medians = []; this.largeSince = -Infinity; this.sigma = 0; }
   get value() { return this.out ?? 0; }
@@ -138,11 +140,12 @@ export class DepthGate {
     while (this.longHist.length > 1 && tMs - this.longHist[0].t > 1000) this.longHist.shift();
     while (this.recentHist.length > 1 && tMs - this.recentHist[0].t > 500) this.recentHist.shift();
     while (this.footHist.length && tMs - this.footHist[0].t > DepthGate.FUSED.windowMs) this.footHist.shift();
+    this.branch = 'init';
     if (this.out === null) { if (this.recentHist.length) { this.out = med(this.recentHist.map(h => h.z)); this.settledShape = shape ?? null; } this.lastT = tMs; return this.value; }
     const dt = Math.min(0.05, Math.max(0, (tMs - this.lastT) / 1000)); this.lastT = tMs;
     // Decisions need a real median: after a hold (swing / pose change) the 0.5 s window refills first. With only 1-2
     // samples the "median" is a single noisy reading (measured: 19.7 cm false moves on a still body).
-    if (poseSettling || this.recentHist.length < 4) return this.out;
+    if (poseSettling || this.recentHist.length < 4) { this.branch = poseSettling ? 'pose-hold' : 'refill'; return this.out; }
     const recent = med(this.recentHist.map(h => h.z));
     this.medians.push({ t: tMs, m: recent }); while (this.medians.length > 1 && tMs - this.medians[0].t > 300) this.medians.shift();
     const medianStill = this.medians.length >= 2 && Math.max(...this.medians.map(x => x.m)) - Math.min(...this.medians.map(x => x.m)) < 0.02;
@@ -186,6 +189,7 @@ export class DepthGate {
         this.fusedTarget = fused;
         if ((Math.abs(fused - this.out) < 0.02 && medianStill) || tMs - this.lastEvidence > 2500) { this.fusedMove = false; if (shape) this.settledShape = { ...shape }; this.noiseHist = []; }
       }
+      this.branch = this.fusedMove ? 'fused-move' : agree ? (sameShape ? 'fused-wait' : 'fused-shape') : 'fused-idle';
       return this.out;
     }
     this.fusedSince = -Infinity;
@@ -194,12 +198,13 @@ export class DepthGate {
       const step = this.maxRate * dt;
       this.out += Math.max(-step, Math.min(step, this.fusedTarget - this.out));
       if (Math.abs(this.fusedTarget - this.out) < 0.005 || tMs - this.lastEvidence > 2500) this.fusedMove = false;
+      this.branch = 'fused-finish';
       return this.out;
     }
     // The second cue is briefly missing (a foot re-planting after a step, a frame or two of occlusion): wait for it rather
     // than fall back to the torso cue alone, which overstated a 20 cm step as 45 cm in that gap. The torso-only rule
     // below is for setups where the feet are not seen at all.
-    if (tMs - this.lastFootT < DepthGate.FOOT_GRACE_MS) return this.out;
+    if (tMs - this.lastFootT < DepthGate.FOOT_GRACE_MS) { this.branch = foot === undefined ? 'foot-grace' : Number.isFinite(foot) ? 'foot-disagree' : 'foot-unsteady'; return this.out; }
     // The change must PERSIST for LARGE_PERSIST_MS: on a still body a single 0.5 s median excursion once exceeded the
     // threshold (14 cm false move); a real step persists.
     // The slow (1.0 s) median must also have moved by LONG_STEP: real-inference depth wanders ~+/-10 cm on a still body,
@@ -219,6 +224,31 @@ export class DepthGate {
         this.moving = false; if (shape) this.settledShape = { ...shape }; this.noiseHist = [];
       }
     }
+    this.branch = this.moving ? 'torso-move' : large ? (sameShape ? 'torso-wait' : 'torso-shape') : 'torso-idle';
     return this.out;
+  }
+}
+
+/**
+ * Mirror plan phase 2: depth from the WHOLE-BODY cue (see bodyDistance in root.ts). Measured on real MediaPipe output
+ * of the rendered avatar: still body 5-frame spread ~2.5 cm (torso cue: slow +/-10 cm wander), a 0.5 m dolly read
+ * 0.52 m. So a short sticky deadband replaces the evidence gate: any step larger than DEADBAND is followed 1:1 and
+ * fully (no lag offset). Depth still holds while the pose changes quickly (a swing reads ~20 cm nearer) and for
+ * SETTLE_MS after it.
+ */
+export class BodyDepth {
+  static readonly DEADBAND = 0.06;
+  static readonly SETTLE_MS = 250;
+  private ch = new SlowChannel(1.5, 0.8, BodyDepth.DEADBAND, 3.0, true);
+  private lastHold = -Infinity;
+  branch = '';
+  reset() { this.ch.reset(); this.lastHold = -Infinity; this.branch = ''; }
+  get value() { return this.ch.value; }
+  snap(z: number, tMs: number) { this.ch.snap(z, tMs); this.lastHold = -Infinity; }
+  update(z: number, tMs: number, hold: boolean): number {
+    if (hold) { this.lastHold = tMs; this.branch = 'body-hold'; return this.value; }
+    if (tMs - this.lastHold < BodyDepth.SETTLE_MS) { this.branch = 'body-settle'; return this.value; }
+    this.branch = 'body';
+    return this.ch.update(z, tMs);
   }
 }

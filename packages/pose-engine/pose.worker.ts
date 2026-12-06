@@ -20,7 +20,7 @@ port.addEventListener('message', async ({ data }) => {
       const begin = performance.now();
       const frame = detectPose(landmarker, data.bitmap, data.timestamp, data.aspectRatio);
       const inferenceMs = performance.now() - begin;
-      port.postMessage({ type: 'result', result: { frame, inferenceMs } }, [frame.landmarks.buffer]);
+      port.postMessage({ type: 'result', result: { frame, inferenceMs } }, frame.world ? [frame.landmarks.buffer, frame.world.buffer] : [frame.landmarks.buffer]);
     } finally {
       data.bitmap.close();
     }

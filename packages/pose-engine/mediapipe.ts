@@ -58,5 +58,8 @@ export function detectPose(landmarker: PoseLandmarker, source: HTMLVideoElement 
     landmarks[offset + 2] = z;
     landmarks[offset + 3] = visibility;
   }
-  return { timestamp, aspectRatio, landmarks, capabilities: { image2D: true, estimatedDepth: true } };
+  const wp = result.worldLandmarks?.[0] ?? [];
+  const world = wp.length === points.length && wp.length ? new Float32Array(wp.length * 3) : undefined;
+  if (world) for (let id = 0; id < wp.length; id++) { world[id * 3] = wp[id].x; world[id * 3 + 1] = wp[id].y; world[id * 3 + 2] = wp[id].z; }
+  return { timestamp, aspectRatio, landmarks, ...(world ? { world } : {}), capabilities: { image2D: true, estimatedDepth: true } };
 }

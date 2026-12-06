@@ -35,7 +35,9 @@ export interface PersonSpec {
 }
 
 export interface CameraSpec { height?: number; tiltDeg?: number; vfovDeg?: number; aspect?: number; mirrored?: boolean }
-export interface RenderOptions { noise?: number; seed?: number; visibility?: number; hidden?: number[]; outside?: number[] }
+export interface RenderOptions { noise?: number; seed?: number; visibility?: number; hidden?: number[]; outside?: number[];
+  /** Also emit MediaPipe-style world landmarks (metres, hip-centred, camera axes, y down), with this noise (m). */
+  world?: boolean; worldNoise?: number }
 
 export const DEFAULT_CAMERA: Required<CameraSpec> = { height: 1.1, tiltDeg: 6, vfovDeg: 50, aspect: 4 / 3, mirrored: false };
 
@@ -140,8 +142,10 @@ export function renderPerson(t: number, spec: PersonSpec, cam: CameraSpec = {}, 
   const hipMid = toCam(scl(add(j[23], j[24]), 0.5));
   const rand = rng(o.seed ?? 11), n = o.noise ?? 0, vis = o.visibility ?? 0.95;
   const l = new Float32Array(33 * 4);
+  const w = o.world ? new Float32Array(33 * 3) : undefined, wn = o.worldNoise ?? 0;
   for (let id = 0; id < 33; id++) {
     const q = toCam(j[id]);
+    if (w) w.set([q.x - hipMid.x + rand() * wn, -(q.y - hipMid.y) + rand() * wn, q.z - hipMid.z + rand() * wn], id * 3);
     let x = (0.5 * c.aspect + f * q.x / q.z) / c.aspect + rand() * n;
     const y = 0.5 - f * q.y / q.z + rand() * n;
     const z = (q.z - hipMid.z) * f / hipMid.z / c.aspect + rand() * n * 2;
@@ -155,7 +159,7 @@ export function renderPerson(t: number, spec: PersonSpec, cam: CameraSpec = {}, 
     const swap = (a: number, b: number) => { for (let k = 0; k < 4; k++) { const tt = l[a * 4 + k]; l[a * 4 + k] = l[b * 4 + k]; l[b * 4 + k] = tt; } };
     for (const [a, b] of [[11, 12], [13, 14], [15, 16], [17, 18], [19, 20], [21, 22], [23, 24], [25, 26], [27, 28], [29, 30], [31, 32], [1, 4], [2, 5], [3, 6], [7, 8], [9, 10]]) swap(a, b);
   }
-  return { timestamp: t, aspectRatio: c.aspect, capabilities: { image2D: true, estimatedDepth: true }, landmarks: l };
+  return { timestamp: t, aspectRatio: c.aspect, capabilities: { image2D: true, estimatedDepth: true }, landmarks: l, ...(w ? { world: w } : {}) };
 }
 
 /** A sequence of frames interpolating person specs over time (numeric fields lerped). */

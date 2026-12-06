@@ -15,7 +15,7 @@ await p.click('.primary'); await p.waitForTimeout(500); await p.click('text=Enab
 await p.waitForFunction(() => !!window.__lastPose, null, { timeout: 120000 });
 await p.evaluate(() => {
   window.__frames = []; let last = -1;
-  setInterval(() => { const f = window.__lastPose?.frame; if (!f || f.timestamp === last) return; last = f.timestamp; window.__frames.push({ timestamp: f.timestamp, aspectRatio: f.aspectRatio, capabilities: f.capabilities, landmarks: Array.from(f.landmarks, v => Math.round(v * 1e5) / 1e5) }); }, 4);
+  setInterval(() => { const f = window.__lastPose?.frame; if (!f || f.timestamp === last) return; last = f.timestamp; window.__frames.push({ timestamp: f.timestamp, aspectRatio: f.aspectRatio, capabilities: f.capabilities, landmarks: Array.from(f.landmarks, v => Math.round(v * 1e5) / 1e5), ...(f.world ? { world: Array.from(f.world, v => Math.round(v * 1e5) / 1e5) } : {}) }); }, 4);
 });
 await p.waitForTimeout(secs * 1000);
 const frames = await p.evaluate(() => window.__frames);
