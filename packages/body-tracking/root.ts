@@ -81,7 +81,9 @@ export interface RootSample {
 
 /** Raw per-frame measurement. Vertical positions are kept as image values (hy, ty) and converted with the CURRENT
  * horizon for both the live frame and the reference, so learning the horizon later cannot shift the height. */
-interface Raw { x: number; hy: number; ty: number; z: number; sx: number; sz: number; s: number; conf: number; pitch?: number; poseChanging?: boolean; shape?: TorsoShape; contacts?: ContactReading[];
+interface Raw { x: number; hy: number; ty: number; z: number; sx: number; sz: number; s: number; conf: number; pitch?: number; poseChanging?: boolean;
+  /** Body mode: no whole-body fit this frame (z is the last good median; depth holds, x / y still follow). */
+  noDepth?: boolean; shape?: TorsoShape; contacts?: ContactReading[];
   /** Ground-contact image height of the feet (5-frame median): NaN while the contact point is unsteady, undefined when no
    * foot is in view (hidden, or below the bottom of the image). */
   fy: number | undefined }
@@ -102,6 +104,9 @@ export class RootEstimator {
   /** Whole-body depth channel (used when the pose engine supplies world landmarks; decided on the first measurement). */
   private bz = new BodyDepth();
   private bodyCue: boolean | null = null;
+  /** Body-mode frames without a fit before the reference exists; after BODY_GIVE_UP of them the torso cue is used. */
+  private bodyMisses = 0;
+  static readonly BODY_GIVE_UP = 30;
   /** The depth rule that decided the last update (diagnostics). */
   get depthBranch() { return this.bodyCue ? this.bz.branch : this.pz.branch; }
   // Shoulder channels drive the bat offset: the deadband keeps a stationary player's bat identical to Motion V2
@@ -141,7 +146,7 @@ export class RootEstimator {
   reset() {
     this.ref = null; this.refFrames = []; this.zs = []; this.fys = []; this.groundAnchors = []; this.footRef = null; this.dzs = []; this.shape = null; this.cur = null; this.setPitch([]); this.last = null; this.track.reset();
     for (const c of [this.px, this.py, this.pz, this.sx, this.sy, this.sz]) c.reset();
-    this.bz.reset(); this.bodyCue = null;
+    this.bz.reset(); this.bodyCue = null; this.bodyMisses = 0;
   }
   /** Re-centre: the player's current position becomes the reference (no character jump: outputs snap to 0). */
   recenter() {
@@ -173,7 +178,7 @@ export class RootEstimator {
       if (!raw) return this.last = null;
       // The reference is a standing pose: frames during a swing or a quick pose change are not used (a reference taken
       // mid-swing biased the torso cue by ~10 cm on a recorded clip).
-      if (!hold && !raw.poseChanging) this.refFrames.push(raw);
+      if (!hold && !raw.poseChanging && !raw.noDepth) this.refFrames.push(raw);
       // Reference from the MEDIAN of the first 12 frames: a mean of 8 let start-up transients put the reference off by
       // ~20 cm on real inference, corrected once ~0.5 s later (a visible jump right after calibration).
       if (this.refFrames.length < 12) return this.last = null;
@@ -198,7 +203,7 @@ export class RootEstimator {
         x: this.px.update(live.x - r.x, t),
         y: this.py.update(this.levelY(liveY - refY, live.z - r.z), t),
         z: this.bodyCue
-          ? this.bz.update(this.levelZ(liveY, live.z) - zRef, t, hold || !!raw?.poseChanging)
+          ? this.bz.update(this.levelZ(liveY, live.z) - zRef, t, hold || !!raw?.poseChanging || !!raw?.noDepth)
           : this.pz.update(this.levelZ(liveY, live.z) - zRef, t, stepping, hold || !!raw?.poseChanging, raw?.shape, ground),
       }
       : { x: this.px.value, y: this.py.value, z: this.bodyCue ? this.bz.value : this.pz.value };
@@ -333,10 +338,16 @@ export class RootEstimator {
     const torsoImg = Math.min(Math.hypot(tx, ty, dz), l2 * MAX_LEAN_CORRECTION);
     const zTorso = this.f * TORSO_M / torsoImg;
     const zBody = bodyDistance(frame, this.f);
-    if (this.bodyCue === null) this.bodyCue = Number.isFinite(zBody);
-    if (this.bodyCue && !Number.isFinite(zBody)) return null; // body mode: no fit this frame -> hold (never mix cues)
+    // The cue is chosen by CAPABILITY (the engine supplies world landmarks), not by the first fit: a player who starts
+    // close to the laptop with the legs out of view must not lock the whole session onto the torso cue.
+    if (this.bodyCue === null) this.bodyCue = !!frame.world && frame.world.length >= 33 * 3;
+    // Body mode without a fit this frame (legs hidden...): keep the last body median for scale and hold depth; never mix
+    // the cues (they differ by ~10 % in absolute scale).
+    let noDepth = this.bodyCue && !Number.isFinite(zBody);
+    if (noDepth && !this.ref && ++this.bodyMisses >= RootEstimator.BODY_GIVE_UP) { this.bodyCue = false; this.zs = []; this.refFrames = []; noDepth = false; }
+    if (noDepth && !this.zs.length) return null;
     // Body cue: median of 3 (it is steady; less lag). Torso cue: median of 5 (spikes).
-    this.zs.push(this.bodyCue ? zBody : zTorso); if (this.zs.length > (this.bodyCue ? 3 : 5)) this.zs.shift();
+    if (!noDepth) { this.zs.push(this.bodyCue ? zBody : zTorso); if (this.zs.length > (this.bodyCue ? 3 : 5)) this.zs.shift(); }
     const z = median([...this.zs]);
     const s = this.f / z;
     const x = (hm.x - 0.5 * a) / s;
@@ -374,7 +385,7 @@ export class RootEstimator {
       const q = landmark(frame, id);
       return q.v >= 0.7 && q.y > horizon + 0.05 && q.y < 0.96 ? [{ id, y: q.y, opticalZ: z + (q.z - hm.z) / s }] : [];
     }));
-    return { x, hy: hm.y, ty, z, sx, sz, s, conf, contacts, pitch, poseChanging, shape: { lean, ratio }, fy: footInView ? fyMed : undefined };
+    return { x, hy: hm.y, ty, z, sx, sz, s, conf, contacts, pitch, poseChanging, noDepth, shape: { lean, ratio }, fy: footInView ? fyMed : undefined };
   }
 
   /**

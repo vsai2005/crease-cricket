@@ -24,6 +24,8 @@ export function nativeAspect(caps: CameraRange | undefined): number | null {
 export function fullViewConstraints(caps: CameraRange | undefined, current: CameraSize): { width: { ideal: number }; height: { ideal: number }; aspectRatio: { ideal: number } } | null {
   const a = nativeAspect(caps);
   if (!a || !current.width || !current.height) return null;
+  // Portrait (phones held upright): the capabilities report the landscape sensor; leave the mode alone.
+  if (current.height > current.width) return null;
   const now = current.width / current.height;
   if (Math.abs(now - a) / a < 0.03) return null;
   // 4:3 and narrower: 480 rows (as before); wider: 360 rows (640x360 for 16:9).

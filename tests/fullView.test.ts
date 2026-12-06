@@ -21,6 +21,8 @@ describe('full camera view (Mirror plan phase 1)', () => {
     expect(fullViewConstraints(square, { width: 640, height: 480 })).toBeNull();
     expect(fullViewConstraints(square, { width: 640, height: 360 })!.height.ideal).toBe(480);
     expect(fullViewConstraints(undefined, { width: 640, height: 480 })).toBeNull();
+    // Portrait phone: the capabilities report the landscape sensor; the upright mode is kept.
+    expect(fullViewConstraints(wide, { width: 480, height: 640 })).toBeNull();
   });
 
   it('labels the delivered mode and flags a crop', () => {

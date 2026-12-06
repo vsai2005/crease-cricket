@@ -56,6 +56,50 @@ describe('whole-body depth (Mirror plan phase 2)', () => {
     expect(z).toBeGreaterThan(-0.1);
   });
 
+  it('a sideways step does not move depth', () => {
+    for (const yawDeg of [0, 90]) {
+      const a = { x: 0, z: 3, yawDeg }, b = { x: 0.4, z: 3, yawDeg };
+      const s = run([{ t: 0, spec: a }, { t: 2000, spec: a }, { t: 2500, spec: b }, { t: 5000, spec: b }]).at(-1)!.s!;
+      expect(Math.abs(s.pelvis.z)).toBeLessThan(0.03);
+      expect(Math.abs(s.pelvis.x - 0.4)).toBeLessThan(0.03);
+    }
+  });
+
+  // Head and legs hidden: fewer than 6 core joints, no whole-body fit (shoulders + hips still tracked).
+  const HIDE = [0, 7, 8, 25, 26, 27, 28];
+  const frames = (spec: PersonSpec, from: number, to: number, hidden: number[]) => {
+    const out = [];
+    for (let t = from; t < to; t += 1000 / 15) out.push(renderPerson(t, spec, {}, { ...opts, hidden, seed: Math.round(t) }));
+    return out;
+  };
+
+  it('picks the body cue by capability: a start with the legs hidden does not lock the torso cue', () => {
+    const r = new RootEstimator(), p = { x: 0, z: 3 };
+    for (const fr of frames(p, 0, 1300, HIDE)) r.update(fr); // 20 frames without a fit
+    let last = null as ReturnType<RootEstimator['update']>;
+    for (const fr of frames(p, 1300, 4000, [])) last = r.update(fr);
+    expect(last!.cue).toBe('body');
+  });
+
+  it('with no fit for a long time before calibration, it falls back to the torso cue (still tracks)', () => {
+    const r = new RootEstimator();
+    let last = null as ReturnType<RootEstimator['update']>;
+    for (const fr of frames({ x: 0, z: 3 }, 0, 5000, HIDE)) last = r.update(fr);
+    expect(last).not.toBeNull();
+    expect(last!.cue).not.toBe('body');
+  });
+
+  it('losing the fit after calibration holds depth but sideways still follows', () => {
+    const r = new RootEstimator();
+    for (const fr of frames({ x: 0, z: 3 }, 0, 2000, [])) r.update(fr);
+    let last = null as ReturnType<RootEstimator['update']>;
+    for (const fr of frames({ x: 0.3, z: 3 }, 2000, 4500, HIDE)) last = r.update(fr);
+    expect(last!.cue).toBe('body');
+    expect(last!.state).toBe('tracked');
+    expect(Math.abs(last!.pelvis.x - 0.3)).toBeLessThan(0.03);
+    expect(Math.abs(last!.pelvis.z)).toBeLessThan(0.03);
+  });
+
   it('without world landmarks the torso cue and its gate are unchanged', () => {
     const out = run(still({ x: 0, z: 3 }, 3000), { noise: 0.002 } as typeof opts);
     expect(out.at(-1)!.s!.cue).not.toBe('body');
