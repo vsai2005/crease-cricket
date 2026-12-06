@@ -77,7 +77,7 @@ const EXPECTED_CHARACTER_CLIPS = {
     'Shot_Loft',
     'Celebrate',
   ],
-  'bowler.glb': ['Run_Up', 'Deliver', 'Bowl'], // Bowl: hand-keyed action (tools/cricket/anim_bowl.py)
+  'bowler.glb': ['Run_Up', 'Deliver', 'Bowl', 'RunUp'], // Bowl, RunUp: hand-keyed clips (tools/cricket/anim_bowl.py)
   'fielder.glb': ['Ready', 'Throw', 'Celebrate'],
 } as const;
 const SHOT_CLIP_NAMES = [
@@ -1403,7 +1403,7 @@ interface AnimationReport {
 }
 
 describe('cricket animation clips acceptance criteria', () => {
-  it('checks all 14 named animation clips exist in the right GLBs with durations in (0.3s, 3.0s]', () => {
+  it('checks all 15 named animation clips exist in the right GLBs with durations in (0.3s, 3.0s]', () => {
     const entries = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf-8')) as ManifestEntry[];
 
     for (const asset of CHARACTER_ASSETS) {

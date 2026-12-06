@@ -589,8 +589,8 @@
     "modifications": "Imported Quaternius humanoid normalized to 1.80 m height with feet at y=0, preserved 65-joint skeleton and skin weights, 1024 px texture cap, material-tinted cricket bowler variant (white kit with orange shirt number accent); added cricket rig sockets (Socket_BatGrip, Socket_BatGrip_L, Socket_Ball, Socket_Helmet) and Root_Motion bone; authored 30 fps animation clips (Run_Up, Deliver)",
     "status": "built by headless Blender harness, structurally verified",
     "path": "public/assets/bowler.glb",
-    "bytes": 1949464,
-    "sha256": "b4805e470bff5682174c41fee7c4c8fec3cab517051786ace2f9d8c4cab70519",
+    "bytes": 1997168,
+    "sha256": "16f5242ccbb777aa44a85d6b38b0f8603504269237785bde72971fc585b004e3",
     "acquired": "2026-12-02",
     "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
     "license_path": "assets/licenses/cc0-1.0.txt",
@@ -659,7 +659,7 @@
       "joints": 70,
       "uv_primitives": 6,
       "weighted_primitives": 6,
-      "animations": 3,
+      "animations": 4,
       "external_files": []
     }
   },

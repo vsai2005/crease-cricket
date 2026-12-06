@@ -166,12 +166,29 @@ export class Stadium {
   /** Smoothed facing per actor (Graphics V2: characters turn toward where they walk). */
   private heading = new Map<Actor, number>();
   private umpires:Actor[]=[];
-  /** Hand-keyed bowling clip "Bowl" (tools/cricket/anim_bowl.py, built in Blender on Colab), played by clip time. */
-  private bowlMixer?:THREE.AnimationMixer;private bowlAction?:THREE.AnimationAction;
+  /** Hand-keyed bowling clips "Bowl" and "RunUp" (tools/cricket/anim_bowl.py, built in Blender on Colab), played by clip time. */
+  private bowlMixer?:THREE.AnimationMixer;private bowlAction?:THREE.AnimationAction;private runUpAction?:THREE.AnimationAction;
   /** The bowling action at clip time t (release 0.7333): the keyed clip when present (?bowlclip=0 = procedural). */
   private poseBowlerAt(t:number){
-    if(this.bowlAction&&this.bowlMixer){this.bowlAction.time=Math.max(0,Math.min(t,this.bowlAction.getClip().duration));this.bowlMixer.update(0);}
+    if(this.bowlAction&&this.bowlMixer){
+      if(this.runUpAction)this.runUpAction.enabled=false;
+      this.bowlAction.enabled=true;
+      this.bowlAction.time=Math.max(0,Math.min(t,this.bowlAction.getClip().duration));
+      this.bowlMixer.update(0);
+    }
     else if(this.bowler)poseBowler(this.bowler.rig,t);
+  }
+  /** The bowler run-up cycle driven by distance run (1.9 m/cycle, 0.769 s): keyed "RunUp" when present (?bowlclip=0 = procedural). */
+  private poseBowlerRunupAt(stride:number){
+    if(this.runUpAction&&this.bowlMixer){
+      if(this.bowlAction)this.bowlAction.enabled=false;
+      this.runUpAction.enabled=true;
+      const dur=this.runUpAction.getClip().duration||0.769;
+      const t=((stride/1.9)*0.769)%dur;
+      this.runUpAction.time=t<0?t+dur:t;
+      this.bowlMixer.update(0);
+    }
+    else if(this.bowler)poseBowlerRunup(this.bowler.rig,stride/4.8);
   }
   private batPivot2 = new THREE.Group();
   ready: Promise<void>;
@@ -305,7 +322,14 @@ export class Stadium {
     const bat=equipment.scene.getObjectByName('Bat');
     if(bat){for(const pivot of [this.batPivot,this.batPivot2]){const b=bat.clone();b.name='Bat';b.position.set(0,0,0);b.rotation.set(0,0,0);pivot.add(b);this.scene.add(pivot);}}
     this.bowler=spawn(bowlerGltf);
-    {const clip=bowlerGltf.animations.find(c=>c.name==='Bowl');if(clip&&new URLSearchParams(location.search).get('bowlclip')!=='0'){this.bowlMixer=new THREE.AnimationMixer(this.bowler.root);this.bowlAction=this.bowlMixer.clipAction(clip);this.bowlAction.play();this.bowlAction.paused=true;}}
+    {const useClip=new URLSearchParams(location.search).get('bowlclip')!=='0';
+     const bowlClip=useClip?bowlerGltf.animations.find(c=>c.name==='Bowl'):undefined;
+     const runUpClip=useClip?bowlerGltf.animations.find(c=>c.name==='RunUp'):undefined;
+     if(bowlClip||runUpClip){
+       this.bowlMixer=new THREE.AnimationMixer(this.bowler.root);
+       if(bowlClip){this.bowlAction=this.bowlMixer.clipAction(bowlClip);this.bowlAction.play();this.bowlAction.paused=true;}
+       if(runUpClip){this.runUpAction=this.bowlMixer.clipAction(runUpClip);this.runUpAction.play();this.runUpAction.paused=true;this.runUpAction.enabled=false;}
+     }}
 {const hb=new THREE.Mesh(this.ball.geometry,this.ball.material);hb.name='HandBall';hb.castShadow=true;this.handBall=hb;const hand=this.bowler.rig.b('hand_r');const ws=new THREE.Vector3();hand.getWorldScale(ws);this.handBallScale=1/Math.max(ws.x,1e-4);hb.scale.setScalar(this.handBallScale);
       // Ball held in the fingers (at the middle-finger knuckle), not at the wrist bone.
       this.bowler.root.updateMatrixWorld(true);const knuckle=this.bowler.rig.b('middle_01_r').getWorldPosition(new THREE.Vector3());hb.position.copy(hand.worldToLocal(knuckle));hand.add(hb);}
@@ -719,7 +743,7 @@ gl_FragColor=vec4(c,1.);}`});
         if(a.phase==='runup'||a.phase==='mark'){
           const z=relZ+a.offset;this.bowlerStride+=Math.max(0,z-b.position.z);b.position.set(x,0,z);b.rotation.y=0;
           // Run-up cycle (2.6 Hz, ~1.9 m per cycle): phase from distance keeps the feet planted (no slide).
-          poseBowlerRunup(this.bowler.rig,this.bowlerStride/4.8);
+          this.poseBowlerRunupAt(this.bowlerStride);
         }else{
           // Follow-through: blend from the release spot to the engine's bowler agent so the hand-over to the fielding
           // agent (after release + 0.7 s) is seamless instead of a jump.
