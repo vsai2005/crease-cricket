@@ -68,25 +68,23 @@ const REQUIRED_STADIUM_NODES = [
 ] as const;
 const EXPECTED_CHARACTER_CLIPS = {
   'batter.glb': [
-    'Idle_Stance',
-    'Shot_Straight',
-    'Shot_Cover',
-    'Shot_Pull',
-    'Shot_Sweep',
-    'Shot_Defend',
-    'Shot_Loft',
-    'Celebrate',
-  ],
+    'Shot_straight',
+    'Shot_cover',
+    'Shot_pull',
+    'Shot_sweep',
+    'Shot_defend',
+    'Shot_loft',
+  ], // hand-keyed (tools/cricket/anim_bat.py); old Idle_Stance / Shot_* / Celebrate dropped
   'bowler.glb': ['Bowl', 'RunUp'], // hand-keyed (tools/cricket/anim_bowl.py); old Run_Up / Deliver dropped
   'fielder.glb': ['Ready', 'Throw', 'Celebrate'],
 } as const;
 const SHOT_CLIP_NAMES = [
-  'Shot_Straight',
-  'Shot_Cover',
-  'Shot_Pull',
-  'Shot_Sweep',
-  'Shot_Defend',
-  'Shot_Loft',
+  'Shot_straight',
+  'Shot_cover',
+  'Shot_pull',
+  'Shot_sweep',
+  'Shot_defend',
+  'Shot_loft',
 ] as const;
 const MIN_CLIP_DURATION_S = 0.3;
 const MAX_CLIP_DURATION_S = 3.0;
@@ -1403,7 +1401,7 @@ interface AnimationReport {
 }
 
 describe('cricket animation clips acceptance criteria', () => {
-  it('checks all 13 named animation clips exist in the right GLBs with durations in (0.3s, 3.0s]', () => {
+  it('checks all 11 named animation clips exist in the right GLBs with durations in (0.3s, 3.0s]', () => {
     const entries = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf-8')) as ManifestEntry[];
 
     for (const asset of CHARACTER_ASSETS) {

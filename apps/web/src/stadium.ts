@@ -190,6 +190,23 @@ export class Stadium {
     }
     else if(this.bowler)poseBowlerRunup(this.bowler.rig,stride/4.8);
   }
+  /** Hand-keyed batting shot clips "Shot_<shot>" (tools/cricket/anim_bat.py, built in Blender on Colab), played by clip time. */
+  private batMixer?:THREE.AnimationMixer;private batActions=new Map<Shot,THREE.AnimationAction>();
+  /** Right-handed striker shot clip at progress (0..1; 0.42 = contact): keyed clip when present (?batclip=0 = procedural). */
+  private poseBatterClipAt(shot:Shot,progress:number):boolean{
+    if(this.hand!=='right'||!this.batter||!this.batMixer)return false;
+    const action=this.batActions.get(shot);
+    if(!action)return false;
+    this.batter.rig.reset();
+    for(const [k,a] of this.batActions)a.enabled=k===shot;
+    const dur=action.getClip().duration||1;
+    action.time=Math.max(0,Math.min(1,progress))*dur;
+    this.batMixer.update(0);
+    const batQuat=this.batQuatFromSockets(this.batter,'l');
+    if(!batQuat)return false;
+    this.attachBat(this.batter,this.batPivot,batQuat,'l');
+    return true;
+  }
   private batPivot2 = new THREE.Group();
   ready: Promise<void>;
   private observer: ResizeObserver;
@@ -318,6 +335,15 @@ export class Stadium {
       else if(/Helmet$|HelmetShell|Cap$/.test(mm.name)){mm.color.set(mm.name.includes('Cap')?'#121a2b':'#14213d');mm.roughness=mm.name.includes('Cap')?.85:.28;mm.metalness=mm.name.includes('Cap')?0:.15;}
     });});
     this.batter=spawn(batterGltf);if(!ownGrille)this.addGrille(this.batter);this.batter.root.position.set(-.65,0,9.5);this.batter.root.rotation.y=Math.PI;this.scene.add(this.batter.root);
+    {const useBatClip=new URLSearchParams(location.search).get('batclip')!=='0';
+     if(useBatClip){
+       const shotNames:Shot[]=['straight','cover','pull','sweep','defend','loft'];
+       const found=shotNames.map(s=>[s,batterGltf.animations.find(c=>c.name===`Shot_${s}`)] as const).filter((x):x is readonly [Shot,THREE.AnimationClip]=>!!x[1]);
+       if(found.length){
+         this.batMixer=new THREE.AnimationMixer(this.batter.root);
+         for(const [s,clip] of found){const act=this.batMixer.clipAction(clip);act.play();act.paused=true;act.enabled=false;this.batActions.set(s,act);}
+       }
+     }}
     this.nonStriker=spawn(batterGltf);if(!ownGrille)this.addGrille(this.nonStriker);this.nonStriker.root.position.set(1.1,0,-9.4);this.scene.add(this.nonStriker.root);
     const bat=equipment.scene.getObjectByName('Bat');
     if(bat){for(const pivot of [this.batPivot,this.batPivot2]){const b=bat.clone();b.name='Bat';b.position.set(0,0,0);b.rotation.set(0,0,0);pivot.add(b);this.scene.add(pivot);}}
@@ -618,6 +644,31 @@ gl_FragColor=vec4(c,1.);}`});
     if(socket){socket.getWorldPosition(pivot.position);pivot.position.sub(new THREE.Vector3(0,.06,0).applyQuaternion(q));}
   }
 
+  /** Derive bat orientation (character frame) from the two palm sockets: handle +Y from bottom to top, blade past bottom. */
+  private batQuatFromSockets(actor:Actor,topSide:'l'|'r'):THREE.Quaternion|null{
+    actor.root.updateMatrixWorld(true);
+    const topSock=actor.root.getObjectByName(topSide==='l'?'Socket_BatGrip_L':'Socket_BatGrip');
+    const botSock=actor.root.getObjectByName(topSide==='l'?'Socket_BatGrip':'Socket_BatGrip_L');
+    if(!topSock||!botSock)return null;
+    const inv=actor.root.matrixWorld.clone().invert();
+    const pTop=topSock.getWorldPosition(this.tmpA).applyMatrix4(inv);
+    const pBot=botSock.getWorldPosition(this.tmpB).applyMatrix4(inv);
+    const y=pTop.clone().sub(pBot);
+    if(y.lengthSq()<1e-8)return null;
+    y.normalize();
+    const wrist=actor.rig.b(`hand_${topSide}`).getWorldPosition(new THREE.Vector3()).applyMatrix4(inv);
+    const knuckle=actor.rig.b(`middle_01_${topSide}`).getWorldPosition(new THREE.Vector3()).applyMatrix4(inv);
+    const z=knuckle.sub(wrist);
+    z.addScaledVector(y,-z.dot(y));
+    if(z.lengthSq()<1e-6){
+      z.set(0,0,1).addScaledVector(y,-y.z);
+      if(z.lengthSq()<1e-6)z.set(1,0,0).addScaledVector(y,-y.x);
+    }
+    z.normalize();
+    const x=new THREE.Vector3().crossVectors(y,z).normalize();
+    return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x,y,z));
+  }
+
   private poseRunner(actor:Actor,pivot:THREE.Group,r:RunnerView|undefined,idleStance:boolean){
     if(!r)return;
     const root=actor.root;
@@ -706,8 +757,10 @@ gl_FragColor=vec4(c,1.);}`});
       }else{
         const root=this.batter.root;
         if(this.wasLive||Math.abs(root.position.z-9.5)>0.01||root.rotation.y!==Math.PI){this.wasLive=false;this.liveLift=0;root.position.set(this.hand==='left'?.65:-.65,0,9.5);root.rotation.y=Math.PI;}
-        const {batQuat,topSide}=poseBatter(this.batter.rig,shot,progress,this.hand,this.idleClock);
-        this.attachBat(this.batter,this.batPivot,batQuat,topSide);
+        if(!(progress>0&&this.poseBatterClipAt(shot,progress))){
+          const {batQuat,topSide}=poseBatter(this.batter.rig,shot,progress,this.hand,this.idleClock);
+          this.attachBat(this.batter,this.batPivot,batQuat,topSide);
+        }
       }
     }
     if(this.nonStriker&&!this.debug)this.poseRunner(this.nonStriker,this.batPivot2,non,true);

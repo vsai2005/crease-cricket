@@ -505,8 +505,8 @@
     "modifications": "MakeHuman (MPFB) body, face, eyes, eyebrows, eyelashes and clothing (CC0 system assets) fitted to the game's batter rig; clothing recoloured to cricket cream; gloves from the hands; equipment helmet and pads bound to the Head / calf bones; decimated to the character triangle budget; textures capped at 1024 px",
     "status": "built by headless Blender harness (human_batter step), structurally verified",
     "path": "public/assets/batter.glb",
-    "bytes": 3026576,
-    "sha256": "f2950ec6e904ecc888265374a6436daf90e3a4cd3131a7afc99d33eb1a3fcb1a",
+    "bytes": 2962300,
+    "sha256": "d4401a767e3976c894ab52a7c6a7326f1408313bcb92aed575acc0c813ea76c6",
     "acquired": "2026-12-02",
     "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
     "license_path": "assets/licenses/cc0-1.0.txt",
@@ -575,7 +575,7 @@
       "joints": 70,
       "uv_primitives": 16,
       "weighted_primitives": 16,
-      "animations": 8,
+      "animations": 6,
       "external_files": []
     }
   },
