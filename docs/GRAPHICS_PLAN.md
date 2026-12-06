@@ -215,3 +215,6 @@ Research basis:
 - ikprobe now reports the bottom WRIST 1.8-2.8 cm from its old target: the palm, not the wrist, is now on the handle.
 - Kit whites brightened in game: x1.2 shirt, x1.12 trousers (read ~76 % grey).
 - Pose / stadium suites 300 passed. Screenshots: look-stance2-*.png.
+- Pads: ONE knee bolster across the cane rolls, which now run straight through the knee (three stacked knee rings read
+  as doughnuts). Built on Colab (`job_batter.py`: MPFB install if needed + batter + KTX2), batter 2.9 MB, assets 21/21,
+  screenshot look-knee-front.png. VM stopped afterwards.
