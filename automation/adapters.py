@@ -8,15 +8,16 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 
+from . import policy
+
 FORBIDDEN = re.compile(r"astro|astra|fable|carbon", re.IGNORECASE)
 UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\Z", re.IGNORECASE)
 PREFERRED = {
     "codex": {"low": ("gpt-6-luna", "gpt-6.2-sol"),
               "medium": ("gpt-6.2-sol",), "high": ("gpt-6.2-sol",)},
     "claude": {"low": ("haiku", "sonnet"), "medium": ("sonnet",), "high": ("sonnet", "opus")},
-    "antigravity": {"low": ("gemini-4-hydrogen-low",),
-                    "medium": ("gemini-4-hydrogen-medium",),
-                    "high": ("gemini-4-hydrogen-high", "gemini-4-neon-high")},
+    "antigravity": {effort: ("gemini-pro-orchestrator-neon", "gemini-4-neon-medium", "gemini-4-hydrogen-medium")
+                    for effort in ("low", "medium", "high")},
 }
 AUTH_ENV = {
     "OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_ORG_ID", "OPENAI_PROJECT_ID",
@@ -61,14 +62,61 @@ def cli_argv(program, *args):
     return [program, *args]
 
 
-def probe_output(program, *args):
+def probe_output(program, *args, timeout=20, attempts=1):
+    """Run a read-only CLI probe. Retry only timeouts: a slow CLI on a loaded laptop is not a broken CLI."""
+    outcome = (1, "")
+    for _ in range(max(1, attempts)):
+        try:
+            proc = subprocess.run(cli_argv(program, *args), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                  stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace",
+                                  env=environment(), timeout=timeout, check=False)
+            return proc.returncode, proc.stdout
+        except subprocess.TimeoutExpired as error:
+            outcome = (1, type(error).__name__)
+        except OSError as error:
+            return 1, type(error).__name__
+    return outcome
+
+
+LIMIT_RESET = re.compile(r"try again at (\w+) (\d{1,2})(?:st|nd|rd|th)?, (\d{4}) (\d{1,2}):(\d{2}) ([AP]M)", re.I)
+
+
+def parse_limit_reset(text):
+    """Return the local epoch time from a 'try again at Dec 3rd, 2026 1:42 AM' usage-limit message."""
+    match = LIMIT_RESET.search(text or "")
+    if not match:
+        return None
+    month, day, year, hour, minute, meridiem = match.groups()
     try:
-        proc = subprocess.run(cli_argv(program, *args), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                              stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace",
-                              env=environment(), timeout=20, check=False)
-        return proc.returncode, proc.stdout
-    except (OSError, subprocess.TimeoutExpired) as error:
-        return 1, type(error).__name__
+        moment = datetime.strptime(f"{month[:3]} {day} {year} {hour}:{minute} {meridiem.upper()}", "%b %d %Y %I:%M %p")
+    except ValueError:
+        return None
+    return moment.timestamp()
+
+
+def codex_limit_reset(now=None, home=None, scan=40):
+    """Find a future Codex usage-limit reset recorded by any local Codex session (CLI, app or worker)."""
+    now = now or datetime.now().timestamp()
+    root = Path(home or os.environ.get("CODEX_HOME", str(Path.home() / ".codex"))) / "sessions"
+    try:
+        files = sorted(root.rglob("rollout-*.jsonl"), key=lambda path: path.stat().st_mtime, reverse=True)[:scan]
+    except OSError:
+        return None
+    latest = None
+    for path in files:
+        try:
+            if now - path.stat().st_mtime > 8 * 86400:
+                break
+            with path.open(encoding="utf-8", errors="replace") as stream:
+                for line in stream:
+                    if "usage_limit_exceeded" not in line:
+                        continue
+                    reset = parse_limit_reset(line.replace("\u2019", "'"))
+                    if reset and reset > now and (latest is None or reset > latest):
+                        latest = reset
+        except OSError:
+            continue
+    return latest
 
 
 def decode_json(output, fallback):
@@ -129,9 +177,10 @@ def discover(provider, runs):
                   detail="Official CLI is absent")
     if not program:
         return record
-    version_code, version = probe_output(program, "--version")
+    version_code, version = probe_output(program, "--version", timeout=60, attempts=2)
     if version_code or not version.strip():
-        return {**record, "status": "blocked", "detail": "CLI version probe failed"}
+        reason = version.strip().splitlines()[-1][:60] if version.strip() else "no output"
+        return {**record, "status": "blocked", "detail": f"CLI version probe failed ({reason})"}
     record["version"] = version.strip().splitlines()[-1][:96]
     if provider == "codex":
         code, output = probe_output(program, "login", "status")
@@ -146,14 +195,14 @@ def discover(provider, runs):
         models = claude_models(runs) if signed_in else []
         evidence = "Subscription sign-in and recorded account model-picker evidence"
     else:
-        code, output = probe_output(program, "models")
+        code, output = probe_output(program, "models", timeout=90, attempts=2)
         models = []
         if not code:
             for line in output.splitlines():
                 model, separator, display = line.partition("\t")
                 if separator and model_allowed(provider, model, display):
                     models.append(model)
-        usage_code, usage = probe_output(program, "usage")
+        usage_code, usage = probe_output(program, "usage", timeout=90, attempts=2)
         record["quota"] = (antigravity_usage(usage) or None) if usage_code == 0 else None
         signed_in = not code and bool(models) and record["quota"] is not None
         evidence = "Authenticated agy models and subscription quota"
@@ -163,6 +212,11 @@ def discover(provider, runs):
         "Supported subscription sign-in or CLI discovery could not be verified"
     )
     return {**record, "status": status, "models": models, "detail": detail}
+
+
+def effective_effort(provider, effort):
+    """Antigravity always runs at medium: Orchestrator Neon has one tier, and the fallbacks are the Medium models."""
+    return "medium" if provider == "antigravity" else effort
 
 
 def select_model(record, effort):
@@ -184,26 +238,35 @@ def codex_permissions(paths):
             "permissions.cricket-worker={filesystem=" + filesystem + ",network={enabled=false}}"]
 
 
-def claude_permissions(paths):
-    editable = [f'Edit(/{path}{"**" if path.endswith("/") else ""})' for path in paths]
+def claude_rule_path(worktree, path):
+    """Claude Code matches `//abs/path` against absolute paths; Windows drives become `//c/...`."""
+    absolute = (Path(worktree).resolve() / path.rstrip("/")).as_posix()
+    if len(absolute) > 2 and absolute[1] == ":":
+        absolute = "/" + absolute[0].lower() + absolute[2:]
+    return "/" + absolute + ("/**" if path.endswith("/") else "")
+
+
+def claude_permissions(worktree, paths, commands=()):
+    editable = [f"Edit({claude_rule_path(worktree, path)})" for path in paths]
     return json.dumps({"permissions": {
-        "allow": editable,
+        "allow": editable + policy.claude_rules(commands),
         "blockReadsOutsideWorkingDirectories": True,
         "blockWritesOutsideWorkingDirectories": True,
         "denyInsteadOfPrompting": True,
     }})
 
 
-def agy_permissions(worktree, paths):
+def agy_permissions(worktree, paths, commands=()):
     config = Path.home() / ".gemini" / "antigravity-cli" / "settings.json"
     old = decode_json(config.read_text(encoding="utf-8"), {}) if config.is_file() else {}
     existing = old.get("permissions", {}) if isinstance(old, dict) else {}
-    denied = ["read_url(*)", "execute_url(*)", "mcp(*)"]
+    denied = ["read_url(*)", "execute_url(*)", "mcp(*)", "invoke_subagent(*)", "define_subagent(*)",
+              "manage_subagents(*)", "browser_subagent(*)"]
     return json.dumps({
         "agentMode": "", "toolPermission": "request-review", "allowNonWorkspaceAccess": False,
         "permissions": {
             "allow": [
-                "command(regex:^git status --short( --untracked-files=all)?$)",
+                *policy.agy_rules(commands),
                 *(f"write_file({(worktree / path).as_posix()})" for path in paths),
             ],
             "ask": existing.get("ask", []),
@@ -217,6 +280,7 @@ def invocation(record, model, effort, session, prompt, timeout, worktree, paths)
     if model not in record["models"] or not model_allowed(provider, model):
         raise ValueError("Model is outside the verified allowlist")
     program = record["executable"]
+    commands = policy.worker_commands()
     if provider == "codex":
         flags = ["--ignore-user-config", "--disable", "hooks", "--disable", "multi_agent",
                  "--disable", "multi_agent_v2", "--json", "--model", model,
@@ -230,17 +294,45 @@ def invocation(record, model, effort, session, prompt, timeout, worktree, paths)
     if provider == "claude":
         command = ["--print", "--verbose", "--output-format", "stream-json", "--safe-mode",
                    "--restricted", "--strict-mcp-config", "--permission-mode", "dontAsk",
-                   "--settings", claude_permissions(paths),
-                   "--tools", "Read,Glob,Grep,Edit,Write", "--model", model, "--effort", effort]
+                   "--settings", claude_permissions(worktree, paths, commands),
+                   "--tools", "Read,Glob,Grep,Edit,Write" + (",Bash" if commands else ""), "--model", model,
+                   "--effort", effort]
         if session:
             command += ["--resume", session]
         return cli_argv(program, *command), prompt
-    command = ["--sandbox", "--settings", agy_permissions(worktree, paths), "--print-timeout", f"{timeout}s",
-               "--output-format", "stream-json", "--model", model, "--effort", effort,
+    command = ["--sandbox", "--settings", agy_permissions(worktree, paths, commands), "--print-timeout", f"{timeout}s",
+               "--output-format", "stream-json", "--model", model,
                "--disable-slash-commands"]
+    if "orchestrator" not in model:
+        command += ["--effort", effort]
     if session:
         command += ["--resume", session]
     return cli_argv(program, *command, "--print", prompt), None
+
+
+def permission_denied(output, pattern):
+    """Detect worker permission denials from structured events, not from file text the worker merely read."""
+    for line in output.splitlines():
+        if not line.startswith("{"):
+            if pattern.search(line):
+                return True
+            continue
+        row = decode_json(line, None)
+        if not isinstance(row, dict):
+            continue
+        result = row.get("result")
+        if row.get("permission_denials") or (isinstance(result, dict) and result.get("denied_actions")):
+            return True
+        step = row.get("step_update")
+        if isinstance(step, dict) and step.get("state") == "ERROR" and                 pattern.search(str(step.get("tool_info", {}).get("error", {}).get("message", ""))):
+            return True
+        message = row.get("message")
+        if row.get("type") == "user" and isinstance(message, dict) and isinstance(message.get("content"), list):
+            for block in message["content"]:
+                text = block.get("content") if isinstance(block, dict) and block.get("type") == "tool_result" else None
+                if isinstance(text, str) and text.startswith("Permission to use ") and " denied" in text[:120]:
+                    return True
+    return False
 
 
 def session_from_log(provider, logfile):

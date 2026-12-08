@@ -1,6 +1,7 @@
 """Loopback dashboard and local game lifecycle."""
 
 import json
+import os
 import mimetypes
 import secrets
 import threading
@@ -11,7 +12,11 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from . import processes
-from .state import BusyError
+from .recovery import Supervisor
+
+# Direct Claude Code development: agent dispatch and recovery supervision are off unless explicitly enabled.
+AGENTS_ENABLED = os.environ.get("CREASE_ENABLE_AGENTS") == "1"
+from .state import BusyError, exclusive
 
 GAME_PORT = 4173
 GAME_URL = f"http://127.0.0.1:{GAME_PORT}/"
@@ -23,11 +28,13 @@ class Dashboard:
         self.key = secrets.token_urlsafe(32)
         self.shutdown = threading.Event()
         self.hardware = None
+        self.supervisor = Supervisor(controller)
         self.game = None
         self.game_build = None
         self.game_detail = "Verified game preview stopped" if controller.state.setting("verified_build") else "No verified build available"
         self.game_lock = threading.Lock()
         self.background = threading.Thread(target=self.work, daemon=True)
+        self.watcher = threading.Thread(target=self.watch, daemon=True)
         self.server = ThreadingHTTPServer(("127.0.0.1", port), self.handler())
         self.address = f"http://127.0.0.1:{self.server.server_port}"
 
@@ -111,6 +118,13 @@ class Dashboard:
         return Handler
 
     def work(self):
+        if not AGENTS_ENABLED:
+            return
+        try:
+            with exclusive(self.controller.lock):
+                self.controller.recover()
+        except BusyError:
+            pass
         next_hardware = 0
         while not self.shutdown.is_set():
             if time.monotonic() >= next_hardware:
@@ -118,13 +132,51 @@ class Dashboard:
                 next_hardware = time.monotonic() + 60
             if self.controller.state.mode() == "running":
                 try:
+                    self.integrate_ready()
                     self.controller.run(max_tasks=2)
+                    self.integrate_ready()
                 except BusyError:
                     pass
                 except (OSError, RuntimeError, ValueError) as error:
                     self.controller.state.event(f"Worker stopped: {error}")
-                    self.controller.state.control("paused")
+                    self.controller.state.control("paused", "automatic")
             self.shutdown.wait(2)
+
+    def watch(self):
+        """Heartbeat and recovery supervision run on their own thread, so a long agent run or Blender build in the
+        worker thread never looks like a hung controller."""
+        next_tick = 0
+        while not self.shutdown.is_set():
+            self.beat()
+            if time.monotonic() >= next_tick:
+                try:
+                    if AGENTS_ENABLED:
+                        self.supervisor.tick()
+                except Exception as error:  # noqa: BLE001 - supervision must never stop the control room
+                    self.controller.state.event(f"Supervisor error: {str(error)[:160]}")
+                next_tick = time.monotonic() + 10
+            self.shutdown.wait(5)
+
+    def beat(self):
+        """Liveness for the independent watchdog."""
+        state = self.controller.state
+        state.save_setting("controller_heartbeat", str(time.time()))
+        state.save_setting("controller_pid", str(os.getpid()))
+        state.save_setting("controller_identity", processes.process_identity(os.getpid()) or "")
+
+    def integrate_ready(self):
+        """Integrate verified candidates in order. Each one is re-verified on the current base before a fast-forward."""
+        due = "SELECT id FROM tasks WHERE state='review' AND candidate IS NOT NULL AND retry_at<=? ORDER BY updated"
+        for row in self.controller.state.rows(due, (time.time(),)):
+            if self.controller.state.mode() != "running":
+                return
+            try:
+                self.controller.integrate(row["id"])
+            except BusyError:
+                return
+            except (OSError, RuntimeError, ValueError) as error:
+                self.controller.state.event(f"{row['id']}: integration deferred · {str(error)[:160]}")
+                return
 
     def start_game(self):
         with self.game_lock:
@@ -246,6 +298,7 @@ class Dashboard:
 
     def serve(self, open_browser=False, start_game=False):
         self.background.start()
+        self.watcher.start()
         print(f"Cricket control room: {self.address}", flush=True)
         if start_game:
             try:

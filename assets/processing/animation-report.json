@@ -1,0 +1,187 @@
+{
+  "fps": 30,
+  "generated_by": "tools/cricket/animations.py",
+  "characters": {
+    "batter": {
+      "path": "public/assets/batter.glb",
+      "clips": {
+        "Shot_straight": {
+          "frames": 30,
+          "duration": 1.0,
+          "marker": "Bat_Contact",
+          "contact_frame": 13,
+          "contact_time": 0.42,
+          "contact_frame_range": [
+            12,
+            14
+          ]
+        },
+        "Shot_cover": {
+          "frames": 30,
+          "duration": 1.0,
+          "marker": "Bat_Contact",
+          "contact_frame": 13,
+          "contact_time": 0.42,
+          "contact_frame_range": [
+            12,
+            14
+          ]
+        },
+        "Shot_pull": {
+          "frames": 30,
+          "duration": 1.0,
+          "marker": "Bat_Contact",
+          "contact_frame": 13,
+          "contact_time": 0.42,
+          "contact_frame_range": [
+            12,
+            14
+          ]
+        },
+        "Shot_sweep": {
+          "frames": 30,
+          "duration": 1.0,
+          "marker": "Bat_Contact",
+          "contact_frame": 13,
+          "contact_time": 0.42,
+          "contact_frame_range": [
+            12,
+            14
+          ]
+        },
+        "Shot_defend": {
+          "frames": 30,
+          "duration": 1.0,
+          "marker": "Bat_Contact",
+          "contact_frame": 13,
+          "contact_time": 0.42,
+          "contact_frame_range": [
+            12,
+            14
+          ]
+        },
+        "Shot_loft": {
+          "frames": 30,
+          "duration": 1.0,
+          "marker": "Bat_Contact",
+          "contact_frame": 13,
+          "contact_time": 0.42,
+          "contact_frame_range": [
+            12,
+            14
+          ]
+        }
+      }
+    },
+    "bowler": {
+      "path": "public/assets/bowler.glb",
+      "clips": {
+        "Run_Up": {
+          "frames": 24,
+          "duration": 0.8
+        },
+        "Deliver": {
+          "frames": 48,
+          "duration": 1.6,
+          "marker": "Ball_Release",
+          "release_frame": 22,
+          "release_time": 0.733333
+        }
+      }
+    },
+    "fielder": {
+      "path": "public/assets/fielder.glb",
+      "clips": {
+        "Ready": {
+          "frames": 54,
+          "duration": 1.8
+        },
+        "Throw": {
+          "frames": 36,
+          "duration": 1.2,
+          "marker": "Ball_Release",
+          "release_frame": 18,
+          "release_time": 0.6
+        },
+        "Celebrate": {
+          "frames": 54,
+          "duration": 1.8
+        }
+      }
+    }
+  },
+  "shots": {
+    "Shot_straight": {
+      "shot": "straight",
+      "asset": "public/assets/batter.glb",
+      "marker": "Bat_Contact",
+      "contact_frame": 13,
+      "contact_frame_range": [
+        12,
+        14
+      ],
+      "contact_time": 0.42,
+      "duration": 1.0
+    },
+    "Shot_cover": {
+      "shot": "cover",
+      "asset": "public/assets/batter.glb",
+      "marker": "Bat_Contact",
+      "contact_frame": 13,
+      "contact_frame_range": [
+        12,
+        14
+      ],
+      "contact_time": 0.42,
+      "duration": 1.0
+    },
+    "Shot_pull": {
+      "shot": "pull",
+      "asset": "public/assets/batter.glb",
+      "marker": "Bat_Contact",
+      "contact_frame": 13,
+      "contact_frame_range": [
+        12,
+        14
+      ],
+      "contact_time": 0.42,
+      "duration": 1.0
+    },
+    "Shot_sweep": {
+      "shot": "sweep",
+      "asset": "public/assets/batter.glb",
+      "marker": "Bat_Contact",
+      "contact_frame": 13,
+      "contact_frame_range": [
+        12,
+        14
+      ],
+      "contact_time": 0.42,
+      "duration": 1.0
+    },
+    "Shot_defend": {
+      "shot": "defend",
+      "asset": "public/assets/batter.glb",
+      "marker": "Bat_Contact",
+      "contact_frame": 13,
+      "contact_frame_range": [
+        12,
+        14
+      ],
+      "contact_time": 0.42,
+      "duration": 1.0
+    },
+    "Shot_loft": {
+      "shot": "loft",
+      "asset": "public/assets/batter.glb",
+      "marker": "Bat_Contact",
+      "contact_frame": 13,
+      "contact_frame_range": [
+        12,
+        14
+      ],
+      "contact_time": 0.42,
+      "duration": 1.0
+    }
+  }
+}

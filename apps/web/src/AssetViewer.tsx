@@ -2,7 +2,7 @@ import { Suspense, useMemo } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { OrbitControls, useGLTF, Bounds, Center } from '@react-three/drei';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
-const ALLOWED=new Set(['stadium','athlete','equipment','quaternius_base']);
+const ALLOWED=new Set(['stadium','athlete','equipment','quaternius_base','batter','bowler','fielder']);
 function Model({name}:{name:string}){const gltf=useGLTF(`/assets/${name}.glb`);const object=useMemo(()=>clone(gltf.scene),[gltf.scene]);return <Bounds fit clip observe margin={1.35}><Center><primitive object={object}/></Center></Bounds>;}
 export function AssetViewer({name}:{name:string}){
  if(!ALLOWED.has(name))return <p>Unknown asset.</p>;

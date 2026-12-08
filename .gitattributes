@@ -10,3 +10,7 @@
 *.mjs text eol=lf
 *.sh text eol=lf
 *.command text eol=lf
+public/wasm/** -text
+public/models/** -text
+public/fonts/** -text
+assets/originals/** -text

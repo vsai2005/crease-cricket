@@ -10,10 +10,13 @@
     "preview": "vite preview --host 127.0.0.1",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "motion:replay": "vitest run tests/motionReplay.test.ts",
     "agents:status": "python -m automation status",
     "agents:run": "python -m automation run",
     "agents:verify": "python -m automation verify 1",
-    "lint": "eslint apps packages tests --no-warn-ignored"
+    "lint": "eslint apps packages tests --no-warn-ignored",
+    "dev:mobile": "vite --config vite.mobile.config.ts",
+    "mobile": "npm run build && vite preview --config vite.mobile.config.ts"
   },
   "keywords": [],
   "type": "module",

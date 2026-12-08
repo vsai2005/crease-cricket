@@ -12,15 +12,17 @@ from datetime import datetime
 from pathlib import Path
 from threading import Lock
 
-from . import adapters, processes
+from . import adapters, processes, quota, recovery
 from .config import GATES, PROVIDERS, ROOT, RUNS, generate_prompt, load_tasks, safe_path, within
 from .state import State, exclusive
 
-QUOTA = re.compile(r"rate.limit|usage.limit|quota.exceeded|too many requests|insufficient.quota|status.?429", re.I)
+QUOTA = re.compile(r"rate.limit|usage.limit|hit your usage limit|usage_limit_exceeded|quota.exceeded|too many requests|insufficient.quota|status.?429", re.I)
 RESET = re.compile(r"retry.after.{0,10}?(\d{1,6})\b", re.I)
 DENIAL = re.compile(r"rejected: blocked by policy|auto-denied|permission check failed|permission was denied", re.I)
 RESUMABLE = {"interrupted", "paused", "stopped", "held", "timeout"}
-REVIEW_MARKER = "automation/evidence/playable-review.md"
+ROUTING_PREFERENCE = ("antigravity", "claude", "codex")
+MAX_INTEGRATION_ATTEMPTS = 3
+REVIEW_MARKER ="automation/evidence/playable-review.md"
 
 
 class Controller:
@@ -38,16 +40,28 @@ class Controller:
             records = pool.map(lambda provider: adapters.discover(provider, self.runs), PROVIDERS)
             for record in records:
                 self.state.save_provider(record)
-                for quota in record.get("quota") or []:
-                    if quota["pool"] == "Gemini Models" and quota["remaining"] == 0 and quota["reset"]:
-                        self.state.cooldown(record["provider"], quota["reset"])
+                if record["provider"] == "codex":
+                    reset = adapters.codex_limit_reset()
+                    if reset:
+                        self.state.cooldown("codex", reset)
+                for window in record.get("quota") or []:
+                    if window["pool"] == "Gemini Models" and window["remaining"] == 0 and window["reset"]:
+                        self.state.cooldown(record["provider"], window["reset"])
         return self.state.providers()
 
-    def git(self, directory, *args, check=True, stdin=None):
+    def git(self, directory, *args, check=True, stdin=None, binary=False):
         program = adapters.executable("git")
         if not program:
             raise RuntimeError("Git is missing")
         command = [program, "-c", f"core.hooksPath={self.runs / 'absent-hooks'}", "-C", str(directory), *args]
+        if binary or isinstance(stdin, bytes):
+            # Patches must cross the pipe byte-for-byte; Windows text mode would rewrite line endings.
+            result = subprocess.run(command, capture_output=True, timeout=30, env=adapters.environment(),
+                                    input=stdin, check=False)
+            if check and result.returncode:
+                text = (result.stderr or result.stdout).decode("utf-8", "replace").strip()
+                raise RuntimeError(text or f"Git failed ({result.returncode})")
+            return result
         result = subprocess.run(command, capture_output=True, timeout=30, env=adapters.environment(),
                                 encoding="utf-8", errors="replace", input=stdin, check=False)
         if check and result.returncode:
@@ -91,25 +105,41 @@ class Controller:
         choice = self.route(spec, self.state.providers(), [])
         return generate_prompt(spec, choice[0]["provider"], choice[1]) if choice else generate_prompt(spec)
 
-    def route(self, spec, records, attempts):
+    def route(self, spec, records, attempts, recovery=False):
         now = time.time()
         # Prefer another provider after a hard failure. The same provider may resume an interrupted session.
         last = attempts[0] if attempts else None
-        order = spec["providers"].copy()
-        if last and last["provider"] in order and last["status"] not in RESUMABLE:
+        # Antigravity has the most spare subscription allowance, so it leads; Codex stays last while quota-limited.
+        order = [name for name in ROUTING_PREFERENCE if name in spec["providers"]]
+        if recovery and "claude" in order:
+            # Complex recovery work goes to Claude first. Allowance rules below still apply.
+            order.remove("claude")
+            order.insert(0, "claude")
+        elif last and last["provider"] in order and last["status"] not in RESUMABLE:
             order.remove(last["provider"])
             order.append(last["provider"])
         elif last and last["provider"] in order and last["session"]:
             order.remove(last["provider"])
             order.insert(0, last["provider"])
-        for provider in order:
+        recent = self.state.rows("SELECT provider,started FROM attempts WHERE started > ?", (now - quota.UNKNOWN_WINDOW_SECONDS,))
+        for provider in quota.rank(records, order, recent, now, keep_order=recovery):
             record = records.get(provider, {})
-            if record.get("cooldown", 0) > now:
-                continue
             model = adapters.select_model(record, spec["effort"])
             if model:
                 return record, model
         return None
+
+    def probe_due(self, providers):
+        """Refresh provider data when it is stale, or when an excluded provider's allowance may have reset."""
+        now = time.time()
+        for provider in PROVIDERS:
+            record = providers.get(provider, {})
+            if now - record.get("checked", 0) > 15 * 60:
+                return True
+            verdict = quota.assess(record, now)
+            if not verdict["sufficient"] and (verdict.get("resume_at") or 0) and verdict["resume_at"] <= now:
+                return True
+        return False
 
     def worktree(self, row, spec):
         attempts = row["attempts"]
@@ -141,8 +171,10 @@ class Controller:
             self.recover()
             if self.state.mode() != "running" or not self.state.eligible():
                 return 0
+            if self.state.setting("network") == "down":
+                return 0  # The recovery supervisor holds agent dispatch until connectivity and sign-in are rechecked.
             providers = self.state.providers()
-            if any(time.time() - providers.get(provider, {}).get("checked", 0) > 15 * 60 for provider in PROVIDERS):
+            if self.probe_due(providers):
                 providers = self.probe()
             limit = min(max_tasks, processes.worker_limit(processes.memory_status()))
             jobs = []
@@ -161,14 +193,16 @@ class Controller:
                 if any(within(path, active) or within(active, path) for path in spec["paths"] for active in active_paths):
                     continue
                 attempts = self.state.rows("SELECT * FROM attempts WHERE task=? ORDER BY number DESC", (row["id"],))
-                choice = self.route(spec, providers, attempts)
+                recovery = bool(self.state.setting(f"correction:{row['id']}"))
+                choice = self.route(spec, providers, attempts, recovery)
                 if not choice:
                     available = [providers.get(provider, {}).get("cooldown", 0) for provider in spec["providers"]]
                     upcoming = [until for until in available if until > time.time()]
                     self.state.task_update(row["id"], "blocked", "Awaiting a verified CLI/model or provider quota",
                                            retry_at=min([time.time() + 60, *upcoming]))
                     continue
-                choice = self.route(spec, {key: value for key, value in providers.items() if key not in busy_providers}, attempts)
+                choice = self.route(spec, {key: value for key, value in providers.items() if key not in busy_providers},
+                                    attempts, recovery)
                 if not choice:
                     continue
                 try:
@@ -195,8 +229,11 @@ class Controller:
         previous = None
         if last:
             previous = f"Attempt {last['number']}: {last['detail'] or last['status']}. Inspect existing edits before continuing."
-        prompt = generate_prompt(spec, provider, model, previous=previous)
-        attempt = self.state.start_attempt(row, provider, model, spec["effort"], prompt, logfile)
+        correction = self.state.setting(f"correction:{row['id']}") or None
+        prompt = generate_prompt(spec, provider, model, adapters.effective_effort(provider, spec["effort"]),
+                                 previous=previous, correction=correction)
+        effort = adapters.effective_effort(provider, spec["effort"])
+        attempt = self.state.start_attempt(row, provider, model, effort, prompt, logfile)
         if attempt is None:
             return 0
 
@@ -213,8 +250,9 @@ class Controller:
             if cancellation():
                 code, reason = None, cancellation()
             else:
+                self.discard_check_side_effects(worktree, base, spec)
                 argv, stdin = adapters.invocation(
-                    record, model, spec["effort"], session, prompt, spec["timeout"], worktree, spec["paths"]
+                    record, model, effort, session, prompt, spec["timeout"], worktree, spec["paths"]
                 )
                 with processes.ManagedProcess(argv, worktree, logfile, stdin=stdin) as child:
                     self.state.process(attempt, child.pid, processes.process_identity(child.pid))
@@ -227,33 +265,39 @@ class Controller:
             self.fail(row, spec, attempt, status, reason, code, session, 0)
             return 1
         output = read_tail(logfile)
-        if DENIAL.search(output):
-            self.state.control("paused")
+        if adapters.permission_denied(output, DENIAL) and (code != 0 or not self.produced_output(worktree, base, spec)):
+            # A denied probe is tolerated only when the worker still produced owned output.
+            self.state.control("paused", "automatic")
             self.fail(row, spec, attempt, "permission-blocked", "Official CLI denied a requested operation; queue paused",
                       code, session)
             return 1
-        if code != 0:
-            rate_limit = QUOTA.search(output)
+        limited = QUOTA.search(output) if code != 0 or "usage_limit_exceeded" in output or "hit your usage limit" in output else None
+        if code != 0 or limited:
+            rate_limit = limited
             if rate_limit:
                 earliest = RESET.search(output)
-                delay = min(86400, max(60, int(earliest[1]))) if earliest else 15 * 60
-                self.state.cooldown(provider, time.time() + delay)
+                dated = adapters.parse_limit_reset(output)
+                if dated and dated > time.time():
+                    until = dated
+                else:
+                    until = time.time() + (min(86400, max(60, int(earliest[1]))) if earliest else 15 * 60)
+                self.state.cooldown(provider, until)
             status = "quota-limited" if rate_limit else ("timeout" if reason == "Timed out" else "failed")
             detail = reason or (f"{provider} quota/rate limit" if rate_limit else f"Agent process exited with {code}")
             self.fail(row, spec, attempt, status, detail, code, session)
             return 1
         try:
-            changed = self.validate(worktree, base, spec)
+            changed = self.initial_candidate(worktree, base, spec)
             with self.verification_lock:
                 passed = self.verify_checks(spec["checks"], worktree, logfile, cancellation)
-            if self.validate(worktree, base, spec, include_ignored=False) != changed:
-                raise RuntimeError("Verification changed the candidate file set")
+            self.discard_check_side_effects(worktree, base, spec)
+            changed = self.settle_candidate(spec, changed, self.validate(worktree, base, spec, include_ignored=False))
             interrupted = cancellation()
             if interrupted:
                 self.fail(row, spec, attempt, interrupted.split()[1], interrupted, code, session, 0)
                 return 1
             if not passed:
-                self.state.control("paused")
+                self.state.control("paused", "automatic")
                 self.fail(row, spec, attempt, "verification-failed", "Verification failed; queue paused", code, session)
                 return 1
             self.git(worktree, "add", "--", *changed)
@@ -263,9 +307,52 @@ class Controller:
             self.state.task_update(row["id"], "review", "Verified candidate ready for serialized integration",
                                    candidate=candidate)
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
-            self.state.control("paused")
+            self.state.control("paused", "automatic")
             self.fail(row, spec, attempt, "verification-failed", f"{error}; queue paused", code, session)
         return 1
+
+    def discard_check_side_effects(self, worktree, base, spec):
+        """Revert files that verification tools rewrote outside the task's paths, such as e2e screenshots.
+
+        The worker's own output was validated before the checks ran, so only check side effects remain here."""
+        tracked = self.git(worktree, "diff", "--no-ext-diff", "--name-only", "-z", "--no-renames", base).stdout
+        untracked = self.git(worktree, "ls-files", "--others", "-z").stdout
+        for name in filter(None, tracked.split("\0")):
+            if safe_path(name) and not any(within(name, scope) for scope in spec["paths"]):
+                self.git(worktree, "checkout", base, "--", name)
+        for name in filter(None, untracked.split("\0")):
+            path = worktree / name
+            owned = any(within(name, scope) for scope in spec["paths"])
+            if safe_path(name) and not name.startswith("node_modules/") and not owned \
+                    and path.is_file() and not path.is_symlink():
+                path.unlink()
+
+    def initial_candidate(self, worktree, base, spec):
+        """Return the committable file set before verification.
+
+        The first scan includes ignored files, so a worker cannot hide out-of-scope output behind .gitignore.
+        Ignored files such as __pycache__ are never committed. The returned set therefore excludes them, so it can be
+        compared with the set after verification, which also excludes them."""
+        self.validate(worktree, base, spec)
+        return self.validate(worktree, base, spec, include_ignored=False)
+
+    def settle_candidate(self, spec, before, after):
+        """Compare the file set before and after verification.
+
+        Normally verification must not change it. The Blender build is the exception: it generates textures, models
+        and manifest updates inside the task's own paths. For those tasks the set may grow, never shrink, and
+        validate() has already enforced ownership on every file in `after`."""
+        if after == before:
+            return before
+        if "assets-build" in spec["checks"] and set(before) <= set(after):
+            return after
+        raise RuntimeError("Verification changed the candidate file set")
+
+    def produced_output(self, worktree, base, spec):
+        try:
+            return bool(self.validate(worktree, base, spec))
+        except RuntimeError:
+            return False
 
     def fail(self, row, spec, attempt, status, detail, code, session, delay=10):
         self.state.end_attempt(attempt, status, detail, code, session)
@@ -301,35 +388,84 @@ class Controller:
         return adapters.cli_argv(program, *args)
 
     def check(self, check, cwd, logfile, cancelled):
-        if check in {"smoke", "review"}:
+        if check in {"smoke", "smoke-agy", "review"}:
             return self.local_check(check, cwd, logfile)
+        if check == "assets-build":
+            return self.assets_build(cwd, logfile, cancelled)
         if check == "foundation":
             if not (cwd / "docs" / "contracts.md").is_file() or not (cwd / "tools" / "validate_assets.py").is_file():
                 with logfile.open("ab") as output:
                     output.write(b"Integration contracts or asset validator are missing\n")
                 return False
+            provided = self.provide_ignored_originals(cwd)
             argv = [sys.executable, "tools/validate_assets.py", "--manifest", "assets/manifest.json", "--root", str(cwd)]
         else:
+            provided = None
             argv = self.verification_command(check)
         environment = {"CRICKET_E2E_MANAGED": "1"} if check == "e2e" else None
-        with processes.ManagedProcess(argv, cwd, logfile, extra_env=environment) as child:
-            code, reason = child.wait(180, cancelled)
+        try:
+            with processes.ManagedProcess(argv, cwd, logfile, extra_env=environment) as child:
+                code, reason = child.wait(180, cancelled)
+        finally:
+            if provided:
+                shutil.rmtree(provided, ignore_errors=True)
         if reason:
             with logfile.open("ab") as output:
                 output.write(f"{reason}\n".encode())
         return code == 0
 
+    def blender(self):
+        configured = os.environ.get("CRICKET_BLENDER")
+        found = [configured] if configured else sorted(Path("C:/Program Files/Blender Foundation").glob("Blender */blender.exe"))
+        return next((str(path) for path in map(Path, found) if path.is_file()), None) or shutil.which("blender")
+
+    def assets_build(self, cwd, logfile, cancelled):
+        """Run the task-owned Blender entrypoint headless, then validate every manifest entry byte-for-byte."""
+        entry = cwd / "tools" / "cricket" / "build_all.py"
+        program = self.blender()
+        note = None if program and entry.is_file() else "Blender or tools/cricket/build_all.py is missing"
+        provided = None
+        passing = False
+        if not note:
+            provided = self.provide_ignored_originals(cwd)
+            try:
+                argv = [program, "--background", "--factory-startup", "--python", str(entry)]
+                with processes.ManagedProcess(argv, cwd, logfile) as child:
+                    code, reason = child.wait(900, cancelled)
+                passing = code == 0 and not reason
+                if passing:
+                    argv = [sys.executable, "tools/validate_assets.py", "--manifest", "assets/manifest.json", "--root", str(cwd)]
+                    with processes.ManagedProcess(argv, cwd, logfile) as child:
+                        code, reason = child.wait(180, cancelled)
+                    passing = code == 0 and not reason
+                note = None if passing else (reason or "Blender build or asset validation failed")
+            finally:
+                if provided:
+                    shutil.rmtree(provided, ignore_errors=True)
+        if note:
+            with logfile.open("ab") as output:
+                output.write((note + "\n").encode())
+        return passing
+
+    def provide_ignored_originals(self, cwd):
+        """Git worktrees omit ignored source files; validation needs the same originals as the main checkout."""
+        source, target = self.root / "assets" / "originals", cwd / "assets" / "originals"
+        if cwd.resolve() != self.root.resolve() and source.is_dir() and not target.exists():
+            shutil.copytree(source, target, symlinks=False)
+            return target
+        return None
+
     def verification_command(self, check):
         commands = {
             "lint": ("run", "lint"), "build": ("run", "build"), "unit": ("test",), "e2e": ("run", "test:e2e"),
-            "gameplay": ("test", "--", "tests/cricket.test.ts"), "motion": ("test", "--", "tests/motion.test.ts"),
+            "gameplay": ("test", "--", "tests/cricket.test.ts"), "assets-test": ("test", "--", "tests/assets.test.ts"), "motion": ("test", "--", "tests/motion.test.ts"),
         }
         return [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_automation.py"] \
             if check == "automation" else self.npm(*commands[check])
 
     def local_check(self, check, cwd, logfile):
-        if check == "smoke":
-            path = cwd / "automation" / "evidence" / "cli-smoke.txt"
+        if check in {"smoke", "smoke-agy"}:
+            path = cwd / "automation" / "evidence" / ("cli-smoke.txt" if check == "smoke" else "agy-smoke.txt")
             passing = path.is_file() and path.read_text(encoding="utf-8") == "Official CLI worktree smoke completed.\n"
             note = "Exact CLI smoke output matched" if passing else "CLI smoke output is missing or incorrect"
         elif check == "review":
@@ -342,7 +478,7 @@ class Controller:
         return passing
 
     def verify_checks(self, checks, cwd, logfile, cancelled):
-        needs_node = any(check in {"lint", "build", "unit", "e2e", "gameplay", "motion"} for check in checks)
+        needs_node = any(check in {"lint", "build", "unit", "e2e", "gameplay", "motion", "assets-test"} for check in checks)
         modules = cwd / "node_modules"
         linked = False
         if needs_node and not modules.is_dir() and (self.root / "node_modules").is_dir():
@@ -410,7 +546,7 @@ class Controller:
             }[status]
             self.state.gate(gate, status, detail, logfile)
             if not completed and self.state.mode() != "stopped":
-                self.state.control("paused")
+                self.state.control("paused", "automatic")
         return completed
 
     def record_live_gate(self, evidence):
@@ -442,8 +578,15 @@ class Controller:
                 raise ValueError("Integration requires a clean tracked checkout; worktree retained")
             base = self.head()
             candidate = row["candidate"]
+            if self.state.integration_attempts(task_id, candidate) >= MAX_INTEGRATION_ATTEMPTS:
+                self.state.task_update(task_id, "conflict", "Integration retry limit reached; candidate preserved")
+                raise ValueError("Integration retry limit reached; resolve the conflict and release it")
             if base != row["base"]:
-                candidate = self.recheck_candidate(row, base)
+                try:
+                    candidate = self.recheck_candidate(row, base)
+                except (RuntimeError, ValueError) as error:
+                    self.integration_deferred(row, base, error)
+                    raise
             if self.head() != base or self.git(self.root, "status", "--porcelain", "-uno").stdout.strip():
                 raise ValueError("Checkout changed during integration verification; candidate retained")
             if self.state.mode() == "stopped":
@@ -461,18 +604,46 @@ class Controller:
             raise ValueError("Integration requires a committed base")
         directory = self.runs / "worktrees" / f"integration-{row['id']}-{time.time_ns()}"
         self.git(self.root, "worktree", "add", "--detach", str(directory), base)
-        patch = self.git(self.root, "diff", "--no-ext-diff", "--binary", row["base"], row["candidate"]).stdout
-        self.git(directory, "apply", "--whitespace=nowarn", "-", stdin=patch)
+        try:
+            return self.rebase_and_verify(row, base, directory)
+        except BaseException:
+            # A failed attempt must not leave a conflicted checkout behind; the candidate itself is preserved by ref.
+            self.git(self.root, "worktree", "remove", "--force", str(directory), check=False)
+            raise
+
+    def integration_deferred(self, row, base, error):
+        """Keep a conflicting candidate reachable and stop retrying it once the bounded budget is spent."""
+        candidate = row["candidate"]
+        ref = f"refs/automation/preserved/{row['id']}/{candidate[:12]}"
+        self.git(self.root, "update-ref", ref, candidate)
+        count = self.state.integration_failed(row["id"], candidate, base, ref, str(error))
+        if count >= MAX_INTEGRATION_ATTEMPTS:
+            self.state.task_update(row["id"], "conflict",
+                                   f"Integration failed {count} times; candidate preserved at {ref}", retry_at=0)
+        else:
+            self.state.task_update(row["id"], "review", f"Integration attempt {count}/{MAX_INTEGRATION_ATTEMPTS} failed; "
+                                   "backing off", retry_at=time.time() + 60 * 2 ** (count - 1))
+
+    def rebase_and_verify(self, row, base, directory):
+        patch = self.git(self.root, "diff", "--no-ext-diff", "--binary", row["base"], row["candidate"], binary=True).stdout
+        # Three-way application reconciles non-overlapping edits to files that moved on the base; true overlaps still fail.
+        applied = self.git(directory, "apply", "--3way", "--whitespace=nowarn", "-", stdin=patch, check=False)
+        if applied.returncode:
+            text = (applied.stderr or applied.stdout).decode("utf-8", "replace").strip()
+            raise RuntimeError(f"Candidate conflicts with the current base: {text[:300]}")
+        self.git(directory, "reset", "--quiet")
         spec = json.loads(row["spec"])
         changed = self.validate(directory, base, spec)
         logfile = self.runs / f"integration-{row['id']}-{time.time_ns()}.log"
         cancelled = lambda: "Emergency stop" if self.state.mode() == "stopped" else None
         if not self.verify_checks(spec["checks"], directory, logfile, cancelled):
             if not cancelled():
-                self.state.control("paused")
+                self.state.control("paused", "automatic")
             raise RuntimeError(f"Integration verification failed; evidence retained at {logfile}")
-        if self.validate(directory, base, spec, include_ignored=False) != changed or cancelled():
-            raise RuntimeError("Integration verification changed the file set or was interrupted")
+        self.discard_check_side_effects(directory, base, spec)
+        if cancelled():
+            raise RuntimeError("Integration verification was interrupted")
+        changed = self.settle_candidate(spec, changed, self.validate(directory, base, spec, include_ignored=False))
         self.git(directory, "add", "--", *changed)
         self.git(directory, "commit", "-m", f"Automation: {row['id']}")
         return self.head(directory)
@@ -491,6 +662,7 @@ class Controller:
                 "FROM attempts ORDER BY id DESC LIMIT 100"
             ),
             "events": self.state.rows("SELECT time,message FROM events ORDER BY id DESC LIMIT 40"),
+            "supervision": recovery.overview(self),
         }
 
     def log(self, attempt_id):

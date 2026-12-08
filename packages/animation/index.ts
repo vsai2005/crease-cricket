@@ -109,3 +109,33 @@ export function sampleBowlingPose(time: number, releaseTime: number): BowlingPos
   const recover = eased(Math.min(1, (afterRelease - 0.55) / 0.75));
   return { stride: mix(1.17, 0, recover), armAngle: finalArmAngle, torsoPitch: 0 };
 }
+
+/** Clip metadata measured from public/assets/*.glb (assets/processing/animation-report.json). */
+export const BATTING_CLIPS = {
+  straight: { name: 'Shot_Straight', contact: 0.5, duration: 1.2 },
+  cover: { name: 'Shot_Cover', contact: 0.5, duration: 1.2 },
+  pull: { name: 'Shot_Pull', contact: 0.466667, duration: 1.1 },
+  sweep: { name: 'Shot_Sweep', contact: 0.533333, duration: 1.3 },
+  defend: { name: 'Shot_Defend', contact: 0.433333, duration: 1.0 },
+  loft: { name: 'Shot_Loft', contact: 0.6, duration: 1.4 },
+} as const satisfies Record<Shot, { name: string; contact: number; duration: number }>;
+
+export const BOWLING_CLIP = { name: 'Deliver', release: 0.733333, duration: 1.6 } as const;
+
+/**
+ * Map engine swing progress (contact at BATTING_CONTACT_PROGRESS) onto clip time so the clip's
+ * Bat_Contact marker lands exactly on the engine's impact event.
+ */
+export function battingClipTime(shot: Shot, progress: number): number {
+  const clip = BATTING_CLIPS[shot];
+  const p = Number.isFinite(progress) ? Math.min(1, Math.max(0, progress)) : 0;
+  const c = BATTING_CONTACT_PROGRESS;
+  return p <= c ? (p / c) * clip.contact : clip.contact + ((p - c) / (1 - c)) * (clip.duration - clip.contact);
+}
+
+/** Map engine delivery time (release at `releaseTime`) onto the Deliver clip so Ball_Release matches. */
+export function bowlingClipTime(time: number, releaseTime: number): number {
+  const t = Number.isFinite(time) ? Math.max(0, time) : 0;
+  if (t <= releaseTime) return (t / releaseTime) * BOWLING_CLIP.release;
+  return Math.min(BOWLING_CLIP.duration, BOWLING_CLIP.release + (t - releaseTime));
+}

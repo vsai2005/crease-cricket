@@ -1,88 +1,470 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { CricketGame, createCricketGame, type Shot, type Difficulty } from '../../../packages/cricket';
-import { MotionController } from '../../../packages/motion';
+import { FreeMotionController } from '../../../packages/motion/free';
+import { BAT_LENGTH_M, batToWorld, NEUTRAL_GRIP_WORLD, type BatPose, type ControlMode } from '../../../packages/bat-tracking';
+import type { BowlLine, BowlRequest } from '../../../packages/cricket';
+import { GripFollower, newRoom, PhoneBatLink, SWEET_LEVER_M, type PhoneLinkState } from './phoneBat';
+import { cameraShape, guideShape, phoneShape } from './swingShape';
+import { warpBat } from './contactWarp';
+import { encodeQr, qrSvg } from '../../../packages/phone-link/qr';
+import { BowlPanel, type FieldKind } from './BowlPanel';
+import { BallTracking, scoreBug } from './BallTracking';
+import { WagonWheel } from './WagonWheel';
+import { aimLabel, aimShape, NO_AIM, type AimKeys } from './keyAim';
+import { impactFeel, shudder } from './impactFeel';
+import type { PhoneSwing, Vec3 as PhoneVec } from '../../../packages/phone-link/protocol';
+import { TO_CLASSIC } from '../../../packages/bat-tracking/swing';
+import { beatTimes, estimateOffset, loadOffset, saveOffset, BEAT_MS, LEAD_IN, SWING_BEATS } from './swingCalibration';
+import { climb, LADDER_START, type Ladder } from './paceLadder';
+import { cameraHint } from './missReason';
+import { autoOffset, ringView, slowMoScale } from './assistTime';
 import { Stadium } from './stadium';
+import type { BallVisibilityMode } from './ballVisibility';
+import type { BattingView } from './cameraDirector';
+import { timingBar } from './timingBar';
 import './style.css';
 const AssetViewer=React.lazy(()=>import('./AssetViewer').then(module=>({default:module.AssetViewer})));
 import { useSettingsStore, type GraphicsQuality } from '../../../packages/ui';
 import { createLocalTelemetry } from '../../../packages/telemetry';
+import { canProgress, pausesPlay, shouldAutoResume } from './gating';
+import { MotionDiag, type LastSwing } from './MotionDiag';
+import { PositionGuide } from './PositionGuide';
+import { CameraOverlay, type LabView } from './CameraOverlay';
+import type { PoseFrame } from '../../../packages/motion-sdk/index';
+import { logEvent, recording } from './motionLog';
+import { GameAudio } from './audio';
+import { Commentator } from './commentary';
+import { AdaptiveRender } from './adaptive';
+import { EngineClock } from './engineClock';
+import { BatPlayout } from '../../../packages/cricket/playout';
+import { verdictLabel, type BatVerdict } from '../../../packages/cricket';
+import { ReplayRecorder, ReplayPlayer } from './replay';
+import { GestureRecognizer, type GestureState } from '../../../packages/gestures';
+import { RELEASE_TIME, CricketGame as Engine } from '../../../packages/cricket';
+import type { BodyMode, WorldBody } from '../../../packages/body-tracking';
+
+type MarkerSetting='auto'|'on'|'off';
+type BallGap='quick'|'normal'|'relaxed';
+/** Settle time after the bowler is back at the mark, before the next automatic delivery (s). Preliminary values. */
+const BALL_GAP:Record<BallGap,number>={quick:.8,normal:1.8,relaxed:3.5};
+const stored=<T extends string>(key:string,fallback:T,allowed:readonly T[]):T=>{try{const v=localStorage.getItem(key) as T|null;return v&&allowed.includes(v)?v:fallback;}catch{return fallback;}};
+const store=(key:string,v:string)=>{try{localStorage.setItem(key,v);}catch{/* private mode */}};
+const urlBody=new URLSearchParams(location.search).get('body');
+/** Engine striker body from the tracked body (stance spot + root; crease = rearmost tracked foot, else pelvis + 0.3 m). */
+function engineBody(b:WorldBody|null,hand:'left'|'right'){if(!b)return undefined;const h=hand==='left'?-1:1,feet=b.feet.filter(Boolean) as {z:number}[];
+ return {x:-.65*h+b.root.x,z:9.5+b.root.z,ground:feet.length?9.5+Math.max(...feet.map(f=>f.z))+.12:9.5+b.root.z+.3};}
 
 type Screen='lobby'|'setup'|'camera'|'play'|'results';
 const shots:Shot[]=['straight','cover','pull','sweep','defend','loft'];
 function App(){
- const host=useRef<HTMLDivElement>(null), video=useRef<HTMLVideoElement>(null);
+ const host=useRef<HTMLDivElement>(null), video=useRef<HTMLVideoElement>(null), timingMarker=useRef<HTMLElement>(null), ringEl=useRef<HTMLDivElement>(null), timingErrs=useRef<number[]>([]);
+  // Mirror plan phase 1: the preview follows the camera's own aspect (a 4:3 box with object-fit: cover cropped a 16:9 picture).
+  const [videoAspect,setVideoAspect]=useState(4/3);const fitPreview=()=>{const v=video.current;if(v&&v.videoWidth&&v.videoHeight)setVideoAspect(v.videoWidth/v.videoHeight);};
  const arena=useRef<Stadium|null>(null), engine=useRef(new CricketGame({seed:2026,difficulty:'practice',target:18}));
- const motion=useRef<MotionController|null>(null), screenRef=useRef<Screen>('lobby'), auto=useRef(0), soundRef=useRef(true), audio=useRef<AudioContext|null>(null);
+ const motion=useRef<FreeMotionController|null>(null), screenRef=useRef<Screen>('lobby'), auto=useRef(0), soundRef=useRef(true), audio=useRef<AudioContext|null>(null);
  const [screen,setScreen]=useState<Screen>('lobby'),[loaded,setLoaded]=useState(false),[error,setError]=useState('');
  const [snap,setSnap]=useState(engine.current.getSnapshot()),[difficulty,setDifficulty]=useState<Difficulty>('practice'),[hand,setHand]=useState<'right'|'left'>('right'),[mode,setMode]=useState<'compact'|'full'>('compact'),[input,setInput]=useState<'manual'|'camera'>('manual');
+ // Round 3 player bowling: the player bowls to an AI batter (keyboard / pointer).
+ const [role,setRole]=useState<'bat'|'bowl'>('bat'),roleRef=useRef<'bat'|'bowl'>('bat');roleRef.current=role;
+ const [bowlField,setBowlField]=useState<FieldKind>('auto');
+ const [bowlPick,setBowlPick]=useState<BowlRequest>({length:'good',line:'off'}),bowlPickRef=useRef<BowlRequest>(bowlPick);bowlPickRef.current=bowlPick;
+ function startBall(){if(roleRef.current==='bowl')engine.current.requestDelivery(bowlPickRef.current);engine.current.start();}
  const [shot,setShot]=useState<Shot>('straight'),shotRef=useRef<Shot>('straight');
  const [status,setStatus]=useState({state:'stopped',message:'Camera is off',confidence:0,calibration:0});
  const [settings,setSettings]=useState(false),[fps,setFps]=useState(0);
- const {sound,quality,large,autoBowl,setSound,setQuality,setLarge,setAutoBowl}=useSettingsStore();
+ const {sound,quality,large,autoBowl,commentary:commentaryOn,autoRun,setSound,setQuality,setLarge,setAutoBowl,setCommentary,setAutoRun}=useSettingsStore();
+ const qualityRef=useRef<GraphicsQuality>(quality);
+ const autoRunRef=useRef(autoRun);
+ useEffect(()=>{autoRunRef.current=autoRun;engine.current.setAutoRun(autoRun);},[autoRun]);
+ /** Spoken commentary from confirmed events (browser speech synthesis; null when unavailable). */
+ const commentary=useRef<Commentator|null>(null);
+ useEffect(()=>{commentary.current??=Commentator.browser();if(commentary.current){commentary.current.enabled=commentaryOn;if(!commentaryOn)commentary.current.stop();}},[commentaryOn]);
+ /** Brief batting verdict flash (from the engine's verdict event only). */
+ const [flash,setFlash]=useState<{text:string;kind:BatVerdict;id:number}|null>(null),flashId=useRef(0);
+ function showFlash(text:string,kind:BatVerdict){const id=++flashId.current;setFlash({text,kind,id});setTimeout(()=>setFlash(f=>f&&f.id===id?null:f),1700);}
  const telemetry=useRef(createLocalTelemetry());
- const autoRef=useRef(true),inputRef=useRef(input),readyRef=useRef(false);
+ const [lastSwing,setLastSwing]=useState<LastSwing>(null),intendedRef=useRef('none');
+ const trackPaused=useRef(false),[resumeIn,setResumeIn]=useState<number|null>(null);
+ const poseCount=useRef(0),frameRef=useRef<PoseFrame|null>(null),[autoStart,setAutoStart]=useState(true),[autoCount,setAutoCount]=useState<number|null>(null);
+ const [calib,setCalib]=useState<null|{beat:number}|{offset:number|null}>(null),calibRef=useRef<null|{beats:number[];peaks:number[]}>(null),swingOffset=useRef(loadOffset());
+ const ladder=useRef<Ladder>(LADDER_START),[hitGlow,setHitGlow]=useState(0);
+ const [control,setControl]=useState<ControlMode>('beginner'),[sensitivity,setSensitivity]=useState(1),[session,setSession]=useState<'match'|'free'>('match');
+ const lastWorldBat=useRef<{grip:{x:number;y:number;z:number};tip:{x:number;y:number;z:number}}|null>(null);
+ const batPoseRef=useRef<BatPose|null>(null),liveOpts=useRef({hand:'right' as 'left'|'right',control:'easy' as ControlMode,movement:'compact' as 'compact'|'full',sensitivity:1}),sessionRef=useRef<'match'|'free'>('match');
+ useEffect(()=>{liveOpts.current={hand,control,movement:mode,sensitivity};motion.current?.setSensitivity(sensitivity);gestures.current.setHandedness(hand);},[hand,control,mode,sensitivity]);
+ useEffect(()=>{sessionRef.current=session;},[session]);
+ const showDiag=useRef(new URLSearchParams(location.search).get('diag')!=='0').current;
+ const physDiag=useRef(new URLSearchParams(location.search).get('physdiag')==='1').current;
+ const gameAudio=useRef(new GameAudio()),recorder=useRef(new ReplayRecorder()),player=useRef(new ReplayPlayer());
+ const heldRef=useRef(false),[held,setHeld]=useState(false),[inspect,setInspect]=useState<number|null>(null),inspectRef=useRef<number|null>(null);
+ const [replaying,setReplaying]=useState(false),[replaysOn,setReplaysOn]=useState(true),replaysRef=useRef(true);
+ const physMs=useRef<number[]>([]),[physP95,setPhysP95]=useState(0);
+ const gestures=useRef(new GestureRecognizer({handedness:'right'})),[gestureHint,setGestureHint]=useState('');
+ // Playability V4: Full body is the default (the first human test expected stepping forward / back to move the batter;
+ // Bat only cannot). A new storage key, because the old one stored 'off' on every first visit, not as a choice.
+ const [bodyMode,setBodyMode]=useState<BodyMode>(urlBody==='off'||urlBody==='balanced'?urlBody:stored<BodyMode>('crease.bodyMode.v4','balanced',['off','balanced']));
+ const [markerSetting,setMarkerSetting]=useState<MarkerSetting>(stored<MarkerSetting>('crease.pitchMarker','auto',['auto','on','off'])),[markerStyle,setMarkerStyle]=useState<'subtle'|'bright'>(stored<'subtle'|'bright'>('crease.pitchMarkerStyle','bright',['subtle','bright']));
+ const [ballVisibility,setBallVisibility]=useState<BallVisibilityMode|''>(()=>{
+  const legacy=stored('crease.adaptiveBall','',['','off','on']);
+  const fallback=legacy==='off'?'natural':legacy==='on'?'enhanced':'';
+  return stored<BallVisibilityMode|''>('crease.ballVisibility',fallback,['','natural','enhanced','high']);
+ });
+ // Camera play defaults to High visibility (halo + thicker rims; the first human test could not follow the ball).
+ const activeBallVisibility=ballVisibility||(input==='camera'?'high':'natural');
+ // Playability V4: camera play defaults to the close batting view (the ball near the bat is ~2.4x larger on screen).
+ const [battingView,setBattingView]=useState<BattingView|''>(()=>stored<BattingView|''>('crease.battingView','',['','close','broadcast']));
+ const activeBattingView=battingView||(input==='camera'?'close':'broadcast');
+ const [edgeHint,setEdgeHint]=useState<string|null>(null),edgeRef=useRef<string|null>(null);
+ /** Stage 5.1 pacing: time in 'ready', whether the bowler walks back first, and whether it is back at the mark. */
+ const [ballGap,setBallGap]=useState<BallGap>(stored<BallGap>('crease.ballGap','normal',['quick','normal','relaxed'])),ballGapRef=useRef<BallGap>('normal');
+ const cancelRef=useRef(''),walkId=useRef(0),readyFor=useRef(0),walkNeeded=useRef(false),atMarkRef=useRef(true),lastPhase=useRef(''),[prepLeft,setPrepLeft]=useState<{walk:boolean;left:number}|null>(null);
+ useEffect(()=>{ballGapRef.current=ballGap;store('crease.ballGap',ballGap);},[ballGap]);
+ /** Full-body Motion Lab (free-bat practice only): optional overlays; diagnostics stay off in ordinary play. */
+ const [lab,setLab]=useState<LabView>({skeleton:true,confidence:false,root:true,collider:false});
+ const labActive=screen==='play'&&session==='free'&&input==='camera';
+ useEffect(()=>{arena.current?.setColliderDebug(labActive&&lab.collider);},[labActive,lab.collider]);
+ useEffect(()=>{store('crease.pitchMarker',markerSetting);store('crease.pitchMarkerStyle',markerStyle);},[markerSetting,markerStyle]);
+ // Pitch indicator: on by default in Easy, optional in Natural; always a visual aid only.
+ const markerOn=markerSetting==='on'||(markerSetting==='auto'&&control!=='natural');
+ useEffect(()=>{arena.current?.setPitchMarker(markerOn,markerStyle);},[markerOn,markerStyle,loaded]);
+ useEffect(()=>{arena.current?.setBallVisibility(activeBallVisibility);},[activeBallVisibility,loaded]);
+ useEffect(()=>{if(arena.current)arena.current.director.battingView=activeBattingView;},[activeBattingView,loaded]);
+ const autoRef=useRef(true),inputRef=useRef(input),readyRef=useRef(false); const controlRef=useRef(control);controlRef.current=control;
  useEffect(()=>{screenRef.current=screen;},[screen]);
- useEffect(()=>{soundRef.current=sound;},[sound]);
+ useEffect(()=>{soundRef.current=sound;gameAudio.current.enabled=sound;},[sound]);
+ useEffect(()=>{replaysRef.current=replaysOn;recorder.current.enabled=replaysOn;},[replaysOn]);
+ useEffect(()=>{inspectRef.current=inspect;arena.current?.setInspect(inspect);},[inspect]);
  useEffect(()=>{inputRef.current=input;},[input]);
  useEffect(()=>{autoRef.current=autoBowl;},[autoBowl]);
+ // Playability V4 timing test: 3 count-in clicks, then 5 beats to swing ON (sound + flash). The median delay of the
+ // recognised swing peaks behind the beats is this camera's (and player's) delay; swings in play are corrected by it.
+ function runCalibration(){if(calibRef.current)return;try{audio.current??=new AudioContext();}catch{}const ctx=audio.current;void ctx?.resume();
+  const start=performance.now()+800,beats=beatTimes(start),out=ctx?((ctx as AudioContext&{outputLatency?:number}).outputLatency??0)+(ctx.baseLatency??0):0;
+  calibRef.current={beats,peaks:[]};setCalib({beat:-LEAD_IN});
+  for(let k=0;k<LEAD_IN+SWING_BEATS;k++){const t=start+k*BEAT_MS,hi=k>=LEAD_IN;
+   if(ctx){const at=ctx.currentTime+Math.max(0,(t-performance.now())/1000-out),o=ctx.createOscillator(),g=ctx.createGain();o.type='square';o.frequency.value=hi?1320:660;g.gain.setValueAtTime(hi?.12:.06,at);g.gain.exponentialRampToValueAtTime(.001,at+.09);o.connect(g).connect(ctx.destination);o.start(at);o.stop(at+.1);}
+   window.setTimeout(()=>setCalib({beat:k-LEAD_IN}),Math.max(0,t-performance.now()));}
+  window.setTimeout(()=>{const c=calibRef.current;calibRef.current=null;const off=c?estimateOffset(c.beats,c.peaks):null;if(off!==null){swingOffset.current=off;saveOffset(off);}setCalib({offset:off});},Math.max(0,beats[beats.length-1]+900-performance.now()));}
  function cue(runs:number){if(!soundRef.current)return;try{audio.current??=new AudioContext();const ctx=audio.current;void ctx.resume();const osc=ctx.createOscillator(),gain=ctx.createGain();osc.type='sine';osc.frequency.setValueAtTime(runs>=4?660:220,ctx.currentTime);osc.frequency.exponentialRampToValueAtTime(runs>=4?990:100,ctx.currentTime+.18);gain.gain.setValueAtTime(.1,ctx.currentTime);gain.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+.35);osc.connect(gain).connect(ctx.destination);osc.start();osc.stop(ctx.currentTime+.36);}catch{}}
+ function canBowl(){if(freeBat()||!atMarkRef.current)return false;return canProgress(inputRef.current,readyRef.current?'ready':'calibrating');}
  function navigate(s:Screen){screenRef.current=s;setScreen(s);}
- function swing(){if(screenRef.current==='play')engine.current.swing(shotRef.current,.8);}
- function pause(){engine.current.pause();setSnap(engine.current.getSnapshot());}
- function resume(){if(inputRef.current==='camera'&&!readyRef.current)return;engine.current.resume();setSnap(engine.current.getSnapshot());}
- function leave(){motion.current?.stop();readyRef.current=false;engine.current.reset();navigate('lobby');}
+ const freeBat=()=>sessionRef.current==='free'&&inputRef.current==='camera';
+ /** Free-bat practice (camera only): the bat follows you, but no delivery is bowled. */
+ /** The first ball is not bowled instantly: the normal preparation period applies (automatic or Space / tap). */
+ function enterPlay(){navigate('play');readyFor.current=0;walkNeeded.current=false;auto.current=0;}
+ // Round 3: directional keyboard batting (arrow keys held = aim / loft / ground; none = the preset shot).
+ const aimKeys=useRef<AimKeys>({...NO_AIM}),[aimText,setAimText]=useState<string|null>(null);
+ function swing(){if(screenRef.current==='play')engine.current.swing(shotRef.current,.8,0,aimShape(aimKeys.current,liveOpts.current.hand==='left'?-1:1));}
+ function pause(){trackPaused.current=false;engine.current.pause();setSnap(engine.current.getSnapshot());}
+ function resume(){if(!canBowl())return;trackPaused.current=false;engine.current.resume();setSnap(engine.current.getSnapshot());}
+ function leave(){commentary.current?.stop();motion.current?.stop();readyRef.current=false;engine.current.reset();player.current.stop();setReplaying(false);heldRef.current=false;setHeld(false);setInspect(null);navigate('lobby');}
+ /** Stop the bowler (gesture or button): allowed before the delivery commitment point only. */
+ function holdBowler(reason='button'){const s=engine.current.getSnapshot();if(s.phase==='bowling'){if(!engine.current.holdBowler()){cancelRef.current=`${reason}: rejected (past the commitment point)`;return false;}cancelRef.current=`${reason}: run-up stopped at ${s.time.toFixed(2)} s`;}else if(s.phase!=='ready')return false;else cancelRef.current=`${reason}: held before the run-up`;heldRef.current=true;setHeld(true);auto.current=0;setSnap(engine.current.getSnapshot());return true;}
+ function readyUp(){heldRef.current=false;setHeld(false);setInspect(null);auto.current=0;}
+ /** Field inspection: bearing in degrees from the striker (0 = toward the bowler, +90 = off side). */
+ function lookAt(bearing:number|null){const s=engine.current.getSnapshot();if(bearing!==null&&s.phase!=='ready'&&!heldRef.current)return;if(bearing!==null){heldRef.current=true;setHeld(true);}setInspect(bearing);}
+ /** Natural interaction gestures: separate from bat control, only in permitted match states. */
+ function gestureState():GestureState{
+  if(screenRef.current!=='play'||sessionRef.current==='free'||inputRef.current!=='camera')return 'other';
+  const s=engine.current.getSnapshot();
+  if(s.phase==='ready')return inspectRef.current!==null?'inspection':heldRef.current?'held':'pre-delivery';
+  if(s.phase==='bowling'&&s.stage==='runup'&&s.time<(s.releaseTime??RELEASE_TIME)-Engine.COMMIT_BEFORE_RELEASE)return 'pre-delivery';
+  return s.phase==='bowling'?'delivery':s.phase==='flight'?'in-play':'other';
+ }
+ /** Recent drawn-bat frames: 1 = inferred (beyond the newest measurement), 0 = measured. */
+ const inferredFrames=useRef<number[]>([]);
+ /** Authoritative drawn bat in play: the physics' own samples, interpolated (playout.ts). */
+ const batPlayout=useRef(new BatPlayout());
+ // Free-Style phases 1-2 (docs/FREESTYLE_PLAN.md): a linked, calibrated phone drives the bat's direction and the swing
+ // timing; the camera keeps giving the grip position. Without phone samples for 300 ms the camera bat takes over.
+ const lastHit=useRef<{t:number;point:{x:number;y:number;z:number};edge?:boolean}|null>(null),hitStopUntil=useRef(0);
+ const reducedMotion=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+ const phone=useRef<PhoneBatLink|null>(null),camGrip=useRef(new GripFollower()),[phoneRoom,setPhoneRoom]=useState<string|null>(null),[phoneState,setPhoneState]=useState<PhoneLinkState|'off'>('off');
+ const phoneOn=()=>!!phone.current?.active;
+ function phoneDir(dir:PhoneVec,atMs:number){if(screenRef.current!=='play')return;const hs=liveOpts.current.hand==='left'?-1:1;
+  const grip=camGrip.current.at(performance.now())??{x:NEUTRAL_GRIP_WORLD.x*hs,y:NEUTRAL_GRIP_WORLD.y,z:NEUTRAL_GRIP_WORLD.z},tip={x:grip.x+dir.x*BAT_LENGTH_M,y:grip.y+dir.y*BAT_LENGTH_M,z:grip.z+dir.z*BAT_LENGTH_M};
+  const q=phoneQueue.current;if(q.length<64&&atMs>(q.at(-1)?.atMs??phoneLastAt.current))q.push({grip,tip,atMs});}
+ // Phone samples arrive between frames: queue them and hand them to the engine after each engine update, when the
+ // engine clock has caught up with their capture times (each lands at its own time, strictly in order).
+ const phoneQueue=useRef<{grip:PhoneVec;tip:PhoneVec;atMs:number}[]>([]),phoneLastAt=useRef(-Infinity);
+ function flushPhone(){const q=phoneQueue.current;if(!q.length)return;const nowMs=performance.now();
+  for(const p of q){if(p.atMs<=phoneLastAt.current)continue;phoneLastAt.current=p.atMs;if(screenRef.current!=='play')continue;engine.current.batSample(p.grip,p.tip,engineLag(nowMs-p.atMs),true);batPlayout.current.push(p.atMs,p.grip,p.tip,nowMs);}
+  q.length=0;}
+ function phoneSwing(sw:PhoneSwing&{tipVel:PhoneVec|null}){setLastSwing({shot:'straight',power:sw.power,direction:0,at:Date.now(),confidence:1});
+  if(screenRef.current!=='play'||!readyRef.current)return;const lagS=engineLag(performance.now()-sw.peakTime),shape=guideShape(sw.tipVel?phoneShape(sw.tipVel,liveOpts.current.hand==='left'?-1:1):{angleDeg:0,elevDeg:4,speed:sw.peakDps*Math.PI/180*SWEET_LEVER_M},controlRef.current),ok=engine.current.refineSwing(shape)||engine.current.swing('straight',sw.power,lagS,shape);
+  if(import.meta.env.DEV){const g=window as unknown as {__swings?:unknown[]};(g.__swings??=[]).push({src:'phone',ok,lag:+lagS.toFixed(3),reject:engine.current.swingReject});}}
+ // Physics V2: commit the hit as soon as the phone's gyro sees a swing start (timed at its predicted peak), so the drawn
+ // bat can bend onto the ball before the impact; the full swing then refines the shot's shape if it is still ahead.
+ function phoneSwingStart(st:{predictedPeak:number;tipVel:PhoneVec|null}){if(screenRef.current!=='play'||!readyRef.current||controlRef.current==='natural')return;
+  const k=engine.current.inputTimeScale||1,lagS=-Math.max(0,(st.predictedPeak-performance.now())/1000)*k,v=st.tipVel;
+  const prov=v?phoneShape({x:v.x*2.2,y:v.y*2.2,z:v.z*2.2},liveOpts.current.hand==='left'?-1:1):{angleDeg:0,elevDeg:4,speed:18};
+  const ok=engine.current.swing('straight',.8,lagS,guideShape({...prov,speed:Math.max(14,prov.speed)},controlRef.current));
+  if(import.meta.env.DEV){const g=window as unknown as {__swings?:unknown[]};(g.__swings??=[]).push({src:'phone-start',ok,lag:+lagS.toFixed(3),reject:engine.current.swingReject});}}
+ function phoneQr(room:string){try{return qrSvg(encodeQr(`${location.protocol}//${location.host}/phone.html?room=${room}`),4);}catch{return '';}}
+ function startPhone(){phone.current?.close();const room=newRoom(),link=new PhoneBatLink(room,{onState:setPhoneState,onDir:phoneDir,onSwing:phoneSwing,onSwingStart:phoneSwingStart});phone.current=link;setPhoneRoom(room);link.connect();}
+ function stopPhone(){phone.current?.close();phone.current=null;setPhoneRoom(null);setPhoneState('off');}
+ /** Wall-clock -> engine-timeline mapping for camera samples. */
+ const engineClock=useRef(new EngineClock());
+ function engineLag(ageMs:number){const lag=engineClock.current.lagOf(performance.now()-ageMs);return lag??ageMs/1000;}
+ /** Last pose time fed to the gesture recognizer: a long gap means a partial hold must not carry over. */
+ const gestureT=useRef(-Infinity);
+ function handleGesture(frame:PoseFrame){
+  if(frame.timestamp-gestureT.current>400)gestures.current.reset();gestureT.current=frame.timestamp;
+  const st=gestureState();const cmd=gestures.current.update(frame,st);const p=gestures.current.pending;
+  setGestureHint(p&&st!=='delivery'&&st!=='in-play'?`${p.candidate}${p.sector?' '+p.sector:''} ${Math.round(p.progress*100)}%`:'');
+  if(!cmd)return;
+  logEvent({type:'gesture',command:cmd.type,sector:cmd.sector??'',confidence:+cmd.confidence.toFixed(2),state:st});
+  if(cmd.type==='stop')holdBowler('gesture');else if(cmd.type==='ready')readyUp();else if(cmd.type==='inspect'&&cmd.bearingDeg!==undefined)lookAt(cmd.bearingDeg);
+ }
+ function skipReplay(){player.current.stop();setReplaying(false);if(arena.current)arena.current.replaying=false;}
  useEffect(()=>{
    if(!host.current)return;
-   let alive=true,id=0,last=performance.now(),ui=0,balls=0;
-   try{arena.current=new Stadium(host.current);arena.current.ready.then(()=>{if(alive)setLoaded(true);}).catch(e=>setError(`3D asset load failed: ${e.message}`));}catch(e){setError(`WebGL is unavailable: ${String(e)}`);return;}
+   let alive=true,id=0,last=performance.now(),ui=0,balls=0,camAcc=0,wasCamPlay=false;
+   // Events already handled this delivery, keyed by content: a latency rewind replaces the tail of the event list, and
+   // the list is capped, so a running count would skip or repeat events.
+   const seen=new Set<string>();
+   const budgetOn=new URLSearchParams(location.search).get('budget')!=='0';
+   // Camera-play render frame-rate cap: from the adaptive render tier (adaptive.ts), or fixed by ?rfps= for measurement.
+   const rq=new URLSearchParams(location.search);
+   const warpOn=rq.get('warp')!=='0'; // ?warp=0: measure the raw drawn bat
+   let renderFps=Math.min(60,Math.max(10,Number(rq.get('rfps')??30)||30));
+   // Hardware-adaptive render (camera play): off when a render knob is fixed in the URL or ?adapt=0.
+   const adaptOn=rq.get('adapt')!=='0'&&!rq.has('rscale')&&!rq.has('rshadow')&&!rq.has('rfps');
+   const adaptive=new AdaptiveRender();let adaptAcc=0,adaptResults=-1;if(import.meta.env.DEV)(window as unknown as {__adaptive:AdaptiveRender}).__adaptive=adaptive;
+   try{arena.current=new Stadium(host.current);if(import.meta.env.DEV)(window as unknown as {__arena:Stadium}).__arena=arena.current;arena.current.ready.then(()=>{if(alive)setLoaded(true);}).catch(e=>setError(`3D asset load failed: ${e.message}`));}catch(e){setError(`WebGL is unavailable: ${String(e)}`);return;}
    createCricketGame({seed:2026,difficulty:'practice',target:18}).then(g=>{if(alive&&screenRef.current==='lobby')engine.current=g;}).catch(e=>setError(`Physics initialization failed: ${String(e)}`));
-   const frame=(now:number)=>{if(!alive)return;telemetry.current.recordFrame(now-last);const dt=Math.min((now-last)/1000,.05);last=now;
-    engine.current.update(dt);const s=engine.current.getSnapshot();
-    if(s.balls!==balls){balls=s.balls;if(s.lastResult)cue(s.lastResult.runs);}
-    if(screenRef.current==='play'&&s.phase==='ready'&&autoRef.current){auto.current+=dt;if(auto.current>1.6){engine.current.start();auto.current=0;}}else auto.current=0;
+   // Dev-only __freeze: game time stops (dt 0) while frames keep drawing, so probes can inspect a moving ball.
+   // Playability V4 Beginner: game time slows near the bat (slowK, from the previous frame's snapshot).
+   let slowK=1;
+   const frame=(now:number)=>{if(!alive)return;telemetry.current.recordFrame(now-last);const realDt=Math.min((now-last)/1000,.05),dt=(import.meta.env.DEV&&(window as unknown as {__freeze?:boolean}).__freeze)||now<hitStopUntil.current?0:realDt*slowK;last=now;
+    const p0=performance.now();engine.current.update(dt);const pm=performance.now()-p0;physMs.current.push(pm);if(physMs.current.length>240)physMs.current.shift();
+    const s=engine.current.getSnapshot();engineClock.current.record(performance.now(),s.time);
+    flushPhone();
+    slowK=inputRef.current==='camera'&&controlRef.current==='beginner'&&screenRef.current==='play'&&!player.current.active?slowMoScale(s):1;engine.current.inputTimeScale=slowK;
+    // Timing marker every frame (not at the 80 ms UI rate): from the release to the contact, zones = real windows.
+    {const tm=timingMarker.current;if(tm){const m=timingBar(s)?.marker;tm.style.opacity=m==null?'0':'1';if(m!=null)tm.style.left=`${m*100}%`;const tb=timingBar(s);tm.classList.toggle('in-window',m!=null&&!!tb&&m>=tb.good[0]&&m<=tb.good[1]);}}
+    // Authoritative events -> audio (never the other way round).
+    const evs=s.events??[];if(!evs.length)seen.clear();if(import.meta.env.DEV){(window as unknown as {__events:unknown}).__events=evs;(window as unknown as {__snap:unknown}).__snap=s;}
+    for(const e of evs){const k=`${e.t.toFixed(4)}|${e.type}|${e.detail??''}|${e.fielder??''}`;if(seen.has(k))continue;seen.add(k);
+     gameAudio.current.play(e);if(screenRef.current==='play'&&!player.current.active)commentary.current?.onEvent(e,s);
+     if(e.type==='bat'&&e.x!==undefined&&e.y!==undefined&&e.z!==undefined){lastHit.current={t:e.t,point:{x:e.x,y:e.y,z:e.z},edge:e.detail==='edge'};
+      // Physics V2 step 4: impact feel (hit-stop, camera kick, phone buzz; the bat shudders on an edge in the warp).
+      if(screenRef.current==='play'&&!player.current.active){const f=impactFeel(e.detail??'good',e.value??0);const nowMs=performance.now();
+       if(f.stopMs>0&&!reducedMotion)hitStopUntil.current=nowMs+f.stopMs;
+       if(host.current&&!reducedMotion){host.current.style.setProperty('--kick',`${f.kickPx}px`);host.current.classList.remove('kick');void host.current.offsetWidth;host.current.classList.add('kick');}
+       if(phoneOn())phone.current?.buzz(f.buzzMs);}}
+     if(e.type==='verdict'&&screenRef.current==='play'){const v=s.verdict&&s.verdict.kind===e.detail?s.verdict:{kind:e.detail as BatVerdict,timing:e.value??null};// Playability V4 feedback: how early / late in ms, a screen glow on a good hit and (camera Easy) the pace ladder.
+      const ms=v.timing!=null&&(v.kind==='early'||v.kind==='late')?` · ${Math.round(Math.abs(v.timing)*1000)} ms`:'';
+      let pace='';if(inputRef.current==='camera'&&controlRef.current!=='natural'){const before=ladder.current.step;ladder.current=climb(ladder.current,v.kind);if(ladder.current.step!==before){const band=engine.current.setPaceStep(ladder.current.step);if(band)pace=ladder.current.step>before?' · Pace up!':' · Pace down';}}
+      if(v.kind==='perfect'||v.kind==='clean')setHitGlow(g=>g+1);
+      // Auto timing fix: three swings in a row early (or late) by more than 60 ms move the saved offset halfway.
+      let adj='';if(inputRef.current==='camera'&&controlRef.current!=='natural'&&!phoneOn()){/* the offset is the camera's; phone swings have their own clock */const te=v.timing??engine.current.swingReject?.timing??null;
+       if(te!=null&&Number.isFinite(te)){timingErrs.current.push(te);const r=autoOffset(timingErrs.current,swingOffset.current);if(r.used){swingOffset.current=r.offset;saveOffset(r.offset);timingErrs.current=[];adj=' · Timing adjusted';}}}
+      const hint=inputRef.current==='camera'?cameraHint({kind:v.kind,reject:engine.current.swingReject,outOfReach:engine.current.strokeOutOfReach}):null;
+      showFlash(verdictLabel(v)+ms+pace+adj+(hint?` · ${hint}`:''),v.kind);}}
+    if(s.history.length!==balls){balls=s.history.length;const r=s.lastResult;
+      // Replays for boundaries, wickets and close calls (never re-simulated).
+      if(r&&replaysRef.current&&(r.wicket||r.outcome==='four'||r.outcome==='six')&&screenRef.current==='play'){const bat=evs.find(e=>e.type==='bat');const now2=now/1000;// Stage 8A: the clip starts 1.2 s before the bat contact (a six's flight alone can outlast a fixed 5.5 s window, which
+      // dropped the contact from the replay); recorder holds 12 s.
+      const before=bat?Math.min(11,Math.max(5.5,s.time-bat.t+1.2)):5.5;if(player.current.start(recorder.current.clip(before),bat?now2-(s.time-bat.t):null))setReplaying(true);}}
+    if(!player.current.active)recorder.current.push(now/1000,s,inputRef.current==='camera'?lastWorldBat.current:null);
+    const blocked=heldRef.current||inspectRef.current!==null||player.current.active;
+    // Pacing: entering 'ready' after a delivery (result or a stopped run-up) -> the bowler walks back to the mark first
+    // (same duration the renderer animates), then the batter gets the settle time before the next automatic ball.
+    // Single timer for the walk-back: it gates the next ball here and drives the stadium's bowler, so they cannot
+    // disagree. It does not advance during a replay or a pause; resuming from 'paused' continues the same walk.
+    if(s.phase!==lastPhase.current){
+      if(s.phase==='ready'&&lastPhase.current!=='paused'){readyFor.current=0;walkNeeded.current=lastPhase.current==='result'||lastPhase.current==='bowling';if(walkNeeded.current)walkId.current++;}
+      lastPhase.current=s.phase;
+    }
+    const walkT=walkNeeded.current?(s.bowling?.timeline.walkBack??0):0;
+    if(s.phase==='ready'&&screenRef.current==='play'&&!player.current.active)readyFor.current+=dt;
+    arena.current?.setBowlerWalk(walkId.current,walkT>0?readyFor.current/walkT:1);
+    atMarkRef.current=s.phase!=='ready'||readyFor.current>=walkT;
+    const settle=BALL_GAP[ballGapRef.current];
+    if(screenRef.current==='play'&&s.phase==='ready'&&autoRef.current&&roleRef.current!=='bowl'&&canBowl()&&!blocked){auto.current+=dt;if(auto.current>=settle){startBall();auto.current=0;}}else auto.current=0;
+    if(inputRef.current==='camera'&&motion.current){
+      // Render-rate bat: bounded extrapolation of the latest tracked pose, mapped with the same transform as the physics bat.
+      // In play the drawn bat is the authoritative bat playout (packages/cricket/playout.ts): the samples the physics
+      // received, interpolated exactly as the collision sweep does, at a playout time just behind the newest sample.
+      // Camera setup (no physics yet) shows the latest pose.
+      const pose=motion.current.sampleBat(now),o=liveOpts.current;
+      const played=screenRef.current==='play'?batPlayout.current.sample(now):null;
+      const wb=played?{grip:played.grip,tip:played.tip}:pose&&(screenRef.current==='play'||screenRef.current==='camera')?batToWorld(pose,{hand:o.hand,mode:o.control,movement:o.movement,sensitivity:o.sensitivity,neutral:motion.current.neutral}):null;
+      if(import.meta.env.DEV)(window as unknown as {__playoutBat:unknown}).__playoutBat=played;
+      if(played){inferredFrames.current.push(played.inferredMs>0?1:0);if(inferredFrames.current.length>120)inferredFrames.current.shift();}
+      // Physics V2 step 1: the drawn bat (and the hands, by IK) bends to meet the ball at a committed impact and holds on
+      // the contact point for a moment (contactWarp.ts). Drawing only: the physics bat is untouched.
+      let drawnBat=wb&&screenRef.current==='play'&&warpOn?warpBat(wb,{time:s.time,ball:s.ball,pendingImpact:engine.current.pendingImpactTime,lastHit:lastHit.current}):wb;
+      {const lh=lastHit.current,sh=lh?.edge&&drawnBat?shudder(s.time-lh.t):0;if(sh&&drawnBat)drawnBat={...drawnBat,tip:{x:drawnBat.tip.x+sh,y:drawnBat.tip.y,z:drawnBat.tip.z+sh*.5}};}
+      lastWorldBat.current=wb;if(!player.current.active)arena.current?.setLiveBat(drawnBat?{grip:drawnBat.grip,tip:drawnBat.tip}:null);
+      const bw=wb&&!player.current.active?motion.current.bodyWorld:null;arena.current?.setLiveBody(bw);
+      const edge=bw?.nearEdge?bw.edge:null;if(edge!==edgeRef.current){edgeRef.current=edge;setEdgeHint(edge);}
+      motion.current.setFrozen(s.phase==='bowling'||s.phase==='flight');
+    }else{arena.current?.setLiveBat(null);arena.current?.setLiveBody(null);}
     if(screenRef.current==='play'&&s.phase==='complete'){navigate('results');motion.current?.stop();saveResult(s.score,s.wickets);}
-    arena.current?.draw(s,dt,screenRef.current!=='play'&&screenRef.current!=='results');
-    ui+=dt;if(ui>.08){setSnap(s);setFps(arena.current?.fps??0);ui=0;}id=requestAnimationFrame(frame);
+    // Camera setup: the stadium is only a backdrop, so draw it ~8 fps and leave the CPU/GPU to pose detection.
+    // Camera play shares the GPU with pose detection: cap 3D at ~30 fps and render at the adaptive tier's scale (never below
+    // SCALE_FLOOR 0.6, Playability V4) without MSAA (Stage 6
+    // measured: inference ~72 -> ~42 ms and ~7 -> ~19 poses/s in game; docs/MOTION_OPTIMIZATION.md).
+    const camPlay=inputRef.current==='camera'&&screenRef.current==='play'&&budgetOn;
+    arena.current?.setCameraBudget(camPlay);
+    // Entering camera play: apply the controller's current tier at once (the stadium's own default is not a tier).
+    if(camPlay&&!wasCamPlay&&adaptOn){arena.current?.setRenderTier(adaptive.tier);renderFps=adaptive.tier.fps;}
+    wasCamPlay=camPlay;
+    // Once a second: accepted poses and p95 sample age from the motion pipeline drive the render tier.
+    // The graphics setting is the adaptive controller's ceiling (Ultra may reach 'full', Performance stays at 'lean' or below).
+    {const c=qualityRef.current==='low'?2:0;if(c!==adaptive.ceiling){const t=adaptive.setCeiling(c);if(t&&adaptOn){arena.current?.setRenderTier(t);renderFps=t.fps;}}}
+    if(camPlay&&adaptOn&&motion.current){adaptAcc+=dt;if(adaptAcc>=1){const st=motion.current.stats;
+      if(adaptResults>=0){const n=st.results-adaptResults,ages=st.ages.slice(-Math.max(3,n)).sort((x,y)=>x-y);
+        const t=adaptive.update({posesPerSec:n/adaptAcc,ageP95Ms:ages.length?ages[Math.floor(ages.length*.95)]:0},now);
+        if(t){arena.current?.setRenderTier(t);renderFps=t.fps;logEvent({type:'render-tier',tier:t.name});}}
+      adaptResults=st.results;adaptAcc=0;}}
+    else{adaptAcc=0;adaptResults=-1;}
+    let drawSnap=s;
+    if(player.current.active&&arena.current){const fr=player.current.step(dt);if(fr){drawSnap=fr.snap;arena.current.replaying=true;arena.current.setLiveBat(fr.bat);}else{arena.current.replaying=false;setReplaying(false);}}
+    else if(arena.current)arena.current.replaying=false;
+    if(screenRef.current==='camera'){camAcc+=realDt;if(camAcc>=.125){arena.current?.draw(drawSnap,camAcc,true);camAcc=0;}}
+    else if(camPlay){camAcc+=realDt;if(camAcc>=1/(renderFps+1)){arena.current?.draw(drawSnap,camAcc,false);camAcc=0;}}
+    else arena.current?.draw(drawSnap,dt,screenRef.current!=='play'&&screenRef.current!=='results');
+    // Playability V4 swing-now ring (camera Beginner / Easy): closes on the ball as it reaches the bat.
+    {const rg=ringEl.current;if(rg){const rv=inputRef.current==='camera'&&controlRef.current!=='natural'&&screenRef.current==='play'&&!player.current.active?ringView(drawSnap):null;
+     const bs=rv?arena.current?.ballScreen():null;
+     if(!rv||!bs||!host.current)rg.style.opacity='0';
+     else{const hr=host.current.getBoundingClientRect(),size=Math.max(22,bs.r*5)*rv.scale;rg.style.opacity=String(rv.opacity);rg.style.width=rg.style.height=`${size}px`;rg.style.transform=`translate(${hr.left+bs.x-size/2}px,${hr.top+bs.y-size/2}px)`;rg.classList.toggle('now',rv.now);}}}
+    ui+=dt;if(ui>.08){setPrepLeft(s.phase==='ready'&&screenRef.current==='play'&&!freeBat()?{walk:!atMarkRef.current,left:Math.max(0,atMarkRef.current?settle-auto.current:walkT-readyFor.current)}:null);setSnap(s);setFps(arena.current?.fps??0);const a=[...physMs.current].sort((x,y)=>x-y);setPhysP95(a.length?a[Math.floor(a.length*.95)]:0);ui=0;}id=requestAnimationFrame(frame);
    };id=requestAnimationFrame(frame);
-   const key=(e:KeyboardEvent)=>{if(e.target instanceof HTMLElement&&e.target.matches('input,select,button'))return;if(e.code==='Space'){e.preventDefault();if(screenRef.current==='play'){const s=engine.current.getSnapshot();if(s.phase==='ready')engine.current.start();else if(s.phase==='paused')resume();else if(inputRef.current==='manual')swing();}}if(e.code==='Escape'&&screenRef.current==='play'){const s=engine.current.getSnapshot();s.phase==='paused'?resume():pause();}if(/^Digit[1-6]$/.test(e.code)){const next=shots[Number(e.code.slice(-1))-1];shotRef.current=next;setShot(next);}};
+   const key=(e:KeyboardEvent)=>{if(e.target instanceof HTMLElement&&e.target.matches('input,select,button'))return;if(e.code==='Space'){e.preventDefault();if(screenRef.current==='play'){const s=engine.current.getSnapshot();if(s.phase==='ready'){if(canBowl())startBall();}else if(s.phase==='paused')resume();else if(inputRef.current==='manual'&&roleRef.current!=='bowl')swing();}}if(e.code==='Escape'&&screenRef.current==='play'){const s=engine.current.getSnapshot();s.phase==='paused'?resume():pause();}if(/^Digit[1-6]$/.test(e.code)){const next=shots[Number(e.code.slice(-1))-1];shotRef.current=next;setShot(next);}
+     if(screenRef.current==='play'&&roleRef.current==='bowl'){const L=['yorker','full','good','short','bouncer'] as const,N:Record<string,BowlLine>={KeyZ:'wide-off',KeyX:'off',KeyC:'middle',KeyV:'leg'};
+      if(/^Digit[1-5]$/.test(e.code))setBowlPick(p=>({...p,length:L[Number(e.code.slice(-1))-1]}));if(N[e.code])setBowlPick(p=>({...p,line:N[e.code]}));
+      if(e.code==='KeyA'||e.code==='KeyD'){const vs=engine.current.bowlerVariations;setBowlPick(p=>{const i=p.variation?vs.indexOf(p.variation):-1,n=e.code==='KeyD'?i+1:i-1;return {...p,variation:n<0||n>=vs.length?undefined:vs[n]};});}
+      return;}
+     // Round 3 footwork: F charges down the pitch (keyboard batting, before the ball pitches).
+     if(screenRef.current==='play'&&e.code==='KeyF'&&inputRef.current==='manual'){engine.current.charge();return;}
+     if(screenRef.current==='play'){if(e.code==='KeyR')engine.current.callRun('run');if(e.code==='KeyS')engine.current.callRun('stop');if(e.code==='KeyH')holdBowler('key');if(e.code==='KeyG')readyUp();if(e.code==='KeyK'&&player.current.active)skipReplay();if(e.code==='KeyC')motion.current?.confirmPlayer();
+       const h=liveOpts.current.hand==='left'?-1:1;if(heldRef.current||engine.current.getSnapshot().phase==='ready'){if(e.code==='ArrowUp')lookAt(0);if(e.code==='ArrowDown')lookAt(180);if(e.code==='ArrowRight')lookAt(90*h);if(e.code==='ArrowLeft')lookAt(-90*h);}}};
    const visibility=()=>{if(document.hidden){engine.current.pause();if(inputRef.current==='camera'){motion.current?.stop();readyRef.current=false;setStatus({state:'stopped',message:'Camera stopped while tab was hidden. Reconnect to continue.',confidence:0,calibration:0});}}};
-   document.addEventListener('keydown',key);document.addEventListener('visibilitychange',visibility);
-   return()=>{alive=false;cancelAnimationFrame(id);arena.current?.dispose();motion.current?.stop();document.removeEventListener('keydown',key);document.removeEventListener('visibilitychange',visibility);};
+   document.addEventListener('keydown',key);
+   const aimKey=(e:KeyboardEvent,down:boolean)=>{const m:Record<string,keyof AimKeys>={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down'};const k=m[e.code];if(!k)return;aimKeys.current={...aimKeys.current,[k]:down};setAimText(aimLabel(aimKeys.current,liveOpts.current.hand==='left'?-1:1));};
+   const aimDown=(e:KeyboardEvent)=>aimKey(e,true),aimUp=(e:KeyboardEvent)=>aimKey(e,false);
+   document.addEventListener('keydown',aimDown);document.addEventListener('keyup',aimUp);document.addEventListener('visibilitychange',visibility);
+   return()=>{alive=false;cancelAnimationFrame(id);arena.current?.dispose();motion.current?.stop();phone.current?.close();document.removeEventListener('keydown',key);document.removeEventListener('keydown',aimDown);document.removeEventListener('keyup',aimUp);document.removeEventListener('visibilitychange',visibility);};
  },[]);
- useEffect(()=>{arena.current?.setQuality(quality);},[quality]);
+ // ?gfx=performance|balanced|ultra overrides the saved graphics setting (measurement / screenshots).
+ useEffect(()=>{const o=new URLSearchParams(location.search).get('gfx');const q:GraphicsQuality=o==='performance'?'low':o==='balanced'||o==='ultra'?o:quality;arena.current?.setQuality(q);qualityRef.current=q;},[quality]);
  useEffect(()=>{arena.current?.setHandedness(hand);},[hand,loaded]);
- async function begin(){try{engine.current=await createCricketGame({seed:2026,difficulty,handedness:hand,target:difficulty==='practice'?18:difficulty==='club'?24:30});auto.current=0;if(input==='camera')navigate('camera');else{navigate('play');engine.current.start();}}catch(e){setError(`Physics initialization failed: ${String(e)}`);}}
+ async function begin(){try{const live=input==='camera'&&role!=='bowl';engine.current=await createCricketGame({seed:2026,autoRun:autoRunRef.current,difficulty,handedness:hand,target:difficulty==='practice'?18:difficulty==='club'?24:30,batControl:live?'live':'classic',readablePace:live&&control!=='natural',assist:live&&control!=='natural'?0.12:0,aiBatter:role==='bowl'?(difficulty==='practice'?'club':difficulty==='club'?'good':'pro'):undefined,swingAssist:live&&control!=='natural',autoHit:live&&control==='beginner',startPace:live&&control==='beginner'?'crawl':undefined,timingScale:live?1.5:1});ladder.current=LADDER_START;auto.current=0;if(input==='camera')navigate('camera');else{enterPlay();}}catch(e){setError(`Physics initialization failed: ${String(e)}`);}}
  async function connect(){
   if(!video.current)return;
   motion.current?.stop();
-  motion.current=new MotionController({onDiagnostic:d=>telemetry.current.recordInference(d),onSwing:e=>{if(screenRef.current==='play'&&readyRef.current)engine.current.swing(e.direction<-.35?'cover':e.direction>.35?'pull':'straight',e.power);},onStatus:s=>{readyRef.current=s.state==='ready';setStatus(s);if(['tracking-lost','error','stopped'].includes(s.state)&&screenRef.current==='play')engine.current.pause();}});
-  try{await motion.current.start(video.current,{handedness:hand,mode});}catch(e){setError(String(e));}
+  const m=new FreeMotionController({
+   // Stale results (older than the pipeline's age limit) never drive gestures (Stage 7 audit P1): only fresh poses can
+   // hold or ready the bowler or inspect the field.
+   onDiagnostic:d=>{poseCount.current++;frameRef.current=d.frame;if(!d.stale)handleGesture(d.frame);if(import.meta.env.DEV)(window as unknown as {__lastPose:unknown}).__lastPose={frame:d.frame,stale:!!d.stale,age:d.frameAgeMs};telemetry.current.recordInference(d);if(recording.on&&d.frame.landmarks.length)logEvent({type:'pose',capture:Math.round(d.frame.timestamp*10)/10,age:Math.round(d.frameAgeMs),aspect:d.frame.aspectRatio,stale:!!d.stale,lm:Array.from(d.frame.landmarks,v=>Math.round(v*1e4)/1e4)});},
+   onBat:(pose,ageMs,body)=>{
+    batPoseRef.current=pose;
+    // Physics gets every real pose at its capture time (latency compensated); untrusted poses cannot create contact.
+    // The capture time is converted onto the engine's timeline (engineClock.ts): the wall-clock age misplaced samples
+    // whenever the engine clock lagged the wall (long frames, pauses).
+    if(screenRef.current==='play'){const o=liveOpts.current;const w=batToWorld(pose,{hand:o.hand,mode:o.control,movement:o.movement,sensitivity:o.sensitivity,neutral:m.neutral});camGrip.current.push(w.grip,performance.now());if(!phoneOn())engine.current.batSample(w.grip,w.tip,engineLag(ageMs),pose.trusted,engineBody(body,o.hand));
+      const nowMs=performance.now();if(pose.trusted&&!phoneOn())batPlayout.current.push(nowMs-ageMs,w.grip,w.tip,nowMs);}
+   },
+   onBatLost:ageMs=>{if(screenRef.current==='play'&&!phoneOn())engine.current.batLost(engineLag(ageMs));},
+   onSwing:e=>{
+    const accepted=screenRef.current==='play'&&readyRef.current;
+    logEvent({type:'swing',shot:e.shot,confidence:e.confidence,power:+e.power.toFixed(2),peakSpeed:+e.peakSpeed.toFixed(2),excursion:+(e.excursion??0).toFixed(2),dur:Math.round(e.endTime-e.startTime),intended:intendedRef.current,screen:screenRef.current,accepted});
+    setLastSwing({shot:e.shot,power:e.power,direction:e.delta.x,at:Date.now(),confidence:e.confidence});
+    if(calibRef.current){calibRef.current.peaks.push(e.peakTime);return;} // timing test: measure only
+    if(!accepted||phoneOn())return; // a linked phone's gyro times the swings instead
+    const classic=TO_CLASSIC[e.shot];shotRef.current=classic;setShot(classic);engine.current.liveShot=classic;
+    // Playability V4 "swing to hit" (camera Easy, like Kinect / Wii): a recognised swing strikes the ball by its timing,
+    // measured at the swing's peak (when the bat crosses the hitting zone) and corrected for camera lag. The shot and
+    // its power come from the swing itself. Natural keeps physical contact only (the engine refuses swing() there).
+    // A physical hit that already happened wins (swing() is refused once the bat touched the ball).
+    {const lagS=engineLag(performance.now()-e.peakTime+swingOffset.current),ok=engine.current.swing(classic,Math.max(.35,e.power),lagS,guideShape(cameraShape(e),controlRef.current)); // Physics V2: the swing itself shapes the shot // + this player's measured camera delay (timing test)
+     if(import.meta.env.DEV){const g=window as unknown as {__swings?:unknown[]};(g.__swings??=[]).push({ok,lag:+lagS.toFixed(3),reject:engine.current.swingReject,snap:{phase:engine.current.getSnapshot().phase,t:+engine.current.getSnapshot().time.toFixed(2),contact:+engine.current.getSnapshot().contactTime.toFixed(2)}});}}
+   },
+   onStatus:s=>{logEvent({type:'status',state:s.state,message:s.message,confidence:+s.confidence.toFixed(2)});readyRef.current=s.state==='ready';setStatus(s);if(pausesPlay(s.state)&&screenRef.current==='play'&&sessionRef.current!=='free'){const ph=engine.current.getSnapshot().phase;if(ph!=='paused'&&ph!=='complete'){engine.current.pause();trackPaused.current=true;}}},
+  },{handedness:hand,mode,control,sensitivity,body:bodyMode});
+  motion.current=m;if(import.meta.env.DEV)(window as unknown as {__motion:FreeMotionController}).__motion=m;
+  try{await m.start(video.current);}catch(e){setError(String(e));}
  }
+ useEffect(()=>{
+   // Auto-start: once calibration completes on the camera screen, count 3-2-1 and bowl the first ball. Any loss of "ready" cancels it.
+   if(!(screen==='camera'&&status.state==='ready'&&autoStart)){setAutoCount(null);return;}
+   let n=3;setAutoCount(n);
+   const id=setInterval(()=>{n--;if(n<=0){clearInterval(id);setAutoCount(null);enterPlay();}else setAutoCount(n);},1000);
+   return()=>clearInterval(id);
+ },[screen,status.state,autoStart]);
+ useEffect(()=>{
+   // Paused because tracking dropped: once the player is back in stance and tracking is ready, count 3-2-1 and resume.
+   if(!(screen==='play'&&shouldAutoResume(input,trackPaused.current,status.state as never,snap.phase))){setResumeIn(null);return;}
+   let n=3;setResumeIn(n);
+   const id=setInterval(()=>{n--;if(n<=0){clearInterval(id);setResumeIn(null);if(readyRef.current&&engine.current.getSnapshot().phase==='paused'){trackPaused.current=false;engine.current.resume();setSnap(engine.current.getSnapshot());}}else setResumeIn(n);},1000);
+   return()=>clearInterval(id);
+ },[screen,input,status.state,snap.phase]);
  const playing=screen==='play',paused=snap.phase==='paused';
- const progress=snap.phase==='bowling'?Math.max(0,Math.min(1,snap.time/snap.contactTime)):0;
+ const lr=snap.lastResult;
+ const resultText=!lr?'':lr.wicket?`WICKET · ${(lr.dismissal??lr.outcome??'out').replace('-',' ').toUpperCase()}`:lr.extra==='wide'?`WIDE${lr.runs>1?` +${lr.runs}`:''}`:lr.extra==='no-ball'?`NO BALL +${lr.runs}`:lr.outcome==='six'?'SIX!':lr.outcome==='four'?'FOUR!':lr.runs===0?'DOT BALL':`+${lr.runs} ${lr.extra==='bye'?'BYES':lr.extra==='leg-bye'?'LEG BYES':'RUNS'}`;
+ const lv=snap.launchVelocity,contact=snap.contact;
+ const exitKmh=contact?Math.round(contact.exitSpeed*3.6):lv?Math.round(Math.hypot(lv.x,lv.y,lv.z)*3.6):null;
+ const dirDeg=lv?Math.round(Math.atan2(lv.x*(hand==='left'?-1:1),-lv.z)*180/Math.PI):null;
+ const dirName=dirDeg===null?'':Math.abs(dirDeg)<15?'Straight':dirDeg>0?(dirDeg<45?'Mid-off / cover':dirDeg<100?'Point':dirDeg<150?'Gully / third man':'Fine off'):(dirDeg>-45?'Mid-on / midwicket':dirDeg>-100?'Square leg':dirDeg>-150?'Fine leg':'Behind');
+ const timingMs=contact?Math.round((contact.time-snap.contactTime)*1000):snap.timingError!==undefined?Math.round(snap.timingError*1000):null;
+ const fieldEv=[...(snap.events??[])].reverse().find(e=>['catch','drop','collect','misfield','throw','dive'].includes(e.type));
+ const fieldName=fieldEv&&snap.fielders?snap.fielders.find(f=>f.id===fieldEv.fielder)?.position.replace(/-/g,' '):'';
+ const running=(snap.runners??[]).some(r=>r.state==='running'||r.state==='turning');
+ // Distinguish tracking loss from a genuine miss: bat samples the engine could not use during this delivery.
+ const rj=snap.debug?.rejects,lostSamples=rj?rj.untrusted+rj.stale+rj.gap+rj.lost+rj.implausible:0;
+ const trackingNote=input==='camera'&&snap.phase==='result'&&snap.verdict?.kind==='tracking-lost'?` · TRACKING LOST DURING THE BALL${lostSamples>0?` (${lostSamples} BAT SAMPLE${lostSamples>1?'S':''} NOT USABLE)`:' (NO BAT POSE AT THE BALL)'}`:'';
+ const overBalls=snap.history;
+ const tbar=timingBar(snap);
  return <main className={`${large?'large-type':''} ${playing?'is-playing':''}`}>
   <div className="world" ref={host}/><div className="world-shade"/><output hidden id="game-state" data-phase={snap.phase} data-time={snap.time} data-contact={snap.contactTime} data-frame-p95={telemetry.current.snapshot().frame.p95Ms} data-frame-samples={telemetry.current.snapshot().frame.samples}/>
   <header className="masthead"><a className="wordmark" href="#" onClick={e=>{e.preventDefault();leave();}}><span className="brand-icon">C</span>CREASE<span className="brand-dot">.</span></a><span className="edition">MOTION CRICKET <i/> FIRST INNINGS / 01</span><div className="header-actions"><span className="local-indicator"><i/> LOCAL PLAY</span><button className="icon-button" aria-label="Open settings" onClick={()=>{if(playing)pause();setSettings(true);}}>⚙</button></div></header>
   {error&&<div role="alert" className="error-banner">{error}<button onClick={()=>setError('')}>Dismiss</button></div>}
-  {screen==='lobby'&&<section className="lobby panel-enter"><div className="eyebrow"><span/> THE GAME MOVES WITH YOU</div><h1>Your movement.<br/>Your <em>moment.</em></h1><p className="intro">Step up. Find your timing. Own the over.<br/>Cricket, played with your whole body.</p><div className="lobby-actions"><button className="primary" disabled={!loaded} onClick={()=>navigate('setup')}>{loaded?'Step onto the pitch':'Preparing the stadium…'} <span>↗</span></button><button className="text-button" onClick={()=>{setDifficulty('practice');navigate('setup');}}>Explore practice <span>→</span></button></div><div className="lobby-detail"><span>01 <b>One over. Six opportunities.</b></span><span>02 <b>No controller required.</b></span><span>03 <b>Your camera stays private.</b></span></div></section>}
+  {screen==='lobby'&&<section className="lobby panel-enter"><div className="eyebrow"><span/> THE GAME MOVES WITH YOU</div><h1>Your movement.<br/>Your <em>moment.</em></h1><p className="intro">Step up. Find your timing. Own the over.<br/>Cricket, played with your whole body.</p><div className="lobby-actions"><button className="primary" disabled={!loaded} onClick={()=>navigate('setup')}>{loaded?'Quick match':'Preparing the stadium…'} <span>↗</span></button><button className="text-button" onClick={()=>{setDifficulty('practice');navigate('setup');}}>Practice mode <span>→</span></button></div><div className="lobby-detail"><span>01 <b>One over. Six opportunities.</b></span><span>02 <b>No controller required.</b></span><span>03 <b>Your camera stays private.</b></span></div></section>}
   {screen==='lobby'&&<aside className="ground-tag"><span className="eyebrow">YOUR HOME GROUND</span><h2>Horizon Oval</h2><p>Fictional ground · Evening session</p><div className="ground-line"/><span className="tiny">ORIGINAL STADIUM / PROCEDURAL ATHLETES</span></aside>}
-  {screen==='setup'&&<section className="menu-card panel-enter"><div className="eyebrow">PREPARE YOUR INNINGS</div><h2>Make it your game.</h2><p>Six deliveries. A clear target. A fresh start.</p><div className="form-grid"><label>Difficulty<select value={difficulty} onChange={e=>setDifficulty(e.target.value as Difficulty)}><option value="practice">Practice · generous timing</option><option value="club">Club · find your rhythm</option><option value="pro">Pro · precision matters</option></select></label><label>Batting hand<select value={hand} onChange={e=>setHand(e.target.value as 'left'|'right')}><option value="right">Right-handed</option><option value="left">Left-handed</option></select></label><label>Control mode<select value={input} onChange={e=>setInput(e.target.value as 'manual'|'camera')}><option value="manual">Keyboard / pointer · manual</option><option value="camera">Camera · air batting</option></select></label><label>Movement<select value={mode} onChange={e=>setMode(e.target.value as 'compact'|'full')}><option value="compact">Compact / seated</option><option value="full">Full body</option></select></label></div><div className="notice">{input==='manual'?'Press SPACE or tap the pitch to swing. Use 1–6 to choose a shot. Watch the ball; contact is near the gold marker.':'Use gentle air swings in a clear space. No physical bat is needed. Camera inference runs on this device.'}</div><button className="primary" onClick={()=>void begin()}> {input==='camera'?'Set up camera':'Start the over'} <span>→</span></button><button className="text-button" onClick={()=>navigate('lobby')}>← Back to ground</button></section>}
-  <div className={`camera-preview ${screen==='camera'?'camera-setup':input==='camera'&&playing?'camera-mini':'hidden'}`}><video ref={video} muted autoPlay playsInline/><div className="camera-guide"/><span>{status.message}</span></div>
-  {screen==='camera'&&<section className="menu-card camera-card panel-enter"><div className="eyebrow">CAMERA CHECK</div><h2>Find your stance.</h2><p>Keep your shoulders, hips and hands in view. Full-body mode also needs your ankles in view. Hold your hands together at waist height. Stay still while calibration fills.</p><div className="calibration"><div style={{width:`${status.calibration*100}%`}}/></div><p role="status">{status.message} · {Math.round(status.confidence*100)}% confidence</p><button className="primary" onClick={()=>void connect()}>Enable camera <span>↗</span></button><button className="secondary" disabled={status.state!=='ready'} onClick={()=>{navigate('play');engine.current.start();}}>Face the first ball →</button><button className="text-button" onClick={()=>{motion.current?.stop();navigate('setup');}}>← Change setup</button></section>}
-  {playing&&<><div className="score-hud"><div className="team-mark">H</div><div><span className="tiny">HORIZON XI · BATTING</span><div className="score">{snap.score}<span> / {snap.wickets}</span></div></div><div className="score-separator"/><div><span className="tiny">OVER</span><strong>{Math.floor(snap.balls/6)}.{snap.balls%6}<small> / 1</small></strong></div><div className="target"><span className="tiny">TARGET</span><strong>{snap.target}<small> RUNS</small></strong></div><button className="icon-button" aria-label="Pause game" onClick={pause}>Ⅱ</button></div>
-   <div className="tracking-chip"><i className={input==='camera'&&status.state!=='ready'?'warn':''}/>{input==='manual'?'MANUAL INPUT':status.state==='ready'?'TRACKING READY':'TRACKING PAUSED'}<span>{fps} FPS</span></div>
-   <button className="pitch-input" aria-label="Swing bat" onPointerDown={()=>{if(input==='manual'&&!paused){if(snap.phase==='ready')engine.current.start();else swing();}}}/>
-   <div className="delivery-label"><span className="eyebrow">{snap.phase==='bowling'?'WATCH THE RELEASE':snap.phase==='flight'?'FOLLOW THE BALL':snap.phase==='result'?'DELIVERY COMPLETE':'TAKE YOUR GUARD'}</span><h2>{snap.phase==='result'&&snap.lastResult?`${snap.lastResult.wicket?'WICKET':snap.lastResult.runs===0?'DOT BALL':`+${snap.lastResult.runs} RUNS`}`:snap.phase==='bowling'?'Find your moment.':snap.phase==='flight'?'Beautiful intent.':'Ready for the next?'}</h2><p>{snap.phase==='result'?snap.lastResult?.quality:input==='manual'?'SPACE / TAP TO SWING':'GENTLE BACKLIFT → SWING THROUGH'}</p></div>
-   <div className="bottom-hud"><div className="over-history"><span className="tiny">THIS OVER</span><div>{Array.from({length:6},(_,i)=><span key={i} className={i<snap.balls?'done':i===snap.balls?'current':''}>{snap.history[i]?(snap.history[i].wicket?'W':snap.history[i].runs):'·'}</span>)}</div></div><div className="timing"><div className="timing-label"><span>TIMING WINDOW</span><span>{snap.phase==='bowling'?`${Math.round(snap.deliverySpeed*3.6)} KM/H`:'BE PATIENT'}</span></div><div className="timing-track"><div className="sweetspot"/><i style={{left:`${Math.min(progress*88,98)}%`}}/></div></div><div className="shot-select"><label htmlFor="shot">{input==='manual'?'SHOT · KEYS 1–6':'AUTO SHOT'}</label>{input==='manual'?<select id="shot" value={shot} onChange={e=>{setShot(e.target.value as Shot);shotRef.current=e.target.value as Shot;}}>{shots.map((s,i)=><option key={s} value={s}>{i+1} · {s}</option>)}</select>:<strong>Motion assisted</strong>}</div></div>
-   {paused&&<div className="modal-backdrop"><section className="menu-card"><div className="eyebrow">TAKE A BREATHER</div><h2>Innings paused.</h2><p>{input==='camera'?status.message:'Your delivery is saved. Resume when you are ready.'}</p><button className="primary" disabled={input==='camera'&&status.state!=='ready'} onClick={resume}>Resume innings →</button>{input==='camera'&&<button className="secondary" onClick={()=>void connect()}>Reconnect and calibrate</button>}<button className="text-button" onClick={leave}>End session</button></section></div>}
+  {screen==='setup'&&<section className="menu-card panel-enter"><div className="eyebrow">PREPARE YOUR INNINGS</div><h2>Make it your game.</h2><p>Six deliveries. A clear target. A fresh start.</p><div className="form-grid"><label>Difficulty<select value={difficulty} onChange={e=>setDifficulty(e.target.value as Difficulty)}><option value="practice">Practice · generous timing</option><option value="club">Quick match · Club</option><option value="pro">Quick match · Pro</option></select></label><label>Batting hand<select value={hand} onChange={e=>setHand(e.target.value as 'left'|'right')}><option value="right">Right-handed</option><option value="left">Left-handed</option></select></label><label>Control mode<select value={input} onChange={e=>setInput(e.target.value as 'manual'|'camera')}><option value="manual">Keyboard / pointer · manual</option><option value="camera">Camera · air batting</option></select></label><label>Movement<select value={mode} onChange={e=>setMode(e.target.value as 'compact'|'full')}><option value="compact">Compact / seated</option><option value="full">Full body</option></select></label>{input==='camera'&&<><label>Bat control<select value={control} onChange={e=>setControl(e.target.value as ControlMode)}><option value="beginner">Beginner · any swing near the ball hits</option><option value="easy">Easy · swing on time to hit</option><option value="natural">Natural · your real bat path</option></select></label><label>Session<select value={session} onChange={e=>setSession(e.target.value as 'match'|'free')}><option value="match">Play deliveries</option><option value="free">Free bat · practise, no ball</option></select></label></>}<label>You play<select value={role} onChange={e=>setRole(e.target.value as 'bat'|'bowl')}><option value="bat">Bat · face the bowler</option><option value="bowl">Bowl · to an AI batter (keyboard)</option></select></label></div><div className="notice">{input==='manual'?'Press SPACE or tap the pitch to swing. Use 1–6 to choose a shot. Watch the ball; contact is near the gold marker.':'Use gentle air swings in a clear space. No physical bat is needed. Camera inference runs on this device.'}</div><button className="primary" onClick={()=>void begin()}> {input==='camera'?'Set up camera':'Start the over'} <span>→</span></button><button className="text-button" onClick={()=>navigate('lobby')}>← Back to ground</button></section>}
+  <div className={`camera-preview ${screen==='camera'?'camera-setup':input==='camera'&&playing?'camera-mini':'hidden'}`} style={{aspectRatio:String(videoAspect)}}><video ref={video} muted autoPlay playsInline onLoadedMetadata={fitPreview} onResize={fitPreview}/><CameraOverlay frameRef={frameRef} batRef={batPoseRef} video={video} lab={labActive?lab:null} body={()=>motion.current?.body??null}/><span>{status.message}</span></div>
+  {screen==='camera'&&<section className="menu-card camera-card panel-enter"><div className="eyebrow">CAMERA CHECK</div><h2>Get in view.</h2><p>Stand comfortably with your hands visible. Any stance, facing any way. Then swing naturally.</p><div className="calibration"><div style={{width:`${status.calibration*100}%`}}/></div><p role="status">{status.message} · {Math.round(status.confidence*100)}% confidence</p><label className="check"><input type="checkbox" checked={autoStart} onChange={e=>setAutoStart(e.target.checked)}/> Start automatically when tracking is ready</label>{autoCount!==null&&<p className="auto-count" role="status">You are in position. Starting in {autoCount}…</p>}<button className="primary" onClick={()=>void connect()}>Enable camera <span>↗</span></button><button className="secondary" disabled={status.state!=='ready'||!!(calib&&'beat' in calib)} onClick={()=>runCalibration()}>Timing test (10 s)</button>{phoneRoom?<div className="phone-pair" role="status"><strong>Phone bat (beta) · room {phoneRoom}</strong>{/* Realism loop 4: scan instead of typing the link (SVG from our own encoder: no user text inside). */}<div className="phone-qr" aria-label="QR code with the phone link" dangerouslySetInnerHTML={{__html:phoneQr(phoneRoom)}}/><span>Scan with the phone camera, or on your phone (same Wi-Fi) open <code>{location.protocol}//{location.host}/phone.html?room={phoneRoom}</code>, tap Start, hold it like a bat pointing at this screen, tap Calibrate.</span>{/^(localhost|127\.)/.test(location.hostname)&&<span className="warn">Open the game from its Wi-Fi address (shown when the preview starts), not localhost, so the phone can reach it.</span>}<span>Status: {phoneState==='calibrated'?`calibrated · ${phone.current?.hz??0} samples/s`:phoneState==='linked'?'phone connected, waiting for Calibrate':phoneState==='waiting-phone'?'waiting for the phone…':phoneState==='closed'?'no phone relay here: the phone bat works on the Wi-Fi preview (npm run mobile), not on the hosted site':phoneState}</span><span className="tiny">iPhone: open the link in Safari, tap Show Details, then visit this website (certificate warning), then Start and Allow motion access. It switches to an iPhone-friendly connection by itself.</span><div className="phone-actions"><button className="text-button" disabled={phoneState!=='linked'&&phoneState!=='calibrated'} onClick={()=>phone.current?.calibrate()}>Recalibrate</button><button className="text-button" onClick={stopPhone}>Stop phone</button></div></div>:<button className="text-button" onClick={startPhone}>Use phone as bat (beta)</button>}{calib&&'beat' in calib&&<div className={`calib-beat ${calib.beat>=0?'swing':''}`} key={calib.beat} role="status">{calib.beat<0?`Get ready… ${-calib.beat}`:`SWING ${calib.beat+1}/${SWING_BEATS}`}<small>Swing ON each beat, like the real thing</small></div>}{calib&&'offset' in calib&&<p role="status" className="calib-result">{calib.offset===null?'Could not see enough swings. Try again with full swings, on the beat.':`Your camera delay: ${calib.offset} ms. Saved: your swings are timed with it.`}</p>}<button className="secondary" disabled={status.state!=='ready'} onClick={()=>{enterPlay();}}>Face the first ball →</button><button className="text-button" onClick={()=>{motion.current?.stop();navigate('setup');}}>← Change setup</button></section>}
+  {playing&&<>{(snap.stage==='dead'||snap.stage==='result')&&<BallTracking lbw={snap.lbw}/>}<div className="score-hud"><div className="team-mark">H</div><div><span className="tiny">HORIZON XI · BATTING</span><div className="score">{snap.score}<span> / {snap.wickets}</span></div></div><div className="score-separator"/><div><span className="tiny">OVER</span><strong>{Math.floor(snap.balls/6)}.{snap.balls%6}<small> / 1</small></strong></div><div className="target"><span className="tiny">TARGET</span><strong>{snap.target}<small> RUNS</small></strong></div>{(()=>{const b=scoreBug(snap.score,snap.balls,snap.target,(snap.overs??1)*6);return <div className="score-bug"><span className="tiny">RUN RATE</span><strong>{b.crr.toFixed(2)}</strong>{b.need!==null&&b.need>0&&b.left!==null&&<small>NEED {b.need} OFF {b.left} · RRR {Number.isFinite(b.rrr!)?b.rrr!.toFixed(1):'–'}</small>}</div>;})()}<button className="icon-button" aria-label="Pause game" onClick={pause}>Ⅱ</button></div>
+   <div className="tracking-chip" role="status" aria-live="polite"><i className={input==='camera'&&status.state!=='ready'?'warn':''}/>{input==='manual'?'MANUAL INPUT':status.state==='ready'?'TRACKING READY':'TRACKING PAUSED'}<span>{fps} FPS</span></div>
+   <button className="pitch-input" aria-label="Swing bat" onPointerDown={()=>{if(input==='manual'&&!paused&&!held){if(snap.phase==='ready'){if(canBowl())startBall();}else if(role!=='bowl')swing();}}}/>
+   {gestureHint&&<div className="gesture-hint" role="status">✋ {gestureHint}</div>}
+   {labActive&&<aside className="motion-lab" aria-label="Motion lab"><b>MOTION LAB</b><span>Move freely: step, crouch, lean, turn your head, swing. No bowler, no score.</span>{(['skeleton','confidence','root','collider'] as (keyof LabView)[]).map(k=><label key={k} className="check"><input type="checkbox" checked={lab[k]} onChange={e=>setLab(l=>({...l,[k]:e.target.checked}))}/> {k==='skeleton'?'Skeleton':k==='confidence'?'Joint confidence':k==='root'?'Root position + feet map':'Bat collider (3D)'}</label>)}{bodyMode==='balanced'&&<button onClick={()=>motion.current?.recenter()}>Re-centre here</button>}</aside>}
+   {input==='camera'&&edgeHint&&<div className="edge-hint" role="status">{edgeHint==='near'?'You are close to the camera. Step back a little.':edgeHint==='far'?'You are far from the camera. Step closer.':`Near the ${edgeHint} edge of the camera view. Move back toward the middle.`}</div>}
+   {input==='camera'&&status.message.startsWith('Someone else')&&<div className="edge-hint confirm" role="alert">{status.message}<button onClick={()=>motion.current?.confirmPlayer()}>Confirm <kbd>C</kbd></button></div>}
+   {(snap.phase==='ready'||held||(snap.phase==='bowling'&&snap.stage==='runup'))&&session!=='free'&&<div className="interaction-bar" role="group" aria-label="Batter controls">
+     {!held?<button onClick={()=>holdBowler('button')} aria-label="Stop the bowler">✋ Stop bowler <kbd>H</kbd></button>:<button className="go" onClick={readyUp} aria-label="Ready">Ready <kbd>G</kbd></button>}
+     <span className="inspect-pad" aria-label="Inspect the field">{([['◤',-45*(hand==='left'?-1:1)],['▲',0],['◥',45*(hand==='left'?-1:1)],['◀',-90*(hand==='left'?-1:1)],['●',null],['▶',90*(hand==='left'?-1:1)],['◣',-135*(hand==='left'?-1:1)],['▼',180],['◢',135*(hand==='left'?-1:1)]] as [string,number|null][]).map(([g,b],i)=><button key={i} className={inspect===b&&b!==null?'on':''} aria-label={b===null?'Batting view':`Look ${g}`} onClick={()=>lookAt(b)}>{g}</button>)}</span>
+   </div>}
+   {role==='bowl'&&playing&&<BowlPanel pick={bowlPick} setPick={setBowlPick} variations={engine.current.bowlerVariations} ready={snap.phase==='ready'&&!paused} onBowl={()=>{if(canBowl())startBall();}} last={engine.current.lastAiDecision} need={Math.max(0,snap.target-snap.score)} balls={snap.balls} field={bowlField} setField={f=>{setBowlField(f);engine.current.setField(f);}}/>}
+   {snap.phase==='flight'&&!paused&&role!=='bowl'&&<div className="run-bar" role="group" aria-label="Running"><button onClick={()=>engine.current.callRun('run')}>Run <kbd>R</kbd></button><button onClick={()=>engine.current.callRun('stop')}>Stay <kbd>S</kbd></button>{(()=>{const rr=engine.current.runRisk();return rr?<span className={`run-risk ${rr.level}`} role="status" title="Fielders' time to the stumps minus yours">{rr.level==='safe'?'SAFE':rr.level==='risky'?'RISKY':'DANGER'} {rr.margin>=0?'+':''}{rr.margin.toFixed(1)} s</span>:null;})()}</div>}
+   <div ref={ringEl} className="swing-ring" aria-hidden/>{phoneRoom&&playing&&<div className={`phone-badge ${phoneState==='calibrated'&&phoneOn()?'ok':'off'}`} role="status">{phoneState==='calibrated'&&phoneOn()?`📱 Phone bat · ${phone.current?.hz??0}/s`:phoneState==='closed'?'📱 Reconnecting… (camera bat)':'📱 Phone idle (camera bat)'}</div>}{hitGlow>0&&!replaying&&<div key={'glow'+hitGlow} className="hit-glow" aria-hidden/>}{flash&&!replaying&&<div key={flash.id} className={`verdict-flash v-${flash.kind}`} role="status" aria-live="assertive">{flash.text}</div>}
+   {replaying&&<div className="replay-tag"><span>REPLAY</span><button onClick={skipReplay}>Skip <kbd>K</kbd></button></div>}
+   {(snap.phase==='flight'||snap.phase==='result')&&(contact||lv)&&!replaying&&<aside className="shot-card" aria-live="polite"><div><span className="tiny">BOWLED</span><b>{snap.delivery?`${snap.delivery.speedKmh} km/h`:'–'}</b><small>{snap.delivery?.variation.replace('-',' ')}</small></div><div><span className="tiny">EXIT SPEED</span><b>{exitKmh!==null?`${exitKmh} km/h`:'–'}</b><small>simulated</small></div><div><span className="tiny">CONTACT</span><b>{contact?contact.region.replace('-',' '):snap.contactQuality}</b><small>{contact?`${contact.quality} · bat ~${Math.round(contact.batSpeed*3.6)} km/h est.`:'timing model'}</small></div><div><span className="tiny">TIMING</span><b>{timingMs===null?'–':timingMs===0?'on time':`${Math.abs(timingMs)} ms ${timingMs<0?'early':'late'}`}</b></div><div><span className="tiny">DIRECTION</span><b>{dirName}</b>{dirDeg!==null&&<small>{dirDeg}°</small>}</div>{lastSwing&&input==='camera'&&<div><span className="tiny">SHOT (RECOGNISED)</span><b>{lastSwing.shot.replace('-',' ')}</b></div>}{fieldEv&&<div><span className="tiny">FIELDING</span><b>{fieldEv.type}</b><small>{fieldName}</small></div>}</aside>}
+   {physDiag&&<aside className="phys-diag"><b>PHYSICS DIAGNOSTICS</b><div>step p95 {physP95.toFixed(2)} ms · stage {snap.stage}</div>{snap.bowling&&<div>bowler {snap.bowling.bowler} ({snap.bowling.style}{snap.bowling.style==='pace'?` · ${snap.bowling.pace}`:''}) · {difficulty} · run-up {snap.bowling.timeline.runup.toFixed(2)} s + action {snap.bowling.timeline.action.toFixed(2)} s · release at {(snap.releaseTime??0).toFixed(2)} s</div>}{snap.delivery&&<div>{snap.delivery.variation} · {snap.delivery.length} · release {snap.delivery.speedKmh} km/h · release→batting zone {(snap.contactTime-(snap.releaseTime??0)).toFixed(2)} s · pitch pred {snap.pitchPrediction?`${snap.pitchPrediction.x.toFixed(2)},${snap.pitchPrediction.z.toFixed(2)}`:'–'} actual {snap.delivery.pitch?`${snap.delivery.pitch.x.toFixed(2)},${snap.delivery.pitch.z.toFixed(2)}`:'–'}</div>}{cancelRef.current&&<div>last cancel: {cancelRef.current}</div>}{contact?<><div>contact t={contact.time.toFixed(3)} s · {contact.region}</div><div>normal ({contact.normal.x.toFixed(2)},{contact.normal.y.toFixed(2)},{contact.normal.z.toFixed(2)}) · e={contact.restitution.toFixed(2)} · m_eff={contact.effectiveMass.toFixed(2)} kg</div><div>bat v={contact.batSpeed.toFixed(1)} m/s · exit ({contact.exitVelocity.x.toFixed(1)},{contact.exitVelocity.y.toFixed(1)},{contact.exitVelocity.z.toFixed(1)}) = {contact.exitSpeed.toFixed(1)} m/s</div></>:<div>no contact yet</div>}{snap.lbw&&<div>LBW: {snap.lbw.reason}</div>}<div>{(snap.events??[]).slice(-5).map(e=>`${e.t.toFixed(2)} ${e.type}`).join(' · ')}</div></aside>}
+   <div className="delivery-label" role="status" aria-live="polite" aria-atomic="true"><span className="eyebrow">{session==='free'&&input==='camera'?'FREE BAT · NO DELIVERIES':snap.phase==='bowling'?'WATCH THE RELEASE':snap.phase==='flight'?'FOLLOW THE BALL':snap.phase==='result'?'DELIVERY COMPLETE':(prepLeft&&!held&&autoBowl&&!prepLeft.walk&&status.state!=='paused'?`TAKE YOUR GUARD · NEXT BALL IN ${prepLeft.left.toFixed(1)} S`:'TAKE YOUR GUARD')}</span><h2>{snap.phase==='result'&&lr?resultText:held?(inspect!==null?'Inspecting the field.':'Bowler held.'):snap.phase==='bowling'?'Find your moment.':snap.phase==='flight'?(running?'Running!':'Ball in play.'):prepLeft?.walk?'Bowler walking back.':'Ready for the next?'}</h2><p>{snap.phase==='result'?(lr?.reason&&lr.wicket?lr.reason+trackingNote:`${lr?.quality??''}${snap.calls?.length?` · ${snap.calls.join(' · ').toUpperCase()}`:''}${trackingNote}`):held?'RAISE / LOWER YOUR HAND OR PRESS READY (G)':input==='manual'?'SPACE / TAP TO SWING':(session==='free'?'MOVE THE BAT FREELY · NO BALL':snap.phase==='bowling'&&snap.stage==='runup'&&snap.time<(snap.releaseTime??RELEASE_TIME)-Engine.COMMIT_BEFORE_RELEASE?'SWING NATURALLY · RAISE ONE HAND ABOVE YOUR HEAD TO STOP THE BOWLER':'SWING NATURALLY · THE BAT FOLLOWS YOUR HANDS')}</p>{snap.freeHit&&snap.phase!=='result'&&<span className="free-hit">FREE HIT</span>}</div>
+   <div className="bottom-hud"><div className="over-history"><span className="tiny">THIS OVER</span><div>{overBalls.map((r,i)=><span key={i} className="done">{r.wicket?'W':r.extra==='wide'?'wd':r.extra==='no-ball'?'nb':r.runs}</span>)}{Array.from({length:Math.max(0,6-snap.balls)},(_,i)=><span key={'p'+i} className={i===0?'current':''}>·</span>)}</div></div><div className="timing"><div className="timing-label"><span>TIMING WINDOW</span><span>{snap.phase==='bowling'?`${Math.round(snap.deliverySpeed*3.6)} KM/H`:'BE PATIENT'}</span></div><div className="timing-track" title="Gold: perfect timing. Light gold: good.">{tbar&&<><div className="goodspot" style={{left:`${tbar.good[0]*100}%`,width:`${(tbar.good[1]-tbar.good[0])*100}%`}}/><div className="sweetspot" style={{left:`${tbar.perfect[0]*100}%`,width:`${Math.max(.8,(tbar.perfect[1]-tbar.perfect[0])*100)}%`}}/></>}<i ref={timingMarker}/></div></div><div className="shot-select" hidden={role==='bowl'}><label htmlFor="shot">{input==='manual'?(aimText?`AIM · ${aimText}`:'SHOT · 1–6 · ARROWS AIM · F CHARGE'):'LAST SWING'}</label>{input==='manual'?<select id="shot" value={shot} onChange={e=>{setShot(e.target.value as Shot);shotRef.current=e.target.value as Shot;}}>{shots.map((s,i)=><option key={s} value={s}>{i+1} · {s}</option>)}</select>:<strong>{lastSwing?`${lastSwing.shot.replace('-',' ').toUpperCase()} · ${Math.round((lastSwing.confidence??0)*100)}%`:'SWING FREELY'}</strong>}</div></div>
+   {paused&&<div className="modal-backdrop"><section className="menu-card" role="dialog" aria-modal="true" aria-label="Innings paused"><div className="eyebrow">{trackPaused.current?'TRACKING PAUSED':'TAKE A BREATHER'}</div><h2>{resumeIn!==null?`Resuming in ${resumeIn}…`:trackPaused.current?'Get back in your stance.':'Innings paused.'}</h2><p>{input==='camera'?(trackPaused.current?'Follow the instruction at the top. When you are in position with your hands together at waist height, the game resumes by itself.':status.message):'Your delivery is saved. Resume when you are ready.'}</p><button className="primary" disabled={input==='camera'&&status.state!=='ready'} onClick={resume}>Resume innings →</button>{input==='camera'&&<button className="secondary" onClick={()=>void connect()}>Reconnect and calibrate</button>}<button className="text-button" onClick={leave}>End session</button></section></div>}
   </>}
-  {screen==='results'&&<section className="menu-card results panel-enter"><div className="eyebrow">THE OVER IS YOURS</div><h2>{snap.score>=snap.target?'Target conquered.':'Every ball teaches.'}</h2><div className="result-score">{snap.score}<span> / {snap.wickets}</span></div><p>{snap.score>=snap.target?'A composed innings at Horizon Oval.':`${Math.max(0,snap.target-snap.score)} runs short. Find your rhythm in another over.`}</p><div className="result-stats"><div><span className="tiny">BALLS</span><strong>{snap.balls}</strong></div><div><span className="tiny">BOUNDARIES</span><strong>{snap.history.filter(x=>x.runs>=4).length}</strong></div><div><span className="tiny">TARGET</span><strong>{snap.target}</strong></div></div><div className="result-balls">{snap.history.map((r,i)=><span key={i}>{r.wicket?'W':r.runs}</span>)}</div><button className="primary" onClick={()=>void begin()}>Play another over <span>↗</span></button><button className="text-button" onClick={leave}>Return to ground</button></section>}
-  {settings&&<div className="modal-backdrop"><section className="menu-card"><div className="eyebrow">YOUR EXPERIENCE</div><h2>Settings.</h2><label className="check"><input type="checkbox" checked={sound} onChange={e=>setSound(e.target.checked)}/> Procedural sound effects</label><label className="check"><input type="checkbox" checked={large} onChange={e=>setLarge(e.target.checked)}/> Larger HUD text</label><label className="check"><input type="checkbox" checked={autoBowl} onChange={e=>setAutoBowl(e.target.checked)}/> Automatic next delivery</label><label>Graphics<select value={quality} onChange={e=>setQuality(e.target.value as GraphicsQuality)}><option value="balanced">Balanced · soft shadows</option><option value="low">Low · integrated graphics</option></select></label><p className="tiny">Camera frames stay on this device. No account or server is needed for play. Motion recognition is an experimental arcade input.</p><button className="primary" onClick={()=>setSettings(false)}>Save settings <span>✓</span></button></section></div>}
+  {screen==='results'&&<section className="menu-card results panel-enter"><div className="eyebrow">THE OVER IS YOURS</div><h2>{role==='bowl'?(snap.score>=snap.target?'The batters got there.':'Target defended.'):snap.score>=snap.target?'Target conquered.':'Every ball teaches.'}</h2><div className="result-score">{snap.score}<span> / {snap.wickets}</span></div><p>{snap.score>=snap.target?'A composed innings at Horizon Oval.':`${Math.max(0,snap.target-snap.score)} runs short. Find your rhythm in another over.`}</p><WagonWheel history={snap.history}/><div className="result-stats"><div><span className="tiny">BALLS</span><strong>{snap.balls}</strong></div><div><span className="tiny">BOUNDARIES</span><strong>{snap.history.filter(x=>x.runs>=4).length}</strong></div><div><span className="tiny">TARGET</span><strong>{snap.target}</strong></div></div><div className="result-balls">{snap.history.map((r,i)=><span key={i}>{r.wicket?'W':r.runs}</span>)}</div><button className="primary" onClick={()=>void begin()}>Play another over <span>↗</span></button><button className="text-button" onClick={leave}>Return to ground</button></section>}
+  {settings&&<div className="modal-backdrop"><section className="menu-card" role="dialog" aria-modal="true" aria-label="Settings"><div className="eyebrow">YOUR EXPERIENCE</div><h2>Settings.</h2><label className="check"><input type="checkbox" checked={sound} onChange={e=>setSound(e.target.checked)}/> Procedural sound effects</label><label className="check"><input type="checkbox" checked={commentaryOn} onChange={e=>setCommentary(e.target.checked)}/> Voice commentary</label><label className="check"><input type="checkbox" checked={autoRun} onChange={e=>setAutoRun(e.target.checked)}/> Auto Running (off: Manual Running, Run <kbd>R</kbd> / Stay <kbd>S</kbd>)</label><label className="check"><input type="checkbox" checked={large} onChange={e=>setLarge(e.target.checked)}/> Larger HUD text</label><label className="check"><input type="checkbox" checked={autoBowl} onChange={e=>setAutoBowl(e.target.checked)}/> Automatic next delivery</label><label>Time between balls<select aria-label="Time between balls" value={ballGap} onChange={e=>setBallGap(e.target.value as BallGap)}><option value="quick">Quick · 0.8 s after the bowler is back</option><option value="normal">Normal · 1.8 s</option><option value="relaxed">Relaxed · 3.5 s</option></select></label><label className="check"><input type="checkbox" checked={replaysOn} onChange={e=>setReplaysOn(e.target.checked)}/> Replays of boundaries and wickets (turn off on slow devices)</label>
+   <label>Ball Visibility<select value={activeBallVisibility} onChange={e=>{
+    const mode=e.target.value as BallVisibilityMode;
+    setBallVisibility(mode);store('crease.ballVisibility',mode);
+   }}><option value="natural">Natural</option><option value="enhanced">Enhanced</option><option value="high">High Visibility</option></select></label>
+   <label>Batting camera<select aria-label="Batting camera" value={activeBattingView} onChange={e=>{const v=e.target.value as BattingView;setBattingView(v);store('crease.battingView',v);}}><option value="close">Close · behind the batter</option><option value="broadcast">Broadcast · high and wide</option></select></label>
+   <label>Graphics<select aria-label="Graphics" value={quality} onChange={e=>setQuality(e.target.value as GraphicsQuality)}><option value="low">Performance</option><option value="balanced">Balanced</option><option value="ultra">Ultra</option></select></label>
+   <label>Ball pitch marker<select aria-label="Ball pitch marker" value={markerSetting} onChange={e=>setMarkerSetting(e.target.value as MarkerSetting)}><option value="auto">Auto · on in Easy, off in Natural</option><option value="on">Always on</option><option value="off">Off</option></select></label><label>Marker visibility<select aria-label="Marker visibility" value={markerStyle} onChange={e=>setMarkerStyle(e.target.value as 'subtle'|'bright')}><option value="bright">Bright</option><option value="subtle">Subtle</option></select></label><label>Body tracking<select aria-label="Body tracking" value={bodyMode} onChange={e=>{const v=e.target.value as BodyMode;setBodyMode(v);store('crease.bodyMode.v4',v);}}><option value="off">Bat only</option><option value="balanced">Full body (default) · you move, your batter moves</option></select></label><p className="tiny">Body tracking changes apply when the camera is next enabled.</p><label>Motion sensitivity <b>{sensitivity.toFixed(1)}×</b><input type="range" min="0.6" max="1.8" step="0.1" value={sensitivity} onChange={e=>setSensitivity(Number(e.target.value))} aria-label="Motion sensitivity"/></label><label>Graphics<select value={quality} onChange={e=>setQuality(e.target.value as GraphicsQuality)}><option value="balanced">Balanced · soft shadows</option><option value="low">Low · integrated graphics</option></select></label><p className="tiny">Camera frames stay on this device. No account or server is needed for play. Motion recognition is an experimental arcade input.</p><button className="primary" onClick={()=>setSettings(false)}>Save settings <span>✓</span></button></section></div>}
   {!playing&&<footer><span>BUILT FOR THE LOVE OF THE GAME</span><span>LOCAL INFERENCE <i/> ZERO UPLOADS</span><a href="/apps/motion-lab/">Motion lab ↗</a></footer>}
+ {input==='camera'&&(screen==='camera'||(playing&&status.state!=='ready'&&status.state!=='stopped'))&&<PositionGuide free frameRef={frameRef} video={video} mode={mode} state={status.state} calibration={status.calibration} voice={sound}/>}
+ {showDiag&&input==='camera'&&(screen==='camera'||playing)&&<MotionDiag telemetry={telemetry.current} status={status} fps={fps} last={lastSwing} intendedRef={intendedRef} extra={{hand,mode,difficulty}} poseCount={poseCount} bat={batPoseRef} contact={snap.liveContact??null} body={()=>motion.current?.body??null} pitch={{predicted:snap.pitchPrediction??null,actual:snap.delivery?.pitch??null}} rejects={snap.debug?.rejects} pipeline={()=>motion.current?.stats??null} inferredShare={()=>inferredFrames.current.length?inferredFrames.current.reduce((a,b)=>a+b,0)/inferredFrames.current.length:null}/>}
  </main>;
 }
 function saveResult(score:number,wickets:number){const r=indexedDB.open('crease',1);r.onupgradeneeded=()=>r.result.createObjectStore('innings',{autoIncrement:true});r.onsuccess=()=>{const db=r.result;const tx=db.transaction('innings','readwrite');tx.objectStore('innings').add({score,wickets,date:Date.now()});tx.oncomplete=()=>db.close();};}
 const asset=new URLSearchParams(location.search).get('asset');
 createRoot(document.getElementById('root')!).render(asset?<React.Suspense fallback={<p>Loading asset…</p>}><AssetViewer name={asset}/></React.Suspense>:<App/>);
-if('serviceWorker'in navigator&&import.meta.env.PROD)void navigator.serviceWorker.register('/sw.js');
+if('serviceWorker'in navigator&&import.meta.env.PROD)navigator.serviceWorker.register('/sw.js').catch(()=>undefined);

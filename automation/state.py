@@ -34,6 +34,19 @@ CREATE TABLE IF NOT EXISTS providers(
 CREATE TABLE IF NOT EXISTS gates(
     id TEXT PRIMARY KEY, state TEXT NOT NULL, detail TEXT, log TEXT, checked REAL
 );
+CREATE TABLE IF NOT EXISTS integration_failures(
+    task TEXT NOT NULL REFERENCES tasks(id), candidate TEXT NOT NULL, attempts INTEGER NOT NULL,
+    base TEXT, preserved_ref TEXT, detail TEXT, updated REAL NOT NULL,
+    PRIMARY KEY(task, candidate)
+);
+CREATE TABLE IF NOT EXISTS recoveries(
+    signature TEXT PRIMARY KEY, task TEXT NOT NULL, kind TEXT NOT NULL, category TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL, detail TEXT, evidence TEXT,
+    fingerprint TEXT, next_at REAL NOT NULL DEFAULT 0, created REAL NOT NULL, updated REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS controller_restarts(
+    id INTEGER PRIMARY KEY, time REAL NOT NULL, reason TEXT NOT NULL, pid INTEGER
+);
 CREATE TABLE IF NOT EXISTS events(
     id INTEGER PRIMARY KEY, time REAL NOT NULL, message TEXT NOT NULL
 );
@@ -108,12 +121,35 @@ class State:
     def mode(self):
         return self.rows("SELECT value FROM settings WHERE key='mode'")[0]["value"]
 
-    def control(self, mode):
+    def control(self, mode, origin="operator"):
+        """Set the queue mode. Only the automation passes origin="automatic"; the supervisor resumes only those pauses."""
         if mode not in {"running", "paused", "stopped"}:
             raise ValueError("Unsupported control state")
         with self.connect() as db:
             db.execute("UPDATE settings SET value=? WHERE key='mode'", (mode,))
-            self.event(f"Queue {mode}", db)
+            db.execute("INSERT OR REPLACE INTO settings VALUES ('mode_origin', ?)", (origin,))
+            self.event(f"Queue {mode}" + ("" if origin == "operator" else f" ({origin})"), db)
+
+    def recovery(self, signature):
+        rows = self.rows("SELECT * FROM recoveries WHERE signature=?", (signature,))
+        return rows[0] if rows else None
+
+    def recovery_save(self, signature, task, kind, category, state, detail, *, attempts=None, evidence=None,
+                      fingerprint=None, next_at=0.0):
+        now = time.time()
+        with self.connect() as db:
+            old = db.execute("SELECT attempts,created FROM recoveries WHERE signature=?", (signature,)).fetchone()
+            count = attempts if attempts is not None else (old["attempts"] if old else 0)
+            db.execute(
+                """INSERT OR REPLACE INTO recoveries(signature,task,kind,category,attempts,state,detail,evidence,
+                   fingerprint,next_at,created,updated) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (signature, task, kind, category, count, state, (detail or "")[:500], evidence, fingerprint,
+                 next_at, old["created"] if old else now, now))
+
+    def restart_recorded(self, reason, pid=None):
+        with self.connect() as db:
+            db.execute("INSERT INTO controller_restarts(time,reason,pid) VALUES (?,?,?)", (time.time(), reason, pid))
+            self.event(f"Controller restarted by watchdog: {reason}", db)
 
     def setting(self, key):
         rows = self.rows("SELECT value FROM settings WHERE key=?", (key,))
@@ -179,6 +215,30 @@ class State:
                        (time.time(), task_id))
             self.event(f"{task_id}: restarted", db)
 
+    def reopen(self, task_id, reason):
+        """Operator grant of one more attempt after attempts were consumed by infrastructure faults."""
+        with self.connect() as db:
+            row = db.execute("SELECT state,attempts,spec FROM tasks WHERE id=?", (task_id,)).fetchone()
+            if not row or row["state"] != "failed":
+                raise ValueError("Only a failed task can be reopened")
+            spec = json.loads(row["spec"])
+            spec["max_attempts"] = row["attempts"] + 1
+            db.execute("UPDATE tasks SET state='queued',detail=NULL,retry_at=0,spec=?,updated=? WHERE id=?",
+                       (json.dumps(spec), time.time(), task_id))
+            self.event(f"{task_id}: reopened with one extra attempt · {reason}", db)
+
+    def requeue_conflict(self, task_id, reason):
+        """Rebuild a conflicted task from the current head. The conflicting candidate stays preserved under its ref."""
+        with self.connect() as db:
+            row = db.execute("SELECT state,attempts,spec FROM tasks WHERE id=?", (task_id,)).fetchone()
+            if not row or row["state"] != "conflict":
+                raise ValueError("Only a conflicted task can be rebuilt")
+            spec = json.loads(row["spec"])
+            spec["max_attempts"] = max(spec["max_attempts"], row["attempts"] + 1)
+            db.execute("UPDATE tasks SET state='queued',detail=?,retry_at=0,spec=?,worktree=NULL,base=NULL,"
+                       "candidate=NULL,updated=? WHERE id=?", (reason, json.dumps(spec), time.time(), task_id))
+            self.event(f"{task_id}: rebuilding from the current head · {reason}", db)
+
     def held(self, task_id):
         return bool(self.rows("SELECT 1 FROM task_holds WHERE task=?", (task_id,)))
 
@@ -207,6 +267,34 @@ class State:
             )
             self.event(f"{task_id}: {state} · {detail}", db)
 
+    def integration_attempts(self, task_id, candidate):
+        rows = self.rows("SELECT attempts FROM integration_failures WHERE task=? AND candidate=?", (task_id, candidate))
+        return rows[0]["attempts"] if rows else 0
+
+    def integration_failed(self, task_id, candidate, base, ref, detail):
+        """Count one failed integration of this exact candidate and return the new total."""
+        with self.connect() as db:
+            db.execute(
+                """INSERT INTO integration_failures(task,candidate,attempts,base,preserved_ref,detail,updated)
+                   VALUES (?,?,1,?,?,?,?) ON CONFLICT(task,candidate) DO UPDATE SET attempts=attempts+1,
+                   base=excluded.base, preserved_ref=excluded.preserved_ref, detail=excluded.detail,
+                   updated=excluded.updated""",
+                (task_id, candidate, base, ref, detail[:500], time.time()),
+            )
+            return db.execute("SELECT attempts FROM integration_failures WHERE task=? AND candidate=?",
+                              (task_id, candidate)).fetchone()["attempts"]
+
+    def release_conflict(self, task_id, reason):
+        """Operator grant of a fresh bounded integration budget after the candidate was reconciled by hand."""
+        with self.connect() as db:
+            row = db.execute("SELECT state,candidate FROM tasks WHERE id=?", (task_id,)).fetchone()
+            if not row or row["state"] != "conflict":
+                raise ValueError("Only a conflicted candidate can be released")
+            db.execute("DELETE FROM integration_failures WHERE task=? AND candidate=?", (task_id, row["candidate"]))
+            db.execute("UPDATE tasks SET state='review',detail=?,retry_at=0,updated=? WHERE id=?",
+                       ("Released for bounded integration retry", time.time(), task_id))
+            self.event(f"{task_id}: conflict released · {reason}", db)
+
     def save_provider(self, info):
         with self.connect() as db:
             db.execute(
@@ -216,8 +304,16 @@ class State:
             )
 
     def providers(self):
-        return {row["id"]: {**json.loads(row["info"]), "checked": row["checked"], "cooldown": row["cooldown"]}
-                for row in self.rows("SELECT * FROM providers")}
+        now = time.time()
+        found = {}
+        for row in self.rows("SELECT * FROM providers"):
+            info = {**json.loads(row["info"]), "checked": row["checked"], "cooldown": row["cooldown"]}
+            if row["cooldown"] > now and info.get("status") == "ready":
+                # A provider inside its quota window is never reported or routed as ready.
+                info["status"] = "quota-limited"
+                info["detail"] = "Quota exhausted until " + time.strftime("%Y-%m-%d %H:%M", time.localtime(row["cooldown"]))
+            found[row["id"]] = info
+        return found
 
     def cooldown(self, provider, until):
         with self.connect() as db:

@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest';
+import { CricketGame, type BowlLine } from '../packages/cricket';
+import { aiBat, AI_BATTERS } from '../packages/cricket/aiBatter';
+import type { LengthKind } from '../packages/cricket/bowling';
+
+const seq = (...v: number[]) => { let i = 0; return () => v[i++ % v.length]; };
+
+describe('AI batter decisions (round 3 player bowling)', () => {
+  it('leaves a good-length ball well outside off; pulls a short ball; defends a good ball on the stumps', () => {
+    expect(aiBat({ length: 'good', variation: 'seam-up', offX: 0.4, height: 0.7, needRate: 0 }, AI_BATTERS.pro, seq(0.1)).action).toBe('leave');
+    const pull = aiBat({ length: 'short', variation: 'seam-up', offX: 0, height: 1.0, needRate: 0 }, AI_BATTERS.club, seq(0.9, 0.5, 0.5));
+    expect(pull.action === 'swing' && pull.shot).toBe('pull');
+    const block = aiBat({ length: 'good', variation: 'seam-up', offX: 0.02, height: 0.5, needRate: 0 }, AI_BATTERS.club, seq(0.99, 0.5, 0.5));
+    expect(block.action === 'swing' && block.shot).toBe('defend');
+  });
+  it('is early on a slower ball and chases harder when the rate is high', () => {
+    let early = 0;
+    for (let k = 0; k < 200; k++) { let s = k * 9301 + 49297; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647); const d = aiBat({ length: 'full', variation: 'slower-ball', offX: 0, height: 0.5, needRate: 0 }, AI_BATTERS.club, r); if (d.action === 'swing') early += d.timingError; }
+    expect(early / 200).toBeLessThan(-0.02);
+    const relaxed = aiBat({ length: 'good', variation: 'seam-up', offX: 0.4, height: 0.7, needRate: 0 }, AI_BATTERS.club, seq(0.5));
+    const chasing = aiBat({ length: 'good', variation: 'seam-up', offX: 0.4, height: 0.7, needRate: 3 }, AI_BATTERS.club, seq(0.5, 0.5, 0.5));
+    expect(relaxed.action).toBe('leave'); expect(chasing.action).toBe('swing');
+  });
+});
+
+describe('player bowling through the engine', () => {
+  const ball = (length: LengthKind, line: BowlLine, seed: number) => {
+    const g = new CricketGame({ seed, difficulty: 'club', bowler: 'swing', aiBatter: 'club' });
+    g.requestDelivery({ length, line }); g.start();
+    const d = (g as unknown as { delivery: { length: string } }).delivery;
+    for (let i = 0; i < 120 * 30 && !g.getSnapshot().lastResult; i++) g.update(1 / 120);
+    return { length: d.length, r: g.getSnapshot().lastResult };
+  };
+  it('bowls the requested length', () => {
+    for (const l of ['yorker', 'good', 'short', 'bouncer'] as const) expect(['full-toss', l]).toContain(ball(l, 'off', 8100).length);
+  });
+  it('good length on off is far cheaper than short or full on the stumps (20 balls each)', () => {
+    const rate = (length: LengthKind, line: BowlLine) => { let runs = 0; for (let k = 0; k < 20; k++) runs += ball(length, line, 8200 + k).r?.runs ?? 0; return runs / 20; };
+    const good = rate('good', 'off');
+    expect(good).toBeLessThan(1.1);
+    expect(rate('full', 'middle')).toBeGreaterThan(good + 0.8);
+    expect(rate('short', 'middle')).toBeGreaterThan(good + 0.5);
+  }, 120_000);
+});
+
+import { decisionText } from '../apps/web/src/BowlPanel';
+describe('bowling panel feedback', () => {
+  it('tells the player what the batter did with the last ball', () => {
+    expect(decisionText(null)).toMatch(/waits/);
+    expect(decisionText({ action: 'leave' })).toMatch(/left alone/);
+    expect(decisionText({ action: 'swing', shot: 'defend', power: 0.1, timingError: 0, shape: { angleDeg: 0, elevDeg: -4, speed: 2 } })).toMatch(/defended/);
+    expect(decisionText({ action: 'swing', shot: 'pull', power: 0.9, timingError: 0, shape: { angleDeg: -90, elevDeg: 8, speed: 24 } })).toMatch(/pull/);
+  });
+});
+
+describe('captain\'s field (round 3)', () => {
+  it('a defensive field concedes no more runs off good-length balls than auto (same deliveries, 40 balls)', () => {
+    const rate = (field: 'auto' | 'defend') => { let runs = 0; for (let k = 0; k < 40; k++) { const g = new CricketGame({ seed: 9000 + k, difficulty: 'club', bowler: 'swing', aiBatter: 'good' }); g.setField(field); g.requestDelivery({ length: 'good', line: 'off' }); g.start(); for (let i = 0; i < 120 * 30 && !g.getSnapshot().lastResult; i++) g.update(1 / 120); runs += g.getSnapshot().lastResult?.runs ?? 0; } return runs; };
+    expect(rate('defend')).toBeLessThanOrEqual(rate('auto'));
+  }, 120_000);
+});

@@ -1,5 +1,25 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { FrameClock, MotionController, readBody, StanceCalibration, StanceFilter, SwingDetector } from '../packages/motion/index.ts';
+import {
+  CALIBRATION_MAX_FRAME_MOVEMENT,
+  CALIBRATION_MIN_FRAMES,
+  CALIBRATION_MIN_VISIBILITY,
+  FrameClock,
+  MotionController,
+  readBody,
+  StanceCalibration,
+  StanceFilter,
+  SwingDetector,
+  type BodySample,
+} from '../packages/motion/index.ts';
+import {
+  classifyShot,
+  generateIdleTrajectory,
+  generateShotTrajectory,
+  SHOTS,
+  type Shot,
+  type SwingEvent,
+  type WristPoint,
+} from '../packages/cricket-motion/index.ts';
 import type { Handedness, MotionStatus, MovementMode, PoseFrame } from '../packages/motion-sdk/index.ts';
 import { createPoseEngine } from '../packages/pose-engine/index.ts';
 
@@ -20,10 +40,46 @@ function pose(timestamp: number, wristShiftX = 0, wristShiftY = 0, hasLowerBody 
   return { timestamp, aspectRatio: 4 / 3, capabilities: { image2D: true, estimatedDepth: true }, landmarks };
 }
 
+function scaledPose(
+  timestamp: number,
+  options: {
+    bodyScale: number;
+    distance: number;
+    bodyShiftX?: number;
+    bodyShiftY?: number;
+    wristShiftX?: number;
+    wristShiftY?: number;
+    visibility?: number;
+  },
+): PoseFrame {
+  const aspectRatio = 4 / 3;
+  const factor = options.bodyScale / options.distance;
+  const visibility = options.visibility ?? 0.9;
+  const bodyShiftX = options.bodyShiftX ?? 0;
+  const bodyShiftY = options.bodyShiftY ?? 0;
+  const wristShiftX = options.wristShiftX ?? 0;
+  const wristShiftY = options.wristShiftY ?? 0;
+  const landmarks = new Float32Array(33 * 4);
+  const put = (id: number, dx: number, dy: number, extraX = 0, extraY = 0) => {
+    landmarks.set([0.5 + dx * factor + bodyShiftX + extraX, 0.5 + dy * factor + bodyShiftY + extraY, 0, visibility], id * 4);
+  };
+  put(11, 0.12, -0.14);
+  put(12, -0.12, -0.14);
+  put(15, 0.01, 0.04, wristShiftX, wristShiftY);
+  put(16, -0.04, 0.05, wristShiftX, wristShiftY);
+  put(23, 0.095, 0.08);
+  put(24, -0.085, 0.08);
+  put(27, 0.08, 0.3);
+  put(28, -0.08, 0.3);
+  return { timestamp, aspectRatio, capabilities: { image2D: true, estimatedDepth: true }, landmarks };
+}
+
 function calibrate(mode: MovementMode) {
   const calibration = new StanceCalibration();
-  for (let time = 0; time <= 680; time += 40) calibration.push(readBody(pose(time), mode).sample);
+  for (let time = 0; time < 800; time += 40) calibration.push(readBody(pose(time), mode).sample);
   expect(calibration.progress).toBe(1);
+  expect(calibration.quality).toBeGreaterThanOrEqual(0);
+  expect(calibration.quality).toBeLessThanOrEqual(1);
   return calibration.stance!;
 }
 
@@ -31,7 +87,7 @@ function harness(hand: Handedness, mode: MovementMode) {
   const stance = calibrate(mode);
   const filter = new StanceFilter();
   const detector = new SwingDetector(hand, mode);
-  let time = 680;
+  let time = 760;
   const push = (x = 0, y = 0, dt = 40, confidence = 0.9) => {
     time += dt;
     const sample = readBody(pose(time, x * (hand === 'right' ? 1 : -1), y, true, confidence), mode).sample;
@@ -90,6 +146,98 @@ describe('pose input and calibration', () => {
     expect(calibration.progress).toBe(0);
     expect(calibration.stance).toBeNull();
   });
+
+  it.each(['compact', 'full'] as const)(
+    'calibrates consistently across three body scales and two distances in %s mode',
+    (mode) => {
+      const bodyScales = [0.75, 1.0, 1.25];
+      const distances = [1.0, 2.0];
+      const stances: BodySample[] = [];
+      for (const bodyScale of bodyScales) {
+        for (const distance of distances) {
+          const calibration = new StanceCalibration();
+          for (let index = 0; index < CALIBRATION_MIN_FRAMES - 1; index++) {
+            calibration.push(readBody(scaledPose(index * 40, { bodyScale, distance }), mode).sample);
+            expect(calibration.stance).toBeNull();
+            expect(calibration.progress).toBeLessThan(1);
+            expect(calibration.quality).toBeGreaterThanOrEqual(0);
+            expect(calibration.quality).toBeLessThanOrEqual(1);
+          }
+          calibration.push(readBody(scaledPose((CALIBRATION_MIN_FRAMES - 1) * 40, { bodyScale, distance }), mode).sample);
+          expect(calibration.progress).toBe(1);
+          expect(calibration.stance).not.toBeNull();
+          expect(calibration.quality).toBeGreaterThan(0);
+          expect(calibration.quality).toBeLessThanOrEqual(1);
+          stances.push(calibration.stance!);
+        }
+      }
+      expect(stances).toHaveLength(6);
+      const baseline = stances[0];
+      for (const stance of stances) {
+        expect(stance.x).toBeCloseTo(baseline.x, 4);
+        expect(stance.y).toBeCloseTo(baseline.y, 4);
+        expect(stance.gripSpan).toBeCloseTo(baseline.gripSpan, 4);
+        expect(stance.torso).toBeCloseTo(baseline.torso, 4);
+      }
+    },
+  );
+
+  it('requires landmark visibility of at least 0.6 and reflects visibility in quality', () => {
+    const lowVisibility = new StanceCalibration();
+    for (let index = 0; index < CALIBRATION_MIN_FRAMES + 5; index++) {
+      lowVisibility.push(readBody(scaledPose(index * 40, { bodyScale: 1.0, distance: 1.0, visibility: CALIBRATION_MIN_VISIBILITY - 0.01 }), 'compact').sample);
+    }
+    expect(lowVisibility.stance).toBeNull();
+    expect(lowVisibility.progress).toBe(0);
+    expect(lowVisibility.quality).toBe(0);
+
+    const thresholdVisibility = new StanceCalibration();
+    const highVisibility = new StanceCalibration();
+    for (let index = 0; index < CALIBRATION_MIN_FRAMES; index++) {
+      thresholdVisibility.push(readBody(scaledPose(index * 40, { bodyScale: 1.0, distance: 1.0, visibility: CALIBRATION_MIN_VISIBILITY }), 'compact').sample);
+      highVisibility.push(readBody(scaledPose(index * 40, { bodyScale: 1.0, distance: 1.0, visibility: 0.95 }), 'compact').sample);
+    }
+    expect(thresholdVisibility.stance).not.toBeNull();
+    expect(highVisibility.stance).not.toBeNull();
+    expect(thresholdVisibility.quality).toBeGreaterThan(0);
+    expect(thresholdVisibility.quality).toBeLessThan(highVisibility.quality);
+    expect(highVisibility.quality).toBeLessThanOrEqual(1);
+  });
+
+  it('rejects calibration when movement exceeds 0.04 shoulder widths between frames', () => {
+    const aspectRatio = 4 / 3;
+    for (const distance of [1.0, 2.0]) {
+      const shoulderWidth = (0.24 / distance) * aspectRatio;
+      const bodyMoving = new StanceCalibration();
+      const wristMoving = new StanceCalibration();
+      for (let index = 0; index < CALIBRATION_MIN_FRAMES + 5; index++) {
+        const shiftX = index % 2 === 0 ? 0 : ((CALIBRATION_MAX_FRAME_MOVEMENT + 0.01) * shoulderWidth) / aspectRatio;
+        bodyMoving.push(readBody(scaledPose(index * 40, { bodyScale: 1.0, distance, bodyShiftX: shiftX }), 'full').sample);
+        wristMoving.push(readBody(scaledPose(index * 40, { bodyScale: 1.0, distance, wristShiftX: shiftX }), 'compact').sample);
+        expect(bodyMoving.quality).toBeGreaterThanOrEqual(0);
+        expect(bodyMoving.quality).toBeLessThanOrEqual(1);
+        expect(wristMoving.quality).toBeGreaterThanOrEqual(0);
+        expect(wristMoving.quality).toBeLessThanOrEqual(1);
+      }
+      expect(bodyMoving.stance).toBeNull();
+      expect(bodyMoving.progress).toBe(0);
+      expect(wristMoving.stance).toBeNull();
+      expect(wristMoving.progress).toBe(0);
+    }
+
+    const nearShoulderWidth = 0.24 * aspectRatio;
+    const slightJitter = new StanceCalibration();
+    const steady = new StanceCalibration();
+    for (let index = 0; index < CALIBRATION_MIN_FRAMES; index++) {
+      const jitterX = index % 2 === 0 ? 0 : ((CALIBRATION_MAX_FRAME_MOVEMENT - 0.01) * nearShoulderWidth) / aspectRatio;
+      slightJitter.push(readBody(scaledPose(index * 40, { bodyScale: 1.0, distance: 1.0, bodyShiftX: jitterX }), 'compact').sample);
+      steady.push(readBody(scaledPose(index * 40, { bodyScale: 1.0, distance: 1.0 }), 'compact').sample);
+    }
+    expect(slightJitter.stance).not.toBeNull();
+    expect(slightJitter.quality).toBeGreaterThan(0);
+    expect(slightJitter.quality).toBeLessThan(steady.quality);
+    expect(steady.quality).toBeLessThanOrEqual(1);
+  });
 });
 
 describe('intentional swing detection', () => {
@@ -98,7 +246,13 @@ describe('intentional swing detection', () => {
       const { push, detector } = harness(hand, mode);
       const events = [...backlift, ...downswing, ...backlift, ...downswing].map(([x, y]) => push(x, y)).filter((event) => event !== null);
       expect(events).toHaveLength(1);
-      expect(events[0]).toEqual({ timestamp: expect.any(Number), power: expect.any(Number), direction: expect.any(Number) });
+      expect(events[0]).toEqual({
+        timestamp: expect.any(Number),
+        power: expect.any(Number),
+        direction: expect.any(Number),
+        shot: expect.any(String),
+      });
+      expect(SHOTS).toContain(events[0].shot);
       expect(events[0].timestamp).toBeGreaterThan(1100);
       expect(events[0].power).toBeGreaterThan(0);
       expect(events[0].power).toBeLessThanOrEqual(1);
@@ -131,6 +285,99 @@ describe('intentional swing detection', () => {
     for (let index = 0; index < 25; index++) expect(push()).toBeNull();
     const second = [...backlift, ...downswing].map(([x, y]) => push(x, y)).find(Boolean);
     expect(second?.timestamp).toBeGreaterThan(first!.timestamp + 650);
+  });
+});
+
+function runTrajectory(points: ReadonlyArray<WristPoint>, handedness: Handedness, mode: MovementMode) {
+  const stance = calibrate(mode);
+  const filter = new StanceFilter();
+  const detector = new SwingDetector(handedness, mode);
+  let time = 760;
+  const push = (x = 0, y = 0, dt = 40) => {
+    time += dt;
+    const sample = readBody(pose(time, -x * 0.3, y * 0.4), mode).sample;
+    expect(sample).not.toBeNull();
+    return detector.push(filter.push(sample!, stance));
+  };
+  for (let index = 0; index < 6; index++) expect(push()).toBeNull();
+  expect(detector.phase).toBe('ready');
+  const events: SwingEvent[] = [];
+  for (let index = 0; index < points.length; index++) {
+    const dt = index === 0 ? 40 : points[index].timestamp - points[index - 1].timestamp;
+    const event = push(points[index].x, points[index].y, dt);
+    if (event) events.push(event);
+  }
+  return events;
+}
+
+describe('six-shot classification', () => {
+  it('classifies at least 95 percent of 480 noisy synthetic trajectories across all six shots and both hands', () => {
+    const samplesPerGroup = 40;
+    let total = 0;
+    let correct = 0;
+    for (const handedness of ['right', 'left'] as const) {
+      for (const shot of SHOTS) {
+        let groupCorrect = 0;
+        for (let sampleIndex = 0; sampleIndex < samplesPerGroup; sampleIndex++) {
+          const seed = (SHOTS.indexOf(shot) + 1) * 1000 + (handedness === 'right' ? 100 : 500) + sampleIndex;
+          const trajectory = generateShotTrajectory(shot, handedness, seed, { noise: 0.05 });
+          const events = runTrajectory(trajectory, handedness, 'compact');
+          total++;
+          if (events.length === 1 && events[0].shot === shot) {
+            correct++;
+            groupCorrect++;
+          }
+        }
+        expect(groupCorrect / samplesPerGroup).toBeGreaterThanOrEqual(0.9);
+      }
+    }
+    expect(total).toBe(480);
+    expect(correct / total).toBeGreaterThanOrEqual(0.95);
+  });
+
+  it('supports full-body mode and mirrors classification rules for left-handed players', () => {
+    for (const handedness of ['right', 'left'] as const) {
+      for (const shot of SHOTS) {
+        const trajectory = generateShotTrajectory(shot, handedness, 700 + SHOTS.indexOf(shot), { noise: 0.05 });
+        const events = runTrajectory(trajectory, handedness, 'full');
+        expect(events).toHaveLength(1);
+        expect(events[0].shot).toBe(shot);
+      }
+    }
+
+    const rightCover = generateShotTrajectory('cover', 'right', 901, { noise: 0.05 });
+    const unmirroredOnLeft = runTrajectory(rightCover, 'left', 'compact');
+    expect(unmirroredOnLeft).toHaveLength(1);
+    expect(unmirroredOnLeft[0].shot).not.toBe('cover');
+
+    const leftCover = generateShotTrajectory('cover', 'left', 901, { noise: 0.05 });
+    const mirroredOnLeft = runTrajectory(leftCover, 'left', 'compact');
+    expect(mirroredOnLeft).toHaveLength(1);
+    expect(mirroredOnLeft[0].shot).toBe('cover');
+  });
+
+  it('produces zero swings across 300 frames of idle jitter for both hands and modes', () => {
+    for (const handedness of ['right', 'left'] as const) {
+      for (const mode of ['compact', 'full'] as const) {
+        const idle = generateIdleTrajectory(300, handedness === 'right' ? 17 : 31, { noise: 0.05 });
+        const events = runTrajectory(idle, handedness, mode);
+        expect(events).toHaveLength(0);
+      }
+    }
+  });
+
+  it('maps representative wrist-path features to all six cricket shots', () => {
+    const cases: Array<{ features: Parameters<typeof classifyShot>[0]; expected: Shot }> = [
+      { features: { horizontalDirection: 0.02, verticalDirection: 0.8, peakSpeed: 6.0 }, expected: 'straight' },
+      { features: { horizontalDirection: 0.75, verticalDirection: 0.4, peakSpeed: 6.2 }, expected: 'cover' },
+      { features: { horizontalDirection: -0.75, verticalDirection: -0.25, peakSpeed: 6.4 }, expected: 'pull' },
+      { features: { horizontalDirection: -0.75, verticalDirection: 0.65, peakSpeed: 5.8 }, expected: 'sweep' },
+      { features: { horizontalDirection: 0.05, verticalDirection: 0.75, peakSpeed: 2.7 }, expected: 'defend' },
+      { features: { horizontalDirection: 0.0, verticalDirection: -0.85, peakSpeed: 7.1 }, expected: 'loft' },
+    ];
+    for (const { features, expected } of cases) {
+      expect(classifyShot(features)).toBe(expected);
+    }
   });
 });
 
@@ -173,6 +420,35 @@ describe('camera lifecycle', () => {
     expect(swing).not.toHaveBeenCalled();
   });
 
+  it('keeps the cause of a pose model load failure and releases the camera', async () => {
+    const track = { stop: vi.fn() };
+    const stream = { getTracks: () => [track], getVideoTracks: () => [] };
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: vi.fn(async () => stream) } });
+    vi.stubGlobal('window', new EventTarget());
+    vi.stubGlobal('document', new EventTarget());
+    const video = { srcObject: null, play: vi.fn(async () => undefined), pause: vi.fn() };
+    const failure = new Error(`WASM file missing at http://localhost/wasm/vision.wasm or C:\\models\\pose.task ${'x'.repeat(120)}`);
+    failure.name = 'LoadError';
+    vi.mocked(createPoseEngine).mockRejectedValueOnce(failure);
+    const status = vi.fn<(value: MotionStatus) => void>();
+    const controller = new MotionController({ onStatus: status, onSwing: vi.fn() });
+    await controller.start(video as unknown as HTMLVideoElement, { handedness: 'right', mode: 'compact' });
+    const last = status.mock.calls.at(-1)![0];
+    const cause = last.message.split(' Cause: ')[1] ?? '';
+    expect(last.state).toBe('error');
+    expect(last.message).toContain('The local pose model could not load. Reload the page and check that the local model and WASM files are available.');
+    expect(last.message).toContain('Cause: LoadError: WASM file missing');
+    expect(cause.length).toBeGreaterThan(0);
+    expect(cause.length).toBeLessThanOrEqual(120);
+    expect(last.message).not.toContain('http');
+    expect(last.message).not.toContain('/wasm');
+    expect(last.message).not.toContain('C:\\');
+    expect(last.message).not.toContain('pose.task');
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(video.pause).toHaveBeenCalledOnce();
+    expect(video.srcObject).toBeNull();
+  });
+
   it('requires fresh stance after prolonged tracking loss and releases the stream on disconnect', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] });
     const track = Object.assign(new EventTarget(), { stop: vi.fn() });
@@ -204,8 +480,10 @@ describe('camera lifecycle', () => {
     };
 
     await controller.start(video as unknown as HTMLVideoElement, { handedness: 'right', mode: 'compact' });
-    await feed(23);
+    await feed(25);
     expect(states.at(-1)).toBe('ready');
+    expect(controller.calibrationQuality).toBeGreaterThan(0);
+    expect(controller.calibrationQuality).toBeLessThanOrEqual(1);
     wrists = [0, 0, 0.1];
     await feed(11);
     expect(states.at(-1)).toBe('tracking-lost');
@@ -218,6 +496,7 @@ describe('camera lifecycle', () => {
     expect(swing).not.toHaveBeenCalled();
     track.dispatchEvent(new Event('ended'));
     expect(states.at(-1)).toBe('error');
+    expect(controller.calibrationQuality).toBe(0);
     expect(track.stop).toHaveBeenCalledOnce();
     expect(close).toHaveBeenCalledOnce();
     expect(video.srcObject).toBeNull();

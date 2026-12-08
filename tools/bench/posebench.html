@@ -1,0 +1,8 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>CREASE pose benchmark (dev only)</title></head>
+<body style="background:#111;color:#ddd;font:13px monospace">
+<p>Pose inference benchmark: no game rendering. Query: ?model=lite|full|heavy&amp;delegate=gpu|cpu&amp;input=320&amp;secs=20&amp;load=0|1</p>
+<video id="v" muted playsinline autoplay style="width:320px"></video><canvas id="load" width="960" height="540" style="width:240px"></canvas>
+<pre id="out">starting…</pre>
+<script type="module" src="./posebench.ts"></script>
+</body></html>

@@ -14,6 +14,9 @@ export interface PoseFrame {
   capabilities: { image2D: boolean; estimatedDepth: boolean };
   /** Packed x, y, estimated z, confidence by landmark ID. Empty if no person is detected. */
   landmarks: Float32Array;
+  /** Optional metric 3D pose (MediaPipe world landmarks: metres, hip-centred, camera-aligned axes x right, y down,
+   * z away), packed x, y, z by landmark ID. Used for the whole-body depth cue (Mirror plan phase 2). */
+  world?: Float32Array;
 }
 
 export type SwingPhase = 'idle' | 'ready' | 'backlift' | 'downswing' | 'follow-through';
@@ -35,6 +38,8 @@ export interface MotionStatus {
   confidence: number;
   calibration: number;
   backend?: InferenceBackend;
+  /** MediaPipe delegate actually in use. */
+  delegate?: 'GPU' | 'CPU';
   swingPhase?: SwingPhase;
 }
 
@@ -43,4 +48,6 @@ export interface MotionDiagnostics {
   inferenceMs: number;
   frameAgeMs: number;
   droppedFrames: number;
+  /** True when the result was too old to use for play (still useful for position guidance). */
+  stale?: boolean;
 }

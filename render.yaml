@@ -1,0 +1,30 @@
+# Render Blueprint: CREASE as a free static site (HTTPS, which the camera needs).
+# Render dashboard -> New -> Blueprint -> pick this repository. Everything (pose tracking, camera frames) runs in the
+# player's browser; nothing is sent to the server.
+services:
+  - type: web
+    name: crease-cricket
+    runtime: static
+    branch: feature/batter-human
+    buildCommand: npm ci && npm run build
+    staticPublishPath: ./dist
+    pullRequestPreviewsEnabled: false
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+    headers:
+      - path: /*
+        name: Permissions-Policy
+        value: camera=(self)
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+      - path: /wasm/*.wasm
+        name: Content-Type
+        value: application/wasm
+      - path: /sw.js
+        name: Cache-Control
+        value: no-cache

@@ -1,7 +1,7 @@
 import { createLandmarker, detectPose } from './mediapipe.ts';
 import type { WorkerRequest, WorkerResponse } from './protocol.ts';
 
-let landmarker: Awaited<ReturnType<typeof createLandmarker>> | undefined;
+let landmarker: Awaited<ReturnType<typeof createLandmarker>>['landmarker'] | undefined;
 const port = self as unknown as {
   addEventListener(type: 'message', listener: (event: MessageEvent<WorkerRequest>) => void): void;
   postMessage(message: WorkerResponse, transfer?: Transferable[]): void;
@@ -10,8 +10,9 @@ const port = self as unknown as {
 port.addEventListener('message', async ({ data }) => {
   try {
     if (data.type === 'init') {
-      landmarker = await createLandmarker(data.origin, true);
-      port.postMessage({ type: 'ready' });
+      const created = await createLandmarker(data.origin, true, data.delegate, data.model);
+      landmarker = created.landmarker;
+      port.postMessage({ type: 'ready', delegate: created.delegate });
       return;
     }
     try {
@@ -19,7 +20,7 @@ port.addEventListener('message', async ({ data }) => {
       const begin = performance.now();
       const frame = detectPose(landmarker, data.bitmap, data.timestamp, data.aspectRatio);
       const inferenceMs = performance.now() - begin;
-      port.postMessage({ type: 'result', result: { frame, inferenceMs } }, [frame.landmarks.buffer]);
+      port.postMessage({ type: 'result', result: { frame, inferenceMs } }, frame.world ? [frame.landmarks.buffer, frame.world.buffer] : [frame.landmarks.buffer]);
     } finally {
       data.bitmap.close();
     }

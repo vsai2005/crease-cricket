@@ -1,0 +1,18 @@
+import { chromium } from '@playwright/test';
+const url=process.env.URL||'http://127.0.0.1:45173/';
+const b=await chromium.launch({channel:'chrome',args:['--enable-unsafe-swiftshader']});
+const p=await b.newPage({viewport:{width:1440,height:900}});
+p.on('pageerror',e=>console.log('pageerror',e.message));
+await p.goto(url);
+await p.waitForFunction(()=>!document.querySelector('.primary')?.disabled,null,{timeout:60000});
+await p.waitForTimeout(1500);
+await p.screenshot({path:'test-results/shots/lobby.png'});
+await p.click('.primary');await p.waitForTimeout(500);
+await p.click('.primary');await p.waitForTimeout(1200);
+await p.screenshot({path:'test-results/shots/play-a.png'});
+await p.waitForTimeout(1600);
+await p.screenshot({path:'test-results/shots/play-b.png'});
+await p.waitForTimeout(900);
+await p.keyboard.press('Space');await p.waitForTimeout(700);
+await p.screenshot({path:'test-results/shots/play-c.png'});
+await b.close();

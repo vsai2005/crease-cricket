@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "scope": "cricket project folder only",
+  "note": "Workers stay sandboxed: write access is limited to each task's permitted paths, network is off, and no prompt is ever shown (deny instead of ask). Only the exact read-only commands below are pre-authorized for workers.",
+  "worker_commands": [
+    "git status --short",
+    "git status --short --untracked-files=all",
+    "git diff --stat",
+    "git diff --name-only",
+    "git log --oneline -20",
+    "git show --stat HEAD",
+    "python tools/validate_assets.py --manifest assets/manifest.json --root ."
+  ],
+  "operations": [
+    {"operation": "File editing", "executor": "worker", "status": "authorized", "detail": "Task-permitted paths in the task worktree, through each agent's own permission settings"},
+    {"operation": "Read-only Git inspection and manifest validation", "executor": "worker", "status": "authorized", "detail": "Exact commands listed in worker_commands"},
+    {"operation": "Lint, unit, build, browser tests", "executor": "controller", "status": "authorized", "detail": "Run by the controller with fixed commands, one at a time"},
+    {"operation": "Blender execution", "executor": "controller", "status": "authorized", "detail": "Headless assets-build check using tools/cricket/build_all.py"},
+    {"operation": "Git branches, worktrees and integration", "executor": "controller", "status": "authorized", "detail": "Fast-forward integration, preserved refs and known-good tags; workers never change history"},
+    {"operation": "Controller recovery and dashboard management", "executor": "supervisor", "status": "authorized", "detail": "Recovery supervisor, watchdog and dashboard on 127.0.0.1"},
+    {"operation": "Install a locked dependency set (npm ci)", "executor": "controller", "status": "authorized", "detail": "Exact versions from package-lock.json only"}
+  ],
+  "blockers": [
+    {"operation": "Installing new or changed dependencies", "status": "blocked", "reason": "Needs network access and changes package.json and package-lock.json outside any task's permitted paths. A human must approve each package and its version."},
+    {"operation": "Free asset acquisition from the internet", "status": "blocked", "reason": "AGENTS.md requires an exact license review before any external asset. Worker network access stays off. Record the license, then import by hand."},
+    {"operation": "Colab workloads within the 200 compute-unit allocation", "status": "blocked", "reason": "The scheduler (tools/colab_jobs.py) needs the official balance from `colab usage`. The balance is unknown and the Colab CLI does not document Windows support, so live dispatch is blocked on this host. No task justifies a cloud accelerator. The scheduler enforces the ceiling and never buys units."}
+  ],
+  "deny": [
+    "paths outside the project folder",
+    "credential, token, key or environment-file access",
+    "destructive system or Git operations",
+    "purchases, credits, paid APIs or Colab unit purchases",
+    "deployment, publishing or pushing",
+    "security-control bypass or sandbox weakening",
+    "prohibited models (Astro, Astra, Fable, Carbon and aliases)"
+  ]
+}

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <meta name="theme-color" content="#0b1220" />
+  <title>CREASE · Phone bat</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    body { margin: 0; min-height: 100svh; background: #0b1220; color: #eef2f8; display: flex; flex-direction: column; gap: 14px; padding: 20px; box-sizing: border-box; }
+    h1 { margin: 0; font-size: 22px; letter-spacing: .06em; } h1 span { color: #ffd640; }
+    p { margin: 0; line-height: 1.45; opacity: .85; }
+    label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
+    input { font: 700 28px/1 ui-monospace, monospace; letter-spacing: .3em; padding: 12px; border-radius: 12px; border: 1px solid #334; background: #121b2e; color: #fff; text-align: center; }
+    button { font: 700 18px/1 inherit; padding: 18px; border-radius: 14px; border: 0; background: #ffd640; color: #171204; }
+    button.secondary { background: #1c2740; color: #eef2f8; border: 1px solid #334a6e; }
+    button.big { flex: 1; min-height: 34svh; font-size: 26px; }
+    button:disabled { opacity: .45; }
+    #status { font-weight: 600; } .ok { color: #7ee2a0; } .bad { color: #ff8a7a; }
+    #stats { font: 13px/1.4 ui-monospace, monospace; opacity: .7; }
+  </style>
+</head>
+<body>
+  <h1>CREASE <span>PHONE BAT</span></h1>
+  <p>Same Wi-Fi as the game. Hold the phone like a bat handle: top of the phone = the blade.</p>
+  <label>Room code (shown on the game screen)<input id="room" inputmode="numeric" maxlength="4" autocomplete="off" /></label>
+  <button id="start">Start</button>
+  <p id="status" role="status">Not connected.</p>
+  <button id="cal" class="big secondary" disabled>Calibrate<br /><small>point the phone at the screen, then tap</small></button>
+  <p id="stats"></p>
+  <script type="module" src="/apps/phone/main.ts"></script>
+</body>
+</html>

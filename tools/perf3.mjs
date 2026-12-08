@@ -1,0 +1,15 @@
+import { chromium } from '@playwright/test';
+const b=await chromium.launch({channel:'chrome',args:['--enable-unsafe-swiftshader']});
+const p=await b.newPage({viewport:{width:1440,height:900}});
+await p.goto('http://127.0.0.1:45173/');
+await p.waitForFunction(()=>!document.querySelector('.primary')?.disabled,null,{timeout:60000});
+await p.click('.primary');await p.waitForTimeout(300);await p.click('.primary');await p.waitForTimeout(3000);
+const r=await p.evaluate(()=>{const a=window.__arena;const gl=a.renderer.getContext();
+ const time=(label)=>{a.renderer.shadowMap.needsUpdate=true;gl.finish();const t=performance.now();for(let i=0;i<20;i++){a.renderer.shadowMap.needsUpdate=true;a.renderer.render(a.scene,a.camera);}gl.finish();return +((performance.now()-t)/20).toFixed(1)};
+ const out={all:time()};
+ a.renderer.shadowMap.enabled=false;out.noShadow=time();a.renderer.shadowMap.enabled=true;
+ const skinned=[];a.scene.traverse(o=>{if(o.isSkinnedMesh)skinned.push(o)});skinned.forEach(o=>o.visible=false);out.noSkinned=time();skinned.forEach(o=>o.visible=true);
+ const batches=[];a.scene.traverse(o=>{if(o.name?.startsWith('stadium_batch')||o.isInstancedMesh)batches.push(o)});batches.forEach(o=>o.visible=false);out.noStadium=time();batches.forEach(o=>o.visible=true);
+ a.renderer.setPixelRatio(0.5);out.halfRes=time();a.renderer.setPixelRatio(1.5);
+ out.skinnedCount=skinned.length;return out;});
+console.log(JSON.stringify(r));await b.close();

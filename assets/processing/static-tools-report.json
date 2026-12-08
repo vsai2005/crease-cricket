@@ -1,0 +1,264 @@
+{
+  "source": "public/assets/equipment.glb",
+  "source_metrics": {
+    "nodes": 6,
+    "meshes": 6,
+    "triangles": 348,
+    "node_triangles": 348,
+    "materials": 3,
+    "images": 0,
+    "skins": 0,
+    "joints": 0,
+    "uv_primitives": 1,
+    "weighted_primitives": 0,
+    "animations": 0,
+    "external_files": []
+  },
+  "before": {
+    "blender_version": "5.3.0",
+    "local_up_axis": "Z",
+    "export_up_axis": "Y",
+    "bounds_min": [
+      -0.1315000057220459,
+      -0.035999998450279236,
+      0.0
+    ],
+    "bounds_max": [
+      0.5360000133514404,
+      0.035999998450279236,
+      0.7364999651908875
+    ],
+    "dimensions": [
+      0.6675000190734863,
+      0.07199999690055847,
+      0.7364999651908875
+    ],
+    "meshes": [
+      {
+        "name": "Bail",
+        "vertices": 24,
+        "triangles": 12,
+        "uv_layers": [],
+        "materials": [
+          "Willow"
+        ],
+        "armature_modifiers": [],
+        "vertex_groups": 0,
+        "shape_keys": 0
+      },
+      {
+        "name": "Bail.001",
+        "vertices": 24,
+        "triangles": 12,
+        "uv_layers": [],
+        "materials": [
+          "Willow"
+        ],
+        "armature_modifiers": [],
+        "vertex_groups": 0,
+        "shape_keys": 0
+      },
+      {
+        "name": "Cricket ball",
+        "vertices": 185,
+        "triangles": 288,
+        "uv_layers": [
+          "UVMap"
+        ],
+        "materials": [
+          "Leather"
+        ],
+        "armature_modifiers": [],
+        "vertex_groups": 0,
+        "shape_keys": 0
+      },
+      {
+        "name": "Stump",
+        "vertices": 24,
+        "triangles": 12,
+        "uv_layers": [],
+        "materials": [
+          "Stumps"
+        ],
+        "armature_modifiers": [],
+        "vertex_groups": 0,
+        "shape_keys": 0
+      },
+      {
+        "name": "Stump.001",
+        "vertices": 24,
+        "triangles": 12,
+        "uv_layers": [],
+        "materials": [
+          "Stumps"
+        ],
+        "armature_modifiers": [],
+        "vertex_groups": 0,
+        "shape_keys": 0
+      },
+      {
+        "name": "Stump.002",
+        "vertices": 24,
+        "triangles": 12,
+        "uv_layers": [],
+        "materials": [
+          "Stumps"
+        ],
+        "armature_modifiers": [],
+        "vertex_groups": 0,
+        "shape_keys": 0
+      }
+    ],
+    "armatures": [],
+    "images": [],
+    "actions": []
+  },
+  "cleaned_meshes": [],
+  "unwrapped_meshes": [
+    "Bail",
+    "Bail.001",
+    "Stump",
+    "Stump.001",
+    "Stump.002"
+  ],
+  "resized_images": [],
+  "tints": [],
+  "after": {
+    "blender_version": "5.3.0",
+    "local_up_axis": "Z",
+    "export_up_axis": "Y",
+    "bounds_min": [
+      -0.33375000953674316,
+      -0.035999998450279236,
+      0.0
+    ],
+    "bounds_max": [
+      0.33375000953674316,
+      0.035999998450279236,
+      0.7364999651908875
+    ],
+    "dimensions": [
+      0.6675000190734863,
+      0.07199999690055847,
+      0.7364999651908875
+    ],
+    "meshes": [
+      {
+        "name": "Bail",
+        "vertices": 24,
+        "triangles": 12,
+        "uv_layers": [
+          "UVMap"
+        ],
+        "materials": [
+          "Willow"
+        ],
+        "armature_modifiers": [],
+        "vertex_groups": 0,
+        "shape_keys": 0
+      },
+      {
+        "name": "Bail.001",
+        "vertices": 24,
+        "triangles": 12,
+        "uv_layers": [
+          "UVMap"
+        ],
+        "materials": [
+          "Willow"
+        ],
+        "armature_modifiers": [],
+        "vertex_groups": 0,
+        "shape_keys": 0
+      },
+      {
+        "name": "Cricket ball",
+        "vertices": 185,
+        "triangles": 288,
+        "uv_layers": [
+          "UVMap"
+        ],
+        "materials": [
+          "Leather"
+        ],
+        "armature_modifiers": [],
+        "vertex_groups": 0,
+        "shape_keys": 0
+      },
+      {
+        "name": "Stump",
+        "vertices": 24,
+        "triangles": 12,
+        "uv_layers": [
+          "UVMap"
+        ],
+        "materials": [
+          "Stumps"
+        ],
+        "armature_modifiers": [],
+        "vertex_groups": 0,
+        "shape_keys": 0
+      },
+      {
+        "name": "Stump.001",
+        "vertices": 24,
+        "triangles": 12,
+        "uv_layers": [
+          "UVMap"
+        ],
+        "materials": [
+          "Stumps"
+        ],
+        "armature_modifiers": [],
+        "vertex_groups": 0,
+        "shape_keys": 0
+      },
+      {
+        "name": "Stump.002",
+        "vertices": 24,
+        "triangles": 12,
+        "uv_layers": [
+          "UVMap"
+        ],
+        "materials": [
+          "Stumps"
+        ],
+        "armature_modifiers": [],
+        "vertex_groups": 0,
+        "shape_keys": 0
+      }
+    ],
+    "armatures": [],
+    "images": [],
+    "actions": []
+  },
+  "output": "C:/Users/vsair/OneDrive/Desktop/game/assets/processing/tmp5cjhxh80/equipment.glb",
+  "output_metrics": {
+    "nodes": 7,
+    "meshes": 6,
+    "triangles": 348,
+    "node_triangles": 348,
+    "materials": 3,
+    "images": 0,
+    "skins": 0,
+    "joints": 0,
+    "uv_primitives": 6,
+    "weighted_primitives": 0,
+    "animations": 0,
+    "external_files": []
+  },
+  "lod_metrics": {
+    "nodes": 7,
+    "meshes": 6,
+    "triangles": 188,
+    "node_triangles": 188,
+    "materials": 3,
+    "images": 0,
+    "skins": 0,
+    "joints": 0,
+    "uv_primitives": 6,
+    "weighted_primitives": 0,
+    "animations": 0,
+    "external_files": []
+  }
+}

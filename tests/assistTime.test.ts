@@ -1,0 +1,39 @@
+import { describe, expect, it } from 'vitest';
+import { autoOffset, ringView, slowMoScale, SLOW } from '../apps/web/src/assistTime';
+
+const at = (dt: number, phase = 'bowling') => ({ phase, time: 3 + dt, contactTime: 3, releaseTime: 1.5 });
+describe('slow motion near the bat (Beginner)', () => {
+  it('full speed far away, half speed as the ball arrives, back to full after', () => {
+    expect(slowMoScale(at(-1))).toBe(1);
+    expect(slowMoScale(at(-0.2))).toBeCloseTo(SLOW.factor, 5);
+    expect(slowMoScale(at(0))).toBeCloseTo(SLOW.factor, 5);
+    expect(slowMoScale(at(0.45))).toBe(1);
+    expect(slowMoScale(at(-0.2, 'flight'))).toBe(1); // after the hit: normal time
+  });
+  it('changes smoothly (no jump bigger than 5% per 1/60 s)', () => {
+    let prev = slowMoScale(at(-1));
+    for (let t = -1; t <= 0.5; t += 1 / 60) { const v = slowMoScale(at(t)); expect(Math.abs(v - prev)).toBeLessThan(0.05); prev = v; }
+  });
+});
+describe('swing-now ring', () => {
+  it('appears a second before, closes on the ball at the arrival, fades just after', () => {
+    expect(ringView(at(-1.2))).toBeNull();
+    expect(ringView(at(-0.5))!.scale).toBeCloseTo(2.5, 5);
+    const now = ringView(at(0))!;
+    expect(now.scale).toBe(1); expect(now.now).toBe(true);
+    expect(ringView(at(0.2))).toBeNull();
+    expect(ringView(at(-0.5, 'flight'))).toBeNull();
+  });
+});
+describe('auto timing fix', () => {
+  it('moves halfway toward three consistently late swings, capped at 60 ms a step', () => {
+    expect(autoOffset([0.1, 0.12, 0.08], 0)).toEqual({ offset: 50, used: true });
+    expect(autoOffset([0.3, 0.3, 0.3], 100)).toEqual({ offset: 160, used: true });
+    expect(autoOffset([-0.1, -0.1, -0.2], 0)).toEqual({ offset: -50, used: true });
+  });
+  it('leaves mixed or small errors alone', () => {
+    expect(autoOffset([0.1, -0.1, 0.1], 40).used).toBe(false);
+    expect(autoOffset([0.03, 0.04, 0.05], 40).used).toBe(false);
+    expect(autoOffset([0.2, 0.2], 40).used).toBe(false);
+  });
+});

@@ -1,28 +1,59 @@
+/**
+ * CREASE cricket engine (Simulation V2). ONE authoritative fixed-step simulation (STEP = 1/120 s) of the ball, the
+ * live bat, the fielding side and both batters; the cricket rules reducer (rules.ts) scores each completed delivery.
+ * Rendering reads snapshots and never feeds back. Deterministic for a seed and an input schedule.
+ *
+ * Lifecycle (stage): runup -> delivery (ball released) -> in-play (contact or ball past the striker; fielding and
+ * running) -> dead (boundary, wicket, ball settled with batters home) -> result (display, fielders return) -> ready.
+ * GamePhase keeps the earlier coarse names for the UI: bowling = runup+delivery, flight = in-play, result = dead.
+ */
 import {
-  BALLS_PER_OVER, BATTING_CONTACT_PROGRESS, BOUNDARY_RADIUS, FIELDING, RELEASE_HEIGHT, RELEASE_TIME,
-  RELEASE_Z, RESULT_DELAY, RULES, STEP, type Difficulty,
+  BALLS_PER_OVER, BALL_RADIUS, BATTING_CONTACT_PROGRESS, beyondRope, BOWLER_CREASE_Z, HEAD_HEIGHT, RELEASE_TIME,
+  RESULT_DELAY, RULES, STEP, STRIKER_CREASE_Z, WAIST_HEIGHT, WICKET_HEIGHT, WICKET_WIDTH, WICKET_Z, WIDE_GUIDE_X,
+  type Difficulty,
 } from './config';
 import {
-  advanceBall, ballAt, castAnalyticWicket, createDelivery, mixPoint, seededRandom,
+  advanceBall, ballAt, castAnalyticWicket, castBox, copyBall, copyPoint, createDelivery, mixPoint, predictFirstBounce, resetBall, sanitizeBall,
   WICKET_CENTER, WICKET_EXTENTS, wicketInRange,
-  type Ball, type Delivery, type Point, type WicketCast,
+  type Ball, type Point, type Quat, type WicketCast,
 } from './physics';
+import { contactVerdict, missVerdict, type VerdictInfo } from './verdict';
+import { classicImpact, type SwingShape } from './stroke';
+import { aiBat, AI_BATTERS, type AiBatterLevel, type AiDecision } from './aiBatter';
+import { BAT_GEOMETRY, batAt, closestOnBat, estimateFace, respond, sampleDir, sweepContact, type BallSample, type BatSample, type ContactRegion, type LiveHit, type LiveQuality } from './livebat';
+import { canReachBall, classifyTiming, PERFECT_TIMING_FRACTION, SHOTS, type ContactQuality, type Handedness, type Range, type Shot, type ShotProfile } from './shots';
+import { bowlerFor, bowlerSideX, bowlingTimeline, chooseDelivery, releasePoint, PACE_BANDS, shotSide, solveDelivery, type BowlingTimeline, type PaceBand, type BallMemory, type BowlerProfile, type BowlRequest, type LengthKind, type SolvedDelivery, type Variation } from './bowling';
+import { OUTFIELDS, PITCHES, type OutfieldKind, type PitchKind } from './surfaces';
 import {
-  canReachBall, classifyTiming, SHOTS, strikeVelocity,
-  type ContactQuality, type Handedness, type Shot,
-} from './shots';
+  attemptProbability, cloneFielders, makeField, moveFielder, planIntercept, predictBall, reachContact, relocate, solveThrow,
+  timeToReach, type Fielder, type InterceptPlan, type PredictedSample,
+} from './fielding';
+import type { FieldPreset } from './fieldPositions';
+import { creaseZ, inGround, makeRunners, restZ, stepRunner, timeToGround, type Runner } from './running';
+import { decideLbw, padContact, padsFor, type LbwDecision } from './lbw';
+import { applyDelivery, createInnings, type DeliveryEvent, type Dismissal, type InningsState } from './rules';
 
 export {
-  BALL_RADIUS, BATTER_Z, BOUNDARY_RADIUS, BOWLER_Z, PITCH_LENGTH, RELEASE_TIME,
-  WICKET_HEIGHT, WICKET_WIDTH, WICKET_Z,
+  BALL_PHYSICS, BALL_RADIUS, BATTER_Z, BOUNDARY, BOWLER_Z, PITCH_LENGTH, RELEASE_TIME, ropeDistance, insideRope,
+  STEP, WICKET_HEIGHT, WICKET_WIDTH, WICKET_Z, STRIKER_CREASE_Z, BOWLER_CREASE_Z,
 } from './config';
-export { SHOTS } from './shots';
-export type { Difficulty, ContactQuality, Handedness, Shot };
+export { advanceBall, ballAt, createDelivery, DELIVERY_TYPES, measureLaunch, seededRandom } from './physics';
+export { SHOTS, SHOT_PROFILES, strikeVelocity } from './shots';
+export { BAT_GEOMETRY } from './livebat';
+export { verdictLabel, type BatVerdict, type VerdictInfo } from './verdict';
+export type { Ball, Delivery, DeliveryType, Point, Quat } from './physics';
+export type { SwingShape } from './stroke';
+export type { AiBatterLevel, AiDecision } from './aiBatter';
+export { BOWL_LINES, type BowlLine, type BowlRequest } from './bowling';
+export type { Difficulty, ContactQuality, Handedness, Range, Shot, ShotProfile };
+export type { LaunchAngles } from './physics';
+export type { ContactRegion, Variation, LengthKind, Dismissal, PitchKind, OutfieldKind, FieldPreset };
 
 type ActivePhase = 'bowling' | 'flight' | 'result';
 type RunningPhase = 'ready' | ActivePhase | 'complete';
 export type GamePhase = RunningPhase | 'paused';
-type Outcome = 'bowled' | 'caught' | 'dot' | 'runs' | 'four' | 'six';
+export type Stage = 'between' | 'runup' | 'delivery' | 'in-play' | 'dead' | 'result';
+export type Outcome = 'bowled' | 'caught' | 'lbw' | 'run-out' | 'stumped' | 'hit-wicket' | 'dot' | 'runs' | 'four' | 'six';
 export type PhysicsBackend = 'analytic' | 'rapier';
 
 export type DeliveryResult = {
@@ -31,13 +62,45 @@ export type DeliveryResult = {
   quality: ContactQuality;
   shot: Shot;
   outcome?: Outcome;
+  extra?: 'wide' | 'no-ball' | 'bye' | 'leg-bye' | null;
+  legal?: boolean;
+  freeHit?: boolean;
+  dismissal?: Dismissal | null;
+  runsCompleted?: number;
+  reason?: string;
+  /** Where a struck ball went (wagon wheel): angle (deg, 0 = straight back past the bowler, + = off side for this
+   * batter) and distance from the batter (m) where it was fielded / stopped / crossed the rope. null when not hit. */
+  shotDir?: { angleDeg: number; distance: number } | null;
 };
+
+export type GameEventType =
+  | 'release' | 'bounce' | 'bat' | 'pad' | 'catch' | 'drop' | 'collect' | 'misfield' | 'throw' | 'dive'
+  | 'wicket-broken' | 'boundary' | 'run' | 'dismissal' | 'wide' | 'no-ball' | 'dead' | 'correction' | 'not-out'
+  /** Batting verdict for the player (detail: BatVerdict, value: timing error in s when known). Emitted once per ball. */
+  | 'verdict';
+export interface GameEvent { t: number; type: GameEventType; fielder?: number; end?: 'striker' | 'bowler'; x?: number; y?: number; z?: number; detail?: string; value?: number }
+
+export interface FielderView {
+  id: number; position: string; role: Fielder['role']; x: number; z: number; vx: number; vz: number; facing: number;
+  state: Fielder['state']; stateTime: number; hasBall: boolean; homeX: number; homeZ: number; targetX: number; targetZ: number; action: Fielder['lastAction'];
+}
+export interface RunnerView { id: number; x: number; z: number; v: number; state: Runner['state']; ground: number; target: Runner['target']; striker: boolean }
+export interface ContactDetail {
+  time: number; point: Point; surface: Point; normal: Point; face: Point; axis: Point; grip: Point; region: ContactRegion;
+  batVelocity: Point; exitVelocity: Point; restitution: number; effectiveMass: number; batSpeed: number; exitSpeed: number; quality: LiveQuality;
+}
 
 export type GameSnapshot = {
   phase: GamePhase;
+  stage?: Stage;
+  batControl?: 'classic' | 'live';
+  liveContact?: LiveContact | null;
   time: number;
   contactTime: number;
   ball: Point;
+  ballSpin?: Point;
+  ballOrientation?: Quat;
+  ballHeld?: number;
   score: number;
   wickets: number;
   balls: number;
@@ -47,12 +110,39 @@ export type GameSnapshot = {
   shot: Shot;
   swingProgress: number;
   deliverySpeed: number;
+  /** This delivery's length and variation (commentary, bowling HUD). */
+  deliveryInfo: { length: LengthKind; variation: Variation } | null;
   releaseTime?: number;
+  /** Stage 5.1: current bowler and run-up timeline (animation/timing only; see bowling.ts bowlingTimeline). */
+  bowling?: { bowler: string; style: BowlerProfile['style']; pace: PaceBand; timeline: BowlingTimeline };
   timingWindow?: number;
   lateTimingWindow?: number;
   contactQuality?: ContactQuality | null;
   timingError?: number;
   wicketHit?: boolean;
+  launchVelocity?: Point | null;
+  fielders?: FielderView[];
+  runners?: RunnerView[];
+  events?: GameEvent[];
+  delivery?: { bowler: string; variation: Variation; length: LengthKind; speedKmh: number; pitch: Point | null; release: Point; freeHit: boolean } | null;
+  /** Predicted first bounce of the current delivery (diagnostics; null for a full toss or before release). */
+  pitchPrediction?: Point | null;
+  /** Pitch indicator marker to draw now (null = no marker). Visual aid only. */
+  pitchMarker?: Point | null;
+  calls?: string[];
+  contact?: ContactDetail | null;
+  lbw?: LbwDecision | null;
+  runsThisBall?: number;
+  extras?: InningsState['extras'];
+  strikerId?: number;
+  batters?: InningsState['batters'];
+  result?: InningsState['result'];
+  /** Debug: recent physics bat samples (sample time, grip, toe) and the free-ball prediction used by fielders. */
+  debug?: { bat: { t: number; grip: Point; tip: Point; trusted: boolean }[]; rejects?: Record<BatRejectReason, number>; path: Point[]; plans: { fielder: number; x: number; z: number; t: number; catchable: boolean; dive: boolean }[] };
+  overs?: number;
+  freeHit?: boolean;
+  /** Batting verdict for the current delivery (null until the evidence is final). */
+  verdict?: VerdictInfo | null;
 };
 
 export type CricketOptions = {
@@ -60,108 +150,644 @@ export type CricketOptions = {
   difficulty?: Difficulty;
   target?: number;
   handedness?: Handedness;
+  /**
+   * 'classic': swing() with a shot label launches the ball (keyboard / legacy). 'live': the tracked bat is a kinematic
+   * collider fed through batSample(); only real bat-ball contact strikes the ball.
+   */
+  batControl?: 'classic' | 'live';
+  /** Live mode: widen the effective bat by this many metres (Easy-mode contact assistance, bounded). */
+  assist?: number;
+  /** Live mode: allow swing() as a fallback when the bat narrowly missed (Easy-mode shot assistance). Playability V4
+   * "swing to hit": the camera's recognised swing strikes the ball by its timing, like keyboard play. */
+  swingAssist?: boolean;
+  /** Camera Beginner (Playability V4): a recognised swing from AUTO_HIT.early before the ball's arrival until
+   * AUTO_HIT.late after it always connects ("coyote time" for swings); timing only sets the quality and power, and the
+   * reach check is skipped (the bat meets the ball wherever the player stands). Needs swingAssist. */
+  autoHit?: boolean;
+  /** Round 3 player bowling: an AI batter at this level bats (classic strokes through the same physics). */
+  aiBatter?: AiBatterLevel;
+  /** Pace band a pace bowler starts at (overrides readablePace); the pace ladder climbs from it. */
+  startPace?: PaceBand;
+  /** Scale of the early / late timing windows (camera play: pose timing is quantised to ~100 ms frames). Default 1. */
+  timingScale?: number;
+  overs?: number;
+  wickets?: number;
+  bowler?: string;
+  pitch?: PitchKind;
+  outfield?: OutfieldKind;
+  fieldPreset?: FieldPreset | 'auto';
+  /** Automatic running (default true). When false, runs only start on callRun('run'). */
+  autoRun?: boolean;
+  /** Legacy generator for deliveries (tests and keyboard baseline). Default false: physics bowling AI. */
+  legacyDeliveries?: boolean;
+  /** Ball pitch indicator (visual aid only; default true). Never changes the ball, scoring or random state. */
+  pitchIndicator?: boolean;
+  /** Readable pace (Easy camera mode): pace bowlers use the next slower speed band. Spin is unchanged. Physics, line,
+   * length and variations are unchanged; only the planned release speed range differs. */
+  readablePace?: boolean;
+  /** Bowler run-up (default 'natural'). 'none' keeps the pre-5.1 timeline (release RELEASE_TIME after start). */
+  runup?: 'natural' | 'none';
+  /** Wind (m/s, world x / z; default calm). Drag, swing and Magnus act on the ball's velocity relative to the air. */
+  wind?: { x: number; z: number };
 };
 
-type Swing = {
-  shot: Shot;
-  power: number;
-  inputTime: number;
-  timingError: number;
-  impactTime: number;
-  quality: ContactQuality;
-};
+/** The pitch marker is shown only for a first bounce in front of this z (m): a ball reaching it unpitched is an
+ * incoming full toss at the batter, so no marker. The striker's stumps are at WICKET_Z; the batter stands ~9.2-9.6. */
+export const PITCH_MARKER_MAX_Z = WICKET_Z - 0.25;
+
+export type LiveContact = { time: number; point: Point; batSpeed: number; quality: LiveQuality; exitSpeed: number; region?: ContactRegion };
+
+type Swing = { shot: Shot; power: number; /** Physics V2: the measured swing (overrides the shot template). */ shape?: SwingShape; inputTime: number; timingError: number; impactTime: number; quality: ContactQuality; /** Timed but the ball was out of the stroke's reach (wide / too high): not a timing miss. */ outOfReach?: boolean };
 
 const DEFAULT_SEED = 0x43524541;
-const INITIAL_BALL = { x: -0.2, y: RELEASE_HEIGHT, z: RELEASE_Z };
-const STOPPED = { x: 0, y: 0, z: 0 };
 const FOLLOW_THROUGH = 0.43;
 const EPSILON = 1e-10;
+/** Live mode: how long an unstruck outcome waits for latency-compensated bat samples (s). */
+const LIVE_GRACE = 0.2;
+const SWING_REPORT_GRACE = 0.45;
+/** Wagon-wheel direction of a struck ball from where it was hit to where it ended up (round 3 presentation). */
+export function shotDirOf(from: Point, to: Point, hand: 1 | -1): { angleDeg: number; distance: number } {
+  const dx = to.x - from.x, dz = to.z - from.z;
+  // Rounded (0.1 deg / 0.1 m): display data, and frame-schedule rounding noise must not make histories differ.
+  const r1 = (v: number) => Math.round(v * 10) / 10;
+  return { angleDeg: r1(Math.atan2(dx * hand, -dz) * 180 / Math.PI), distance: r1(Math.hypot(dx, dz)) };
+}
+/** How far a charging striker advances down the pitch (m). */
+export const CHARGE_M = 1.4;
+/** A fielder's time from the ball reaching the hands to the throw leaving (collect + prepare), as played out. */
+const gatherToThrow = (f: Fielder) => 0.25 + 0.35 + (1 - f.params.throwAccuracy) * 0.4;
+/** A measured swing shape only if every number is usable (it comes from sensors). */
+const validShape = (s?: SwingShape): SwingShape | undefined =>
+  s && [s.angleDeg, s.elevDeg, s.speed].every(Number.isFinite) && s.speed >= 0 ? { angleDeg: s.angleDeg, elevDeg: s.elevDeg, speed: s.speed } : undefined;
+/** Beginner auto-hit window (s) around the ball's arrival at the bat. */
+export const AUTO_HIT = { early: 0.6, late: 0.4 } as const;
+/** Why the last swing() did not become a stroke (camera feedback: "too early", "too late"...). */
+export type SwingReject = 'early' | 'late' | 'busy' | 'off';
+/** Live mode: recorded ball path kept for rewinding (s). */
+const LIVE_HISTORY = 0.6;
+/** Largest camera delay the engine will compensate (seconds). Older samples are rejected. */
+const MAX_INPUT_LAG = 0.5;
+/** Fastest believable chord between two bat poses (m/s, grip or toe): elite bat-tip speeds are ~35-40 m/s. */
+export const MAX_CHORD_SPEED = 55;
+/** Largest believable grip (hands) acceleration (m/s^2): hands in a hard swing peak ~100-200 (the bat tip more, from
+ * rotation); tracking noise at 30 poses/s adds ~20-40. A one-frame jump of 0.6 m onto the ball line from rest is ~545. */
+export const MAX_GRIP_ACCEL = 450;
+/** Longest interval between two bat samples that may be swept for contact (s). Tracking LOSS is marked explicitly
+ * (batLost(): an untrusted sample breaks the sweep), so this only catches pathological inference stalls. Real pose
+ * intervals on the dev laptop: median 107-173 ms, p95 up to 532 ms, max 705 ms; a 0.3 s cap would have blocked
+ * 3-18 % of genuine intervals. Not an Easy-mode allowance. */
+export const MAX_SWEEP_GAP = 0.6;
+/** Blur bridge (Playability V4): one lost frame is swept across when the bat was swinging (tip >= minSpeed m/s) and
+ * keeps going the same way (cosine >= minCos) within maxGap s between the trusted samples around it. Two lost frames,
+ * a bat at rest or a change of direction still break the sweep. */
+export const BLUR_BRIDGE = { maxGap: 0.26, minSpeed: 1.5, minCos: 0.5 } as const;
+export type BatRejectReason = 'untrusted' | 'stale' | 'gap' | 'lost' | 'before-release' | 'out-of-order' | 'implausible';
+const PLAN_INTERVAL = 1 / 15;
+const MAX_PLAY_SECONDS = 40;
+const BOWLER_WICKET_CENTER = { x: 0, y: WICKET_HEIGHT / 2, z: -WICKET_Z };
+const RESULT_MAX = 6;
 
 function active(phase: GamePhase): phase is ActivePhase {
   return phase === 'bowling' || phase === 'flight' || phase === 'result';
 }
 
-/** `CricketGame` owns the over. Call `start()` for each delivery and `update()` with elapsed seconds. */
+/** Seeded generator with an inspectable state (needed for rewind). Same mixer as physics.seededRandom. */
+class Rng {
+  constructor(public state: number) {}
+  next(): number {
+    this.state = (this.state + 0x6d2b79f5) | 0;
+    let m = Math.imul(this.state ^ (this.state >>> 15), this.state | 1);
+    m ^= m + Math.imul(m ^ (m >>> 7), m | 61);
+    return ((m ^ (m >>> 14)) >>> 0) / 4294967296;
+  }
+}
+
+interface ThrowInfo { thrower: number; end: 'striker' | 'bowler'; receiver: number; direct: boolean; t: number; /** Thrown to a relay fielder, not to the stumps. */ relay?: boolean }
+
+/** Everything that changes during a delivery; cloned for rewind checkpoints. */
+interface World {
+  tick: number;
+  stage: Stage;
+  ball: Ball;
+  prevBall: Point;
+  /** Fielder holding the ball, -1 none, -2 the bowler's hand during the run-up. */
+  held: number;
+  fielders: Fielder[];
+  runners: [Runner, Runner];
+  rng: number;
+  batTouched: boolean;
+  bodyTouched: boolean;
+  fielderTouched: boolean;
+  bouncesAtBat: number;
+  /** A fielder has had the ball in hand since the bat (a throw resets the ball's bounce count, so this is what ends
+   * the catch chance for a ball that never bounced: a throw taken on the full is not a catch). */
+  possessed: boolean;
+  contactT: number;
+  passedT: number;
+  releasedT: number;
+  wide: boolean;
+  noBall: boolean;
+  calls: string[];
+  pitchPoint: Point | null;
+  /** Predicted first bounce, computed once at release from the real ball state (null: full toss / no prediction). */
+  pitchPrediction: Point | null;
+  lbw: LbwDecision | null;
+  dismissal: { kind: Dismissal; runner: 0 | 1; end: 'striker' | 'bowler'; reason: string } | null;
+  boundary: 0 | 4 | 6;
+  runsCompleted: number;
+  runActive: boolean;
+  runDecisionT: number;
+  /** Next in-run reassessment time. */
+  runCheckT: number;
+  /** Law 19.7: the batters had crossed on a run in progress when the boundary was scored. */
+  crossedAtBoundary: boolean;
+  /** Law 19.8: runs completed at the instant of the last throw plus the run in progress if crossed then; null once a
+   * fielder holds the ball again (a boundary is an overthrow only if it came from that throw). */
+  throwRuns: number | null;
+  runsDeclined: boolean;
+  throwInfo: ThrowInfo | null;
+  /** The run in progress was turned back (it must not count when the batters are home again). */
+  runReturned: boolean;
+  broken: { striker: boolean; bowler: boolean };
+  deadT: number;
+  deadReason: string;
+  primary: number;
+  primaryT: number;
+  secondary: number;
+  nextPlanT: number;
+  heldSinceT: number;
+  events: GameEvent[];
+  strikerBody: { x: number; z: number };
+  stroke: Swing | null;
+  contactQuality: ContactQuality | null;
+  shot: Shot;
+  launchVelocity: Point | null;
+  liveContact: LiveContact | null;
+  contact: ContactDetail | null;
+  hitOrigin: Point;
+  strokeAttempted: boolean;
+  creaseChecked: boolean;
+  keeperCollectedT: number;
+  verdict: VerdictInfo | null;
+  /** Classic swing that came after the last possible contact (verdict only; never a stroke for the rules). */
+  lateSwing: number | null;
+}
+
+function cloneWorld(w: World): World {
+  const ball = ballAt(w.ball.position, w.ball.velocity);
+  copyBall(ball, w.ball);
+  return {
+    ...w,
+    ball,
+    prevBall: { ...w.prevBall },
+    fielders: cloneFielders(w.fielders),
+    runners: [{ ...w.runners[0] }, { ...w.runners[1] }],
+    calls: [...w.calls],
+    pitchPoint: w.pitchPoint ? { ...w.pitchPoint } : null,
+    pitchPrediction: w.pitchPrediction ? { ...w.pitchPrediction } : null,
+    broken: { ...w.broken },
+    events: [...w.events],
+    strikerBody: { ...w.strikerBody },
+    stroke: w.stroke ? { ...w.stroke } : null,
+    launchVelocity: w.launchVelocity ? { ...w.launchVelocity } : null,
+    hitOrigin: { ...w.hitOrigin },
+    throwInfo: w.throwInfo ? { ...w.throwInfo } : null,
+    dismissal: w.dismissal ? { ...w.dismissal } : null,
+    verdict: w.verdict ? { ...w.verdict } : null,
+  };
+}
+
+/** `CricketGame` owns the innings. Call `start()` for each delivery and `update()` with elapsed seconds. */
 export class CricketGame {
   readonly physicsBackend: PhysicsBackend;
   private readonly seed: number;
   private readonly difficulty: Difficulty;
   private readonly target: number;
   private readonly handedness: Handedness;
+  private readonly hand: 1 | -1;
   private readonly castWicket: WicketCast;
-  private random: () => number;
+  private readonly batControl: 'classic' | 'live';
+  private readonly assist: number;
+  private readonly swingAssist: boolean;
+  private readonly timingScale: number;
+  /** Diagnostics (tests / labs only): when set, every fielding attempt is appended. */
+  static attemptLog: { catching: boolean; throw: boolean; p: number; ok: boolean; dive: boolean; stretch: number; speed: number; height: number; role: string; position: string }[] | null = null;
+  private readonly autoHit: boolean;
+  private readonly aiBatter: AiBatterLevel | null;
+  /** The AI batter's decision for the current delivery (decided at release). */
+  private aiPlan: AiDecision | null = null;
+  /** Player bowling: the next delivery's requested length / line / variation (used once). */
+  private bowlRequest: BowlRequest | null = null;
+  /** The AI batter's decision for the last delivery (for the bowling HUD / tests). */
+  lastAiDecision: AiDecision | null = null;
+  /** Engine time the ball reached the pads this delivery (kept across replays), or -1. */
+  private padT = -1;
+  /** The striker charged down the pitch this delivery (round 3 footwork). */
+  private charged = false;
+  /** The last swing() refused this delivery and how far from the ball's arrival it was (s); reset each delivery. */
+  swingReject: { reason: SwingReject; timing: number | null } | null = null;
+  private get earlyWin() { return RULES[this.difficulty].early * this.timingScale; }
+  private get lateWin() { return RULES[this.difficulty].late * this.timingScale; }
+  /** How long an unstruck ball waits for late input before the miss is decided. Swing to hit: a camera swing is
+   * reported after its follow-through plus inference (~0.3-0.4 s after its peak), so it waits longer. */
+  private get graceWin() { return this.batControl === 'live' && this.swingAssist ? (this.autoHit ? AUTO_HIT.late + SWING_REPORT_GRACE : SWING_REPORT_GRACE) : LIVE_GRACE; }
+  /** Replay history (s): Beginner's coyote-time swings strike up to ~0.9 s in the past. */
+  private get historyWin() { return this.autoHit ? 1.2 : LIVE_HISTORY; }
+  private autoRun: boolean;
+  private readonly wind: Point;
+  private readonly legacy: boolean;
+  private readonly options: CricketOptions;
+  private bowler: BowlerProfile;
+  /** Pace band the match started with (the pace ladder steps up from it, never below). */
+  private basePace: PaceBand = 'slow';
+  /** Run-up / action timeline of the current bowler; `releaseT` is this delivery's release time (s from start()). */
+  private timeline: BowlingTimeline;
+  private releaseT = RELEASE_TIME;
+  private pitchKind: PitchKind;
+  private outfieldKind: OutfieldKind;
+  private deliveryRng: Rng;
   private phase: GamePhase = 'ready';
   private pausedPhase: RunningPhase = 'ready';
-  private tick = 0;
   private remainder = 0;
-  private resultTick = 0;
-  private delivery: Delivery | null = null;
-  private ball: Ball = ballAt(INITIAL_BALL, STOPPED);
-  private previousBall = { ...INITIAL_BALL };
+  private resultClock = 0;
+  private innings: InningsState;
   private history: DeliveryResult[] = [];
-  private score = 0;
-  private wickets = 0;
-  private shot: Shot = 'straight';
-  private stroke: Swing | null = null;
-  private contactQuality: ContactQuality | null = null;
-  private hitOrigin: Point = { ...INITIAL_BALL };
+  private memory: BallMemory[] = [];
+  private delivery: (SolvedDelivery & { legacySwing?: number; legacyPitchDeviation?: number }) | null = null;
+  private world: World;
+  private checkpoints: World[] = [];
+  private batSamples: BatSample[] = [];
+  /**
+   * Game seconds per real second right now (app slow motion, Playability V4 Beginner: 0.5 near the bat). A player's
+   * real movement then spans fewer game seconds, so it looks faster: the implausible-movement limits scale with it
+   * (speed / k, acceleration / k^2), or real swings in slow motion would be rejected as tracking jumps.
+   */
+  inputTimeScale = 1;
+  /** A processed camera frame without a usable bat, not yet settled (batLost / settleLost). */
+  private pendingLost: { t: number; count: number; counted: boolean } | null = null;
+  /** Lost frames bridged inside a continuing swing (diagnostics). */
+  bridged = 0;
+  private ballHistory: BallSample[] = [];
+  private predicted: PredictedSample[] = [];
+  private plans: InterceptPlan[] = [];
+  private readonly scratch: Ball = ballAt({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });
+  private readonly throwScratch: Ball = ballAt({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });
+  /** Beyond this distance from the stumps (m) a throw goes through a relay fielder. */
+  static readonly RELAY_DIST = 45;
+  private readonly scratch2: Ball = ballAt({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });
+  private manualRun: 'run' | 'stop' | null = null;
+  private displayOffset: Point = { x: 0, y: 0, z: 0 };
+  private deliveryCount = 0;
+  /** Optional shot label from the motion classifier, recorded with live hits for feedback only. */
+  liveShot: Shot = 'straight';
+  /** Bat samples rejected for contact during the current delivery, by reason (tracking loss vs a genuine miss). */
+  private rejects: Record<BatRejectReason, number> = { untrusted: 0, stale: 0, gap: 0, lost: 0, 'before-release': 0, 'out-of-order': 0, implausible: 0 };
+  /** Pitch indicator on/off (visual aid only). Takes effect from the next release. */
+  pitchIndicator: boolean;
+  private readonly predictBall = ballAt({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });
 
   constructor(options: CricketOptions = {}, castWicket?: WicketCast) {
+    this.options = options;
     const seed = options.seed ?? DEFAULT_SEED;
     this.seed = Number.isFinite(seed) ? seed | 0 : DEFAULT_SEED;
-    this.random = seededRandom(this.seed);
     this.difficulty = options.difficulty === 'practice' || options.difficulty === 'pro' ? options.difficulty : 'club';
     const target = options.target ?? RULES[this.difficulty].target;
     this.target = Number.isFinite(target) ? Math.max(0, Math.trunc(target)) : RULES[this.difficulty].target;
     this.handedness = options.handedness === 'left' ? 'left' : 'right';
+    this.hand = this.handedness === 'left' ? -1 : 1;
     this.castWicket = castWicket ?? castAnalyticWicket;
     this.physicsBackend = castWicket ? 'rapier' : 'analytic';
+    this.batControl = options.batControl === 'live' ? 'live' : 'classic';
+    this.assist = Math.max(0, Math.min(0.2, options.assist ?? 0));
+    this.swingAssist = options.swingAssist === true;
+    this.autoHit = options.autoHit === true && options.swingAssist === true;
+    this.aiBatter = options.aiBatter && AI_BATTERS[options.aiBatter] ? options.aiBatter : null;
+    this.timingScale = Number.isFinite(options.timingScale) ? Math.max(0.5, Math.min(2.5, options.timingScale!)) : 1;
+    this.autoRun = options.autoRun !== false;
+    this.wind = { x: options.wind?.x ?? 0, y: 0, z: options.wind?.z ?? 0 };
+    this.legacy = options.legacyDeliveries === true;
+    this.pitchIndicator = options.pitchIndicator !== false;
+    const chosen = bowlerFor(this.difficulty, options.bowler);
+    this.timeline = options.runup === 'none'
+      ? { runup: 0, action: RELEASE_TIME, release: RELEASE_TIME, runupDistance: 0, actionDistance: 0, topSpeed: 0, walkBack: 0 }
+      : bowlingTimeline(chosen);
+    this.releaseT = this.legacy || options.legacyDeliveries ? RELEASE_TIME : this.timeline.release;
+    // Playability V4: camera Easy always starts at the gentle pace (the pace ladder, setPaceStep, climbs from there).
+    this.bowler = chosen.style === 'pace' && options.startPace && PACE_BANDS[options.startPace] ? { ...chosen, pace: options.startPace }
+      : options.readablePace && chosen.style === 'pace' ? { ...chosen, pace: 'gentle' } : chosen;
+    if (this.bowler.style === 'pace') this.basePace = this.bowler.pace;
+    this.pitchKind = options.pitch && PITCHES[options.pitch] ? options.pitch : (this.bowler.style === 'pace' ? 'flat' : 'dry');
+    this.outfieldKind = options.outfield && OUTFIELDS[options.outfield] ? options.outfield : 'standard';
+    this.deliveryRng = new Rng(this.seed);
+    this.innings = this.newInnings();
+    this.world = this.freshWorld();
   }
 
+  private newInnings(): InningsState {
+    return createInnings({ overs: Math.max(1, Math.trunc(this.options.overs ?? 1)), wickets: Math.max(1, Math.trunc(this.options.wickets ?? 10)), target: this.target > 0 ? this.target : null });
+  }
+
+  private keeperDistance(): number {
+    if (this.bowler.style !== 'pace') return 0.75;
+    const [lo, hi] = PACE_BANDS[this.bowler.pace], speed = (lo + hi) / 2;
+    // Playability V4: deeper for pace (it was capped at 7 m: fast-medium 5.6 m, fast 6.7 m), but within this engine's
+    // edge carry: edges off pace first bounce a median 12.8 m behind the stumps (p25 10.3 m), so a 14 m keeper let 33 of
+    // 43 fall short. Capped at 10 m.
+    return Math.max(2.5, Math.min(10, 2.5 + (speed - 20) * 0.62));
+  }
+
+  private presetFor(): FieldPreset {
+    const p = this.fieldChoice ?? this.options.fieldPreset;
+    if (p && p !== 'auto') return p;
+    const spin = this.bowler.style !== 'pace';
+    const ballsLeft = this.innings.config.overs * this.innings.config.ballsPerOver - this.innings.legalBalls;
+    const need = this.target > 0 ? this.target - this.innings.runs : 0;
+    if (!spin && this.target > 0 && ballsLeft <= 3 && need > ballsLeft) return 'death-overs';
+    const scoring = this.memory.slice(-4).reduce((s, m) => s + m.runs, 0) >= 7;
+    // Hit for six recently: deep fielders down the ground and on the leg side (long-on, long-off, deep midwicket / deep
+    // square), where lofted shots land; a mistimed loft can then be caught on the rope instead of dropping into space.
+    const cleared = this.memory.slice(-6).some(m => m.runs >= 6);
+    if (cleared) return spin ? 'spin-defend' : 'death-overs';
+    if (spin) return scoring ? 'spin-defend' : 'spin-attack';
+    return scoring ? 'pace-defend' : 'pace-attack';
+  }
+
+  private freshWorld(): World {
+    const fielders = makeField(this.presetFor(), this.handedness, this.keeperDistance(), bowlerSideX(this.bowler), this.difficulty === 'practice' ? 'club' : this.difficulty === 'pro' ? 'pro' : 'good');
+    const release = this.bowlerRelease();
+    return {
+      tick: 0, stage: 'between', ball: Object.assign(ballAt(release, { x: 0, y: 0, z: 0 }), { wind: { ...this.wind } }), prevBall: { ...release }, held: -2,
+      fielders, runners: makeRunners(this.handedness, bowlerSideX(this.bowler)), rng: (this.seed ^ 0x5f3759df) | 0,
+      batTouched: false, bodyTouched: false, fielderTouched: false, bouncesAtBat: 0, possessed: false, contactT: -1, passedT: -1, releasedT: -1,
+      wide: false, noBall: false, calls: [], pitchPoint: null, pitchPrediction: null, lbw: null, dismissal: null, boundary: 0,
+      runsCompleted: 0, runActive: false, runDecisionT: 0, runCheckT: 0, crossedAtBoundary: false, throwRuns: null, runsDeclined: false, throwInfo: null, runReturned: false,
+      broken: { striker: false, bowler: false }, deadT: -1, deadReason: '', primary: -1, primaryT: Infinity, secondary: -1,
+      nextPlanT: 0, heldSinceT: -1, events: [], strikerBody: { x: -0.65 * this.hand, z: 9.5 },
+      stroke: null, contactQuality: null, shot: 'straight', launchVelocity: null, liveContact: null, contact: null,
+      hitOrigin: { ...release }, strokeAttempted: false, creaseChecked: false, keeperCollectedT: -1,
+      verdict: null, lateSwing: null,
+    };
+  }
+
+  private bowlerRelease(): Point {
+    return this.legacy ? { x: -0.2, y: 1.95, z: -9.9 } : releasePoint(this.bowler);
+  }
+
+  /** Strike-rotation aware striker hand: the rules reducer tracks ids; handedness is per game (both batters alike). */
   start(): void {
     if (this.phase !== 'ready') return;
-    this.delivery = createDelivery(this.random, this.history.length, this.difficulty);
-    this.ball = ballAt(this.delivery.origin, this.delivery.velocity);
-    this.previousBall = { ...this.ball.position };
-    this.tick = 0;
+    const ballsLeft = this.innings.config.overs * this.innings.config.ballsPerOver - this.innings.legalBalls;
+    const wear = Math.min(1, (this.innings.legalBalls + 6 * (this.deliveryCount > 30 ? 1 : 0)) / 60);
+    const pitch = PITCHES[this.pitchKind], outfield = OUTFIELDS[this.outfieldKind];
+    const w = this.freshWorld();
+    // Keep the same fielders (they walked to this plan's spots during the result phase, see finishDelivery). relocate()
+    // is idempotent for an unchanged plan and resets every target to home, so nobody walks toward a stale target.
+    // Anyone not yet there keeps walking (never placed): they normally arrive during the result phase or 'ready'.
+    if (this.world.fielders.length === w.fielders.length) {
+      relocate(this.world.fielders, this.presetFor(), this.handedness, this.keeperDistance(), bowlerSideX(this.bowler));
+      w.fielders = this.world.fielders.map(f => {
+        return { ...f, hasBall: false, targetX: f.homeX, targetZ: f.homeZ, runThrough: false, state: f.role === 'keeper' ? 'keep' : f.role === 'bowler' ? 'bowl' : 'ready', stateTime: 0, lastAction: '' };
+      });
+    }
+    const plan = chooseDelivery({
+      hand: this.handedness, difficulty: this.difficulty, bowler: this.bowler, history: this.memory, score: this.innings.runs,
+      wickets: this.innings.wickets, ballsRemaining: ballsLeft, target: this.target > 0 ? this.target : null, wear, pitchKind: this.pitchKind,
+      request: this.bowlRequest,
+    }, () => this.deliveryRng.next());
+    this.bowlRequest = null;
+    let roughSeed = (this.seed * 31 + this.deliveryCount * 7919) | 0 || 1;
+    if (this.legacy) {
+      // Legacy V1 generator (classic shot-profile tests): same release/line/length scheme as before V2.
+      const old = createDelivery(() => this.deliveryRng.next(), this.innings.nextSeq, this.difficulty);
+      roughSeed = 0x2545f491;
+      this.delivery = {
+        ...plan, release: { ...old.origin }, velocity: { ...old.velocity }, spin: { x: 0, y: 0, z: 0 }, seamAngle: 0, seamKick: 0, wear: 0,
+        frontFootZ: BOWLER_CREASE_Z - 0.2, variation: 'seam-up', length: 'good', pitch: null, contactTime: old.contactTime,
+        lastContactTime: old.lastContactTime, creaseHeight: 0, creaseX: 0, bouncedBeforeCrease: true,
+        legacySwing: old.swing, legacyPitchDeviation: old.pitchDeviation,
+      };
+      w.ball.pitch = PITCHES.flat;
+    } else {
+      this.delivery = solveDelivery(plan, pitch, outfield, roughSeed, this.timeline.release, this.wind);
+    }
+    const d = this.delivery;
+    this.releaseT = this.legacy ? RELEASE_TIME : this.timeline.release;
+    resetBall(w.ball, d.release, { x: 0, y: 0, z: 0 });
+    w.ball.pitch = this.legacy ? PITCHES.flat : pitch; w.ball.outfield = outfield; w.ball.roughSeed = roughSeed;
+    copyPoint(w.prevBall, d.release);
+    w.stage = 'runup';
+    w.held = -2;
+    w.runners[1].state = 'set';
+    this.world = w;
+    this.deliveryCount += 1;
     this.remainder = 0;
-    this.stroke = null;
-    this.contactQuality = null;
-    this.shot = 'straight';
+    this.resultClock = 0;
+    this.rejects = { untrusted: 0, stale: 0, gap: 0, lost: 0, 'before-release': 0, 'out-of-order': 0, implausible: 0 };
+    this.ballHistory = [];
+    // Each delivery restarts the world clock at 0 (fresh world), so bat samples from the previous timeline must go:
+    // kept, they were all "out of order" until the clock passed the previous ball's end (~5-10 s), i.e. through the
+    // whole contact window, so in camera play only an innings' first ball could ever register contact.
+    this.batSamples = []; this.pendingLost = null; this.swingReject = null; this.padT = -1; this.aiPlan = null; this.charged = false;
+    this.checkpoints = [];
+    this.predicted = [];
+    this.plans = [];
+    this.manualRun = null;
+    this.displayOffset = { x: 0, y: 0, z: 0 };
     this.phase = 'bowling';
   }
 
   update(dt: number): void {
-    if (!Number.isFinite(dt) || dt <= 0 || !active(this.phase)) return;
+    if (!Number.isFinite(dt) || dt <= 0) return;
+    if (this.phase === 'ready') { this.settleField(dt); return; }
+    if (!active(this.phase)) return;
     this.remainder += dt;
+    const decay = Math.exp(-dt / 0.09);
+    this.displayOffset.x *= decay; this.displayOffset.y *= decay; this.displayOffset.z *= decay;
     while (this.remainder + EPSILON >= STEP && active(this.phase)) {
       this.remainder = Math.max(0, this.remainder - STEP);
-      this.tick += 1;
-      this.step();
+      if (this.aiBatter) this.aiBatStep();
+      this.tick();
+      this.syncPhase();
     }
     if (!active(this.phase)) this.remainder = 0;
   }
 
-  swing(shot: Shot = 'straight', power = 0.74): boolean {
-    const delivery = this.delivery;
-    if (this.phase !== 'bowling' || !delivery || this.stroke) return false;
+  /** Latest point in the run-up at which the batter can still stop the bowler (s before release). */
+  static readonly COMMIT_BEFORE_RELEASE = 0.25;
+
+  /**
+   * Stop the bowler (batter not ready). Allowed only during the run-up before the commitment point; the ball stays in
+   * the bowler's hand, no delivery is consumed and the score is unchanged. Returns true when the run-up was stopped.
+   */
+  holdBowler(): boolean {
+    const w = this.world;
+    if (this.phase !== 'bowling' || w.stage !== 'runup') return false;
+    if (w.tick * STEP + this.remainder > this.releaseT - CricketGame.COMMIT_BEFORE_RELEASE) return false;
+    this.deliveryCount = Math.max(0, this.deliveryCount - 1);
+    const fielders = w.fielders;
+    this.world = this.freshWorld();
+    this.world.fielders = fielders.map(f => ({ ...f, state: f.role === 'keeper' ? 'keep' : 'ready', stateTime: 0 }));
+    this.delivery = null;
+    this.phase = 'ready';
+    this.remainder = 0;
+    return true;
+  }
+
+  /**
+   * Playability V4 pace ladder: `step` bands above the starting pace (0..2), from the next delivery. Pace bowlers only.
+   * @returns the band now in use.
+   */
+  setPaceStep(step: number): PaceBand | null {
+    if (this.bowler.style !== 'pace') return null;
+    const bands = Object.keys(PACE_BANDS) as PaceBand[], base = bands.indexOf(this.basePace);
+    const k = Math.max(0, Math.min(2, Math.trunc(Number.isFinite(step) ? step : 0)));
+    this.bowler = { ...this.bowler, pace: bands[Math.min(bands.length - 1, base + k)] };
+    return this.bowler.pace;
+  }
+
+  /**
+   * Beginner auto-hit: any swing in [arrival - AUTO_HIT.early, arrival + AUTO_HIT.late] connects. A late swing past
+   * the last moment the bat can reach the ball strikes at that last moment ("coyote time"); timing only changes the
+   * quality (perfect inside the perfect band, otherwise good) and takes power off a mistimed swing.
+   */
+  private autoStroke(shot: Shot, power: number, inputTime: number, shape?: SwingShape): boolean {
+    const w = this.world, d = this.delivery!;
+    const timingError = inputTime - d.contactTime;
+    if (timingError < -AUTO_HIT.early) { this.swingReject = { reason: 'early', timing: timingError }; return false; }
+    if (inputTime > d.lastContactTime + AUTO_HIT.late) { this.swingReject = { reason: 'late', timing: timingError }; return false; }
+    const late = Math.max(1e-3, Math.min(this.lateWin, d.lastContactTime - d.contactTime));
+    const frac = timingError <= 0 ? -timingError / this.earlyWin : timingError / late;
+    const quality: ContactQuality = frac <= PERFECT_TIMING_FRACTION ? 'perfect' : 'good';
+    const p = Math.max(0, Math.min(1, power)) * (frac <= 1 ? 1 : Math.max(0.45, 1 - (frac - 1) * 0.35));
+    // Never after the ball reached the pads (a coyote-time swing replays from before them: its bat is in front).
+    const impactTime = Math.min(Math.max(d.contactTime, inputTime), d.lastContactTime - STEP, this.padT >= 0 ? this.padT - STEP : Infinity);
+    // The impact model sees the timing inside its window (a coyote-time swing reads as "late", not as a wild error).
+    const shown = Math.max(-this.earlyWin, Math.min(late, timingError));
+    const stroke = { shot, power: p, inputTime, timingError: shown, quality, impactTime, shape: validShape(shape) };
+    w.shot = shot; w.strokeAttempted = true; this.swingReject = null;
+    const now = w.tick * STEP;
+    if (impactTime < now - 1e-9) {
+      w.stroke = null;
+      const ok = this.replayFrom(impactTime, () => { this.world.stroke = { ...stroke }; this.world.shot = shot; this.world.strokeAttempted = true; });
+      if (!ok) { this.swingReject = { reason: 'late', timing: timingError }; return false; }
+    } else if (w.stage !== 'delivery') { this.swingReject = { reason: 'busy', timing: null }; return false; }
+    else w.stroke = stroke;
+    return true;
+  }
+
+  /** Player bowling (round 3): the captain's field - attack (slips, close catchers), defend (ring + sweepers) or auto
+   * (the AI captain), from the next delivery. Maps to the bowler's pace / spin presets. */
+  setField(kind: 'auto' | 'attack' | 'defend'): void {
+    const spin = this.bowler.style !== 'pace';
+    this.fieldChoice = kind === 'auto' ? null : (`${spin ? 'spin' : 'pace'}-${kind}` as FieldPreset);
+  }
+  private fieldChoice: FieldPreset | null = null;
+  /** Player bowling (round 3): ask for the next delivery's length, line and variation (the bowler's accuracy applies). */
+  requestDelivery(req: BowlRequest | null): void { this.bowlRequest = req ? { ...req } : null; }
+
+  /** The AI batter: decide at release, swing at the decided moment. */
+  private aiBatStep(): void {
+    const w = this.world, d = this.delivery;
+    if (!d || this.phase !== 'bowling' || w.stage !== 'delivery') return;
+    const time = w.tick * STEP;
+    if (time < this.releaseT) return;
+    if (!this.aiPlan) {
+      const ballsLeft = this.innings.config.overs * this.innings.config.ballsPerOver - this.innings.legalBalls;
+      const need = this.target > 0 ? (this.target - this.innings.runs) / Math.max(1, ballsLeft) : 0;
+      const r = new Rng((this.seed * 7349 + this.deliveryCount * 104729) | 0 || 1);
+      this.aiPlan = aiBat({ length: d.length, variation: d.variation, offX: d.creaseX * this.hand, height: d.creaseHeight, needRate: need }, AI_BATTERS[this.aiBatter!], () => r.next());
+      this.lastAiDecision = this.aiPlan;
+      // Footwork: an attacking batter sometimes charges a spinner pitched up (round 3).
+      const p0 = this.aiPlan;
+      if (p0.action === 'swing' && p0.shot !== 'defend' && this.bowler.style !== 'pace' && (d.length === 'good' || d.length === 'full') && r.next() < 0.3) this.charge();
+    }
+    const p = this.aiPlan;
+    if (p.action === 'swing' && !w.stroke && time >= d.contactTime + p.timingError) this.swing(p.shot, p.power, 0, p.shape);
+  }
+
+  /** Engine time of a committed stroke that has not struck yet (Physics V2: the drawn bat bends to meet it), or null. */
+  get pendingImpactTime(): number | null {
+    const st = this.world.stroke;
+    return st && !this.world.batTouched && st.quality !== 'miss' ? st.impactTime : null;
+  }
+  /**
+   * Physics V2: a stroke committed early (phone gyro swing start) gets the swing's final measured shape when it
+   * arrives before the impact. False when there is nothing to refine (already struck, no stroke).
+   */
+  refineSwing(shape: SwingShape): boolean {
+    const st = this.world.stroke, v = validShape(shape);
+    if (!st || this.world.batTouched || !v) return false;
+    st.shape = v;
+    return true;
+  }
+  /** This delivery's timed swing could not reach the ball (Easy camera feedback: "out of reach"). */
+  /**
+   * Round 3 running: how safe a run is right now (the next run when standing, the current one while running), from the
+   * same margin the batters judge by: fielding side's time to the danger end minus the slower batter's time to ground.
+   * null when no run is possible (ball dead, not in play). The manual-running cue in the HUD.
+   */
+  runRisk(): { level: 'safe' | 'risky' | 'danger'; margin: number } | null {
+    const w = this.world;
+    if (w.stage !== 'in-play' || w.dismissal || w.boundary) return null;
+    const m = this.runMargin(w.tick * STEP, !w.runActive);
+    if (!Number.isFinite(m)) return null;
+    return { level: m > 0.45 ? 'safe' : m > -0.05 ? 'risky' : 'danger', margin: m };
+  }
+  /** The current bowler's variations (player bowling picker). */
+  get bowlerVariations(): Variation[] { return [...this.bowler.variations]; }
+  get strokeOutOfReach(): boolean { return !!this.world.stroke?.outOfReach; }
+
+  /** Manual running control: 'run' asks for (another) run, 'stop' refuses / sends the batters back. */
+  callRun(call: 'run' | 'stop'): void { this.manualRun = call; }
+  /** Auto Running (default) or Manual Running (only callRun starts or stops runs). Takes effect at once. */
+  setAutoRun(on: boolean): void { this.autoRun = on; }
+  get autoRunning(): boolean { return this.autoRun; }
+
+  /**
+   * Classic (keyboard) stroke, or Easy-mode assistance in live mode.
+   * @param lagSeconds how long ago the swing actually happened (camera capture-to-detection delay).
+   */
+  swing(shot: Shot = 'straight', power = 0.74, lagSeconds = 0, shape?: SwingShape): boolean {
+    const w = this.world, d = this.delivery;
+    if ((this.phase !== 'bowling' && this.phase !== 'flight') || !d || w.stroke || w.batTouched || w.stage === 'dead' || w.stage === 'result') { this.swingReject = { reason: 'busy', timing: null }; return false; }
+    if (this.batControl === 'live' && !this.swingAssist) { this.swingReject = { reason: 'off', timing: null }; return false; }
     if (!SHOTS.includes(shot) || !Number.isFinite(power)) return false;
-
-    const inputTime = this.tick * STEP + this.remainder;
-    if (inputTime < RELEASE_TIME || inputTime >= delivery.lastContactTime) return false;
-
-    const timingError = inputTime - delivery.contactTime;
-    const quality = classifyTiming(timingError, RULES[this.difficulty].early, delivery.lateWindow);
-    this.shot = shot;
-    this.stroke = {
-      shot,
-      power: Math.max(0, Math.min(1, power)),
-      inputTime,
-      timingError,
-      quality,
-      impactTime: quality === 'miss' ? inputTime + 0.115 : Math.max(delivery.contactTime, inputTime),
+    // Camera swings are reported when they end (peak + follow-through + inference): allow the full replay history.
+    // A negative lag (up to 0.15 s) is a predicted swing peak still ahead (Physics V2: phone swing start, committed early).
+    const lag = Number.isFinite(lagSeconds) ? Math.max(this.batControl === 'live' ? -0.15 : 0, Math.min(this.batControl === 'live' ? LIVE_HISTORY : MAX_INPUT_LAG, lagSeconds)) : 0;
+    const inputTime = w.tick * STEP + this.remainder - lag;
+    if (inputTime < this.releaseT) { this.swingReject = { reason: 'early', timing: inputTime - d.contactTime }; return false; }
+    if (this.autoHit) return this.autoStroke(shot, power, inputTime, shape);
+    if (inputTime >= d.lastContactTime) {
+      this.swingReject = { reason: 'late', timing: inputTime - d.contactTime };
+      // Too late to reach the ball. Not a stroke for the Laws (LBW / leg byes already decided), but the player did swing:
+      // the verdict must say "late", not "left alone".
+      if (!w.verdict && w.lateSwing === null) w.lateSwing = inputTime - d.contactTime;
+      return false;
+    }
+    const lateWindow = Math.min(this.lateWin, d.lastContactTime - d.contactTime);
+    const timingError = inputTime - d.contactTime;
+    const quality = classifyTiming(timingError, this.earlyWin, lateWindow);
+    // Camera swings: an early movement (backlift, waggle, a swing detected too soon) must not use up the delivery; the
+    // real swing that follows still counts. Only a swing at or after the ball's arrival can be a (late) miss.
+    if (this.batControl === 'live' && quality === 'miss' && timingError < 0) { this.swingReject = { reason: 'early', timing: timingError }; return false; }
+    w.shot = shot;
+    w.strokeAttempted = true;
+    w.stroke = {
+      shot, power: Math.max(0, Math.min(1, power)), inputTime, timingError, quality, shape: validShape(shape),
+      impactTime: quality === 'miss' ? inputTime + 0.115 : Math.max(d.contactTime, inputTime),
     };
-    if (quality === 'miss') this.contactQuality = quality;
+    if (quality === 'miss') w.contactQuality = 'miss';
+    // A lagged swing whose impact is already in the past is replayed from a checkpoint (same as late bat samples).
+    const now = w.tick * STEP;
+    const stroke = w.stroke;
+    if (stroke.quality !== 'miss' && stroke.impactTime < now - 1e-9) {
+      w.stroke = null;
+      const ok = this.replayFrom(stroke.impactTime, () => { this.world.stroke = { ...stroke }; this.world.shot = shot; this.world.strokeAttempted = true; });
+      if (!ok) { w.stroke = stroke; }
+    } else if (w.stage !== 'delivery') {
+      w.stroke = null; return false;
+    }
     return true;
   }
 
@@ -176,166 +802,1362 @@ export class CricketGame {
   }
 
   reset(): void {
-    this.random = seededRandom(this.seed);
+    this.deliveryRng = new Rng(this.seed);
     this.phase = 'ready';
     this.pausedPhase = 'ready';
-    this.tick = 0;
     this.remainder = 0;
-    this.resultTick = 0;
+    this.resultClock = 0;
     this.delivery = null;
-    this.ball = ballAt(INITIAL_BALL, STOPPED);
-    this.previousBall = { ...INITIAL_BALL };
+    this.innings = this.newInnings();
     this.history = [];
-    this.score = 0;
-    this.wickets = 0;
-    this.stroke = null;
-    this.shot = 'straight';
-    this.contactQuality = null;
+    this.memory = [];
+    this.deliveryCount = 0;
+    this.batSamples = []; this.pendingLost = null; this.swingReject = null; this.padT = -1; this.aiPlan = null; this.charged = false;
+    this.world = this.freshWorld();
   }
 
   getSnapshot(): GameSnapshot {
+    const w = this.world;
     const runningPhase = this.phase === 'paused' ? this.pausedPhase : this.phase;
-    const time = this.tick * STEP + this.remainder;
-    const interpolate = runningPhase === 'bowling' || runningPhase === 'flight';
+    const time = w.tick * STEP + this.remainder;
+    const interpolate = (runningPhase === 'bowling' || runningPhase === 'flight') && w.held < 0 && w.stage !== 'runup';
     const lastResult = this.history.at(-1);
+    const d = this.delivery;
+    const base = interpolate ? this.ballAtNow() : { ...w.ball.position };
+    const ball = { x: base.x + this.displayOffset.x, y: Math.max(BALL_RADIUS, base.y + this.displayOffset.y), z: base.z + this.displayOffset.z };
+    const lateWindow = d ? Math.min(this.lateWin, d.lastContactTime - d.contactTime) : this.lateWin;
+    const strikerId = this.innings.striker;
     return {
       phase: this.phase,
+      stage: w.stage,
       time,
-      contactTime: this.delivery?.contactTime ?? 0,
-      ball: interpolate ? mixPoint(this.previousBall, this.ball.position, this.remainder / STEP) : { ...this.ball.position },
-      score: this.score,
-      wickets: this.wickets,
-      balls: this.history.length,
+      contactTime: d?.contactTime ?? 0,
+      ball,
+      ballSpin: { ...w.ball.spin },
+      ballOrientation: { ...w.ball.orientation },
+      ballHeld: w.held,
+      score: this.innings.runs,
+      wickets: this.innings.wickets,
+      balls: this.innings.legalBalls,
       target: this.target,
       history: this.history.map(result => ({ ...result })),
       lastResult: lastResult ? { ...lastResult } : null,
-      shot: this.shot,
+      shot: w.shot,
+      verdict: w.verdict ? { ...w.verdict } : null,
       swingProgress: this.getSwingProgress(time),
-      deliverySpeed: this.delivery?.speed ?? 0,
-      releaseTime: RELEASE_TIME,
-      timingWindow: RULES[this.difficulty].early,
-      lateTimingWindow: this.delivery?.lateWindow ?? RULES[this.difficulty].late,
-      contactQuality: this.contactQuality,
-      timingError: this.stroke?.timingError,
-      wicketHit: lastResult?.outcome === 'bowled' && runningPhase === 'result',
+      deliverySpeed: d ? Math.hypot(d.velocity.x, d.velocity.y, d.velocity.z) : 0,
+      deliveryInfo: d ? { length: d.length, variation: d.variation } : null,
+      releaseTime: this.releaseT,
+      bowling: { bowler: this.bowler.name, style: this.bowler.style, pace: this.bowler.pace, timeline: { ...this.timeline } },
+      timingWindow: this.earlyWin,
+      lateTimingWindow: lateWindow,
+      contactQuality: w.contactQuality,
+      timingError: w.stroke?.timingError,
+      wicketHit: runningPhase === 'result' && (lastResult?.outcome === 'bowled'),
+      launchVelocity: w.launchVelocity ? { ...w.launchVelocity } : null,
+      batControl: this.batControl,
+      liveContact: w.liveContact ? { ...w.liveContact, point: { ...w.liveContact.point } } : null,
+      fielders: w.fielders.map(f => ({ id: f.id, position: f.position, role: f.role, x: f.x, z: f.z, vx: f.vx, vz: f.vz, facing: f.facing, state: f.state, stateTime: f.stateTime, hasBall: f.hasBall, homeX: f.homeX, homeZ: f.homeZ, targetX: f.targetX, targetZ: f.targetZ, action: f.lastAction })),
+      runners: w.runners.map(r => ({ id: r.id, x: r.x, z: r.z, v: r.v, state: r.state, ground: r.ground, target: r.target, striker: r.id === 0 })),
+      events: w.events.map(e => ({ ...e })),
+      pitchPrediction: w.pitchPrediction ? { ...w.pitchPrediction } : null,
+      pitchMarker: this.pitchMarker(),
+      delivery: d ? { bowler: d.bowler.name, variation: d.variation, length: d.length, speedKmh: Math.round(Math.hypot(d.velocity.x, d.velocity.y, d.velocity.z) * 3.6), pitch: w.pitchPoint ? { ...w.pitchPoint } : null, release: { ...d.release }, freeHit: this.innings.freeHitNext } : null,
+      calls: [...w.calls],
+      contact: w.contact ? { ...w.contact } : null,
+      lbw: w.lbw,
+      runsThisBall: w.runsCompleted,
+      extras: { ...this.innings.extras },
+      strikerId,
+      batters: this.innings.batters.map(b => ({ ...b })),
+      result: this.innings.result,
+      overs: this.innings.config.overs,
+      freeHit: this.innings.freeHitNext,
+      debug: {
+        bat: this.batSamples.slice(-4).map(s => ({ t: s.t, grip: { ...s.grip }, tip: { ...s.tip }, trusted: s.trusted })),
+        rejects: { ...this.rejects },
+        path: this.predicted.filter((_, i) => i % 3 === 0).map(s => ({ x: s.x, y: s.y, z: s.z })),
+        plans: this.plans.filter(p => p.feasible).map(p => ({ fielder: p.fielder, x: p.x, z: p.z, t: p.t, catchable: p.catchable, dive: p.dive })),
+      },
     };
   }
 
+  /**
+   * The visible pitch marker: the predicted first bounce, from release until the ball pitches, is struck or touches the
+   * batter, or the delivery ends. Null for a full toss, when disabled, and between deliveries.
+   */
+  private pitchMarker(): Point | null {
+    const w = this.world;
+    if (!this.pitchIndicator || !w.pitchPrediction || w.stage !== 'delivery') return null;
+    if (w.pitchPoint || w.ball.bounces > 0 || w.batTouched || w.bodyTouched || w.held >= 0) return null;
+    if (this.phase !== 'bowling' && this.phase !== 'flight') return null;
+    return { ...w.pitchPrediction };
+  }
+
   private getSwingProgress(time: number): number {
-    const stroke = this.stroke;
+    const stroke = this.world.stroke;
     if (!stroke) return 0;
-    if (time < stroke.impactTime) {
-      return BATTING_CONTACT_PROGRESS * (time - stroke.inputTime) / (stroke.impactTime - stroke.inputTime);
-    }
+    if (time < stroke.impactTime) return BATTING_CONTACT_PROGRESS * (time - stroke.inputTime) / Math.max(1e-6, stroke.impactTime - stroke.inputTime);
     const followThrough = (time - stroke.impactTime) / FOLLOW_THROUGH;
     return followThrough >= 1 ? 0 : BATTING_CONTACT_PROGRESS + (1 - BATTING_CONTACT_PROGRESS) * followThrough;
   }
 
-  private step(): void {
-    const time = this.tick * STEP;
-    if (this.phase === 'result') {
-      if ((this.tick - this.resultTick) * STEP >= RESULT_DELAY) {
-        this.phase = this.history.length === BALLS_PER_OVER ? 'complete' : 'ready';
+  private rand(): number { const r = new Rng(this.world.rng); const v = r.next(); this.world.rng = r.state; return v; }
+  private event(e: Omit<GameEvent, 't'>, t = this.world.tick * STEP): void { this.world.events.push({ t, ...e }); if (this.world.events.length > 64) this.world.events.shift(); }
+
+  // ------------------------------------------------------------------------------------------------------------
+  // Fixed step
+  // ------------------------------------------------------------------------------------------------------------
+
+  private tick(): void {
+    const w = this.world;
+    w.tick += 1;
+    const time = w.tick * STEP;
+    if (this.phase === 'result') { this.stepResult(); return; }
+    if ((w.stage === 'runup' && time > this.releaseT - 0.1) || w.stage === 'delivery' || (w.stage === 'in-play' && !w.batTouched && time - w.passedT < this.historyWin)) this.checkpoint();
+    if (w.stage === 'runup') {
+      // Ball in the bowler's hand: no physics until release.
+      if (time >= this.releaseT - 1e-9) this.release(time);
+      this.stepFielders(STEP);
+      return;
+    }
+    this.stepBall(time);
+    // Unstruck verdict once no late (latency-compensated) contact can still arrive: batSample accepts contact until
+    // passedT + LIVE_GRACE + 0.05.
+    if (!w.verdict && !w.batTouched && w.passedT >= 0 && time - w.passedT > this.graceWin + 0.06) this.decideMiss(time);
+    if (w.stage === 'dead') { this.finishDelivery(); return; }
+    this.stepFielders(STEP);
+    this.stepRunning(STEP);
+    this.chargeReturn(STEP);
+    this.checkDead(time);
+    if ((w.stage as Stage) === 'dead') this.finishDelivery();
+  }
+
+  /** Coarse UI phase from the lifecycle stage. */
+  private syncPhase(): void {
+    if (this.phase === 'bowling' && this.world.stage === 'in-play') this.phase = 'flight';
+  }
+
+  private checkpoint(): void {
+    this.checkpoints.push(cloneWorld(this.world));
+    const t = this.world.tick * STEP;
+    while (this.checkpoints.length > 2 && t - this.checkpoints[0].tick * STEP > this.historyWin + 0.1) this.checkpoints.shift();
+  }
+
+  private release(time: number): void {
+    const w = this.world, d = this.delivery!;
+    w.stage = 'delivery';
+    w.held = -1;
+    w.releasedT = this.releaseT;
+    resetBall(w.ball, d.release, d.velocity, d.legacySwing ?? 0, d.legacyPitchDeviation ?? 0, d.spin);
+    w.ball.seamAngle = d.seamAngle; w.ball.wear = d.wear; w.ball.seamKick = d.seamKick;
+    copyPoint(w.prevBall, d.release);
+    // Stamped with the true release time (the ball is advanced from it exactly), not the 1/120 s tick that processed it.
+    this.event({ type: 'release', x: d.release.x, y: d.release.y, z: d.release.z, value: Math.hypot(d.velocity.x, d.velocity.y, d.velocity.z) }, this.releaseT);
+    // Front-foot no-ball (Law 21.5): no part of the front foot behind the popping crease.
+    if (d.frontFootZ - 0.15 > BOWLER_CREASE_Z) { w.noBall = true; w.calls.push('no-ball'); this.event({ type: 'no-ball', detail: 'front foot' }); }
+    w.runners[1].state = 'backing-up';
+    w.runners[1].z = BOWLER_CREASE_Z + 0.35; // backing up: out of ground at the bowler's end
+    w.runners[1].ground = w.runners[1].z;
+    // Follow-through away from the pitch on the bowler's own side (bowlerSideX: arm AND over/around).
+    const side = bowlerSideX(this.bowler);
+    w.fielders.forEach(f => { if (f.role === 'bowler') { f.state = 'follow-through'; f.stateTime = 0; f.x = d.release.x + 0.4 * side; f.z = d.release.z; f.vz = 4; f.targetX = f.x + 0.6 * side; f.targetZ = -5.5; } });
+    // Advance the part of this step after release.
+    const after = time - this.releaseT;
+    if (after > 1e-9) { advanceBall(w.ball, after, true); this.recordBall(time); }
+    else this.recordBall(time);
+    // Pitch indicator: step an independent copy on the engine's own schedule (next update advances one full STEP).
+    // Always computed (diagnostics: predicted vs actual); the indicator setting only controls the visible marker.
+    w.pitchPrediction = predictFirstBounce(w.ball, STEP, STEP, PITCH_MARKER_MAX_Z, 400, this.predictBall);
+  }
+
+  private setVerdict(v: VerdictInfo, t: number): void {
+    this.world.verdict = v;
+    this.event({ type: 'verdict', detail: v.kind, value: v.timing ?? undefined }, t);
+  }
+
+  /**
+   * The ball passed (or the delivery ended) without bat contact. Tracking lost only when the bat path around the ball's
+   * arrival is unknown; a swing (classic stroke, or a live bat moving fast near the arrival) is a miss; else a leave.
+   */
+  private decideMiss(time: number): void {
+    const w = this.world, d = this.delivery;
+    if (!d) return;
+    let covered = true, attempted = w.strokeAttempted || w.lateSwing !== null;
+    if (this.batControl === 'live') {
+      const tArr = d.contactTime, s = this.batSamples;
+      let bracket = false, recent = false;
+      for (let i = 0; i < s.length; i++) {
+        const b = s[i];
+        if (b.trusted && Math.abs(b.t - tArr) <= 0.3) recent = true;
+        if (i === 0) continue;
+        const a = s[i - 1];
+        if (!a.trusted || !b.trusted || b.t <= a.t || b.t - a.t > MAX_SWEEP_GAP) continue;
+        if (a.t <= tArr && b.t >= tArr) bracket = true;
+        if (b.t >= tArr - 0.35 && a.t <= tArr + 0.15) {
+          const v = Math.hypot(b.tip.x - a.tip.x, b.tip.y - a.tip.y, b.tip.z - a.tip.z) / (b.t - a.t);
+          if (v > 3) attempted = true;
+        }
       }
+      const r = this.rejects, lost = r.untrusted + r.stale + r.gap + r.lost + r.implausible;
+      covered = bracket || (recent && lost === 0);
+      if (covered && attempted) {
+        const near = this.closestApproach(tArr);
+        if (near) { this.setVerdict(missVerdict({ trackingCovered: true, attempted: true, timing: near.t - tArr, missBy: near.gap }), time); return; }
+      }
+    }
+    this.setVerdict(missVerdict({ trackingCovered: covered, attempted, timing: w.stroke ? (w.stroke.outOfReach ? null : w.stroke.timingError) : w.lateSwing }), time);
+  }
+
+  /**
+   * The ball at the engine's present time (last fixed step + the not-yet-simulated remainder, < 1 step). It used to be
+   * interpolated between the previous and the current step, which shows the ball exactly one step (8.3 ms) late: ~20 cm
+   * at 25 m/s, so a player swinging at the drawn ball was systematically late and a fast bat crossing the drawn ball's
+   * position missed the authoritative one. Extrapolating over < 8.3 ms is exact apart from drag/curvature (sub-mm).
+   */
+  private ballAtNow(): Point {
+    const b = this.world.ball, r = this.remainder;
+    if (b.grounded || b.stopped) return { ...b.position };
+    return { x: b.position.x + b.velocity.x * r, y: Math.max(BALL_RADIUS, b.position.y + b.velocity.y * r), z: b.position.z + b.velocity.z * r };
+  }
+
+  /**
+   * Closest approach (m, bat surface to ball surface) of the MEASURED bat, swept between trusted samples exactly as the
+   * collision does, to the recorded ball path near its arrival, and when it happened: the explanation for a camera miss
+   * (the drawn bat may show an inferred continuation that never touched; only measured motion counts).
+   */
+  private closestApproach(tArr: number): { gap: number; t: number } | null {
+    const s = this.batSamples, balls = this.ballHistory;
+    if (balls.length < 2) return null;
+    const ballAt = (t: number): Point | null => {
+      if (t < balls[0].t || t > balls[balls.length - 1].t) return null;
+      for (let i = 1; i < balls.length; i++) if (balls[i].t >= t) { const a = balls[i - 1], b = balls[i], k = b.t > a.t ? (t - a.t) / (b.t - a.t) : 0; return { x: a.position.x + (b.position.x - a.position.x) * k, y: a.position.y + (b.position.y - a.position.y) * k, z: a.position.z + (b.position.z - a.position.z) * k }; }
+      return null;
+    };
+    let best: { gap: number; t: number } | null = null;
+    for (let i = 1; i < s.length; i++) {
+      const a = s[i - 1], b = s[i];
+      if (!a.trusted || !b.trusted || b.t <= a.t || b.t - a.t > MAX_SWEEP_GAP || b.t < tArr - 0.35 || a.t > tArr + 0.2) continue;
+      for (let k = 0; k <= 12; k++) {
+        const t = a.t + (b.t - a.t) * k / 12, p = ballAt(t);
+        if (!p) continue;
+        const bat = batAt(a, b, t), frame = { grip: bat.grip, dir: bat.dir, face: estimateFace(bat.dir, { x: 0, y: 0, z: 0 }) };
+        const gap = Math.max(0, closestOnBat(frame, p, this.hand).distance - BALL_RADIUS);
+        if (!best || gap < best.gap) best = { gap, t };
+      }
+    }
+    return best;
+  }
+
+
+  private recordBall(time: number): void {
+    if (this.batControl !== 'live' || this.world.batTouched) return;
+    this.ballHistory.push({ t: time, position: { ...this.world.ball.position }, velocity: { ...this.world.ball.velocity } });
+    while (this.ballHistory.length > 2 && time - this.ballHistory[0].t > LIVE_HISTORY + 0.2) this.ballHistory.shift();
+  }
+
+  private stepBall(time: number): void {
+    const w = this.world;
+    if (w.held >= 0) {
+      // In a fielder's hand.
+      const f = w.fielders[w.held];
+      copyPoint(w.prevBall, w.ball.position);
+      w.ball.position.x = f.x + Math.sin(f.facing) * 0.3; w.ball.position.y = f.state === 'throw' ? 1.7 : 1.05; w.ball.position.z = f.z + Math.cos(f.facing) * 0.3;
+      w.ball.velocity.x = f.vx; w.ball.velocity.y = 0; w.ball.velocity.z = f.vz;
+      w.ball.grounded = false; w.ball.stopped = false;
       return;
     }
+    const from = copyPoint(w.prevBall, w.ball.position);
+    // Classic stroke: launch at the impact time if the ball is reachable.
+    if (w.stroke && !w.batTouched && w.stroke.quality !== 'miss' && w.stroke.impactTime <= time && w.stage === 'delivery') {
+      const before = Math.max(0, w.stroke.impactTime - (time - STEP));
+      if (before > 0) advanceBall(w.ball, before, true);
+      if (this.autoHit || canReachBall(w.stroke.shot, w.ball.position, RULES[this.difficulty].reach)) { // Beginner: no reach check
+        const d = this.delivery!;
+        const lateWindow = Math.min(this.lateWin, d.lastContactTime - d.contactTime);
+        const timingWindow = w.stroke.timingError <= 0 ? this.earlyWin : lateWindow;
+        // Template swing through the bat-ball impulse model: exit speed and direction come from the contact (stroke.ts).
+        const imp = classicImpact(w.stroke.shot, w.stroke.quality, w.stroke.power, w.stroke.timingError / timingWindow * (this.autoHit ? 0.6 : this.batControl === 'live' && this.swingAssist ? 0.8 : 1), this.handedness, w.ball, w.stroke.impactTime, w.stroke.shape); // Beginner: mistiming costs less
+        this.strike(w.stroke.impactTime, { ...w.ball.position }, imp.velocity, imp.spin, imp.quality);
+        this.setVerdict(contactVerdict({ quality: imp.quality, timing: w.stroke.timingError, early: this.earlyWin, late: lateWindow, classicShot: w.stroke.shot, region: imp.region }), w.stroke.impactTime);
+        const remaining = time - Math.max(w.stroke.impactTime, time - STEP) - (before > 0 ? 0 : 0);
+        if (remaining > 0) advanceBall(w.ball, Math.min(STEP, remaining), true);
+      } else {
+        w.stroke.quality = 'miss'; w.stroke.outOfReach = true; w.contactQuality = 'miss';
+        advanceBall(w.ball, STEP - before, true);
+      }
+    } else {
+      const b = advanceBall(w.ball, STEP, true, this.scratchPoint);
+      if (b) {
+        if (!w.pitchPoint && !w.batTouched && w.stage === 'delivery') w.pitchPoint = { ...b };
+        if (w.ball.bounces <= 3) this.event({ type: 'bounce', x: b.x, y: b.y, z: b.z });
+      }
+    }
+    if (!sanitizeBall(w.ball, from)) this.event({ type: 'correction', detail: 'non-finite ball state repaired' });
+    if (w.stage === 'delivery') this.recordBall(time);
+    const to = w.ball.position;
 
-    this.previousBall = { ...this.ball.position };
-    if (this.phase === 'flight') {
-      this.advanceFlight(STEP, time);
-    } else if (time > RELEASE_TIME) {
-      this.advanceDelivery(Math.max(time - STEP, RELEASE_TIME), time);
+    // Striker's stumps (bowled / played on / direct hit), then the bowler's end.
+    if (!w.broken.striker && wicketInRange(from, to)) {
+      const entry = this.castWicket(from, to);
+      if (entry !== null) { mixInto(to, from, entry); this.wicketBroken('striker', w.fielderTouched ? 'ball' : 'bowled', time); if (w.stage === 'dead') return; this.deflectOffStumps(); }
+    }
+    if (!w.broken.bowler && wicketInRange(from, to, -WICKET_Z)) {
+      const entry = castBox(from, to, BOWLER_WICKET_CENTER, WICKET_EXTENTS);
+      if (entry !== null) { mixInto(to, from, entry); this.wicketBroken('bowler', w.fielderTouched ? 'ball' : 'unfielded', time); if (w.stage === 'dead') return; this.deflectOffStumps(); }
+    }
+    // Striker's pads (before any bat contact): leg-byes / LBW.
+    if (w.stage === 'delivery' && !w.batTouched && !w.bodyTouched) this.padCheck(from, to, time);
+    // Crossing the striker's popping crease: wide / height no-ball, and the ball has passed the bat.
+    if (!w.creaseChecked && !w.batTouched && from.z < STRIKER_CREASE_Z && to.z >= STRIKER_CREASE_Z) this.creaseCheck(from, to);
+    if (w.stage === 'delivery' && !w.batTouched && (to.z > WICKET_Z + 0.15 || w.ball.stopped)) { w.stage = 'in-play'; w.passedT = time; this.nonStrikerHome(); }
+    // Fielders: catches / collections.
+    if (w.stage === 'in-play' || (w.stage === 'delivery' && w.batTouched)) this.fielderContacts(from, to, time);
+    // Boundary.
+    if (w.held < 0 && beyondRope(to.x, to.z) && w.stage !== 'dead') {
+      const airborne = w.batTouched && w.ball.bounces === w.bouncesAtBat && !w.fielderTouched;
+      w.boundary = airborne ? 6 : 4;
+      w.crossedAtBoundary = this.crossed();
+      this.event({ type: 'boundary', x: to.x, y: to.y, z: to.z, value: w.boundary });
+      this.makeDead(airborne ? 'six' : 'four');
+    }
+  }
+  private readonly scratchPoint: Point = { x: 0, y: 0, z: 0 };
+
+  /** The backing-up non-striker walks back into the crease once the ball has passed the striker (unless a run starts). */
+  private nonStrikerHome(): void {
+    const r = this.world.runners[1];
+    if (r.state === 'backing-up') { r.target = 'bowler'; r.state = 'running'; r.stateTime = 0; }
+  }
+
+  private deflectOffStumps(): void {
+    const v = this.world.ball.velocity;
+    v.x *= 0.5; v.z *= -0.25; v.y = Math.abs(v.y) * 0.3;
+  }
+
+  private padCheck(from: Point, to: Point, time: number): void {
+    const w = this.world;
+    // Classic (keyboard) batting has an abstract contact window up to z = 9.65: its pads sit just behind it.
+    const bodyZ = this.batControl === 'classic' && !this.charged ? Math.max(w.strikerBody.z, 10.05) : w.strikerBody.z;
+    const pads = padsFor(w.strikerBody.x, bodyZ, this.hand);
+    for (const pad of pads) {
+      const k = padContact(pad, from, to);
+      if (k < 0) continue;
+      // Beginner auto-hit: a committed swing's bat is in front of the pads, so it meets the ball first. Bring the
+      // impact forward to now (struck from where the ball is) instead of an LBW the player could not have avoided.
+      const st = w.stroke;
+      if (this.autoHit && st && !w.batTouched && st.quality !== 'miss' && st.impactTime > time - STEP) { st.impactTime = Math.min(st.impactTime, time - STEP); return; }
+      const impact = mixPoint(from, to, k);
+      copyPoint(w.ball.position, impact);
+      // Decide LBW from the ball state at impact (predicted path ignores the batter).
+      const atImpact = this.scratch2;
+      copyBall(atImpact, w.ball);
+      const strokeAttempted = w.strokeAttempted || this.batMoving();
+      w.lbw = decideLbw({ pitch: w.pitchPoint, impact, ballAtImpact: atImpact, hand: this.hand, batFirst: w.batTouched, strokeAttempted }, this.scratch);
+      w.bodyTouched = true;
+      if (this.padT < 0) this.padT = time;
+      w.strokeAttempted = strokeAttempted;
+      this.event({ type: 'pad', x: impact.x, y: impact.y, z: impact.z, detail: w.lbw.reason });
+      // Pad deflection: soft, mostly absorbs pace.
+      const v = w.ball.velocity;
+      const nx = impact.x - pad.x, nz = impact.z - pad.z, nl = Math.hypot(nx, nz) || 1;
+      const vn = (v.x * nx + v.z * nz) / nl;
+      if (vn < 0) { v.x -= 1.25 * vn * nx / nl; v.z -= 1.25 * vn * nz / nl; }
+      v.x *= 0.35; v.z *= 0.35; v.y = Math.abs(v.y) * 0.2;
+      if (w.lbw.out) this.setDismissal('lbw', 0, 'striker', w.lbw.reason, time);
+      else this.event({ type: 'not-out', detail: w.lbw.reason });
+      return;
     }
   }
 
-  private advanceDelivery(from: number, to: number): void {
-    const stroke = this.stroke;
-    if (!stroke || stroke.quality === 'miss' || stroke.impactTime > to) {
-      this.advanceUnstruckBall(to - from);
-      return;
-    }
-
-    const beforeImpact = Math.max(0, stroke.impactTime - from);
-    this.advanceUnstruckBall(beforeImpact);
-    if (this.phase !== 'bowling') return;
-
-    const remaining = Math.max(0, to - Math.max(stroke.impactTime, from));
-    if (!canReachBall(stroke.shot, this.ball.position, RULES[this.difficulty].reach)) {
-      stroke.quality = 'miss';
-      this.contactQuality = 'miss';
-      this.advanceUnstruckBall(remaining);
-      return;
-    }
-
-    this.hitOrigin = { ...this.ball.position };
-    this.ball = ballAt(this.hitOrigin, strikeVelocity(stroke.shot, stroke.quality, stroke.power, stroke.timingError, this.handedness));
-    this.contactQuality = stroke.quality;
-    this.phase = 'flight';
-    this.advanceFlight(remaining, to);
+  private batMoving(): boolean {
+    const s = this.batSamples;
+    if (s.length < 2) return false;
+    const a = s[s.length - 2], b = s[s.length - 1];
+    if (b.t <= a.t) return false;
+    return Math.hypot(b.tip.x - a.tip.x, b.tip.y - a.tip.y, b.tip.z - a.tip.z) / (b.t - a.t) > 3;
   }
 
-  private advanceUnstruckBall(seconds: number): void {
-    const from = { ...this.ball.position };
-    advanceBall(this.ball, seconds, true);
-    if (this.hitWicket(from)) return;
+  private creaseCheck(from: Point, to: Point): void {
+    const w = this.world;
+    w.creaseChecked = true;
+    const k = (STRIKER_CREASE_Z - from.z) / Math.max(1e-6, to.z - from.z);
+    const x = from.x + (to.x - from.x) * k, y = from.y + (to.y - from.y) * k;
+    const bounced = w.ball.bounces > 0;
+    if (!bounced && y > WAIST_HEIGHT && !w.noBall) { w.noBall = true; w.calls.push('no-ball'); this.event({ type: 'no-ball', detail: 'full toss above waist height', value: y }); }
+    if (bounced && y > HEAD_HEIGHT && !w.noBall) { w.noBall = true; w.calls.push('no-ball'); this.event({ type: 'no-ball', detail: 'over head height', value: y }); }
+    if (w.noBall || w.bodyTouched) return;
+    // Wide (Law 22 / limited-overs guideline): out of reach of the striker in a normal guard position.
+    const side = x * this.hand;
+    const batNear = this.batSamples.length > 0 && Math.abs(this.batSamples[this.batSamples.length - 1].grip.x - x) < 0.75;
+    const offWide = side > WIDE_GUIDE_X;
+    const legWide = side < -(WICKET_WIDTH / 2 + BALL_RADIUS + 0.35);
+    if ((offWide || legWide) && !batNear && !w.strokeAttempted) { w.wide = true; w.calls.push('wide'); this.event({ type: 'wide', x, y, z: STRIKER_CREASE_Z }); }
+  }
 
-    const speed = Math.hypot(this.ball.velocity.x, this.ball.velocity.z);
-    if (this.ball.position.z >= FIELDING.deadBallZ || (this.ball.grounded && speed <= FIELDING.pickupSpeed)) {
-      this.resolve('dot', 0);
+  /** Bat (live or classic) made contact: set the struck ball state. */
+  private strike(t: number, point: Point, velocity: Point, spin: Point, quality: ContactQuality): void {
+    const w = this.world;
+    resetBall(w.ball, point, velocity, 0, 0, spin);
+    w.ball.pitch = PITCHES[this.pitchKind]; w.ball.outfield = OUTFIELDS[this.outfieldKind];
+    w.batTouched = true;
+    w.bouncesAtBat = 0;
+    w.contactT = t;
+    w.contactQuality = quality;
+    w.launchVelocity = { ...velocity };
+    copyPoint(w.hitOrigin, point);
+    w.stage = 'in-play';
+    w.passedT = t;
+    w.nextPlanT = 0;
+    // The ball was hit: the backing-up non-striker stays out, ready to run (walking back in here threw away the start
+    // real non-strikers rely on). He only walks back when the ball passes the striker unhit.
+    this.event({ type: 'bat', x: point.x, y: point.y, z: point.z, value: Math.hypot(velocity.x, velocity.y, velocity.z), detail: quality });
+  }
+
+  // ------------------------------------------------------------------------------------------------------------
+  // Live bat
+  // ------------------------------------------------------------------------------------------------------------
+
+  /**
+   * Live mode: one tracked bat pose in world metres. `lagSeconds` is the camera capture-to-now delay; the sample is
+   * placed at that past time and swept against the recorded ball path (latency compensation). Untrusted samples and
+   * samples older than MAX_INPUT_LAG break the sweep (they can never create contact).
+   */
+  /**
+   * Live mode: a camera frame was processed but gave no usable bat (hands hidden, another body, motion blur...).
+   * Normally an untrusted marker goes in at the last bat position, so no contact can be swept across the moment
+   * tracking was lost (a bat reappearing on the other side of the ball cannot "teleport" through it).
+   * Playability V4: the marker is decided when the next sample arrives (nothing is swept before that). A single lost
+   * frame inside a swing that continues on its path is bridged (see batSample: BLUR_BRIDGE), because on a laptop at
+   * ~10 poses/s the fastest part of a real swing is exactly the frame that blurs out.
+   */
+  batLost(lagSeconds = 0): void {
+    if (this.batControl !== 'live') return;
+    const prev = this.batSamples.at(-1);
+    if (!prev) return;
+    const now = this.world.tick * STEP + this.remainder;
+    const t = now - Math.min(MAX_INPUT_LAG, Math.max(0, Number.isFinite(lagSeconds) ? lagSeconds : 0));
+    if (t <= prev.t) return;
+    // Counted now (the verdict may be decided before another sample arrives); taken back if the frame is bridged.
+    const counted = (this.phase === 'bowling' || this.phase === 'flight') && this.inContactWindow(t);
+    if (counted) this.rejects.lost++;
+    if (this.pendingLost) { this.pendingLost.count++; return; }
+    this.pendingLost = { t, count: 1, counted };
+  }
+
+  /** Apply a pending tracking loss before `next` (a new bat sample): bridged, or an untrusted marker as before. */
+  private settleLost(next: BatSample): void {
+    const lost = this.pendingLost;
+    if (!lost) return;
+    this.pendingLost = null;
+    const prev = this.batSamples.at(-1), pp = this.batSamples.length >= 2 ? this.batSamples[this.batSamples.length - 2] : null;
+    if (prev && pp && lost.count === 1 && next.trusted && prev.trusted && pp.trusted && next.t - prev.t <= BLUR_BRIDGE.maxGap) {
+      const d1 = prev.t - pp.t, d2 = next.t - prev.t;
+      const vb = { x: (prev.tip.x - pp.tip.x) / d1, y: (prev.tip.y - pp.tip.y) / d1, z: (prev.tip.z - pp.tip.z) / d1 };
+      const va = { x: (next.tip.x - prev.tip.x) / d2, y: (next.tip.y - prev.tip.y) / d2, z: (next.tip.z - prev.tip.z) / d2 };
+      const sb = Math.hypot(vb.x, vb.y, vb.z), sa = Math.hypot(va.x, va.y, va.z);
+      if (sb >= BLUR_BRIDGE.minSpeed && sa > 1e-6 && (vb.x * va.x + vb.y * va.y + vb.z * va.z) / (sb * sa) >= BLUR_BRIDGE.minCos) {
+        this.bridged++;
+        if (lost.counted) this.rejects.lost--;
+        return; // a continuing swing: sweep straight across the blurred frame
+      }
+    }
+    if (prev && lost.t > prev.t) {
+      this.batSamples.push({ t: lost.t, grip: { ...prev.grip }, tip: { ...prev.tip }, trusted: false });
+      if (this.batSamples.length > 32) this.batSamples.shift();
     }
   }
 
-  private advanceFlight(seconds: number, time: number): void {
-    const from = { ...this.ball.position };
-    const priorBounces = this.ball.bounces;
-    const bounce = advanceBall(this.ball, seconds, false);
-    if (this.hitWicket(from)) return;
+  /** Samples that matter for contact: from release until the latest possible (late-compensated) contact. */
+  private inContactWindow(t: number): boolean {
+    const w = this.world, d = this.delivery;
+    if (w.releasedT < 0 || t < w.releasedT || !d) return false;
+    return t <= d.lastContactTime + LIVE_GRACE && !w.batTouched;
+  }
 
-    const to = this.ball.position;
-    if (this.contactQuality === 'edge' && priorBounces === 0 && from.z < FIELDING.keeperZ && to.z >= FIELDING.keeperZ) {
-      const catchPoint = mixPoint(from, to, (FIELDING.keeperZ - from.z) / (to.z - from.z));
-      if (Math.abs(catchPoint.x) <= FIELDING.keeperReach &&
-          catchPoint.y >= FIELDING.keeperHeight[0] && catchPoint.y <= FIELDING.keeperHeight[1]) {
-        this.ball.position = catchPoint;
-        this.resolve('caught', 0);
+  batSample(grip: Point, tip: Point, lagSeconds = 0, trusted = true, body?: { x: number; z: number; ground: number }): void {
+    if (this.batControl !== 'live') return;
+    const w = this.world;
+    const now = w.tick * STEP + this.remainder;
+    const okLag = Number.isFinite(lagSeconds) && lagSeconds >= 0 && lagSeconds <= MAX_INPUT_LAG;
+    const lag = okLag ? lagSeconds : Math.min(MAX_INPUT_LAG, Math.max(0, Number.isFinite(lagSeconds) ? lagSeconds : 0));
+    const valid = [grip.x, grip.y, grip.z, tip.x, tip.y, tip.z].every(Number.isFinite);
+    if (!valid) return;
+    const sample: BatSample = { t: now - lag, grip: { ...grip }, tip: { ...tip }, trusted: trusted && okLag };
+    this.settleLost(sample);
+    const prev = this.batSamples.at(-1);
+    // Unsupported movement: a chord faster than any human swing (toe or grip > MAX_CHORD_SPEED between two poses) is a
+    // tracking jump (hands swapped, another body, a misdetection), never a stroke: the sample cannot create contact.
+    let implausible = false;
+    if (prev && prev.trusted && sample.trusted && sample.t > prev.t) {
+      const dt = sample.t - prev.t;
+      const v = Math.max(Math.hypot(tip.x - prev.tip.x, tip.y - prev.tip.y, tip.z - prev.tip.z), Math.hypot(grip.x - prev.grip.x, grip.y - prev.grip.y, grip.z - prev.grip.z)) / dt;
+      const k = Math.max(0.25, Math.min(1, Number.isFinite(this.inputTimeScale) ? this.inputTimeScale : 1));
+      if (v > MAX_CHORD_SPEED / k) { sample.trusted = false; implausible = true; }
+      // Impossible acceleration: the grip's velocity changing faster than any swing can (a tracking glitch out and back).
+      const pp = this.batSamples.length >= 2 ? this.batSamples[this.batSamples.length - 2] : null;
+      if (!implausible && pp && pp.trusted && prev.t > pp.t) {
+        const d1 = prev.t - pp.t, v1x = (prev.grip.x - pp.grip.x) / d1, v1y = (prev.grip.y - pp.grip.y) / d1, v1z = (prev.grip.z - pp.grip.z) / d1;
+        const v2x = (grip.x - prev.grip.x) / dt, v2y = (grip.y - prev.grip.y) / dt, v2z = (grip.z - prev.grip.z) / dt;
+        if (Math.hypot(v2x - v1x, v2y - v1y, v2z - v1z) / ((d1 + dt) / 2) > MAX_GRIP_ACCEL / (k * k)) { sample.trusted = false; implausible = true; }
+      }
+    }
+    if (prev && sample.t <= prev.t) { this.rejects['out-of-order']++; return; } // duplicate / out-of-order
+    this.batSamples.push(sample);
+    if (this.batSamples.length > 32) this.batSamples.shift();
+    if (body && [body.x, body.z, body.ground].every(Number.isFinite)) {
+      // Motion V3: the tracked body position (pads, LBW) and, while the striker is set, the crease position (stumping).
+      w.strikerBody.x = Math.max(-1.4, Math.min(1.4, body.x));
+      w.strikerBody.z = Math.max(8.0, Math.min(10.6, body.z));
+      const r = w.runners[0];
+      if (r.state === 'set') { r.z = w.strikerBody.z; r.ground = Math.max(7.5, Math.min(10.6, body.ground)); }
+    } else {
+      // The striker's body follows the bat (same rule the renderer uses) -> pads move with the player.
+      const k = 0.5;
+      w.strikerBody.x += (Math.max(-1.4, Math.min(1.4, grip.x - this.hand * 0.42)) - w.strikerBody.x) * k;
+      w.strikerBody.z += (Math.max(9.0, Math.min(10.1, grip.z + 0.38)) - w.strikerBody.z) * k;
+    }
+    // A stall longer than MAX_SWEEP_GAP is never swept. It is counted when the unswept interval overlaps the contact
+    // window, even if the late sample arrives after the delivery resolved (the player should hear it was a stall).
+    if (prev && sample.t - prev.t > MAX_SWEEP_GAP && w.releasedT >= 0 && this.delivery
+      && prev.t <= this.delivery.lastContactTime + LIVE_GRACE && sample.t >= w.releasedT) this.rejects.gap++;
+    if (!prev || this.phase !== 'bowling' && this.phase !== 'flight') return;
+    if (sample.t < w.releasedT || w.releasedT < 0) { this.rejects['before-release']++; return; } // before this delivery's release
+    // Reasons are counted only inside the contact window, so a player turning to watch the ball after it passed is
+    // not told "tracking lost" for an honest miss.
+    const counted = this.inContactWindow(sample.t);
+    if (counted && implausible) this.rejects.implausible++;
+    else if (counted && !okLag) this.rejects.stale++;
+    else if (counted && !sample.trusted) this.rejects.untrusted++;
+    if (sample.t - prev.t > MAX_SWEEP_GAP) return; // stall: the path between is unknown (counted above)
+    this.hitWicketCheck(sample);
+    // A pending (not yet final) unstruck outcome can still be overturned by an earlier, late-arriving contact.
+    if (w.batTouched || w.stroke || w.stage === 'dead' || w.stage === 'result') return;
+    if (w.stage !== 'delivery' && !(w.stage === 'in-play' && now - w.passedT <= LIVE_GRACE + 0.05)) return;
+    const hit = sweepContact(prev, sample, this.ballHistory, { assist: this.assist, hand: this.hand });
+    if (!hit || hit.t < w.releasedT) return;
+    this.applyLiveHit(hit, now);
+  }
+
+  private hitWicketCheck(s: BatSample): void {
+    const w = this.world;
+    if (w.dismissal || w.stage === 'dead' || w.broken.striker || w.runActive || !s.trusted) return;
+    if (w.batTouched && w.tick * STEP - w.contactT > 0.8) return;
+    const dir = sampleDir(s);
+    for (let i = 0; i <= 6; i++) {
+      const l = BAT_GEOMETRY.shoulder + (BAT_GEOMETRY.toe - BAT_GEOMETRY.shoulder) * i / 6;
+      const p = { x: s.grip.x + dir.x * l, y: s.grip.y + dir.y * l, z: s.grip.z + dir.z * l };
+      if (Math.abs(p.x) <= WICKET_WIDTH / 2 + 0.03 && p.y <= WICKET_HEIGHT && p.y >= 0 && Math.abs(p.z - WICKET_Z) <= 0.05) {
+        this.event({ type: 'wicket-broken', end: 'striker', detail: 'bat' });
+        w.broken.striker = true;
+        this.setDismissal('hit-wicket', 0, 'striker', 'Bat broke the wicket', w.tick * STEP);
         return;
       }
     }
-
-    if (Math.hypot(to.x, to.z) >= BOUNDARY_RADIUS) {
-      const airborne = priorBounces === 0 && (!bounce || Math.hypot(bounce.x, bounce.z) >= BOUNDARY_RADIUS);
-      this.resolve(airborne ? 'six' : 'four', airborne ? 6 : 4);
-      return;
-    }
-
-    const speed = Math.hypot(this.ball.velocity.x, this.ball.velocity.z);
-    if ((this.ball.grounded && speed <= FIELDING.pickupSpeed) || time - this.stroke!.impactTime >= FIELDING.maxFlightTime) {
-      const distance = Math.hypot(to.x - this.hitOrigin.x, to.z - this.hitOrigin.z);
-      const runs = FIELDING.runDistances.filter(threshold => distance >= threshold).length;
-      this.resolve(runs === 0 ? 'dot' : 'runs', runs);
-    }
   }
 
-  private hitWicket(from: Point): boolean {
-    const to = this.ball.position;
-    if (!wicketInRange(from, to)) return false;
-    const entry = this.castWicket(from, to);
-    if (entry === null) return false;
-
-    this.ball.position = mixPoint(from, to, entry);
-    this.resolve('bowled', 0);
+  /**
+   * One consistent correction for late input: restore the newest checkpoint at or before `t`, apply the input there,
+   * then re-simulate in normal fixed steps up to the present. The displayed ball blends from where it was shown into
+   * the corrected path (no visible teleport). Returns false when no checkpoint covers `t`.
+   */
+  private replayFrom(t: number, apply: () => void): boolean {
+    let base: World | null = null;
+    for (let i = this.checkpoints.length - 1; i >= 0; i--) {
+      if (this.checkpoints[i].tick * STEP <= t + 1e-9) { base = this.checkpoints[i]; break; }
+    }
+    const nowTick = this.world.tick;
+    if (!base || base.tick > nowTick) return false;
+    const shown = this.ballAtNow();
+    const rewound = base.tick < nowTick;
+    if (rewound) {
+      this.world = cloneWorld(base);
+      this.checkpoints = this.checkpoints.filter(c => c.tick < base!.tick);
+      this.phase = this.world.stage === 'in-play' ? 'flight' : 'bowling';
+    }
+    apply();
+    while (this.world.tick < nowTick && active(this.phase) && this.phase !== 'result') { this.tick(); this.syncPhase(); }
+    this.syncPhase();
+    if (rewound) {
+      this.event({ type: 'correction', detail: 'latency rewind', value: (nowTick - base.tick) * STEP });
+      const after = this.world.ball.position;
+      this.displayOffset = { x: shown.x - after.x, y: shown.y - after.y, z: shown.z - after.z };
+    }
     return true;
   }
 
-  private resolve(outcome: Outcome, runs: number): void {
-    const wicket = outcome === 'bowled' || outcome === 'caught';
-    this.contactQuality ??= 'miss';
-    this.history.push({ runs, wicket, quality: this.contactQuality, shot: this.shot, outcome });
-    this.score += runs;
-    this.wickets += Number(wicket);
-    this.resultTick = this.tick;
-    this.phase = 'result';
+  private applyLiveHit(hit: LiveHit, _now: number): void {
+    const ok = this.replayFrom(hit.t, () => {
+      const w = this.world;
+      const d = this.delivery!;
+      const lateWindow = Math.min(this.lateWin, d.lastContactTime - d.contactTime);
+      const timing = classifyTiming(hit.t - d.contactTime, this.earlyWin, lateWindow);
+      let ballVel = this.ballHistory[0]?.velocity ?? w.ball.velocity;
+      for (const h of this.ballHistory) if (h.t <= hit.t) ballVel = h.velocity;
+      const res = respond(hit, ballVel, w.ball.spin, timing === 'perfect' ? 'perfect' : 'good');
+      const batSpeed = Math.hypot(hit.batVelocity.x, hit.batVelocity.y, hit.batVelocity.z);
+      w.shot = this.liveShot;
+      w.strokeAttempted = true;
+      w.stroke = null;
+      this.strike(hit.t, hit.point, res.velocity, res.spin, res.quality);
+      // The world is at tick time T <= hit.t: place the struck ball as if launched (hit.t - T) earlier so the next fixed
+      // step lands exactly on the true trajectory (linear back-extrapolation over < 1 step: sub-millimetre error).
+      const back = hit.t - w.tick * STEP;
+      w.ball.position.x -= res.velocity.x * back; w.ball.position.y -= res.velocity.y * back; w.ball.position.z -= res.velocity.z * back;
+      copyPoint(w.prevBall, w.ball.position);
+      w.liveContact = { time: hit.t, point: { ...hit.point }, batSpeed, quality: res.quality, exitSpeed: Math.hypot(res.velocity.x, res.velocity.y, res.velocity.z), region: res.region };
+      w.contact = {
+        time: hit.t, point: { ...hit.point }, surface: { ...hit.surface }, normal: { ...hit.normal }, face: { ...hit.face }, axis: { ...hit.axis }, grip: { ...hit.grip },
+        region: res.region, batVelocity: { ...hit.batVelocity }, exitVelocity: { ...res.velocity }, restitution: res.restitution, effectiveMass: res.effectiveMass,
+        batSpeed, exitSpeed: Math.hypot(res.velocity.x, res.velocity.y, res.velocity.z), quality: res.quality,
+      };
+      this.setVerdict(contactVerdict({ quality: res.quality, timing: hit.t - d.contactTime, early: this.earlyWin, late: lateWindow, region: res.region, batSpeed, exitSpeed: w.contact.exitSpeed }), hit.t);
+    });
+    if (!ok) this.event({ type: 'not-out', detail: 'late bat sample outside the rewind window ignored' });
   }
+
+  // ------------------------------------------------------------------------------------------------------------
+  // Fielding
+  // ------------------------------------------------------------------------------------------------------------
+
+  private ballInPlay(): boolean { const w = this.world; return w.stage === 'in-play' && w.held < 0; }
+
+  private stepFielders(dt: number): void {
+    const w = this.world;
+    const time = w.tick * STEP;
+    const struckOrPassed = w.stage === 'in-play';
+    // Plan at 15 Hz while the ball is free in play.
+    if (this.ballInPlay() && time >= w.nextPlanT) { this.plan(time); w.nextPlanT = time + PLAN_INTERVAL; }
+    if (w.stage === 'delivery' && time >= w.nextPlanT) { this.keeperTrack(time); w.nextPlanT = time + PLAN_INTERVAL; }
+    for (const f of w.fielders) {
+      if (f.state === 'follow-through' && f.stateTime > 0.8) { f.state = struckOrPassed ? 'cover-stumps' : 'ready'; f.stateTime = 0; }
+      if (f.state === 'recover' && f.stateTime > 0.9) { f.state = 'ready'; f.stateTime = 0; }
+      if (f.state === 'dive' && f.stateTime > 0.45) { f.state = 'recover'; f.stateTime = 0; }
+      if (f.state === 'catch' || f.state === 'collect') { if (f.stateTime > 0.25) { f.state = f.hasBall ? 'prepare-throw' : 'ready'; f.stateTime = 0; } }
+      // Round 3: a ring fielder with the batters mid-run picks up and throws in one motion (~0.3 s, the classic
+      // direct-hit run out); otherwise the full set (0.35 s + accuracy term) before the throw.
+      if (f.hasBall && f.state === 'prepare-throw' && f.stateTime > (this.quickRelease(f) ? 0.08 : 0.35 + (1 - f.params.throwAccuracy) * 0.4)) this.decideThrow(f, time);
+      if (f.state === 'throw' && f.stateTime > 0.22 && f.hasBall) this.releaseThrow(f, time);
+      if (f.state === 'throw' && !f.hasBall && f.stateTime > 0.6) { f.state = 'ready'; f.stateTime = 0; }
+      if (f.state === 'bowl') { f.stateTime += dt; continue; }
+      // Wicket at the stumps: a fielder holding the ball near a wicket breaks it if a batter is out of ground there.
+      if (f.hasBall) this.tryBreakWicket(f, time);
+      moveFielder(f, w.fielders, dt, f.state === 'return' ? 5.5 : undefined);
+    }
+  }
+
+  private keeperTrack(time: number): void {
+    const w = this.world;
+    const keeper = w.fielders.find(f => f.role === 'keeper');
+    if (!keeper) return;
+    predictBall(w.ball, time, this.scratch, this.predicted);
+    // Move laterally to where the ball will pass the keeper's line.
+    for (let i = 1; i < this.predicted.length; i++) {
+      const a = this.predicted[i - 1], b = this.predicted[i];
+      if (a.z < keeper.homeZ && b.z >= keeper.homeZ) {
+        const k = (keeper.homeZ - a.z) / (b.z - a.z);
+        keeper.targetX = Math.max(-2.5, Math.min(2.5, a.x + (b.x - a.x) * k));
+        keeper.targetZ = keeper.homeZ;
+        keeper.runThrough = false;
+        break;
+      }
+    }
+    void time;
+  }
+
+  private plan(time: number): void {
+    const w = this.world;
+    predictBall(w.ball, time, this.scratch, this.predicted);
+    const reactionFrom = w.batTouched ? w.contactT : w.passedT;
+    this.plans = w.fielders.map(f => {
+      if (f.state === 'recover' || f.state === 'dive' || f.state === 'bowl' || (f.state === 'follow-through' && f.stateTime < 0.5) || f.hasBall) {
+        return { fielder: f.id, t: Infinity, x: f.x, z: f.z, y: 0, catchable: false, dive: false, feasible: false };
+      }
+      const reactionLeft = Math.max(0, f.params.reaction - (time - reactionFrom));
+      return planIntercept(f, this.predicted, time, reactionLeft, w.batTouched && w.ball.bounces === w.bouncesAtBat && !w.fielderTouched);
+    });
+    // Primary: earliest feasible interception (not merely the closest fielder); else the fastest to the ball's end.
+    let best = -1, bestT = Infinity;
+    for (const p of this.plans) if (p.feasible && p.t < bestT) { bestT = p.t; best = p.fielder; }
+    if (best < 0) {
+      for (const p of this.plans) {
+        if (!Number.isFinite(p.t)) continue;
+        const f = w.fielders[p.fielder];
+        const tt = timeToReach(f, p.x, p.z, 0);
+        if (tt < bestT) { bestT = tt; best = p.fielder; }
+      }
+    }
+    // Hysteresis: keep the current primary unless the new one is clearly better.
+    if (w.primary >= 0 && best !== w.primary) {
+      const cur = this.plans[w.primary];
+      if (cur && Number.isFinite(cur.t) && (cur.feasible || !this.plans[best]?.feasible) && cur.t <= bestT + 0.25) best = w.primary;
+    }
+    w.primary = best;
+    // Secondary: back up behind the primary's interception when the ball is quick or the primary may not get there.
+    let second = -1, secondT = Infinity;
+    const pp = best >= 0 ? this.plans[best] : null;
+    for (const p of this.plans) {
+      const f = w.fielders[p.fielder];
+      if (p.fielder === best || f.role === 'keeper' || !Number.isFinite(p.t)) continue;
+      const tt = timeToReach(f, pp ? pp.x : p.x, pp ? pp.z : p.z, 0);
+      if (tt < secondT) { secondT = tt; second = p.fielder; }
+    }
+    w.secondary = second;
+    const vx = w.ball.velocity.x, vz = w.ball.velocity.z, vh = Math.hypot(vx, vz) || 1;
+    for (const f of w.fielders) {
+      if (f.hasBall || f.state === 'recover' || f.state === 'dive' || f.state === 'catch' || f.state === 'collect' || f.state === 'throw' || f.state === 'prepare-throw') continue;
+      if (f.state === 'follow-through' && f.stateTime < 0.5) continue;
+      const p = this.plans[f.id];
+      if (f.id === best && p) {
+        f.state = p.feasible ? (p.catchable ? 'catch' : 'intercept') : 'chase';
+        if (f.state === 'catch') f.state = 'intercept';
+        // A catch with time to spare is taken settled (arrive and wait); run through only when it is a race.
+        const slack = p.feasible ? p.t - time - timeToReach(f, p.x, p.z, 0) : -1;
+        f.targetX = p.x; f.targetZ = p.z; f.runThrough = !p.feasible || (p.catchable && slack < 0.25); f.planTime = p.t;
+        // Dive when the plan needs it and the ball is about to arrive; never at a throw coming in (it is taken standing).
+        if (p.dive && p.t - time < 0.4 && !w.throwInfo) {
+          const dx = p.x - f.x, dz = p.z - f.z, d = Math.hypot(dx, dz) || 1;
+          f.state = 'dive'; f.stateTime = 0; f.diveX = dx / d; f.diveZ = dz / d; f.lastAction = 'dived';
+          this.event({ type: 'dive', fielder: f.id, x: f.x, z: f.z });
+        }
+      } else if (f.id === second && pp && (vh > 10 || !pp.feasible)) {
+        f.state = 'back-up'; f.targetX = pp.x + vx / vh * 6; f.targetZ = pp.z + vz / vh * 6; f.runThrough = false;
+      } else if (f.role === 'keeper') {
+        f.state = 'cover-stumps'; f.targetX = 0.4 * this.hand; f.targetZ = WICKET_Z + 0.6; f.runThrough = false;
+      } else if (f.role === 'bowler') {
+        f.state = 'cover-stumps'; f.targetX = -0.5; f.targetZ = -WICKET_Z - 0.6; f.runThrough = false;
+      } else {
+        f.state = 'anticipate';
+        // Walk in a couple of metres toward the ball's line, then hold.
+        f.targetX = f.homeX + (vx / vh) * 0; f.targetZ = f.homeZ; f.runThrough = false;
+      }
+    }
+  }
+
+  private fielderContacts(from: Point, to: Point, time: number): void {
+    const w = this.world;
+    if (w.held >= 0) return;
+    const speed = Math.hypot(w.ball.velocity.x, w.ball.velocity.y, w.ball.velocity.z);
+    // Catch chance (Law 33): struck ball not grounded since the bat and never yet held by a fielder. A ball that bounced
+    // off a fielder's hands (a drop) is still catchable; a throw is not.
+    const inAir = w.batTouched && w.ball.bounces === w.bouncesAtBat && !w.possessed;
+    // Live grace: an unstruck ball cannot be finally taken by the keeper before late bat samples are in.
+    for (const f of w.fielders) {
+      if (f.hasBall || f.state === 'recover' || f.state === 'bowl' || (f.state === 'follow-through' && f.stateTime < 0.3)) continue;
+      if (w.throwInfo && w.throwInfo.thrower === f.id && time - w.throwInfo.t < 0.5) continue;
+      const diving = f.state === 'dive';
+      const reach = f.params.reach + (diving ? f.params.diveReach * Math.min(1, f.stateTime / 0.25) : 0);
+      const centre = diving ? { x: f.x + f.diveX * 0.4, z: f.z + f.diveZ * 0.4 } : undefined;
+      const maxH = inAir ? 2.45 : 1.6;
+      const k = reachContact(f, from, to, reach, maxH, centre);
+      if (k < 0) continue;
+      const at = mixPoint(from, to, k);
+      // A settled fielder under a dropping ball lets it come down to the hands (chest height) instead of snatching at
+      // it overhead as it enters reach (round 2: every skier was taken at 2.3-2.45 m).
+      if (inAir && at.y > 1.7 && w.ball.velocity.y < 0 && Math.hypot(f.vx, f.vz) < 2 && !diving) continue;
+      const dx = at.x - (centre?.x ?? f.x), dz = at.z - (centre?.z ?? f.z);
+      // Stretch = how far to the side of the fielder the ball's path passes (closest approach), not its distance when it
+      // first enters reach: a ball rolling straight at a fielder enters reach ~0.85 m in front, which counted as a
+      // full-stretch take (realism loop 1: 92 of 141 ground attempts were "full stretch").
+      const bvx = w.ball.velocity.x, bvz = w.ball.velocity.z, bv = Math.hypot(bvx, bvz);
+      const side = bv > 1 ? Math.abs(dx * bvz - dz * bvx) / bv : Math.hypot(dx, dz);
+      const stretch = Math.min(Math.hypot(dx, dz), side) / Math.max(0.1, reach);
+      const rel = Math.hypot(w.ball.velocity.x - f.vx, w.ball.velocity.z - f.vz);
+      const catching = inAir;
+      // Realism loop 1: a throw coming in is taken with the hands like a catch (keeper / bowler at the stumps), standing:
+      // it was fielded as a ground ball with a dive and fumbled again and again (the 'won't return the ball' bug).
+      // Round 2: the keeper taking an unhit delivery off the ground is a take in the gloves (catching hands), not ground
+      // fielding: 13 of 86 regulation takes were fumbled.
+      const takingThrow = (!!w.throwInfo || (f.role === 'keeper' && !w.batTouched && at.y > 0.12)) && !catching;
+      const skill = catching || takingThrow ? f.params.catchSkill : f.params.groundSkill;
+      const p = takingThrow ? attemptProbability(skill + 0.06, Math.min(speed, 20), stretch * 0.7, 0.9, false, true)
+        : attemptProbability(skill, catching ? speed : rel, stretch, at.y, diving, catching);
+      const ok = this.rand() < p;
+      if (CricketGame.attemptLog) CricketGame.attemptLog.push({ catching, throw: takingThrow, p: +p.toFixed(2), ok, dive: diving, stretch: +stretch.toFixed(2), speed: +(catching ? speed : rel).toFixed(1), height: +at.y.toFixed(2), role: f.role, position: f.position });
+      copyPoint(w.ball.position, at);
+      w.fielderTouched = true;
+      if (ok) {
+        f.hasBall = true; w.held = f.id; w.heldSinceT = time; w.possessed = true; w.throwRuns = null;
+        f.state = catching ? 'catch' : 'collect'; f.stateTime = 0; f.lastAction = catching ? 'caught' : 'collected';
+        if (w.throwInfo) w.throwInfo = null;
+        if (f.role === 'keeper' && !w.batTouched) w.keeperCollectedT = time;
+        if (catching && w.batTouched) {
+          this.event({ type: 'catch', fielder: f.id, x: at.x, y: at.y, z: at.z });
+          // A catch is a dismissal only when the ball has not touched the ground since the bat and the delivery allows it.
+          this.setDismissal('caught', 0, 'striker', `Caught by ${f.position}`, time);
+        } else {
+          this.event({ type: 'collect', fielder: f.id, x: at.x, y: at.y, z: at.z });
+        }
+      } else {
+        // Dropped / misfielded: the ball deflects off the hands and stays live.
+        f.lastAction = catching ? 'dropped' : 'misfield';
+        f.state = 'recover'; f.stateTime = 0;
+        this.event({ type: catching ? 'drop' : 'misfield', fielder: f.id, x: at.x, y: at.y, z: at.z });
+        const v = w.ball.velocity;
+        const r1 = this.rand() - 0.5, r2 = this.rand();
+        v.x = v.x * 0.25 + r1 * 3; v.z = v.z * 0.2 + (r2 - 0.5) * 3; v.y = Math.abs(v.y) * 0.25 + 0.6;
+        w.ball.grounded = false; w.ball.stopped = false;
+        w.nextPlanT = 0;
+      }
+      return;
+    }
+  }
+
+  /**
+   * Round 3 footwork: the striker charges down the pitch (CHARGE_M) before the ball pitches. The ball then reaches the bat
+   * earlier and fuller (a good length becomes a half-volley; spin is smothered). If the ball beats him he walks back
+   * and a keeper standing up can stump him. Returns false when too late (the ball has pitched) or already charged.
+   */
+  charge(): boolean {
+    const w = this.world, d = this.delivery;
+    if (!d || this.phase !== 'bowling' || this.charged || w.stroke || w.batTouched || w.ball.bounces > 0 || w.stage !== 'delivery') return false;
+    const v = Math.max(8, Math.hypot(d.velocity.x, d.velocity.y, d.velocity.z));
+    const shift = CHARGE_M / v;
+    d.contactTime -= shift; d.lastContactTime -= shift;
+    w.strikerBody.z -= CHARGE_M;
+    w.runners[0].z -= CHARGE_M;
+    this.charged = true;
+    return true;
+  }
+  get hasCharged(): boolean { return this.charged; }
+
+  /** After a charge, once the ball has gone past (unhit) or the stroke is done without a run, walk back in. */
+  private chargeReturn(dt: number): void {
+    const w = this.world, r = w.runners[0];
+    if (!this.charged || r.state !== 'set' || w.runActive) return;
+    const home = restZ('striker');
+    if (r.z >= home - 1e-3) return;
+    const time = w.tick * STEP, since = w.passedT >= 0 ? time - w.passedT : -1;
+    if (since < 0.2) return; // the moment of the miss: still stranded
+    r.z = Math.min(home, r.z + 3.2 * dt); w.strikerBody.z = Math.min(10.1, w.strikerBody.z + 3.2 * dt);
+  }
+
+  /** A ring fielder (within 30 m of either set of stumps) holding the ball while a batter is running: quick release. */
+  private quickRelease(f: Fielder): boolean {
+    if (f.role !== 'fielder') return false;
+    const near = Math.min(Math.hypot(f.x, f.z - WICKET_Z), Math.hypot(f.x, f.z + WICKET_Z)) < 30;
+    return near && this.world.runners.some(r => r.state === 'running' || r.state === 'turning');
+  }
+
+  private decideThrow(f: Fielder, time: number): void {
+    const w = this.world;
+    // Where is a run-out chance? Each runner heading to an end vs the throw flight to that end.
+    const ends: ('striker' | 'bowler')[] = ['striker', 'bowler'];
+    let bestEnd: 'striker' | 'bowler' = 'striker', bestMargin = Infinity;
+    for (const end of ends) {
+      const stumps = end === 'striker' ? WICKET_Z : -WICKET_Z;
+      void stumps;
+      const flight = this.throwFlight(f, f, end) + 0.25;
+      let margin = Infinity;
+      for (const r of w.runners) {
+        if (r.state === 'out') continue;
+        const heading = r.target === end && (r.state === 'running' || r.state === 'turning' || r.state === 'returning');
+        if (heading) margin = Math.min(margin, timeToGround(r, end) - flight);
+      }
+      if (margin < bestMargin) { bestMargin = margin; bestEnd = end; }
+    }
+    if (!Number.isFinite(bestMargin)) {
+      // No one running: the keeper / bowler (or anyone at the stumps) simply holds it; others return it to the keeper.
+      if (f.role === 'keeper' || f.role === 'bowler' || this.nearStumps(f)) { f.state = 'ready'; f.stateTime = 0; return; }
+      bestEnd = Math.hypot(f.x, f.z - WICKET_Z) <= Math.hypot(f.x, f.z + WICKET_Z) + 15 ? 'striker' : 'bowler';
+    }
+    const stumpsZ = bestEnd === 'striker' ? WICKET_Z : -WICKET_Z;
+    // Long throw from the deep: relay through the infielder who can reach a point on the line ~45 % of the way in.
+    const relay = this.relayFor(f, bestEnd);
+    if (relay) {
+      w.throwInfo = { thrower: f.id, end: bestEnd, receiver: relay.fielder.id, direct: false, t: time, relay: true };
+      f.state = 'throw'; f.stateTime = 0;
+      const r = relay.fielder; r.state = 'intercept'; r.targetX = relay.x; r.targetZ = relay.z; r.runThrough = false;
+      return;
+    }
+    const receiver = w.fielders.find(o => o.id !== f.id && (bestEnd === 'striker' ? o.role === 'keeper' : o.role === 'bowler'))
+      ?? w.fielders.filter(o => o.id !== f.id).sort((a, b) => Math.hypot(a.x, a.z - stumpsZ) - Math.hypot(b.x, b.z - stumpsZ))[0];
+    const receiverHome = receiver ? Math.hypot(receiver.x, receiver.z - stumpsZ) < 2.2 : false;
+    // Go for the direct hit when it is close, nobody is at the stumps yet, and the fielder is within range.
+    // Round 3: a ring fielder throwing on the run shies at the stumps for a close call (up to +0.6 s): throwing to the
+    // keeper would lose the chance. Otherwise the safe throw to the man over the stumps.
+    const shy = this.quickRelease(f) ? 0.6 : 0.25;
+    const direct = Number.isFinite(bestMargin) && bestMargin > -0.4 && (!receiverHome || bestMargin < shy) && Math.hypot(f.x, f.z - stumpsZ) < 28;
+    w.throwInfo = { thrower: f.id, end: bestEnd, receiver: receiver?.id ?? -1, direct, t: time };
+    f.state = 'throw'; f.stateTime = 0;
+    // A third fielder backs up the throw beyond the stumps.
+    const backup = w.fielders.filter(o => o.id !== f.id && o.id !== receiver?.id && o.role === 'fielder' && !o.hasBall)
+      .sort((a, b) => Math.hypot(a.x, a.z - stumpsZ) - Math.hypot(b.x, b.z - stumpsZ))[0];
+    if (backup) {
+      const dx = 0 - f.x, dz = stumpsZ - f.z, d = Math.hypot(dx, dz) || 1;
+      backup.state = 'back-up'; backup.targetX = dx / d * 9; backup.targetZ = stumpsZ + dz / d * 9; backup.runThrough = false;
+    }
+    if (receiver) { receiver.state = 'cover-stumps'; receiver.targetX = (bestEnd === 'striker' ? 0.4 : -0.5) * this.hand; receiver.targetZ = stumpsZ + (bestEnd === 'striker' ? 0.6 : -0.6); }
+  }
+
+  /** Throw flight time (s) from a point to an end's stumps: the solved arc with drag, or a relay beyond RELAY_DIST. */
+  private throwFlight(f: Fielder | null, from: { x: number; z: number }, end: 'striker' | 'bowler'): number {
+    const sz = end === 'striker' ? WICKET_Z : -WICKET_Z, speed = f?.params.throwSpeed ?? 27;
+    const d = Math.hypot(from.x, from.z - sz);
+    const leg = (a: { x: number; z: number }, b: { x: number; z: number }, v: number) => solveThrow({ x: a.x, y: 1.85, z: a.z }, { x: b.x, y: 0.6, z: b.z }, v, this.throwScratch).flightTime;
+    if (d <= CricketGame.RELAY_DIST) return leg(from, { x: 0, z: sz }, speed);
+    const k = Math.min(32, Math.max(22, d * 0.45)) / d, p = { x: from.x * k, z: sz + (from.z - sz) * k };
+    return leg(from, p, speed) + 0.45 + leg(p, { x: 0, z: sz }, 27);
+  }
+
+  /** Relay fielder for a long throw: an outfielder (not the thrower, keeper or bowler) who reaches the relay point soonest. */
+  private relayFor(f: Fielder, end: 'striker' | 'bowler'): { fielder: Fielder; x: number; z: number } | null {
+    const w = this.world, sz = end === 'striker' ? WICKET_Z : -WICKET_Z;
+    const d = Math.hypot(f.x, f.z - sz);
+    if (d <= CricketGame.RELAY_DIST) return null;
+    const k = Math.min(32, Math.max(22, d * 0.45)) / d, x = f.x * k, z = sz + (f.z - sz) * k;
+    let best: Fielder | null = null, bt = Infinity;
+    for (const o of w.fielders) {
+      if (o.id === f.id || o.role !== 'fielder' || o.hasBall) continue;
+      const t = timeToReach(o, x, z, 0);
+      if (t < bt) { bt = t; best = o; }
+    }
+    // Only if the relay man can be in place by the time the first leg arrives.
+    return best && bt <= this.throwFlightLeg(f, x, z) + 0.6 ? { fielder: best, x, z } : null;
+  }
+
+  private throwFlightLeg(f: Fielder, x: number, z: number): number {
+    return 0.25 + solveThrow({ x: f.x, y: 1.85, z: f.z }, { x, y: 1.4, z }, f.params.throwSpeed, this.throwScratch).flightTime;
+  }
+
+  private releaseThrow(f: Fielder, time: number): void {
+    const w = this.world, ti = w.throwInfo;
+    if (!ti) { f.state = 'ready'; return; }
+    const stumpsZ = ti.end === 'striker' ? WICKET_Z : -WICKET_Z;
+    const receiver = ti.receiver >= 0 ? w.fielders[ti.receiver] : null;
+    const target = ti.direct || !receiver
+      ? { x: 0, y: 0.42, z: stumpsZ }
+      : ti.relay ? { x: receiver.targetX, y: 1.4, z: receiver.targetZ } : { x: receiver.x, y: 1.0, z: receiver.z };
+    const release = { x: f.x + Math.sin(f.facing) * 0.25, y: 1.85, z: f.z + Math.cos(f.facing) * 0.25 };
+    const sol = solveThrow(release, target, f.params.throwSpeed, this.scratch);
+    // Accuracy: seeded angular and speed error.
+    const err = (1 - f.params.throwAccuracy) * (ti.direct ? 1.4 : 1);
+    const g = () => { const u = Math.max(1e-9, this.rand()), v = this.rand(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
+    const yaw = g() * err * 0.08, speedK = 1 + g() * err * 0.06;
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    const v = { x: (sol.velocity.x * c - sol.velocity.z * s) * speedK, y: sol.velocity.y * speedK, z: (sol.velocity.x * s + sol.velocity.z * c) * speedK };
+    f.hasBall = false; w.held = -1; f.lastAction = 'threw';
+    w.throwRuns = w.runsCompleted + (this.crossed() ? 1 : 0);
+    resetBall(w.ball, release, v);
+    w.ball.pitch = PITCHES[this.pitchKind]; w.ball.outfield = OUTFIELDS[this.outfieldKind];
+    copyPoint(w.prevBall, release);
+    w.fielderTouched = true;
+    w.throwInfo = { ...ti, t: time };
+    w.nextPlanT = time + 0.3;
+    this.event({ type: 'throw', fielder: f.id, end: ti.end, x: release.x, y: release.y, z: release.z, value: Math.hypot(v.x, v.y, v.z), detail: ti.direct ? 'direct' : ti.relay ? 'relay' : 'to receiver' });
+  }
+
+  private tryBreakWicket(f: Fielder, time: number): void {
+    const w = this.world;
+    for (const end of ['striker', 'bowler'] as const) {
+      if (w.broken[end]) continue;
+      const stumpsZ = end === 'striker' ? WICKET_Z : -WICKET_Z;
+      if (Math.hypot(f.x, f.z - stumpsZ) > 1.6) continue;
+      if (time - w.heldSinceT < 0.12) continue;
+      // Break only when it can dismiss someone (a batter out of ground at that end), or the striker is out for a stumping.
+      const at = this.runnerForEnd(end);
+      if (at === null) continue;
+      const r = w.runners[at];
+      if (inGround(r, end)) continue;
+      w.broken[end] = true;
+      this.event({ type: 'wicket-broken', end, fielder: f.id, detail: 'by hand' });
+      this.runOutOrStumping(end, at, f, time);
+      return;
+    }
+  }
+
+  /** The batter whose ground is `end` (Law 30): the one nearer to it. */
+  private runnerForEnd(end: 'striker' | 'bowler'): 0 | 1 | null {
+    const w = this.world;
+    const live = w.runners.filter(r => r.state !== 'out');
+    if (live.length === 0) return null;
+    const stumpsZ = end === 'striker' ? WICKET_Z : -WICKET_Z;
+    const a = w.runners[0], b = w.runners[1];
+    return Math.abs(a.z - stumpsZ) <= Math.abs(b.z - stumpsZ) ? 0 : 1;
+  }
+
+  private runOutOrStumping(end: 'striker' | 'bowler', runner: 0 | 1, f: Fielder, time: number): void {
+    const w = this.world;
+    const r = w.runners[runner];
+    const notRunning = !w.runActive && r.state !== 'running' && r.state !== 'returning' && r.state !== 'turning';
+    // Stumping (Law 25/39): keeper, striker out of ground at the striker's end, not attempting a run, legal ball or wide.
+    if (end === 'striker' && runner === 0 && f.role === 'keeper' && notRunning && !w.noBall && !w.batTouched) {
+      this.setDismissal('stumped', 0, 'striker', 'Stumped', time);
+      return;
+    }
+    this.setDismissal('run-out', runner, end, `Run out at the ${end === 'striker' ? "striker's" : "bowler's"} end`, time);
+  }
+
+  private wicketBroken(end: 'striker' | 'bowler', how: 'bowled' | 'ball' | 'unfielded', time: number): void {
+    const w = this.world;
+    w.broken[end] = true;
+    this.event({ type: 'wicket-broken', end, x: w.ball.position.x, y: w.ball.position.y, z: w.ball.position.z, detail: how });
+    if (how === 'unfielded') return; // e.g. a straight drive onto the non-striker's stumps: not out
+    if (how === 'bowled' && end === 'striker' && !w.fielderTouched) { this.setDismissal('bowled', 0, 'striker', 'Bowled', time); return; }
+    // Direct hit after a fielder touched it: run-out if the batter is out of ground.
+    const at = this.runnerForEnd(end);
+    if (at !== null && !inGround(w.runners[at], end)) this.runOutOrStumping(end, at, w.fielders[w.throwInfo?.thrower ?? 0], time);
+  }
+
+  private setDismissal(kind: Dismissal, runner: 0 | 1, end: 'striker' | 'bowler', reason: string, time: number): void {
+    const w = this.world;
+    if (w.dismissal) return; // one dismissal per delivery
+    const freeHit = this.innings.freeHitNext;
+    const allowed = (w.noBall || freeHit) ? kind === 'run-out' : w.wide ? (kind === 'stumped' || kind === 'run-out' || kind === 'hit-wicket') : true;
+    if (!allowed) { this.event({ type: 'not-out', detail: `${kind} not allowed (${w.noBall ? 'no-ball' : freeHit ? 'free hit' : 'wide'})` }); return; }
+    w.dismissal = { kind, runner, end, reason };
+    w.runners[runner].state = 'out';
+    this.event({ type: 'dismissal', detail: kind, end, value: runner });
+    // Live mode: do not finalise before late bat samples could still arrive for an unstruck delivery.
+    this.makeDead(kind);
+    void time;
+  }
+
+  private makeDead(reason: string): void {
+    const w = this.world;
+    if (w.stage === 'dead') return;
+    if (this.batControl === 'live' && !w.batTouched) {
+      // Keep the world running through the grace window; checkDead finalises it.
+      w.deadReason = reason; w.deadT = w.tick * STEP;
+      return;
+    }
+    w.stage = 'dead'; w.deadReason = reason; w.deadT = w.tick * STEP;
+    this.event({ type: 'dead', detail: reason });
+  }
+
+  // ------------------------------------------------------------------------------------------------------------
+  // Running
+  // ------------------------------------------------------------------------------------------------------------
+
+  private stepRunning(dt: number): void {
+    const w = this.world;
+    const time = w.tick * STEP;
+    const [a, b] = w.runners;
+    if (w.stage !== 'in-play' || w.dismissal) { stepRunner(a, dt); stepRunner(b, dt); return; }
+    // Batters watch the ball off the bat before calling (and the bowler is still in follow-through, not yet planned as a
+    // fielder): the first call comes 0.45 s after contact.
+    const canStart = w.batTouched ? time - w.contactT > 0.45 : (w.passedT >= 0 && time - w.passedT > 0.15);
+    if (!w.runActive && canStart && time >= w.runDecisionT && !w.runsDeclined) {
+      const want = this.wantRun(time);
+      if (want) {
+        w.runActive = true;
+        for (const r of w.runners) { if (r.state === 'out') continue; r.target = r.target === 'striker' ? 'bowler' : 'striker'; r.state = 'running'; r.stateTime = 0; }
+        w.runReturned = false;
+        if (w.runners[1].state === 'running' && w.runners[1].target === 'striker' && w.runsCompleted === 0) { /* non-striker leaves the bowler's end */ }
+      } else {
+        w.runDecisionT = time + 0.25;
+        // "No!": the backed-up non-striker goes back into his ground (he stayed out only to be ready for a call).
+        this.nonStrikerHome();
+        // Once the ball is held near the stumps with nobody running, the batters stay home.
+        if (w.held >= 0 && this.nearStumps(w.fielders[w.held])) w.runsDeclined = true;
+      }
+    }
+    // Overthrow: the ball got away again (loose, moving, away from both sets of stumps): running is back on.
+    if (w.runsDeclined && w.held < 0 && Math.hypot(w.ball.velocity.x, w.ball.velocity.z) > 4
+      && Math.hypot(w.ball.position.x, w.ball.position.z - WICKET_Z) > 4 && Math.hypot(w.ball.position.x, w.ball.position.z + WICKET_Z) > 4) w.runsDeclined = false;
+    // Round 3: dive for the crease on a tight run (within 3 m, own margin under 0.3 s).
+    if (w.runActive) for (const r of [a, b]) {
+      if (r.diving || r.state !== 'running') continue;
+      const toCrease = Math.abs(creaseZ(r.target) - r.z);
+      if (toCrease < 3 && this.etaToEnd(r.target, time) - timeToGround(r, r.target) < 0.3) { r.diving = true; this.event({ type: 'dive', detail: 'batter' }); }
+    }
+    const madeA = stepRunner(a, dt), madeB = stepRunner(b, dt);
+    if (w.runActive) {
+      // Reassess continuously (every 0.15 s): if the run now looks clearly lost (> 0.25 s short), turn back only early in
+      // the run and only when going back is clearly safer than going on; otherwise keep going and dive.
+      let turnBack = this.manualRun === 'stop';
+      // A call is committed for 0.3 s (batters do not flip yes-no within a stride; that produced instant reversals).
+      if (!turnBack && this.autoRun && time >= w.runCheckT && a.state === 'running' && a.stateTime > 0.3) {
+        w.runCheckT = time + 0.15;
+        const on = this.runMargin(time, false);
+        if (on < -0.25) {
+          const progress = Math.min(...w.runners.filter(r => r.state !== 'out').map(r => 1 - Math.abs(restZ(r.target) - r.z) / 18.5));
+          if (progress < 0.4 && this.backMargin(time) > on + 0.3) turnBack = true;
+        }
+      }
+      if (turnBack && a.state === 'running') {
+        this.manualRun = null;
+        for (const r of w.runners) { r.target = r.target === 'striker' ? 'bowler' : 'striker'; r.state = 'returning'; }
+        w.runReturned = true;
+      }
+      const homeA = inGround(a, a.target) && (madeA || a.state === 'stopped' || Math.abs(a.v) < 6.6);
+      const homeB = inGround(b, b.target) && (madeB || b.state === 'stopped' || Math.abs(b.v) < 6.6);
+      if (homeA && homeB && (madeA || madeB || a.state === 'stopped' || b.state === 'stopped')) {
+        // A run that was turned back is not a run, even once the batters have 'stopped' back home (realism loop 2: a
+        // run abandoned at once was counted, a phantom single).
+        const returned = w.runReturned || a.state === 'returning' || b.state === 'returning';
+        w.runReturned = false;
+        w.runActive = false;
+        if (a.diving || b.diving) w.runsDeclined = true; // a batter on the ground after a dive: no further run
+        a.diving = false; b.diving = false;
+        if (!returned) {
+          w.runsCompleted += 1;
+          this.event({ type: 'run', value: w.runsCompleted });
+        }
+        // Another run? Decide now (turning costs time).
+        if (!returned && !w.runsDeclined && this.wantRun(time)) {
+          w.runActive = true;
+          for (const r of w.runners) { if (r.state === 'out') continue; r.target = r.target === 'striker' ? 'bowler' : 'striker'; r.state = 'turning'; r.stateTime = 0; }
+        } else {
+          for (const r of w.runners) if (r.state !== 'out' && r.state !== 'stopped') r.state = 'stopping';
+          w.runDecisionT = time + 0.6;
+        }
+      }
+    }
+  }
+
+  /** The batters have crossed on the run in progress (the one heading for the bowler's end is past the other). */
+  private crossed(): boolean {
+    const w = this.world;
+    if (!w.runActive) return false;
+    const toBowler = w.runners.find(r => r.state !== 'out' && r.target === 'bowler' && r.state === 'running');
+    const toStriker = w.runners.find(r => r.state !== 'out' && r.target === 'striker' && r.state === 'running');
+    return !!toBowler && !!toStriker && toBowler.z < toStriker.z;
+  }
+
+  private nearStumps(f: Fielder): boolean { return Math.hypot(f.x, f.z - WICKET_Z) < 3 || Math.hypot(f.x, f.z + WICKET_Z) < 3; }
+
+  /**
+   * Earliest time (s from now) the fielding side can have the ball at one end's stumps, from where the ball really is:
+   * held (gather, release, throw), in a throw's flight, or still loose (the planned interception, a pickup that takes
+   * longer for a ball along the ground, then the throw). Breaking the wicket adds a moment at the stumps.
+   */
+  private etaToEnd(end: 'striker' | 'bowler', time: number): number {
+    const w = this.world;
+    if (w.stage !== 'in-play') return 0;
+    const sz = end === 'striker' ? WICKET_Z : -WICKET_Z, BREAK = 0.15, RELEASE = 0.25;
+    const dist = (x: number, z: number) => Math.hypot(x, z - sz);
+    if (w.held >= 0) {
+      const f = w.fielders[w.held], since = time - w.heldSinceT, d = dist(f.x, f.z);
+      if (d < 2.5) return Math.max(0, 0.2 - since); // at the stumps: just break them
+      return Math.max(0, gatherToThrow(f) - since) + RELEASE + this.throwFlight(f, f, end) + BREAK;
+    }
+    // A throw still carrying: it arrives at its speed. A throw that fell short and is rolling slowly is a loose ball
+    // (the plan below: nearest fielder, pickup, throw). Dividing by its crawl speed gave 9-150 s and sent the batters
+    // through for runs that ended in run-outs.
+    if (w.throwInfo && Math.hypot(w.ball.velocity.x, w.ball.velocity.z) > 8) {
+      const p = w.ball.position, v = Math.hypot(w.ball.velocity.x, w.ball.velocity.z);
+      if (w.throwInfo.end === end) return dist(p.x, p.z) / v + BREAK;
+      return dist(p.x, p.z) / v + 0.6 + (2 * WICKET_Z) / 22 + BREAK; // receiver gathers, relays to the other end
+    }
+    const p = w.primary >= 0 ? this.plans[w.primary] : null;
+    if (!p || !Number.isFinite(p.t)) return 30;
+    // Heading over the rope with nobody able to stop it: the predicted ball path itself reaches the rope. (The fallback
+    // plan point is always pulled inside the rope, so testing it read every ball still rolling at the end of the
+    // prediction near the bigger rope as a certain boundary: margins of ~26 s, then an abort 0.2 s later.)
+    const f = w.fielders[w.primary];
+    if (!p.feasible) {
+      // The predicted path crosses the rope: a boundary only if no fielder can get to the crossing point in time.
+      // (Returning "boundary" whenever the path reached the rope was 24-28 s too optimistic in plays where a fielder
+      // ran the ball down: measured median, the main cause of run-outs.) Otherwise: chase to it, pick up, throw.
+      const cross = this.predicted.find(q => beyondRope(q.x, q.z));
+      if (cross) {
+        let best = Infinity, bf: Fielder | null = null;
+        for (const o of w.fielders) { if (o.hasBall) continue; const tt = timeToReach(o, cross.x, cross.z, 0); if (tt < best) { best = tt; bf = o; } }
+        if (!bf || best > cross.t - time + 0.3) return 30;
+        const q = { x: cross.x * 0.97, z: cross.z * 0.97 };
+        return best + 0.4 + RELEASE + this.throwFlight(bf, q, end) + BREAK;
+      }
+    }
+    const arrive = p.feasible ? Math.max(0, p.t - time) : timeToReach(f, p.x, p.z, 0);
+    // The fielder's own gather + set time (the same timings the fielders play out: collect 0.25 s, prepare 0.35 s + an
+    // accuracy term). It was 0.4 s against ~0.66 s played: batters overrated the fielding by ~0.25 s on every call
+    // (realism loop 2: half of all placed shots were dots).
+    const pickup = gatherToThrow(f);
+    const d = dist(p.x, p.z);
+    return arrive + pickup + (d < 2.5 ? 0 : RELEASE + this.throwFlight(f, p, end)) + BREAK;
+  }
+
+  /**
+   * Run-out margin (s): over both batters, the fielding side's time to that batter's end minus the batter's time to make
+   * ground there. `next` = for a run not yet started (both batters turn around; a standing start costs a moment).
+   */
+  private runMargin(time: number, next = !this.world.runActive): number {
+    const w = this.world;
+    let worst = Infinity;
+    for (const r of w.runners) {
+      if (r.state === 'out') continue;
+      const end: 'striker' | 'bowler' = next ? (r.target === 'striker' ? 'bowler' : 'striker') : r.target;
+      worst = Math.min(worst, this.etaToEnd(end, time) - (timeToGround({ ...r, target: end }, end) + (next ? 0.35 : 0)));
+    }
+    return worst;
+  }
+
+  /** Margin if the batters turned back now to the ends they just left. */
+  private backMargin(time: number): number {
+    const w = this.world;
+    let worst = Infinity;
+    for (const r of w.runners) {
+      if (r.state === 'out') continue;
+      const end: 'striker' | 'bowler' = r.target === 'striker' ? 'bowler' : 'striker';
+      worst = Math.min(worst, this.etaToEnd(end, time) - timeToGround({ ...r, target: end }, end));
+    }
+    return worst;
+  }
+
+  /**
+   * Should the batters take (another) run? Batters judge the margin with a small error (seeded, about 0.2 s), so a tight
+   * run can still end in a run-out: automatic running is good judgement, not guaranteed safety. Chasing a steep target
+   * accepts less margin.
+   */
+  private wantRun(time: number): boolean {
+    const w = this.world;
+    if (this.manualRun === 'run') { this.manualRun = null; return true; }
+    if (this.manualRun === 'stop') { this.manualRun = null; return false; }
+    if (!this.autoRun) return false;
+    if (w.held >= 0 && this.nearStumps(w.fielders[w.held])) return false;
+    if (w.boundary) return false;
+    const chasing = this.target > 0;
+    const ballsLeft = this.innings.config.overs * this.innings.config.ballsPerOver - this.innings.legalBalls;
+    const need = this.target - this.innings.runs - w.runsCompleted;
+    // Club batters take a single with ~0.3-0.4 s to spare (realism loop 2: 0.5 left half the placed shots as dots).
+    // Beginner (auto-hit): the running partner judges well (small error) and takes every safe single, so a new player
+    // scores off placed shots without being run out (realism loop 2: 4 % run-outs against club fielders).
+    const caution = this.autoHit ? 0.3 : chasing && need > ballsLeft * 1.5 ? 0.2 : 0.35;
+    const judgement = (this.rand() + this.rand() + this.rand() - 1.5) * (this.autoHit ? 0.1 : 0.35);
+    return this.runMargin(time, true) + judgement > caution;
+  }
+
+  // ------------------------------------------------------------------------------------------------------------
+  // Dead ball and scoring
+  // ------------------------------------------------------------------------------------------------------------
+
+  private checkDead(time: number): void {
+    const w = this.world;
+    if (w.stage === 'dead') return;
+    // Pending dead decisions (live grace for unstruck balls).
+    if (w.deadT >= 0 && w.deadReason) {
+      if (w.batTouched || time - Math.max(w.deadT, w.passedT) >= this.graceWin) { w.stage = 'dead'; this.event({ type: 'dead', detail: w.deadReason }); }
+      return;
+    }
+    if (w.stage !== 'in-play') return;
+    const runnersHome = w.runners.every(r => r.state === 'out' || ((r.state === 'set' || r.state === 'stopped' || r.state === 'backing-up') && inGround(r, r.target)));
+    const notRunning = !w.runActive && w.runners.every(r => r.state !== 'running' && r.state !== 'turning' && r.state !== 'returning' && r.state !== 'stopping');
+    if (w.held >= 0) {
+      const f = w.fielders[w.held];
+      const settled = (f.role === 'keeper' || f.role === 'bowler' || this.nearStumps(f)) && notRunning;
+      // Law 20.1: not finally settled while a batter is out of his ground and the fielder with the ball can still break
+      // that wicket (a stumping / run-out in progress): the keeper walking back to the stumps with the striker out of
+      // ground used to have the ball called dead after 1.2 s.
+      const attempt = w.runners.some(r => r.state !== 'out' && !inGround(r, r.target) && Math.hypot(f.x, f.z - (r.target === 'striker' ? WICKET_Z : -WICKET_Z)) < 30);
+      const limit = attempt ? 4.0 : 1.2;
+      if (settled && time - w.heldSinceT > 0.35 && (runnersHome || time - w.heldSinceT > limit)) { this.finalDead('settled', time); return; }
+      if (notRunning && time - w.heldSinceT > Math.max(2.0, limit)) { this.finalDead('held', time); return; }
+    }
+    // Unstruck ball that stopped with nobody fielding it is still live; fielders will pick it up. Safety net:
+    if (time - (w.releasedT >= 0 ? w.releasedT : 0) > MAX_PLAY_SECONDS) this.finalDead('timeout', time);
+  }
+
+  private finalDead(reason: string, time: number): void {
+    const w = this.world;
+    if (this.batControl === 'live' && !w.batTouched && time - w.passedT < this.graceWin) return;
+    w.stage = 'dead'; w.deadReason = reason; w.deadT = time;
+    this.event({ type: 'dead', detail: reason });
+  }
+
+  private finishDelivery(): void {
+    const w = this.world;
+    if (this.phase === 'result') return;
+    if (!w.verdict && !w.batTouched && w.releasedT >= 0) this.decideMiss(w.tick * STEP);
+    const d = this.delivery;
+    const dismissal = w.dismissal;
+    const event: DeliveryEvent = {
+      seq: this.innings.nextSeq,
+      wide: w.wide,
+      noBall: w.noBall,
+      batTouched: w.batTouched,
+      bodyTouched: w.bodyTouched,
+      legByeAttempt: w.strokeAttempted,
+      runsCompleted: w.runsCompleted,
+      boundary: w.boundary,
+      crossedAtBoundary: w.crossedAtBoundary,
+      overthrow: w.boundary && w.throwRuns !== null ? { runs: w.throwRuns } : undefined,
+      dismissal: dismissal ? { kind: dismissal.kind, batter: dismissal.runner === 0 ? 'striker' : 'non-striker', brokenEnd: dismissal.kind === 'run-out' ? this.brokenEndForReducer(dismissal.runner) : undefined } : undefined,
+    };
+    const { state, summary } = applyDelivery(this.innings, event);
+    this.innings = state;
+    w.contactQuality ??= 'miss';
+    let outcome: Outcome = 'dot';
+    if (summary?.dismissal) outcome = summary.dismissal.kind;
+    else if (w.boundary === 6 && w.batTouched) outcome = 'six';
+    else if (w.boundary) outcome = 'four';
+    else if ((summary?.totalRuns ?? 0) > 0) outcome = 'runs';
+    this.history.push({
+      runs: summary?.totalRuns ?? 0,
+      wicket: !!summary?.dismissal,
+      quality: w.contactQuality,
+      shot: w.shot,
+      outcome,
+      extra: summary?.extraType ?? null,
+      legal: summary?.legal ?? true,
+      freeHit: summary?.freeHit ?? false,
+      dismissal: summary?.dismissal?.kind ?? null,
+      runsCompleted: w.runsCompleted,
+      reason: dismissal?.reason ?? w.deadReason,
+      shotDir: w.batTouched ? shotDirOf(w.hitOrigin, w.ball.position, this.hand) : null,
+    });
+    this.memory.push({ variation: d?.variation ?? 'seam-up', length: d?.length ?? 'good', side: w.batTouched ? shotSide(w.launchVelocity, this.handedness) : 'none', runs: summary?.runsToBatter ?? 0, wicket: !!summary?.dismissal });
+    if (w.stage !== 'dead') { w.stage = 'dead'; }
+    w.stage = 'result';
+    this.resultClock = 0;
+    this.phase = 'result';
+    // Choose the next ball's field now (it depends on this result) so fielders walk to the new spots during the result
+    // phase instead of being moved at the next start. relocate() also points every target at the new home.
+    for (const f of w.fielders) { if (f.hasBall) f.hasBall = false; f.state = 'return'; }
+    relocate(w.fielders, this.presetFor(), this.handedness, this.keeperDistance(), bowlerSideX(this.bowler));
+  }
+
+  /** Reducer convention: the run-out batter is the one at `brokenEnd` after rotating by completed runs. */
+  private brokenEndForReducer(runner: 0 | 1): 'striker-end' | 'bowler-end' {
+    const w = this.world;
+    // After the completed runs, runner 0 (the striker at the start) is at the striker's end if runs are even.
+    const runnerAtStrikerEnd = (w.runsCompleted % 2 === 0) === (runner === 0);
+    return runnerAtStrikerEnd ? 'striker-end' : 'bowler-end';
+  }
+
+  /**
+   * Between deliveries ('ready'): fielders still away from their spots keep walking there on the fixed step. Only
+   * positions change; no ball, scoring or random state is touched.
+   */
+  private settleField(dt: number): void {
+    const w = this.world, fs = w.fielders;
+    // The world clock keeps running between deliveries. Bat samples are stamped "engine now - capture age"; with the
+    // clock stopped, successive samples got non-increasing times and were rejected as out of order, so the engine's bat
+    // (pads, crease, collider overlay) went stale between balls while the drawn bat kept tracking (measured: 3.5 cm
+    // median, 17 cm p95 apart between deliveries vs 0.1 cm during them).
+    this.remainder += Math.min(dt, 0.25);
+    while (this.remainder + EPSILON >= STEP) {
+      this.remainder = Math.max(0, this.remainder - STEP);
+      w.tick += 1;
+      if (fs.every(f => Math.hypot(f.x - f.homeX, f.z - f.homeZ) < 0.05 && Math.hypot(f.vx, f.vz) < 0.05)) continue;
+      for (const f of fs) { if (f.state !== 'keep' && f.state !== 'bowl') f.state = 'return'; f.targetX = f.homeX; f.targetZ = f.homeZ; f.runThrough = false; moveFielder(f, fs, STEP, 6); }
+    }
+  }
+
+  private stepResult(): void {
+    const w = this.world;
+    this.resultClock += STEP;
+    for (const f of w.fielders) moveFielder(f, w.fielders, STEP, 6);
+    // A batter left standing at the bowler's end after running walks across to the non-striker's side (makeRunners),
+    // out of the bowler's walk-back and run-up lane.
+    const laneX = -1.45 * bowlerSideX(this.bowler);
+    for (const r of w.runners) {
+      stepRunner(r, STEP);
+      if (r.target === 'bowler' && r.dir === 0 && r.x !== laneX) { const d = laneX - r.x; r.x += Math.sign(d) * Math.min(Math.abs(d), 2.0 * STEP); }
+    }
+    const home = w.fielders.every(f => Math.hypot(f.x - f.homeX, f.z - f.homeZ) < 1.5);
+    if (this.resultClock >= RESULT_DELAY && (home || this.resultClock >= RESULT_MAX)) {
+      // Anyone still on the way (e.g. a close catcher moving to the deep after a field change) keeps walking during
+      // 'ready' (settleField) and the run-up: never teleported.
+      this.remainder = 0;
+      this.phase = this.innings.complete || this.innings.legalBalls >= this.innings.config.overs * BALLS_PER_OVER ? 'complete' : 'ready';
+      w.stage = 'between';
+    }
+  }
+}
+
+function mixInto(out: Point, from: Point, k: number): void {
+  out.x = from.x + (out.x - from.x) * k; out.y = from.y + (out.y - from.y) * k; out.z = from.z + (out.z - from.z) * k;
 }
 
 let rapierWicket: Promise<WicketCast> | undefined;
@@ -357,3 +2179,5 @@ export async function createCricketGame(options: CricketOptions = {}): Promise<C
   });
   return new CricketGame(options, await rapierWicket);
 }
+
+export { estimateFace, closestOnBat, batAt };

@@ -97,9 +97,11 @@ h3 { font-size: .96rem; margin: .8rem 0 .2rem; }
 .secondary { font-size: .85rem; overflow-wrap: anywhere; }
 .tag { border: 1px solid #57708f; border-radius: 1rem; font-size: .72rem; padding: .05rem .42rem; color: var(--muted); }
 .tag[data-state="ready"], .tag[data-state="complete"], .tag[data-state="passed"],
-.tag[data-state="verified"], .tag[data-state="running"] { color: var(--green); border-color: #618e7a; }
-.tag[data-state="failed"], .tag[data-state="blocked"], .tag[data-state="quota-limited"] { color: var(--red); border-color: #aa6875; }
-.tag[data-state="review"], .tag[data-state="partial"], .tag[data-state="human-required"] { color: var(--gold); border-color: #a18553; }
+.tag[data-state="verified"], .tag[data-state="running"], .tag[data-state="resolved"] { color: var(--green); border-color: #618e7a; }
+.tag[data-state="failed"], .tag[data-state="blocked"], .tag[data-state="quota-limited"],
+.tag[data-state="exhausted"], .tag[data-state="blocked-human"] { color: var(--red); border-color: #aa6875; }
+.tag[data-state="review"], .tag[data-state="partial"], .tag[data-state="human-required"],
+.tag[data-state="recovering"], .tag[data-state="waiting"] { color: var(--gold); border-color: #a18553; }
 .plain-list { color: var(--muted); list-style: none; margin: .4rem 0 0; padding: 0; }
 .plain-list li { padding: .3rem 0; overflow-wrap: anywhere; }
 dl { display: grid; grid-template-columns: minmax(5.5rem, 1fr) minmax(0, 2fr); gap: .3rem .65rem; margin: 0; }
