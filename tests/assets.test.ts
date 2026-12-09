@@ -224,8 +224,9 @@ interface GltfDocument {
   nodes?: GltfNode[];
   meshes?: GltfMesh[];
   materials?: GltfMaterial[];
-  images?: unknown[];
-  textures?: unknown[];
+  images?: { mimeType?: string; bufferView?: number }[];
+  textures?: { source?: number; extensions?: { KHR_texture_basisu?: { source?: number } } }[];
+  extensionsRequired?: string[];
   skins?: GltfSkin[];
   animations?: GltfAnimation[];
   accessors?: GltfAccessor[];
@@ -1360,9 +1361,8 @@ describe('Quaternius cricket character GLB acceptance criteria', () => {
       expect(entry?.sha256).toBe(sha256);
       expect(entry?.license).toBe('CC0-1.0');
       expect(entry?.license_path).toBe(CC0_LICENSE_PATH);
-      // The batter's body, face and clothing are MakeHuman CC0 system assets on the Quaternius-derived rig
-      // (tools/cricket/human_batter.py); the bowler and fielder remain Quaternius.
-      expect(String(entry?.source_url ?? '')).toContain(asset.id === 'batter' ? 'makehumancommunity.org' : 'quaternius.com');
+      // The batter and bowler use MakeHuman CC0 meshes on the Quaternius-derived rig.
+      expect(String(entry?.source_url ?? '')).toContain(asset.id === 'fielder' ? 'quaternius.com' : 'makehumancommunity.org');
     }
 
     expect(hashes.size).toBe(CHARACTER_ASSETS.length);
@@ -1416,6 +1416,65 @@ interface AnimationReport {
 }
 
 describe('cricket animation clips acceptance criteria', () => {
+  it('ships the textured MakeHuman bowler with embedded KTX2 and clips bound to its rendered skin', () => {
+    const { buffer, json, bin } = parseGlb(path.join(PUBLIC_ASSETS_DIR, 'bowler.glb'));
+    expect(buffer.length).toBeLessThanOrEqual(2.5 * 1024 * 1024);
+    expect(json.extensionsRequired).toContain('KHR_texture_basisu');
+    const images = json.images ?? [];
+    const textures = json.textures ?? [];
+    expect(images.length).toBeGreaterThan(0);
+    expect(textures.length).toBeGreaterThan(0);
+    for (const image of images) {
+      expect(image.mimeType).toBe('image/ktx2');
+      const view = json.bufferViews?.[image.bufferView ?? -1];
+      expect(view).toBeDefined();
+      const offset = view?.byteOffset ?? 0;
+      expect(bin.subarray(offset, offset + 12).toString('hex')).toBe('ab4b5458203230bb0d0a1a0a');
+    }
+    for (const texture of textures) {
+      expect(texture.source).toBeUndefined();
+      expect(images[texture.extensions?.KHR_texture_basisu?.source ?? -1]).toBeDefined();
+    }
+
+    const nodes = json.nodes ?? [];
+    const pending = [...(json.scenes?.[json.scene ?? 0].nodes ?? [])];
+    const reachable = new Set<number>();
+    while (pending.length) {
+      const index = pending.pop()!;
+      if (reachable.has(index)) continue;
+      reachable.add(index);
+      pending.push(...(nodes[index].children ?? []));
+    }
+    const skinned = [...reachable].map(index => nodes[index]).filter(node => node.mesh !== undefined && node.skin !== undefined);
+    const skinIds = [...new Set(skinned.map(node => node.skin!))];
+    expect(skinIds).toHaveLength(1);
+    const joints = new Set(json.skins?.[skinIds[0]].joints);
+    expect(joints.size).toBeGreaterThan(0);
+    const materials = new Map(skinned.flatMap(node => json.meshes![node.mesh!].primitives)
+      .map(primitive => json.materials![primitive.material!])
+      .map(material => [material.name, material]));
+    for (const name of ['Bowler_Skin', 'Bowler_KitWhite', 'Bowler_Trousers', 'Bowler_Shoes']) {
+      const index = materials.get(name)?.pbrMetallicRoughness?.baseColorTexture?.index;
+      expect(textures[index ?? -1], name).toBeDefined();
+    }
+
+    const names = [...reachable].map(index => nodes[index].name);
+    for (const clip of json.animations ?? []) {
+      const rotating = new Set<string>();
+      expect(clip.channels.length, clip.name).toBeGreaterThan(0);
+      for (const { target, sampler } of clip.channels) {
+        const index = target.node ?? -1;
+        expect(joints.has(index) && reachable.has(index), clip.name).toBe(true);
+        const name = nodes[index].name!;
+        expect(names.filter(candidate => candidate === name), name).toHaveLength(1);
+        if (target.path === 'rotation' && (json.accessors?.[clip.samplers[sampler].input].count ?? 0) > 2) {
+          rotating.add(name);
+        }
+      }
+      for (const name of ['pelvis', 'upperarm_r', 'thigh_l']) expect(rotating, clip.name).toContain(name);
+    }
+  });
+
   it('checks all named animation clips exist in the right GLBs with durations in (0.3s, 3.0s]', () => {
     const entries = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf-8')) as ManifestEntry[];
 

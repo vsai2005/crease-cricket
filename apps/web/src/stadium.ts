@@ -219,9 +219,12 @@ export class Stadium {
   private sampleBowlerClip(name: string, t: number): boolean {
     const action = this.bowlActions.get(name);
     if (!action || !this.bowlMixer || !this.bowler) return false;
+    // Foot pinning, blending and procedural poses edit these bones outside the mixer.
+    // Reactivate from the rest pose so cached samples cannot suppress a bone write.
+    this.bowlMixer.stopAllAction();
     this.bowler.rig.reset();
-    for (const a of this.bowlActions.values()) a.enabled = a === action;
     action.time = THREE.MathUtils.clamp(t, 0, action.getClip().duration);
+    action.play().paused = true;
     this.bowlMixer.update(0);
     return true;
   }
@@ -510,7 +513,6 @@ export class Stadium {
         if (!['Bowl', 'Bowl_Spin', 'RunUp'].includes(clip.name)) continue;
         const action = this.bowlMixer.clipAction(clip).setLoop(THREE.LoopOnce, 1);
         action.clampWhenFinished = true;
-        action.play().paused = true;
         this.bowlActions.set(clip.name, action);
       }
     }
