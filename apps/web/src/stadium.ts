@@ -6,7 +6,8 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { GameSnapshot, Shot, FielderView, RunnerView } from '../../../packages/cricket';
 import { BALL_RADIUS, RELEASE_TIME, BAT_GEOMETRY } from '../../../packages/cricket';
-import { BOWLER_CREASE_Z } from '../../../packages/cricket/config';
+import { BOWLER_CREASE_Z, WICKET_HEIGHT, WICKET_Z } from '../../../packages/cricket/config';
+import { BAIL_X, BAIL_Y, STUMP_SPACING, type WicketEnd } from '../../../packages/cricket/jolt';
 import { bowlingClipTime } from '../../../packages/animation';
 import { bowlerApproach, RELEASE_BEHIND_FOOT } from '../../../packages/cricket/bowling';
 import { HumanRig } from './rig';
@@ -57,6 +58,34 @@ class Actor {
     this.rig = new HumanRig(root);
     root.traverse(o => { if (o instanceof THREE.SkinnedMesh) { o.frustumCulled = false; o.castShadow = true; o.receiveShadow = true; } });
   }
+}
+
+/** The equipment asset packs both bails and all three stumps into two indexed meshes. */
+function splitWicketMesh(source: THREE.Mesh, parent: THREE.Object3D, centres: readonly THREE.Vector3[]): THREE.Mesh[] {
+  const geometry: THREE.BufferGeometry = source.geometry;
+  const position = geometry.getAttribute('position');
+  const index = geometry.getIndex();
+  const parts: number[][] = centres.map(() => []);
+  const at = (i: number) => index ? index.getX(i) : i;
+  for (let i = 0; i < (index?.count ?? position.count); i += 3) {
+    const a = at(i), b = at(i + 1), c = at(i + 2);
+    const x = (position.getX(a) + position.getX(b) + position.getX(c)) / 3;
+    const part = centres.length === 2 ? Number(x > 0)
+      : x < -STUMP_SPACING / 2 ? 0 : x > STUMP_SPACING / 2 ? 2 : 1;
+    parts[part].push(a, b, c);
+  }
+  const meshes = centres.map((centre, i) => {
+    const shape = geometry.clone();
+    shape.clearGroups();
+    shape.setIndex(parts[i]);
+    shape.translate(-centre.x, -centre.y, -centre.z);
+    const mesh = new THREE.Mesh(shape, source.material);
+    mesh.position.copy(centre);
+    parent.add(mesh);
+    return mesh;
+  });
+  source.removeFromParent();
+  return meshes;
 }
 
 type BailState = { obj: THREE.Object3D; home: THREE.Vector3; homeQ: THREE.Quaternion; vel: THREE.Vector3; spin: THREE.Vector3; flying: boolean };
@@ -311,7 +340,8 @@ export class Stadium {
   fps = 0;
   error = '';
   readonly director = new CameraDirector();
-  private bails: Record<'striker' | 'bowler', BailState[]> = { striker: [], bowler: [] };
+  private bails: Record<WicketEnd, BailState[]> = { striker: [], bowler: [] };
+  private stumps: Record<WicketEnd, THREE.Mesh[]> = { striker: [], bowler: [] };
   private lastEventCount = 0;
   private bowlerOffset = new THREE.Vector3();
   private handBallScale = 1;
@@ -481,10 +511,12 @@ export class Stadium {
       :[];
     if(fieldClips.length&&this.bowler)this.bindFieldClips(this.bowler,fieldClips);
     for(let i=0;i<10;i++){const keeper=i===0,f=spawn(keeper?fielderGltf:fielderLod);if(keeper)this.addKeeperGear(f);else f.root.traverse(o=>{if(o instanceof THREE.Mesh)o.castShadow=false;});this.bindFieldClips(f,fieldClips);f.root.position.set(0,0,keeper?13.6:-20-i);this.scene.add(f.root);this.fielders.push(f);}
-    for(const [end,z] of [['bowler',-10.06],['striker',10.06]] as const) {
+    for(const [end,z] of [['bowler',-WICKET_Z],['striker',WICKET_Z]] as const) {
       const e=equipment.scene.clone();['Bat','Helmet','Pads','Ball'].forEach(n=>e.getObjectByName(n)?.removeFromParent());e.position.z=z;this.scene.add(e);
-      e.updateMatrixWorld(true);
-      e.traverse(o=>{if(o.name.startsWith('Bails')&&o instanceof THREE.Mesh)this.bails[end].push({obj:o,home:o.position.clone(),homeQ:o.quaternion.clone(),vel:new THREE.Vector3(),spin:new THREE.Vector3(),flying:false});});
+      const stumps=e.getObjectByName('Stumps'), bails=e.getObjectByName('Bails');
+      if(stumps instanceof THREE.Mesh)this.stumps[end]=splitWicketMesh(stumps,e,[-STUMP_SPACING,0,STUMP_SPACING].map(x=>new THREE.Vector3(x,WICKET_HEIGHT/2,0)));
+      if(bails instanceof THREE.Mesh)this.bails[end]=splitWicketMesh(bails,e,[-BAIL_X,BAIL_X].map(x=>new THREE.Vector3(x,BAIL_Y,0)))
+        .map(obj=>({obj,home:obj.position.clone(),homeQ:obj.quaternion.clone(),vel:new THREE.Vector3(),spin:new THREE.Vector3(),flying:false}));
     }
     this.scene.traverse(o=>{if(o instanceof THREE.Mesh && !(o instanceof THREE.SkinnedMesh) && !o.name.startsWith('stadium_batch')){o.castShadow=o.name!=='Field';o.receiveShadow=true;}});
     this.ball.castShadow=true;
@@ -730,8 +762,29 @@ gl_FragColor=vec4(c,1.);}`});
     this.ballVisibility.draw(this.scene, this.camera, this.ball.position, this.ballVisibilityMode, showAid, s.stage === 'delivery');
   }
 
-  /** Bails react to authoritative wicket-broken events only; restored for the next delivery. */
   private updateBails(s:GameSnapshot,dt:number){
+    if(s.wicketPoses){
+      for(const end of ['striker','bowler'] as const){
+        const z=end==='striker'?WICKET_Z:-WICKET_Z;
+        const poses=s.wicketPoses[end];
+        for(let i=0;i<this.stumps[end].length;i++){
+          const {position,rotation}=poses.stumps[i], obj=this.stumps[end][i];
+          obj.position.set(position.x,position.y,position.z-z);
+          obj.quaternion.set(rotation.x,rotation.y,rotation.z,rotation.w);
+        }
+        for(let i=0;i<this.bails[end].length;i++){
+          const {position,rotation}=poses.bails[i], obj=this.bails[end][i].obj;
+          obj.position.set(position.x,position.y,position.z-z);
+          obj.quaternion.set(rotation.x,rotation.y,rotation.z,rotation.w);
+        }
+      }
+      this.lastEventCount=0;
+      return;
+    }
+    for(const end of ['striker','bowler'] as const)for(const [i,stump] of this.stumps[end].entries()){
+      stump.position.set((i-1)*STUMP_SPACING,WICKET_HEIGHT/2,0);
+      stump.quaternion.identity();
+    }
     const events=s.events??[];
     if(events.length<this.lastEventCount||s.stage==='runup'&&s.time<0.1||s.phase==='ready'){
       if(s.phase==='ready'||s.stage==='runup')for(const end of ['striker','bowler'] as const)for(const b of this.bails[end]){b.flying=false;b.obj.position.copy(b.home);b.obj.quaternion.copy(b.homeQ);}

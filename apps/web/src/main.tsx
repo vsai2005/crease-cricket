@@ -62,6 +62,8 @@ function App(){
   // Mirror plan phase 1: the preview follows the camera's own aspect (a 4:3 box with object-fit: cover cropped a 16:9 picture).
   const [videoAspect,setVideoAspect]=useState(4/3);const fitPreview=()=>{const v=video.current;if(v&&v.videoWidth&&v.videoHeight)setVideoAspect(v.videoWidth/v.videoHeight);};
  const arena=useRef<Stadium|null>(null), engine=useRef(new CricketGame({seed:2026,difficulty:'practice',target:18}));
+ const engineRequest=useRef(0), engineMounted=useRef(false);
+ function replaceEngine(game:CricketGame){engine.current.dispose();engine.current=game;}
  const motion=useRef<FreeMotionController|null>(null), screenRef=useRef<Screen>('lobby'), auto=useRef(0), soundRef=useRef(true), audio=useRef<AudioContext|null>(null);
  const [screen,setScreen]=useState<Screen>('lobby'),[loaded,setLoaded]=useState(false),[error,setError]=useState('');
  const [snap,setSnap]=useState(engine.current.getSnapshot()),[difficulty,setDifficulty]=useState<Difficulty>('practice'),[hand,setHand]=useState<'right'|'left'>('right'),[mode,setMode]=useState<'compact'|'full'>('compact'),[input,setInput]=useState<'manual'|'camera'>('manual');
@@ -233,7 +235,11 @@ function App(){
    const adaptOn=rq.get('adapt')!=='0'&&!rq.has('rscale')&&!rq.has('rshadow')&&!rq.has('rfps');
    const adaptive=new AdaptiveRender();let adaptAcc=0,adaptResults=-1;if(import.meta.env.DEV)(window as unknown as {__adaptive:AdaptiveRender}).__adaptive=adaptive;
    try{arena.current=new Stadium(host.current);if(import.meta.env.DEV)(window as unknown as {__arena:Stadium}).__arena=arena.current;arena.current.ready.then(()=>{if(alive)setLoaded(true);}).catch(e=>setError(`3D asset load failed: ${e.message}`));}catch(e){setError(`WebGL is unavailable: ${String(e)}`);return;}
-   createCricketGame({seed:2026,difficulty:'practice',target:18}).then(g=>{if(alive&&screenRef.current==='lobby')engine.current=g;}).catch(e=>setError(`Physics initialization failed: ${String(e)}`));
+   engineMounted.current=true;
+   const request=++engineRequest.current;
+   createCricketGame({seed:2026,difficulty:'practice',target:18}).then(g=>{
+     if(alive&&request===engineRequest.current&&screenRef.current==='lobby')replaceEngine(g);else g.dispose();
+   }).catch(e=>{if(alive&&request===engineRequest.current)setError(`Physics initialization failed: ${String(e)}`);});
    // Dev-only __freeze: game time stops (dt 0) while frames keep drawing, so probes can inspect a moving ball.
    // Playability V4 Beginner: game time slows near the bat (slowK, from the previous frame's snapshot).
    let slowK=1;
@@ -349,12 +355,12 @@ function App(){
    const aimKey=(e:KeyboardEvent,down:boolean)=>{const m:Record<string,keyof AimKeys>={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down'};const k=m[e.code];if(!k)return;aimKeys.current={...aimKeys.current,[k]:down};setAimText(aimLabel(aimKeys.current,liveOpts.current.hand==='left'?-1:1));};
    const aimDown=(e:KeyboardEvent)=>aimKey(e,true),aimUp=(e:KeyboardEvent)=>aimKey(e,false);
    document.addEventListener('keydown',aimDown);document.addEventListener('keyup',aimUp);document.addEventListener('visibilitychange',visibility);
-   return()=>{alive=false;cancelAnimationFrame(id);arena.current?.dispose();motion.current?.stop();phone.current?.close();document.removeEventListener('keydown',key);document.removeEventListener('keydown',aimDown);document.removeEventListener('keyup',aimUp);document.removeEventListener('visibilitychange',visibility);};
+   return()=>{alive=false;engineMounted.current=false;engine.current.dispose();cancelAnimationFrame(id);arena.current?.dispose();motion.current?.stop();phone.current?.close();document.removeEventListener('keydown',key);document.removeEventListener('keydown',aimDown);document.removeEventListener('keyup',aimUp);document.removeEventListener('visibilitychange',visibility);};
  },[]);
  // ?gfx=performance|balanced|ultra overrides the saved graphics setting (measurement / screenshots).
  useEffect(()=>{const o=new URLSearchParams(location.search).get('gfx');const q:GraphicsQuality=o==='performance'?'low':o==='balanced'||o==='ultra'?o:quality;arena.current?.setQuality(q);qualityRef.current=q;},[quality]);
  useEffect(()=>{arena.current?.setHandedness(hand);},[hand,loaded]);
- async function begin(){try{const live=input==='camera'&&role!=='bowl';engine.current=await createCricketGame({seed:2026,autoRun:autoRunRef.current,difficulty,handedness:hand,target:difficulty==='practice'?18:difficulty==='club'?24:30,batControl:live?'live':'classic',readablePace:live&&control!=='natural',assist:live&&control!=='natural'?0.12:0,aiBatter:role==='bowl'?(difficulty==='practice'?'club':difficulty==='club'?'good':'pro'):undefined,swingAssist:live&&control!=='natural',autoHit:live&&control==='beginner',startPace:live&&control==='beginner'?'crawl':undefined,timingScale:live?1.5:1});ladder.current=LADDER_START;auto.current=0;if(input==='camera')navigate('camera');else{enterPlay();}}catch(e){setError(`Physics initialization failed: ${String(e)}`);}}
+ async function begin(){const request=++engineRequest.current;try{const live=input==='camera'&&role!=='bowl';const game=await createCricketGame({seed:2026,autoRun:autoRunRef.current,difficulty,handedness:hand,target:difficulty==='practice'?18:difficulty==='club'?24:30,batControl:live?'live':'classic',readablePace:live&&control!=='natural',assist:live&&control!=='natural'?0.12:0,aiBatter:role==='bowl'?(difficulty==='practice'?'club':difficulty==='club'?'good':'pro'):undefined,swingAssist:live&&control!=='natural',autoHit:live&&control==='beginner',startPace:live&&control==='beginner'?'crawl':undefined,timingScale:live?1.5:1});if(!engineMounted.current||request!==engineRequest.current){game.dispose();return;}replaceEngine(game);ladder.current=LADDER_START;auto.current=0;if(input==='camera')navigate('camera');else{enterPlay();}}catch(e){if(engineMounted.current&&request===engineRequest.current)setError(`Physics initialization failed: ${String(e)}`);}}
  async function connect(){
   if(!video.current)return;
   motion.current?.stop();

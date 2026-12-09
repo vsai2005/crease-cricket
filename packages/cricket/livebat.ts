@@ -14,7 +14,7 @@
  * Coordinates: metres, y up, the bowler is toward -z, the striker's stumps are at z = +10.06.
  */
 import { BALL_RADIUS } from './config';
-import type { Point } from './physics';
+import type { Point, Quat } from './physics';
 
 export interface BatSample { t: number; grip: Point; tip: Point; trusted: boolean }
 export interface BallSample { t: number; position: Point; velocity: Point }
@@ -226,6 +226,93 @@ function ballAtTime(balls: readonly BallSample[], t: number): { position: Point;
 
 export interface SweepOptions { assist?: number; hand?: 1 | -1 }
 
+type BladeCast = (from: Point, to: Point) => { fraction: number; normal: Point; surface: Point } | null;
+export type BatCcdDisagreement = { analyticTime: number | null; joltTime: number | null };
+
+function batMotion(a: BatSample, b: BatSample) {
+  const omega = angularVelocity(a, b);
+  const gripVel = mul(sub(b.grip, a.grip), 1 / (b.t - a.t));
+  const frameAt = (t: number): BatFrame & { tip: Point } => {
+    const bat = batAt(a, b, t);
+    const sweetVel = add(gripVel, cross(omega, mul(bat.dir, BAT_GEOMETRY.sweetCentre)));
+    return { grip: bat.grip, dir: bat.dir, tip: bat.tip, face: estimateFace(bat.dir, sweetVel) };
+  };
+  return { omega, gripVel, frameAt };
+}
+
+/** The local Y axis points from the grip towards the toe. */
+export function batBodyPose(a: BatSample, b: BatSample, length: number): { centre: Point; rotation: Quat } {
+  const { grip, dir, face } = batMotion(a, b).frameAt(b.t);
+  const side = cross(dir, face);
+  const trace = side.x + dir.y + face.z;
+  let rotation: Quat;
+  // Quaternion from the three columns of the rotation matrix.
+  if (trace > 0) {
+    const s = 2 * Math.sqrt(trace + 1);
+    rotation = { x: (dir.z - face.y) / s, y: (face.x - side.z) / s, z: (side.y - dir.x) / s, w: s / 4 };
+  } else if (side.x > dir.y && side.x > face.z) {
+    const s = 2 * Math.sqrt(1 + side.x - dir.y - face.z);
+    rotation = { x: s / 4, y: (dir.x + side.y) / s, z: (face.x + side.z) / s, w: (dir.z - face.y) / s };
+  } else if (dir.y > face.z) {
+    const s = 2 * Math.sqrt(1 + dir.y - side.x - face.z);
+    rotation = { x: (dir.x + side.y) / s, y: s / 4, z: (face.y + dir.z) / s, w: (face.x - side.z) / s };
+  } else {
+    const s = 2 * Math.sqrt(1 + face.z - side.x - dir.y);
+    rotation = { x: (face.x + side.z) / s, y: (face.y + dir.z) / s, z: s / 4, w: (side.y - dir.x) / s };
+  }
+  return { centre: add(grip, mul(dir, BAT_GEOMETRY.toe - length / 2)), rotation };
+}
+
+/** Cast in the blade's moving frame, subdividing rotation. Each cast is continuous for the relative chord. */
+export function sweepBladeCcd(a: BatSample, b: BatSample, balls: readonly BallSample[], hand: 1 | -1, cast: BladeCast): LiveHit | null {
+  if (!a.trusted || !b.trusted || b.t <= a.t || balls.length < 2) return null;
+  const { omega, gripVel, frameAt } = batMotion(a, b);
+  const bladeCentre = (BAT_GEOMETRY.shoulder + BAT_GEOMETRY.toe) / 2;
+  const local = (frame: BatFrame, point: Point) => {
+    const delta = sub(point, frame.grip);
+    return v(dot(delta, cross(frame.dir, frame.face)), dot(delta, frame.dir) - bladeCentre, dot(delta, frame.face));
+  };
+  for (let i = 1; i < balls.length; i++) {
+    const lo = Math.max(a.t, balls[i - 1].t), hi = Math.min(b.t, balls[i].t);
+    if (hi <= lo) continue;
+    const first = ballAtTime(balls, lo)!, last = ballAtTime(balls, hi)!;
+    const frame = frameAt(lo);
+    if (len(sub(first.position, frame.grip)) > BAT_GEOMETRY.toe + BALL_RADIUS + 0.07
+        + len(sub(last.position, first.position)) + len(gripVel) * (hi - lo)) continue;
+    const count = Math.max(1, Math.ceil(len(omega) * (hi - lo) / 0.025));
+    let before = local(frame, first.position);
+    for (let j = 1; j <= count; j++) {
+      const t = lerp(lo, hi, j / count);
+      const after = local(frameAt(t), ballAtTime(balls, t)!.position);
+      const hit = cast(before, after);
+      before = after;
+      if (!hit) continue;
+      const at = lerp(lo, hi, (j - 1 + hit.fraction) / count);
+      const ball = ballAtTime(balls, at)!;
+      const frame = frameAt(at);
+      const c = closestOnBat(frame, ball.position, hand);
+      // Reject a false touch caused by linearizing the rotation between poses.
+      if (c.region === 'handle' || c.distance > BALL_RADIUS + 0.0005) continue;
+      const side = cross(frame.dir, frame.face);
+      const worldVector = (p: Point) => add(mul(side, p.x), add(mul(frame.dir, p.y), mul(frame.face, p.z)));
+      c.surface = add(frame.grip, worldVector({ ...hit.surface, y: hit.surface.y + bladeCentre }));
+      c.normal = norm(worldVector(hit.normal), c.normal);
+      return buildHit(at, { c, ball, frame }, gripVel, omega);
+    }
+  }
+  return null;
+}
+
+export function crossCheckContact(a: BatSample, b: BatSample, balls: readonly BallSample[], options: Required<SweepOptions>,
+  cast: BladeCast, log?: (event: BatCcdDisagreement) => void): LiveHit | null {
+  const analytic = sweepContact(a, b, balls, { hand: options.hand });
+  const jolt = sweepBladeCcd(a, b, balls, options.hand, cast);
+  if (analytic?.region !== 'handle' && (analytic && jolt ? Math.abs(analytic.t - jolt.t) > 0.001 : !!analytic !== !!jolt)) {
+    log?.({ analyticTime: analytic?.t ?? null, joltTime: jolt?.t ?? null });
+  }
+  return analytic ?? jolt ?? (options.assist > 0 ? sweepContact(a, b, balls, options) : null);
+}
+
 /**
  * Earliest contact between the bat swept from sample a to b and the ball (piecewise-linear through `balls`) in the
  * window shared by both. Adaptive sub-steps keep every relative displacement below SWEEP_RESOLUTION, then bisection
@@ -241,8 +328,7 @@ export function sweepContact(a: BatSample, b: BatSample, balls: readonly BallSam
   if (t1 <= t0) return null;
   const hand = opts.hand ?? 1;
   const reach = BALL_RADIUS + clamp(opts.assist ?? 0, 0, MAX_ASSIST);
-  const omega = angularVelocity(a, b);
-  const gripVel = mul(sub(b.grip, a.grip), 1 / (b.t - a.t));
+  const { omega, gripVel, frameAt } = batMotion(a, b);
   // Worst-case relative speed: toe speed (linear + rotational) plus the fastest ball segment.
   let ballSpeed = 0;
   for (let i = 1; i < balls.length; i++) {
@@ -251,11 +337,6 @@ export function sweepContact(a: BatSample, b: BatSample, balls: readonly BallSam
   }
   const toeSpeed = len(gripVel) + len(omega) * BAT_GEOMETRY.toe;
   const n = clamp(Math.ceil((toeSpeed + ballSpeed) * (t1 - t0) / SWEEP_RESOLUTION), 2, MAX_SUBSTEPS);
-  const frameAt = (t: number): BatFrame & { tip: Point } => {
-    const bat = batAt(a, b, t);
-    const sweetVel = add(gripVel, cross(omega, mul(bat.dir, BAT_GEOMETRY.sweetCentre)));
-    return { grip: bat.grip, dir: bat.dir, tip: bat.tip, face: estimateFace(bat.dir, sweetVel) };
-  };
   const gap = (t: number) => {
     const ball = ballAtTime(balls, t);
     if (!ball) return null;

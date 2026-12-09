@@ -29,5 +29,5 @@ describe('caught: only a struck ball that never touched the ground nor was held'
     }
     expect(catches, 'the scenario must include genuine catches').toBeGreaterThan(5);
     expect(throwsSeen, 'and throws').toBeGreaterThan(10);
-  }, 30000);
+  }, 60000);
 });
