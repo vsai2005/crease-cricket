@@ -337,13 +337,25 @@ function bounce(ball: Ball, surface: SurfaceProfile): void {
   const { velocity, spin } = ball;
   const rough = nextRough(ball) * surface.roughness;
   const impact = Math.max(0, -velocity.y);
-  const e = Math.max(0.05, surface.restitution * (1 + rough * 0.5));
   // Contact point velocity (horizontal): v + w x r, r = (0, -R, 0) -> (w.z * -R... ) computed explicitly.
   const R = BALL_RADIUS;
   // Contact point velocity u = v + w x r with r = (0, -R, 0): w x r = (R w.z, 0, -R w.x).
   const ux = velocity.x + R * spin.z, uz = velocity.z - R * spin.x;
   const ul = Math.hypot(ux, uz);
-  const mu = surface.friction * (1 + rough * 0.3);
+  let restitution = surface.restitution;
+  let friction = surface.friction;
+  if (onPitchStrip(ball.position.x, ball.position.z)) {
+    const speed = Math.hypot(velocity.x, impact, velocity.z);
+    const steepness = impact / Math.max(speed, 1e-6);
+    // Keep the good-length calibration near its reference speed and angle.
+    const angleFactor = 1 - 0.20 * (steepness - 0.22) * Math.min(1, Math.max(0, (speed - 8) / 24));
+    const speedFactor = 1 - 0.07 * Math.max(0, Math.min(1, (speed - 32) / 24));
+    restitution *= angleFactor * speedFactor;
+    // Sliding friction falls smoothly with speed at the contact patch.
+    friction *= 1 - 0.08 * ul / (ul + 28);
+  }
+  const e = Math.max(0.05, restitution * (1 + rough * 0.5));
+  const mu = friction * (1 + rough * 0.3);
   if (ul > 1e-6) {
     // Friction impulse per unit mass, limited so the contact point stops sliding (2/7 rule for a solid sphere);
     // spinTransfer scales how much of it the surface can deliver (grip for turn).

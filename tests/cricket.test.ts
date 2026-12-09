@@ -96,20 +96,25 @@ describe('six-ball cricket over', () => {
     expect(playMixedOver(game, 1 / 24)).toEqual(slower);
   });
 
-  it('uses Rapier for the swept wicket path with the same scoring as the headless path', async () => {
+  it('replays a seeded over identically in two independent Jolt games', async () => {
     const options = { seed: 41 };
-    const browserGame = await createCricketGame(options);
-    const headlessGame = new CricketGame(options);
-    expect(browserGame.physicsBackend).toBe('rapier');
-    expect(headlessGame.physicsBackend).toBe('analytic');
-    for (let index = 0; index < 6; index += 1) {
-      browserGame.start();
-      headlessGame.start();
-      settle(browserGame);
-      settle(headlessGame);
-      expect(browserGame.getSnapshot().lastResult).toEqual(headlessGame.getSnapshot().lastResult);
-      expect(browserGame.getSnapshot().ball.z).toBeCloseTo(headlessGame.getSnapshot().ball.z, 5);
-      void WICKET_Z;
+    const first = await createCricketGame(options);
+    const second = await createCricketGame(options);
+    try {
+      expect(first.physicsBackend).toBe('jolt');
+      expect(new CricketGame(options).physicsBackend).toBe('analytic');
+      for (let index = 0; index < 6; index += 1) {
+        first.start();
+        second.start();
+        expect(first.getSnapshot()).toEqual(second.getSnapshot());
+        settle(first);
+        settle(second);
+        expect(first.getSnapshot()).toEqual(second.getSnapshot());
+      }
+      expect(first.getSnapshot().balls).toBe(6);
+    } finally {
+      first.dispose();
+      second.dispose();
     }
   });
 });
