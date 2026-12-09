@@ -68,6 +68,7 @@ const REQUIRED_STADIUM_NODES = [
 ] as const;
 const EXPECTED_CHARACTER_CLIPS = {
   'batter.glb': [
+    'Stance',
     'Shot_straight',
     'Shot_cover',
     'Shot_pull',
@@ -75,7 +76,7 @@ const EXPECTED_CHARACTER_CLIPS = {
     'Shot_defend',
     'Shot_loft',
   ], // hand-keyed (tools/cricket/anim_bat.py); old Idle_Stance / Shot_* / Celebrate dropped
-  'bowler.glb': ['Bowl', 'RunUp'], // hand-keyed (tools/cricket/anim_bowl.py); old Run_Up / Deliver dropped
+  'bowler.glb': ['Bowl', 'Bowl_Spin', 'RunUp'], // hand-keyed (tools/cricket/anim_bowl.py); old Run_Up / Deliver dropped
   'fielder.glb': [
     'Field_Ready',
     'Field_Walk',
@@ -1415,7 +1416,7 @@ interface AnimationReport {
 }
 
 describe('cricket animation clips acceptance criteria', () => {
-  it('checks all 21 named animation clips exist in the right GLBs with durations in (0.3s, 3.0s]', () => {
+  it('checks all named animation clips exist in the right GLBs with durations in (0.3s, 3.0s]', () => {
     const entries = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf-8')) as ManifestEntry[];
 
     for (const asset of CHARACTER_ASSETS) {

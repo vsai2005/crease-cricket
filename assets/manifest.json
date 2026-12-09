@@ -505,8 +505,8 @@
     "modifications": "MakeHuman (MPFB) body, face, eyes, eyebrows, eyelashes and clothing (CC0 system assets) fitted to the game's batter rig; clothing recoloured to cricket cream; gloves from the hands; equipment helmet and pads bound to the Head / calf bones; decimated to the character triangle budget; textures capped at 1024 px",
     "status": "built by headless Blender harness (human_batter step), structurally verified",
     "path": "public/assets/batter.glb",
-    "bytes": 2962300,
-    "sha256": "d4401a767e3976c894ab52a7c6a7326f1408313bcb92aed575acc0c813ea76c6",
+    "bytes": 3060476,
+    "sha256": "3c1f92d9b931dac178908bd6f85f867d06454a836f11e65b74a1539a5663d373",
     "acquired": "2026-12-02",
     "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
     "license_path": "assets/licenses/cc0-1.0.txt",
@@ -575,7 +575,7 @@
       "joints": 70,
       "uv_primitives": 16,
       "weighted_primitives": 16,
-      "animations": 6,
+      "animations": 7,
       "external_files": []
     }
   },
@@ -589,8 +589,8 @@
     "modifications": "Imported Quaternius humanoid normalized to 1.80 m height with feet at y=0, preserved 65-joint skeleton and skin weights, 1024 px texture cap, material-tinted cricket bowler variant (white kit with orange shirt number accent); added cricket rig sockets (Socket_BatGrip, Socket_BatGrip_L, Socket_Ball, Socket_Helmet) and Root_Motion bone; authored 30 fps animation clips (Run_Up, Deliver)",
     "status": "built by headless Blender harness, structurally verified",
     "path": "public/assets/bowler.glb",
-    "bytes": 1901944,
-    "sha256": "d039ad8eddeb08ff2a03de14e8c358c826676773f68aa166a4648b19ceebf26c",
+    "bytes": 4254604,
+    "sha256": "122abb0a29f17430c5e741138f418d41456e4c67c39125b989fef9e8b530ff09",
     "acquired": "2026-12-02",
     "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
     "license_path": "assets/licenses/cc0-1.0.txt",
@@ -659,7 +659,7 @@
       "joints": 70,
       "uv_primitives": 6,
       "weighted_primitives": 6,
-      "animations": 2,
+      "animations": 3,
       "external_files": []
     }
   },

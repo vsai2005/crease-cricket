@@ -1,0 +1,78 @@
+import { Quaternion, Vector3, MathUtils } from 'three';
+import { describe, expect, it } from 'vitest';
+import { BATTING_GRIP, TOP_PALM_Y, batFrameFromTopHand, gripFrame } from '../apps/web/src/battingGrip';
+import { poseBatter, poseBatterBody, poseBatterLive } from '../apps/web/src/poses';
+import { characterRig } from './characterRigFixture';
+
+describe('bat handle grip', () => {
+  for (const topSide of ['l', 'r'] as const) {
+    it(`wraps the ${topSide} top hand toward the outside edge and recovers the bat face`, () => {
+      const bat = new Quaternion().setFromAxisAngle(new Vector3(0.4, 0.2, 0.8).normalize(), 1.2);
+      const up = new Vector3(0, 1, 0).applyQuaternion(bat);
+      const face = new Vector3(0, 0, 1).applyQuaternion(bat);
+      const outside = new Vector3(topSide === 'l' ? -1 : 1, 0, 0).applyQuaternion(bat);
+      const top = gripFrame(bat, topSide, true);
+      const bottom = gripFrame(bat, topSide, false);
+      expect(top.fingers.dot(outside)).toBeGreaterThan(0.85);
+      expect(bottom.fingers.dot(outside)).toBeGreaterThan(0.90);
+      expect(top.palm.dot(face)).toBeLessThan(-0.85);
+      expect(bottom.palm.dot(face)).toBeGreaterThan(0.90);
+      expect(MathUtils.radToDeg(top.palm.angleTo(bottom.palm))).toBeCloseTo(168, 5);
+      expect(top.offset.clone().sub(bottom.offset).dot(up)).toBeCloseTo(0.09, 8);
+      expect(TOP_PALM_Y).toBeCloseTo(0.12, 8);
+      expect(batFrameFromTopHand(top.palm, up, topSide).angleTo(bat)).toBeLessThan(1e-6);
+    });
+  }
+
+  for (const hand of ['right', 'left'] as const) {
+    it(`seats both ${hand}-handed palms in stance, bat-only and tracked body poses`, () => {
+      const rig = characterRig('batter');
+      const h = hand === 'right' ? 1 : -1;
+      const grip = new Vector3(-0.36 * h, 1.10, 0.35);
+      const blade = new Vector3(-0.1 * h, -0.7, 0.1).normalize();
+      const check = ({ batQuat, batOrigin, topSide }: ReturnType<typeof poseBatter>) => {
+        rig.root.updateMatrixWorld(true);
+        for (const top of [true, false]) {
+          const side = top ? topSide : topSide === 'l' ? 'r' : 'l';
+          const frame = gripFrame(batQuat, topSide, top);
+          const name = side === 'l' ? 'Socket_BatGrip_L' : 'Socket_BatGrip';
+          const palm = rig.b(name).getWorldPosition(new Vector3());
+          expect(palm.distanceTo(batOrigin.clone().add(frame.offset))).toBeLessThan(0.01);
+          expect(rig.palmNormal(side).angleTo(frame.palm)).toBeLessThan(1e-5);
+          const thumb = rig.b(`thumb_01_${side}`);
+          const neutral = rig.restRootQuat(`hand_${side}`).clone().invert().multiply(rig.restRootQuat(thumb.name));
+          expect(thumb.quaternion.angleTo(neutral)).toBeGreaterThan(BATTING_GRIP.thumbOppositionMin);
+          const tip = rig.b(`thumb_03_${side}`).getWorldPosition(new Vector3()).sub(batOrigin).applyQuaternion(batQuat.clone().invert());
+          expect(Math.hypot(tip.x, tip.z)).toBeLessThan(0.035);
+          if (top) {
+            const up = new Vector3(0, 1, 0).applyQuaternion(batQuat);
+            const topJoint = Math.max(...['thumb_01', 'thumb_02', 'thumb_03', 'index_01', 'index_02', 'index_03', 'pinky_01']
+              .map(n => rig.b(`${n}_${side}`).getWorldPosition(new Vector3()).sub(batOrigin).dot(up)));
+            const clearance = BATTING_GRIP.handleEnd - topJoint - BATTING_GRIP.glovePadding;
+            expect(clearance).toBeGreaterThan(0.01);
+            expect(clearance).toBeLessThan(0.03);
+          }
+        }
+      };
+      check(poseBatter(rig, 'straight', 0, hand, 0));
+      for (const shot of ['straight', 'cover', 'pull', 'sweep', 'defend', 'loft'] as const) {
+        for (let frame = 1; frame <= 50; frame++) {
+          check(poseBatter(rig, shot, frame / 50, hand, 0));
+        }
+      }
+      // Same reference arcs and camera space as the browser probe, with the root still at its guard.
+      for (let i = 0; i <= 20; i++) {
+        const k = i / 20, pitch = MathUtils.degToRad(-150 + 300 * k), azimuth = MathUtils.degToRad(80 - 160 * k);
+        check(poseBatterLive(rig, new Vector3(-.4 * h, 1.05 - .15 * Math.sin(k * Math.PI), .3 + .25 * Math.sin(pitch)),
+          new Vector3(-.12 * h, -Math.cos(pitch), Math.sin(pitch)).normalize(), hand));
+        check(poseBatterLive(rig, new Vector3((-.75 + .6 * k) * h, 1.2, .45),
+          new Vector3(-Math.sin(azimuth) * h, -.15, Math.cos(azimuth)).normalize(), hand));
+      }
+      check(poseBatterLive(rig, grip, blade, hand));
+      check(poseBatterBody(rig, grip, blade, hand, {
+        hipsTurn: -0.9 * h, shouldersTurn: -1.1 * h, leanFwd: 0.2, leanSide: 0, drop: 0.1,
+        headYaw: 0, headPitch: 0, headRoll: 0, footL: null, footR: null, freeHand: null,
+      }));
+    });
+  }
+});

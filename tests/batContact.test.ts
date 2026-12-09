@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { BATTING_GRIP } from '../apps/web/src/battingGrip';
 import { CricketGame } from '../packages/cricket';
 import {
   BAT_GEOMETRY, MAX_BAT_SPEED, MAX_EXIT_SPEED, batAt, closestOnBat, lateralOffset, respond, sweepContact,
@@ -14,8 +15,10 @@ function glbBat() {
   const buf = readFileSync('public/assets/equipment.glb');
   const json = JSON.parse(buf.subarray(20, 20 + buf.readUInt32LE(12)).toString());
   const node = json.nodes.find((n: { name: string }) => n.name === 'Bat');
-  const boxes = json.meshes[node.mesh].primitives.map((p: { attributes: { POSITION: number } }) => json.accessors[p.attributes.POSITION]);
-  return { boxes: boxes as { min: number[]; max: number[] }[] };
+  const willow = json.meshes[node.mesh].primitives.find((p: { material: number }) =>
+    json.materials[p.material].name === 'Equipment_BatWillow');
+  expect(willow, 'Bat willow blade primitive').toBeDefined();
+  return json.accessors[willow.attributes.POSITION] as { min: number[]; max: number[] };
 }
 
 /** A straight ball along +z passing through `at` at time `tc` with speed `v` (sampled at 120 Hz like the engine). */
@@ -35,13 +38,10 @@ const vertical = (t: number, p: P, along: number, off: P = { x: 0, y: 0, z: 0 })
 
 describe('visible bat and collider alignment (equipment.glb)', () => {
   it('collider toe, shoulder and blade width match the rendered bat within 1 cm', () => {
-    const { boxes } = glbBat();
-    const PIVOT_OFFSET = 0.06; // stadium.ts places the bat node origin 0.06 m below the grip along the blade
-    const stadium = readFileSync('apps/web/src/stadium.ts', 'utf8');
-    expect(stadium).toContain('new THREE.Vector3(0,.06,0)');
-    const toe = -Math.min(...boxes.map(b => b.min[1])) + PIVOT_OFFSET;
-    const blade = boxes[1];
-    const shoulder = -blade.max[1] + PIVOT_OFFSET;
+    const blade = glbBat();
+    const gripY = BATTING_GRIP.physicsGripY;
+    const toe = gripY - blade.min[1];
+    const shoulder = gripY - blade.max[1];
     const halfWidth = Math.max(Math.abs(blade.min[0]), Math.abs(blade.max[0]));
     expect(Math.abs(toe - BAT_GEOMETRY.toe)).toBeLessThan(0.01);
     expect(Math.abs(shoulder - BAT_GEOMETRY.shoulder)).toBeLessThan(0.01);

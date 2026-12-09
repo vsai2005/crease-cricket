@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BATTING_GRIP } from './battingGrip';
 
 /**
  * Procedural pose layer for the shared Quaternius rig (T-pose rest, character faces local +Z).
@@ -41,11 +42,14 @@ export class HumanRig {
   private lens = new Map<string, number>();
   private rootQ = new THREE.Quaternion();
   private restPelvisLocal = new THREE.Vector3();
+  private handFrames = new Map<Side, { fingers: THREE.Vector3; palm: THREE.Vector3 }>();
+  private restScale: number;
 
   constructor(root: THREE.Object3D) {
     this.root = root;
     root.traverse(o => { if (o instanceof THREE.SkinnedMesh) o.skeleton.pose(); });
     root.updateMatrixWorld(true);
+    this.restScale = root.getWorldScale(new THREE.Vector3()).x;
     const rootInv = root.getWorldQuaternion(new THREE.Quaternion()).invert();
     root.traverse(o => {
       if (!(o instanceof THREE.Bone)) return;
@@ -56,10 +60,23 @@ export class HumanRig {
       this.lens.set(a, this.b(a).getWorldPosition(_v).distanceTo(this.b(b).getWorldPosition(_v2)));
     }
     this.restPelvisLocal.copy(root.worldToLocal(this.b('pelvis').getWorldPosition(new THREE.Vector3())));
+    for (const side of ['l', 'r'] as const) {
+      const fingers = this.b(`middle_01_${side}`).position.clone().normalize();
+      const across = this.b(`index_01_${side}`).position.clone().sub(this.b(`pinky_01_${side}`).position);
+      const palm = fingers.clone().cross(across).normalize().multiplyScalar(side === 'l' ? 1 : -1);
+      this.handFrames.set(side, { fingers, palm });
+    }
   }
 
   b(name: string): THREE.Bone { return this.bones.get(name)!.bone; }
   restRootQuat(name: string) { return this.bones.get(name)!.restRootQ; }
+
+  /** Save local bone transforms for a time-based crossfade across different pose sources. */
+  capturePose() {
+    return [...this.bones.values()].map(({ bone }) => ({
+      bone, position: bone.position.clone(), quaternion: bone.quaternion.clone(),
+    }));
+  }
 
   /** World position of character-local point. */
   toWorld(p: THREE.Vector3, out = new THREE.Vector3()) { return out.copy(p).applyMatrix4(this.root.matrixWorld); }
@@ -97,10 +114,70 @@ export class HumanRig {
     this.curl(`thumb_03_${side}`, axis, sg * a * 0.5);
   }
 
+  batGrip(side: Side, top: boolean, defend: boolean) {
+    const frame = this.handFrames.get(side)!;
+    const restHand = this.restRootQuat(`hand_${side}`);
+    const fingerAxis = frame.fingers.clone().cross(frame.palm).applyQuaternion(restHand);
+    const pressure = top ? 1 : BATTING_GRIP.bottomPressure;
+    for (const [finger, angles] of Object.entries(BATTING_GRIP.fingerCurl)) {
+      const amount = !top && defend && finger === 'ring' ? BATTING_GRIP.defenceRing
+        : !top && defend && finger === 'pinky' ? BATTING_GRIP.defencePinky : pressure;
+      angles.forEach((angle, i) => {
+        const name = `${finger}_0${i + 1}_${side}`;
+        this.curl(name, fingerAxis.clone().applyQuaternion(this.restRootQuat(name).clone().invert()), angle * amount);
+      });
+    }
+    // Turn the thumb down along the handle and inward from the web, then flex it around the rubber.
+    const up = frame.palm.clone().cross(frame.fingers).multiplyScalar(side === 'l' ? 1 : -1);
+    const [forward, axial, inward] = BATTING_GRIP.thumbDirection;
+    const direction = frame.fingers.clone().multiplyScalar(forward).addScaledVector(up, axial)
+      .addScaledVector(frame.palm, inward).normalize();
+    const thumbName = `thumb_01_${side}`;
+    const thumb = this.bones.get(thumbName)!;
+    const neutral = new THREE.Vector3(0, 1, 0).applyQuaternion(thumb.restLocalQ);
+    const opposition = new THREE.Quaternion().setFromUnitVectors(neutral, direction);
+    thumb.bone.quaternion.copy(thumb.restLocalQ).premultiply(opposition);
+    const flex = frame.palm.clone().cross(direction);
+    for (let i = 2; i <= 3; i++) {
+      const name = `thumb_0${i}_${side}`;
+      const opposed = opposition.clone().multiply(restHand.clone().invert()).multiply(this.restRootQuat(name));
+      this.curl(name, flex.clone().applyQuaternion(opposed.invert()).normalize(), BATTING_GRIP.thumbFlexion[i - 2]);
+    }
+  }
+
+  palmNormal(side: Side) {
+    return this.handFrames.get(side)!.palm.clone().applyQuaternion(this.b(`hand_${side}`).getWorldQuaternion(new THREE.Quaternion()));
+  }
+
+  handQuaternion(side: Side, fingerDir: THREE.Vector3, palmNormal: THREE.Vector3) {
+    const basis = (fingers: THREE.Vector3, palm: THREE.Vector3) => {
+      const x = fingers.clone().normalize();
+      const z = palm.clone().addScaledVector(x, -palm.dot(x)).normalize();
+      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, z.clone().cross(x), z));
+    };
+    const rest = this.handFrames.get(side)!;
+    return basis(fingerDir, palmNormal).multiply(basis(rest.fingers, rest.palm).invert());
+  }
+
+  /** Roll the forearm about its own long axis, then set the hand's full target frame. */
+  orientHand(side: Side, fingerDir: THREE.Vector3, palmNormal: THREE.Vector3) {
+    const hand = this.b(`hand_${side}`), forearm = this.b(`lowerarm_${side}`);
+    this.aimAt(hand.name, `middle_01_${side}`, fingerDir);
+    const want = this.handQuaternion(side, fingerDir, palmNormal);
+    const delta = want.clone().multiply(hand.getWorldQuaternion(new THREE.Quaternion()).invert());
+    const axis = hand.getWorldPosition(new THREE.Vector3()).sub(forearm.getWorldPosition(new THREE.Vector3())).normalize();
+    let twist = 2 * Math.atan2(axis.dot(new THREE.Vector3(delta.x, delta.y, delta.z)), delta.w);
+    twist = Math.atan2(Math.sin(twist), Math.cos(twist));
+    const share = THREE.MathUtils.clamp(twist * BATTING_GRIP.forearmShare, -80 * D2R, 80 * D2R);
+    setWorldQuaternion(forearm, forearm.getWorldQuaternion(new THREE.Quaternion())
+      .premultiply(new THREE.Quaternion().setFromAxisAngle(axis, share)));
+    setWorldQuaternion(hand, want);
+  }
+
   /** Upper + lower limb length (m), from the rest skeleton. */
   limbLength(side: Side, limb: 'arm' | 'leg'): number {
     const [a, m] = limb === 'arm' ? [`upperarm_${side}`, `lowerarm_${side}`] : [`thigh_${side}`, `calf_${side}`];
-    return this.lens.get(a)! + this.lens.get(m)!;
+    return (this.lens.get(a)! + this.lens.get(m)!) * this.root.getWorldScale(new THREE.Vector3()).x / this.restScale;
   }
 
   /** Move the pelvis to its rest position plus a character-frame offset. */
@@ -112,11 +189,18 @@ export class HumanRig {
     pelvis.updateMatrixWorld(true);
   }
 
+  translatePelvis(offsetChar: THREE.Vector3) {
+    const pelvis = this.b('pelvis');
+    const local = this.root.worldToLocal(pelvis.getWorldPosition(new THREE.Vector3()));
+    this.offsetPelvis(local.sub(this.restPelvisLocal).add(offsetChar));
+  }
+
   /** Two-bone IK. `target` and `poleDir` are world space. Returns the end bone for orientation. */
   ik(side: Side, limb: 'arm' | 'leg', target: THREE.Vector3, poleDir: THREE.Vector3) {
     const [a, m, e] = limb === 'arm' ? [`upperarm_${side}`, `lowerarm_${side}`, `hand_${side}`] : [`thigh_${side}`, `calf_${side}`, `foot_${side}`];
     const A = this.b(a), M = this.b(m), E = this.b(e);
-    const l1 = this.lens.get(a)!, l2 = this.lens.get(m)!;
+    const scale = this.root.getWorldScale(new THREE.Vector3()).x / this.restScale;
+    const l1 = this.lens.get(a)! * scale, l2 = this.lens.get(m)! * scale;
     A.updateWorldMatrix(true, true);
     const pa = A.getWorldPosition(new THREE.Vector3());
     const toT = target.clone().sub(pa);
@@ -198,16 +282,18 @@ export function applyBody(rig: HumanRig, p: BodyPose) {
   }
 }
 
-export type ArmTarget = { side: Side; pos: THREE.Vector3; /** direction fingers should point, character frame */ fingers: THREE.Vector3 };
+export type ArmTarget = { side: Side; pos: THREE.Vector3; fingers: THREE.Vector3; palm?: THREE.Vector3; pole?: THREE.Vector3 };
 
 export function applyArms(rig: HumanRig, targets: ArmTarget[], elbowOut = 0.6) {
   for (const t of targets) {
     const world = rig.toWorld(t.pos);
     const outward = (t.side === 'l' ? -1 : 1) * elbowOut;
-    const pole = new THREE.Vector3(outward, -1, -0.2).applyQuaternion(rig.root.getWorldQuaternion(new THREE.Quaternion()));
+    const rootQ = rig.root.getWorldQuaternion(new THREE.Quaternion());
+    const pole = (t.pole?.clone() ?? new THREE.Vector3(outward, -1, -0.2)).applyQuaternion(rootQ);
     rig.ik(t.side, 'arm', world, pole);
-    const fingerDir = t.fingers.clone().normalize().applyQuaternion(rig.root.getWorldQuaternion(new THREE.Quaternion()));
-    rig.aimAt(`hand_${t.side}`, `middle_01_${t.side}`, fingerDir);
+    const fingerDir = t.fingers.clone().normalize().applyQuaternion(rootQ);
+    if (t.palm) rig.orientHand(t.side, fingerDir, t.palm.clone().applyQuaternion(rootQ));
+    else rig.aimAt(`hand_${t.side}`, `middle_01_${t.side}`, fingerDir);
   }
 }
 

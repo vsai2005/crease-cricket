@@ -50,6 +50,18 @@ The 130 km/h good-length seam fixture uses a green pitch, seam kick 0.6 and roug
 
 All six measurements are within 10% of the V2 baseline. The largest change in this fixture is 4.46% in spin.
 
+### Auto Running regression
+
+The original V3 sliding-friction curve discounted the nominal coefficient at typical delivery speeds. The revised curve applies the nominal coefficient at 33.4 m/s of contact-patch slip, measured at the first bounce in the good-length fixture above. Grip still decreases as slip increases.
+
+The 150 seeded deliveries from `tests/running.test.ts` use classic batting and the analytic contact backend. Replacing only V3's sliding-friction factor with the V2 coefficient recovered the double on seed 92. The recalibrated curve also recovered it. The edge was followed by a relay to the bowler's end at 10.32 s, compared with the original V3 throw to the striker's end at 9.83 s.
+
+| Replay | Singles | Twos | Run-outs |
+| --- | ---: | ---: | ---: |
+| Pre-V3 (`9da4670`) | 26 | 3 | 0 |
+| Original V3 (`15d3e05`) and branch before recalibration | 24 | 2 | 0 |
+| Recalibrated pitch friction | 27 | 3 | 0 |
+
 ### Step cost
 
 Node 24.18.0 on the Intel Core i5-10210U. The standalone Vitest run measured two `JoltWorld.step()` calls per 60 Hz frame over 600 sampled frames after 150 warm-ups. The active case reset and struck a wicket at 130 km/h every 15 frames. Timings include the wicket socket update and Jolt stepping. Casts, resets, snapshot reads and browser rendering are outside the measurement.

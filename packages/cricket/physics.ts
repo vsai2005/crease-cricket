@@ -351,8 +351,11 @@ function bounce(ball: Ball, surface: SurfaceProfile): void {
     const angleFactor = 1 - 0.20 * (steepness - 0.22) * Math.min(1, Math.max(0, (speed - 8) / 24));
     const speedFactor = 1 - 0.07 * Math.max(0, Math.min(1, (speed - 32) / 24));
     restitution *= angleFactor * speedFactor;
-    // Sliding friction falls smoothly with speed at the contact patch.
-    friction *= 1 - 0.08 * ul / (ul + 28);
+    // The surface coefficient is calibrated at delivery speeds, not at zero slip.
+    // The 130 km/h good-length reference reaches the strip at about 33.4 m/s of patch slip.
+    const referenceSlip = 33.4;
+    const slipScale = 28;
+    friction *= 1 + 0.08 * (referenceSlip / (referenceSlip + slipScale) - ul / (ul + slipScale));
   }
   const e = Math.max(0.05, restitution * (1 + rough * 0.5));
   const mu = friction * (1 + rough * 0.3);
