@@ -1,15 +1,33 @@
-// Graphics V2: the bowling action at its key phases (dev debug camera, side-on), one strip of frames.
-// Usage: node tools/bowlaction.mjs <tag>. Dev server on :45173.
+// Side-on strips plus exact-frame geometry gates. Dev server on :45173.
+// Usage: node tools/bowlaction.mjs [tag] [proc]
 import { chromium } from '@playwright/test';
+import { checkBowling } from './bowling-checks.mjs';
+import { readFileSync } from 'node:fs';
+
+const frames = JSON.parse(readFileSync(new URL('./cricket/bowling_timing.json', import.meta.url), 'utf8'));
+
 const tag = process.argv[2] ?? 'bowl';
-const b = await chromium.launch({ channel: 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-const p = await b.newPage({ viewport: { width: 420, height: 420 } });
-await p.goto('http://127.0.0.1:45173/');
-await p.waitForFunction(() => window.__arena?.bowler, null, { timeout: 120000 });
-await p.addStyleTag({ content: 'main>*:not(.world){display:none!important}.world-shade{display:none!important}' });
-for (const t of [0, 0.3, 0.55, 0.7333, 1.0, 1.4]) {
-  await p.evaluate((t) => { const bw = window.__arena.bowler.root.position; window.__arena.debug = { pos: [bw.x - 6, 1.3, bw.z + 0.4], look: [bw.x, 1.05, bw.z + 0.4], bowlT: t }; }, t);
-  await p.waitForTimeout(1800);
-  await p.screenshot({ path: `test-results/shots/${tag}-${String(t).replace('.', '_')}.png` });
+const procedural = process.argv.includes('proc');
+const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+try {
+  const page = await browser.newPage({ viewport: { width: 420, height: 420 } });
+  await page.goto(`http://127.0.0.1:45173/${procedural ? '?bowlclip=0' : ''}`);
+  await page.waitForFunction(() => window.__arena?.bowler, null, { timeout: 120000 });
+  const checks = await checkBowling(page, procedural);
+  console.log(JSON.stringify(checks, null, 2));
+  if (checks.failures.length) process.exitCode = 1;
+  await page.addStyleTag({ content: 'main>*:not(.world){display:none!important}.world-shade{display:none!important}' });
+  for (const [style, bfc, ffc] of [['pace', frames.fastBfc, frames.fastFfc], ['finger-spin', frames.spinBfc, frames.spinFfc]]) {
+    for (const frame of [0, bfc, ffc, frames.release, 30, 42]) {
+      await page.evaluate(({ frame, style, fps }) => {
+        const arena = window.__arena;
+        const bw = arena.bowler.root.position;
+        arena.debug = { pos: [bw.x - 6, 1.3, bw.z + 0.4], look: [bw.x, 1.05, bw.z + 0.4], bowlT: frame / fps, bowlStyle: style };
+      }, { frame, style, fps: frames.fps });
+      await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+      await page.screenshot({ path: `test-results/shots/${tag}-${style}-${frame}.png` });
+    }
+  }
+} finally {
+  await browser.close();
 }
-await b.close();

@@ -1,0 +1,26 @@
+{
+  "handleEnd": 0.185,
+  "gloveHalfWidth": 0.045,
+  "glovePadding": 0.008,
+  "gloveClearance": 0.020,
+  "spacing": 0.090,
+  "palmRadius": 0.018,
+  "physicsGripY": 0.060,
+  "topAngle": 30,
+  "bottomAngle": 18,
+  "forearmShare": 0.55,
+  "topElbowPole": [0.35, 0.25, 0.75],
+  "bottomElbowPole": [-0.55, -0.55, -0.35],
+  "fingerCurl": {
+    "index": [0.95, 1.30, 0.85],
+    "middle": [1.15, 1.48, 1.00],
+    "ring": [1.20, 1.52, 1.05],
+    "pinky": [1.22, 1.48, 1.00]
+  },
+  "thumbOppositionMin": 0.6108652382,
+  "thumbDirection": [0.62, -0.76, 0.16],
+  "thumbFlexion": [0.50, 0.40],
+  "bottomPressure": 0.85,
+  "defenceRing": 0.70,
+  "defencePinky": 0.65
+}

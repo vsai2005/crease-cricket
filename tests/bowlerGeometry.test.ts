@@ -1,5 +1,8 @@
+import { MathUtils, Vector3 } from 'three';
+import { poseBowler, pinBowlerAnkle } from '../apps/web/src/poses';
+import { characterRig } from './characterRigFixture';
 import { describe, expect, it } from 'vitest';
-import { BOWLERS, bowlerSideX, chooseDelivery, releasePoint, RELEASE_BEHIND_FOOT, type BowlerProfile } from '../packages/cricket/bowling';
+import { BOWLERS, BOWL_CLIP_RELEASE, bowlerApproach, bowlingPlantTime, bowlingTimeline, bowlerSideX, chooseDelivery, releasePoint, RELEASE_BEHIND_FOOT, type BowlerProfile } from '../packages/cricket/bowling';
 import { BOWLER_CREASE_Z } from '../packages/cricket/config';
 import { makeRunners } from '../packages/cricket/running';
 import { makeField } from '../packages/cricket/fielding';
@@ -42,6 +45,59 @@ describe('bowler geometry', () => {
     expect(noBalls / (legal + noBalls)).toBeGreaterThan(0.002);
     expect(noBalls / (legal + noBalls)).toBeLessThan(0.03);
   });
+  it('keeps the planted front foot within 1 cm through release for each approach profile', () => {
+    for (const bowler of Object.values(BOWLERS)) {
+      const timeline = bowlingTimeline(bowler);
+      const plant = timeline.runup + timeline.action * bowlingPlantTime(bowler.style) / BOWL_CLIP_RELEASE;
+      const { z: releaseZ } = releasePoint(bowler);
+      // The clip holds the ankle in character space from FFC, and calibration anchors it to the engine landing point.
+      const frontFootZ = (t: number) => releaseZ + RELEASE_BEHIND_FOOT + bowlerApproach(timeline, t).offset;
+      for (let i = 0; i <= 30; i++) {
+        const t = plant + (timeline.release - plant) * i / 30;
+        expect(Math.abs(frontFootZ(t) - frontFootZ(plant))).toBeLessThan(0.01);
+      }
+      expect(frontFootZ(timeline.release)).toBeCloseTo(releaseZ + RELEASE_BEHIND_FOOT, 9);
+      expect(bowlerApproach(timeline, timeline.runup).speed).toBeCloseTo(timeline.topSpeed, 9);
+    }
+  });
+
+  it('pins the procedural rig at the release-relative crease position for pace and spin', () => {
+    const rig = characterRig('bowler');
+    const p = (name: string) => rig.b(name).getWorldPosition(new Vector3());
+    const elbow = () => MathUtils.radToDeg(p('upperarm_r').sub(p('lowerarm_r')).angleTo(p('hand_r').sub(p('lowerarm_r'))));
+    for (const profile of Object.values(BOWLERS)) {
+      const timeline = bowlingTimeline(profile);
+      const { style } = profile, release = releasePoint(profile);
+      rig.root.position.set(0, 0, 0);
+      rig.root.scale.setScalar(1);
+      poseBowler(rig, BOWL_CLIP_RELEASE, style);
+      const scale = MathUtils.clamp(release.y / p('middle_01_r').y, .95, 1.12);
+      rig.root.scale.setScalar(scale);
+      poseBowler(rig, BOWL_CLIP_RELEASE, style);
+      const hand = p('middle_01_r');
+      const root = new Vector3(release.x - hand.x, 0, release.z - hand.z);
+      const plant = p('foot_l').add(root);
+      plant.z = release.z + RELEASE_BEHIND_FOOT;
+      const start = bowlingPlantTime(style);
+      const releaseElbow = elbow();
+      let drift = 0, peakTime = start;
+      for (let i = 0; i <= 30; i++) {
+        const t = start + (BOWL_CLIP_RELEASE - start) * i / 30;
+        rig.root.position.copy(root);
+        rig.root.position.z += bowlerApproach(timeline, timeline.runup + timeline.action * t / BOWL_CLIP_RELEASE).offset;
+        poseBowler(rig, t, style);
+        pinBowlerAnkle(rig, plant, 1);
+        const f = p('foot_l');
+        const error = Math.hypot(f.x - plant.x, f.z - plant.z);
+        if (error > drift) { drift = error; peakTime = t; }
+      }
+      expect(drift, `${profile.name} at ${peakTime.toFixed(3)} s`).toBeLessThan(.01);
+      expect(releaseElbow, style).toBeGreaterThan(168);
+      expect(Math.abs(p('middle_01_r').y - release.y), style).toBeLessThan(.03);
+      expect(p('middle_01_r').z, style).toBeCloseTo(release.z, 6);
+    }
+  });
+
   it('the non-striker stands on the other side of the stumps from the bowler, clear of the striker\'s lane', () => {
     for (const hand of ['right', 'left'] as const) for (const side of [1, -1] as const) {
       const [striker, non] = makeRunners(hand, side);

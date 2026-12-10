@@ -47,8 +47,8 @@ export interface LiveHit {
   grip: Point;
 }
 
-/** Visible bat measured from equipment.glb (node "Bat": local y from -0.78 toe to +0.18 handle top, blade y <= -0.13,
- * blade |x| <= 0.054, depth 0.063) placed by stadium.ts with the grip 0.06 m above the node origin. */
+/** Collider dimensions use the rounded willow blade measurements from equipment.glb. The visible blade runs from
+ * -0.780 to -0.126 m along local Y, spans 0.108 m and has a bounding depth of 0.064 m. The grip pivot is at +0.06 m. */
 export const BAT_GEOMETRY = {
   /** Handle top (above the hands) to grip point, along the bat. */
   handleTop: -0.12,
@@ -58,7 +58,7 @@ export const BAT_GEOMETRY = {
   toe: 0.84,
   /** Half the blade width (m). Law 5 maximum width is 108 mm. */
   halfWidth: 0.054,
-  /** Half the blade depth used for the collider (m). The visible blade is 63 mm deep at the spine. */
+  /** Half the blade depth used for the collider (m). */
   halfDepth: 0.03,
   /** Gloved handle radius (m). */
   handleRadius: 0.032,

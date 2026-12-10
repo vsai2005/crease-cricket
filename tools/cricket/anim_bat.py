@@ -1,10 +1,10 @@
-"""Hand-keyed batting shot animations (Hitwicket-style: clear key poses, anticipation, overlap, strong follow-through),
-animated the way an animator does it in Blender: IK handles on the hands and feet, key poses on Catmull-Rom curves,
-then baked to the bones as the six clips inside batter.glb. Run headless after human_batter
-(Colab: tools/colab/job_batclips.py).
+"""Hand-keyed batting animations with Catmull-Rom curves, a two-bone arm solve and foot IK.
+Bakes the stance and six shots into batter.glb. Run headless after human_batter
+using tools/colab/job_batter_grip.py.
 
-Clips (all 1.0 s at 30 fps -> frames 0..30, identical stance at t = 0.0 s, backlift around 0.17 s, ball contact at
-exactly 0.42 s / ~frame 13, athletic follow-through ending near a balanced finish):
+Stance is a 1.6 s idle loop with planted feet, a weight shift, a knee dip and a bat tap.
+Shots (all 1.0 s at 50 fps, identical stance at t = 0.0 s, backlift around 0.17 s, ball contact at
+exactly 0.42 s / frame 21, athletic follow-through ending near a balanced finish):
   "Shot_straight"  front-foot straight drive (long 0.7 m stride, head over the ball, bat vertical, high finish)
   "Shot_cover"     front-foot cover drive (stride toward off side, bat angled to cover, high finish)
   "Shot_pull"      back-foot pull (weight back, horizontal bat across the body, finish over the front shoulder)
@@ -15,29 +15,31 @@ exactly 0.42 s / ~frame 13, athletic follow-through ending near a balanced finis
 Character frame used for the keys (same as the game's poses.ts, right-handed batter):
   +x = character's left (leg side), -x = character's right (off side), +y = up, +z = forward (toward the bowler).
 Blender: character faces -Y, character's left = +X, up = +Z, so (x, y, z)_game -> (x, -z, y)_blender.
-The bat is NOT part of batter.glb: both palm sockets ("Socket_BatGrip_L" top hand, "Socket_BatGrip" bottom hand) stay
-0.13 m apart along the intended handle axis, and hand_l's knuckle axis aligns with the bat face normal so the game's
-runtime derives the exact bat transform directly from the hands.
+The bat pose is authored by the blade and face channels. Both hands solve to that pose.
 """
 from __future__ import annotations
 
+import json
 import math
 import os
-
-import bmesh
-import bpy
-from mathutils import Matrix, Quaternion, Vector
+from pathlib import Path
+import sys
+from typing import NamedTuple
 
 try:
     from tools.cricket.common import PUBLIC_ASSETS_DIR, export_scene_glb
 except ModuleNotFoundError:
     from common import PUBLIC_ASSETS_DIR, export_scene_glb
+from validate_assets import read_document
 
-FPS = 30
+GRIP = json.loads(Path(__file__).with_name("batting_grip.json").read_text(encoding="utf-8"))
+TOP_PALM_Y = GRIP["handleEnd"] - GRIP["gloveHalfWidth"] - GRIP["gloveClearance"]
+FPS = 50  # Sample the authored contact directly and export it as a glTF key.
 DURATION_S = 1.0
-END_FRAME = int(round(DURATION_S * FPS))  # 30 -> 31 frames (0..30)
+END_FRAME = int(round(DURATION_S * FPS))
+STANCE_END_FRAME = 80
 D2R = math.pi / 180
-HANDLE_GAP = 0.13  # metres between top-hand (Socket_BatGrip_L) and bottom-hand (Socket_BatGrip) palm sockets
+HANDLE_GAP = GRIP["spacing"]
 
 # Shared key times (s): stance, backlift, stride/downswing, contact (0.42 s), mid follow-through, peak finish, balanced finish.
 T = [0.0, 0.17, 0.30, 0.42, 0.56, 0.74, 1.0]
@@ -48,9 +50,9 @@ STANCE = {
     "turn": -62, "sturn": -4, "lean": 16, "drop": 0.11, "shift": 0.0, "px": 0.0,
     "lx": 0.0, "ly": 0.0, "lz": 0.30, "lyaw": -62,
     "rx": 0.0, "ry": 0.0, "rz": -0.20, "ryaw": -88,
-    "gx": -0.22, "gy": 0.92, "gz": 0.12,
-    "bx": 0.04, "by": -0.97, "bz": -0.24,
-    "fx": 0.00, "fy": -0.24, "fz": 0.97,
+    "gx": -0.24, "gy": 0.835, "gz": -0.036,
+    "bx": 0.0, "by": -0.964, "bz": -0.267,
+    "fx": 0.0, "fy": -0.267, "fz": 0.964,
 }
 
 # Per-shot channel tables aligned with T.
@@ -224,13 +226,37 @@ SHOTS: dict[str, dict[str, list[float]]] = {
     },
 }
 
-PREVIEW_FRAMES = (0, 5, 9, 13, 20, 29)
-FINGER_CURL = (
-    ("index", (1.15, 1.45, 1.05)),
-    ("middle", (1.15, 1.45, 1.05)),
-    ("ring", (1.15, 1.45, 1.05)),
-    ("pinky", (1.10, 1.40, 1.00)),
-)
+PREVIEW_FRAMES = (0, 8, 15, 21, 33, 48)
+CLIPS = {
+    "Stance": (None, STANCE_END_FRAME),
+    **{f"Shot_{shot}": (channels, END_FRAME) for shot, channels in SHOTS.items()},
+}
+# A shared second-slip pickup. Keep all downswing/contact/finish keys from the original shot tables.
+for channels in SHOTS.values():
+    by, bz = channels["by"][1], channels["bz"][1]
+    pickup_y = max(0.42, by / math.hypot(by, bz))
+    horizontal = math.sqrt(1 - pickup_y * pickup_y)
+    azimuth = 22 * D2R
+    channels["bx"][1], channels["by"][1], channels["bz"][1] = (
+        -horizontal * math.sin(azimuth), pickup_y, -horizontal * math.cos(azimuth)
+    )
+
+
+def hand_angles(top):
+    return GRIP["topAngle" if top else "bottomAngle"] * D2R
+
+
+def hand_frame(up, face, top):
+    outside = face.cross(up)
+    angle = hand_angles(top)
+    fingers = outside * math.cos(angle) + face * math.sin(angle)
+    palm = fingers.cross(up) * (1 if top else -1)
+    offset = up * (TOP_PALM_Y - (0 if top else HANDLE_GAP)) - palm * GRIP["palmRadius"]
+    return fingers, palm, offset
+
+
+def basis(fingers, palm):
+    return Matrix((fingers, palm.cross(fingers), palm)).transposed()
 
 
 def catmull(ts, vs, t):
@@ -246,9 +272,332 @@ def catmull(ts, vs, t):
     return 0.5 * ((2 * p1) + (-p0 + p2) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u * u + (-p0 + 3 * p1 - 3 * p2 + p3) * u ** 3)
 
 
+class Vec(NamedTuple):
+    x: float
+    y: float
+    z: float
+
+    def __add__(self, other):
+        return Vec(self.x + other.x, self.y + other.y, self.z + other.z)
+
+    def __neg__(self):
+        return self * -1
+
+    def __sub__(self, other):
+        return self + -other
+
+    def __mul__(self, s):
+        return Vec(self.x * s, self.y * s, self.z * s)
+
+    def dot(self, other):
+        return self.x * other.x + self.y * other.y + self.z * other.z
+
+    def cross(self, other):
+        return Vec(self.y * other.z - self.z * other.y, self.z * other.x - self.x * other.z,
+                   self.x * other.y - self.y * other.x)
+
+    @property
+    def length(self):
+        return math.hypot(*self)
+
+    def normalized(self):
+        return self * (1 / self.length)
+
+    def angle(self, other):
+        return math.atan2(self.cross(other).length, self.dot(other))
+
+    def rotate(self, axis, angle):
+        c, s = math.cos(angle), math.sin(angle)
+        return self * c + axis.cross(self) * s + axis * (axis.dot(self) * (1 - c))
+
+
+X = Vec(1, 0, 0)
+Y = Vec(0, 1, 0)
+Z = Vec(0, 0, 1)
+TOP_GLOVE_JOINTS = ("thumb_01", "thumb_02", "thumb_03", "index_01", "index_02", "index_03", "pinky_01")
+ARM_POLES = {"l": Vec(*GRIP["topElbowPole"]), "r": Vec(*GRIP["bottomElbowPole"])}
+
+
+def sample_channels(channels, t):
+    if channels is None:
+        phase = t * FPS / STANCE_END_FRAME
+        shift = math.sin(phase * math.tau)
+        lift = shift ** 2
+        tap = math.sin(phase * math.pi) ** 8
+        return {
+            **STANCE,
+            "shift": STANCE["shift"] + 0.035 * shift,
+            "drop": STANCE["drop"] + 0.015 * tap,
+            "lean": STANCE["lean"] + 1.2 * tap,
+            "gy": STANCE["gy"] + 0.035 * lift - 0.020 * tap,
+            "gz": STANCE["gz"] + 0.012 * lift,
+        }
+    return {k: catmull(T, vals, t) for k, vals in channels.items()}
+
+
+def bat_target(v, t, shot):
+    blade = Vec(v["bx"], v["by"], v["bz"])
+    if blade.length < 1e-6:
+        raise ValueError(f"{shot}: degenerate blade direction at {t:.3f} s")
+    up = -blade.normalized()
+    face = radial(Vec(v["fx"], v["fy"], v["fz"]), up)
+    if face.length < 1e-6:
+        raise ValueError(f"{shot}: degenerate bat face at {t:.3f} s")
+    face = face.normalized()
+    if shot in SHOTS and 0 < t < T[3]:
+        pickup = t / T[1] if t <= T[1] else (T[3] - t) / (T[3] - T[1])
+        face = face.rotate(up, -28 * D2R * pickup * pickup * (3 - 2 * pickup))
+    origin = Vec(v["gx"], v["gy"], v["gz"]) - up * GRIP["physicsGripY"]
+    return origin, up, face
+
+
+def stance_toe_height(origin, up, face):
+    # The lowest edge of the equipment.glb toe, which has a 26 mm deep section.
+    return origin.y - 0.780 * up.y - 0.013 * abs(face.y)
+
+
+def check_stance_toe(heights, tolerance=0):
+    low, high = min(heights), max(heights)
+    if not (-tolerance <= low <= .005 + tolerance and high - low >= .04):
+        raise RuntimeError(f"Stance toe does not lift and tap the turf: {low:.4f}..{high:.4f} m")
+    return {"min": low, "max": high}
+
+
+def radial(vector, axis):
+    return vector - axis * vector.dot(axis)
+
+
+def reach_adjustment(shoulders, wrists, arm_lengths):
+    directions = {side: wrists[side] - shoulders[side] for side in wrists}
+    excess = {side: direction.length - (sum(arm_lengths[side]) - 0.005) for side, direction in directions.items()}
+    side = max(excess, key=excess.get)
+    if excess[side] < 0.001:
+        return None
+    return directions[side].normalized() * excess[side]
+
+
+def limb_lengths(rest):
+    return {side: tuple((rest[f"{child}_{side}"] - rest[f"{parent}_{side}"]).length
+                        for parent, child in (("upperarm", "lowerarm"), ("lowerarm", "hand"))) for side in "lr"}
+
+
+def solve_arm(shoulder, target, pole, lengths):
+    upper, lower = lengths
+    direction = (target - shoulder).normalized()
+    distance = min(upper + lower - 0.001, max(abs(upper - lower) + 0.001, (target - shoulder).length))
+    along = (upper * upper - lower * lower + distance * distance) / (2 * distance)
+    bend = math.sqrt(max(0, upper * upper - along * along))
+    elbow = shoulder + direction * along + elbow_perpendicular(pole, direction) * bend
+    return elbow, shoulder + direction * distance
+
+
+def elbow_perpendicular(pole, direction):
+    perp = radial(pole, direction)
+    if perp.length < 1e-4:
+        perp = radial(Y if abs(direction.y) < 0.9 else Z, direction)
+    return perp.normalized()
+
+
+def grip_metrics(origin, up, face, pos, thumb_angle):
+    palms = []
+    hands = []
+    sockets = []
+    for side, top in (("l", True), ("r", False)):
+        socket = pos("Socket_BatGrip_L" if top else "Socket_BatGrip")
+        fingers = (pos(f"middle_01_{side}") - pos(f"hand_{side}")).normalized()
+        across = pos(f"index_01_{side}") - pos(f"pinky_01_{side}")
+        web = radial(fingers.cross(across).normalized(), up)
+        palms.append(web if top else -web)
+        sockets.append(socket)
+        hands.append({
+            "radial_m": radial(socket - origin, up).length,
+            "v_deg": math.degrees(math.atan2(web.dot(face.cross(up)), web.dot(-face))),
+            "thumb_rotation_deg": math.degrees(thumb_angle(side)),
+            "thumb_end_radius_m": radial(pos(f"thumb_03_{side}") - origin, up).length,
+            "seat_error_m": (socket - origin - hand_frame(up, face, top)[2]).length,
+        })
+    top_joint = max((pos(f"{joint}_l") - origin).dot(up) for joint in TOP_GLOVE_JOINTS)
+    return {
+        "spacing_m": (sockets[0] - sockets[1]).dot(up),
+        "opposition_deg": math.degrees(palms[0].angle(palms[1])),
+        "glove_clearance_m": GRIP["handleEnd"] - top_joint - GRIP["glovePadding"],
+        "top": hands[0], "bottom": hands[1],
+    }
+
+
+def grip_passes(m):
+    return (.08 <= m["spacing_m"] <= .10 and 140 <= m["opposition_deg"] <= 180
+            and .01 <= m["glove_clearance_m"] <= .03 and 15 <= m["top"]["v_deg"] <= 45
+            and 5 <= m["bottom"]["v_deg"] <= 35 and all(
+                g["radial_m"] <= .025 and g["seat_error_m"] <= .01 and g["thumb_end_radius_m"] <= .035
+                and g["thumb_rotation_deg"] >= math.degrees(GRIP["thumbOppositionMin"])
+                for g in (m["top"], m["bottom"])))
+
+
+def hand_axes(rest, side):
+    fingers = (rest[f"middle_01_{side}"] - rest[f"hand_{side}"]).normalized()
+    across = rest[f"index_01_{side}"] - rest[f"pinky_01_{side}"]
+    palm = fingers.cross(across).normalized() * (1 if side == "l" else -1)
+    return fingers, palm
+
+
+def thumb_direction(fingers, palm, side):
+    up = palm.cross(fingers) * (1 if side == "l" else -1)
+    forward, axial, inward = GRIP["thumbDirection"]
+    return (fingers * forward + up * axial + palm * inward).normalized()
+
+
+def curl_amount(side, shot, finger):
+    if side == "l":
+        return 1
+    if shot == "defend":
+        if finger == "ring":
+            return GRIP["defenceRing"]
+        if finger == "pinky":
+            return GRIP["defencePinky"]
+    return GRIP["bottomPressure"]
+
+
+def _rest_joints(path):
+    """Resolve the GLB's rest joint transforms (glTF coordinates are the game frame)."""
+    doc, _ = read_document(path)
+    joints = {index for skin in doc["skins"] for index in skin["joints"]}
+    rest = {}
+
+    def visit(index, parent_to_world):
+        node = doc["nodes"][index]
+        matrix = node.get("matrix")
+        if matrix is None:
+            q = node.get("rotation", (0, 0, 0, 1))
+            axis, w = Vec(*q[:3]), q[3]
+            scale = Vec(*node.get("scale", (1, 1, 1)))
+            offset = Vec(*node.get("translation", (0, 0, 0)))
+            cols = [unit + (axis.cross(unit) * w + axis.cross(axis.cross(unit))) * 2 for unit in (X, Y, Z)]
+            x, y, z = (col * s for col, s in zip(cols, scale))
+        else:
+            x, y, z, offset = (Vec(*matrix[i:i+3]) for i in (0, 4, 8, 12))
+
+        def to_world(v):
+            return parent_to_world(offset + x * v.x + y * v.y + z * v.z)
+
+        if index in joints:
+            rest[node["name"]] = to_world(Vec(0, 0, 0))
+        for child in node.get("children", ()):
+            visit(child, to_world)
+
+    for index in doc["scenes"][doc.get("scene", 0)]["nodes"]:
+        visit(index, lambda v: v)
+    return rest
+
+
+def _analytic_grip(rest, arm_lengths, v, t, shot):
+    origin, up, face = bat_target(v, t, shot)
+    shoulders, wrists, frames = {}, {}, {}
+    pelvis = rest["pelvis"]
+
+    def torso(pos):
+        relative = (pos - pelvis).rotate(X, v["lean"] * D2R).rotate(Y, v["turn"] * D2R)
+        return pelvis + Vec(v["px"], -v["drop"], v["shift"]) + relative
+
+    spine2 = torso(rest["spine_02"])
+    half_turn = v["sturn"] * D2R / 2
+    spine3 = spine2 + (torso(rest["spine_03"]) - spine2).rotate(Y, half_turn)
+    for side, top in (("l", True), ("r", False)):
+        shoulder = spine2 + (torso(rest[f"upperarm_{side}"]) - spine2).rotate(Y, half_turn)
+        shoulders[side] = spine3 + (shoulder - spine3).rotate(Y, half_turn)
+        fwd, palm = hand_axes(rest, side)
+        fingers, normal, offset = hand_frame(up, face, top)
+        frames[side] = (fwd, palm, fingers, normal)
+        socket = "Socket_BatGrip_L" if top else "Socket_BatGrip"
+        wrists[side] = origin + offset - _reframe(rest[socket] - rest[f"hand_{side}"], *frames[side])
+
+    reach_before = {side: (wrists[side] - shoulder).length - sum(arm_lengths[side]) for side, shoulder in shoulders.items()}
+    for _ in range(12):
+        move = reach_adjustment(shoulders, wrists, arm_lengths)
+        if move is None:
+            break
+        shoulders = {side: shoulder + move for side, shoulder in shoulders.items()}
+
+    posed, thumb_angles = {}, {}
+    for side, shoulder in shoulders.items():
+        _, wrist = solve_arm(shoulder, wrists[side], ARM_POLES[side], arm_lengths[side])
+        posed[f"hand_{side}"] = wrist
+        fwd, palm, _, _ = frames[side]
+        for joint in ("middle_01", "index_01", "pinky_01", "thumb_01"):
+            name = f"{joint}_{side}"
+            posed[name] = wrist + _reframe(rest[name] - rest[f"hand_{side}"], *frames[side])
+        socket = "Socket_BatGrip_L" if side == "l" else "Socket_BatGrip"
+        posed[socket] = wrist + _reframe(rest[socket] - rest[f"hand_{side}"], *frames[side])
+
+        curl_axis = fwd.cross(palm)
+        angle = 0
+        for j in (1, 2):
+            a, b = f"index_{j:02d}_{side}", f"index_{j+1:02d}_{side}"
+            angle += GRIP["fingerCurl"]["index"][j - 1] * curl_amount(side, shot, "index")
+            posed[b] = posed[a] + _reframe((rest[b] - rest[a]).rotate(curl_axis, angle), *frames[side])
+
+        a, b, c = (f"thumb_{j:02d}_{side}" for j in (1, 2, 3))
+        neutral = (rest[b] - rest[a]).normalized()
+        direction = thumb_direction(fwd, palm, side)
+        angle = thumb_angles[side] = neutral.angle(direction)
+        posed[b] = posed[a] + _reframe(direction * (rest[b] - rest[a]).length, *frames[side])
+        opposed = (rest[c] - rest[b]).rotate(neutral.cross(direction).normalized(), angle)
+        flexed = opposed.rotate(palm.cross(direction).normalized(), GRIP["thumbFlexion"][0])
+        posed[c] = posed[b] + _reframe(flexed, *frames[side])
+
+    return grip_metrics(origin, up, face, posed.__getitem__, thumb_angles.__getitem__), reach_before
+
+
+def _reframe(vector, old_fwd, old_palm, fwd, palm):
+    return fwd * vector.dot(old_fwd) + palm.cross(fwd) * vector.dot(old_palm.cross(old_fwd)) + palm * vector.dot(old_palm)
+
+
+def selftest():
+    assert len(SHOTS) == 6 and T[3] == 0.42 and all(a < b for a, b in zip(T, T[1:]))
+    assert math.isclose(T[3] * FPS, round(T[3] * FPS))
+    assert len(CLIPS) == 7 and "Stance" in CLIPS
+    rest = _rest_joints(PUBLIC_ASSETS_DIR / "batter.glb")
+    arm_lengths = limb_lengths(rest)
+    start = sample_channels(None, 0)
+    end = sample_channels(None, STANCE_END_FRAME / FPS)
+    assert all(math.isclose(start[k], value, abs_tol=1e-9) and math.isclose(end[k], value, abs_tol=1e-9)
+               for k, value in STANCE.items())
+    for clip_name, (channels, end_frame) in CLIPS.items():
+        shot = clip_name.removeprefix("Shot_")
+        if channels is not None:
+            assert all(len(v) == len(T) for v in channels.values())
+            assert all(channels[k][0] == value for k, value in STANCE.items())
+        times = sorted(set(T if channels is not None else ()) | {f / (FPS * 4) for f in range(end_frame * 4 + 1)})
+        max_seat = max_reach = 0.0
+        toe_heights = []
+        for t in times:
+            pose = sample_channels(channels, t)
+            m, reach = _analytic_grip(rest, arm_lengths, pose, t, shot)
+            if not grip_passes(m) or abs(m["spacing_m"] - HANDLE_GAP) >= .01:
+                raise RuntimeError(f"{clip_name}: analytic grip failed at {t:.3f} s: {json.dumps(m)}")
+            if channels is None:
+                assert all(pose[k] == STANCE[k] for k in ("lx", "ly", "lz", "lyaw", "rx", "ry", "rz", "ryaw"))
+                toe_heights.append(stance_toe_height(*bat_target(pose, t, shot)))
+            max_seat = max(max_seat, m["top"]["seat_error_m"], m["bottom"]["seat_error_m"])
+            max_reach = max(max_reach, *reach.values())
+            if t == (0 if channels is None else T[3]):
+                contact_reach = reach["r"]
+        if channels is None:
+            check_stance_toe(toe_heights)
+            print(f"Stance: planted feet and matching endpoints, toe {min(toe_heights) * 1000:.1f}"
+                  f"..{max(toe_heights) * 1000:.1f} mm above turf")
+        print(f"{clip_name}: {len(times)} samples passed, max seat error {max_seat * 1000:.3f} mm, "
+              f"max unadjusted overreach {max_reach * 1000:.1f} mm, "
+              f"bottom wrist excess at {'stance' if channels is None else 'contact'} {contact_reach * 1000:+.1f} mm")
+
+
 def G(x, y, z):
     """Game character frame -> Blender world (character faces -Y, left = +X, up = +Z)."""
     return Vector((x, -z, y))
+
+
+def to_game(v):
+    return Vec(v.x, v.z, -v.y)
 
 
 def empty(name):
@@ -259,6 +608,11 @@ def empty(name):
 
 
 def build(preview_dir: str | None = None):
+    global bmesh, bpy, Matrix, Quaternion, Vector
+    import bmesh
+    import bpy
+    from mathutils import Matrix, Quaternion, Vector
+
     src = PUBLIC_ASSETS_DIR / "batter.glb"
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(src))
@@ -293,56 +647,45 @@ def build(preview_dir: str | None = None):
     rest_rot = {n: m.to_quaternion().to_matrix() for n, m in rest.items()}
 
     foot_y = 0.5 * (rest["foot_l"].to_translation().z + rest["foot_r"].to_translation().z)
-    arm_len = {
-        s: (
-            (rest[f"lowerarm_{s}"].to_translation() - rest[f"upperarm_{s}"].to_translation()).length
-            + (rest[f"hand_{s}"].to_translation() - rest[f"lowerarm_{s}"].to_translation()).length
-        )
-        for s in "lr"
-    }
+    rest_pos = {name: m.translation for name, m in rest.items()}
+    arm_lengths = limb_lengths(rest_pos)
     palm_off_rest = {
         "l": rest["Socket_BatGrip_L"].to_translation() - rest["hand_l"].to_translation(),
         "r": rest["Socket_BatGrip"].to_translation() - rest["hand_r"].to_translation(),
     }
 
-    # Anatomical hand rest bases: columns = (wrist->knuckles, pinky->index, cross).
-    hand_basis_rest: dict[str, Matrix] = {}
-    finger_curl_quats: dict[str, Quaternion] = {}
-    for s in "lr":
-        w_pos = rest[f"hand_{s}"].to_translation()
-        idx_pos = rest[f"index_01_{s}"].to_translation()
-        mid_pos = rest[f"middle_01_{s}"].to_translation()
-        pnk_pos = rest[f"pinky_01_{s}"].to_translation()
-        fwd = (mid_pos - w_pos).normalized()
-        rad = idx_pos - pnk_pos
-        rad = (rad - fwd * rad.dot(fwd)).normalized()
-        palm = fwd.cross(rad).normalized() if s == "l" else rad.cross(fwd).normalized()
-        z_col = fwd.cross(rad).normalized()
-        hand_basis_rest[s] = Matrix((fwd, rad, z_col)).transposed()
-        curl_axis_w = fwd.cross(palm).normalized()
-        for fname, angles in FINGER_CURL:
-            for seg, ang in enumerate(angles, start=1):
-                bn = f"{fname}_{seg:02d}_{s}"
-                if bn in rest:
-                    axis_local = (rest[bn].to_quaternion().inverted() @ curl_axis_w).normalized()
-                    finger_curl_quats[bn] = Matrix.Rotation(ang, 3, axis_local).to_quaternion()
-        for seg, ang in ((2, 0.55), (3, 0.45)):
-            bn = f"thumb_{seg:02d}_{s}"
-            if bn in rest:
-                axis_local = (rest[bn].to_quaternion().inverted() @ curl_axis_w).normalized()
-                finger_curl_quats[bn] = Matrix.Rotation(ang, 3, axis_local).to_quaternion()
+    hand_basis_rest = {}
+    finger_axes = {}
+    thumbs = {}
+    rest_fingers = {}
+    for side in "lr":
+        fwd, palm = hand_axes(rest_pos, side)
+        hand_basis_rest[side] = basis(fwd, palm)
+        rest_fingers[side] = rest_rot[f"hand_{side}"].inverted() @ fwd
+        for finger in GRIP["fingerCurl"]:
+            for joint in range(1, 4):
+                name = f"{finger}_{joint:02d}_{side}"
+                finger_axes[name] = rest_rot[name].inverted() @ fwd.cross(palm)
+        direction = thumb_direction(fwd, palm, side)
+        cmc = f"thumb_01_{side}"
+        neutral_axis = rest_rot[cmc] @ Vector((0, 1, 0))
+        opposition = neutral_axis.rotation_difference(direction)
+        # Change the CMC in its rest coordinate frame. Express distal hinges in the new opposed frame.
+        rest_cmc = rest_rot[cmc].to_quaternion()
+        thumbs[cmc] = rest_cmc.inverted() @ opposition @ rest_cmc
+        flex = palm.cross(direction).normalized()
+        for joint in range(2, 4):
+            name = f"thumb_{joint:02d}_{side}"
+            opposed = opposition @ rest_rot[name].to_quaternion()
+            thumbs[name] = Quaternion(opposed.inverted() @ flex, GRIP["thumbFlexion"][joint - 2])
 
     def setup_ik():
-        """IK handles for hands & feet, pole targets for elbows & knees, and world rotation controls on hands & feet."""
-        names = ("hand_r", "hand_l", "foot_r", "foot_l", "pole_arm_r", "pole_arm_l", "pole_leg_r", "pole_leg_l")
+        """Feet still use Blender's IK. The arms use the same two-bone geometry as the runtime."""
+        names = ("foot_r", "foot_l", "pole_leg_r", "pole_leg_l")
         handles = {n: empty(n) for n in names}
         for side in "rl":
-            c = bone(f"lowerarm_{side}").constraints.new("IK")
-            c.target, c.pole_target, c.chain_count, c.pole_angle = handles[f"hand_{side}"], handles[f"pole_arm_{side}"], 2, -math.pi / 2
             c = bone(f"calf_{side}").constraints.new("IK")
             c.target, c.pole_target, c.chain_count, c.pole_angle = handles[f"foot_{side}"], handles[f"pole_leg_{side}"], 2, -math.pi / 2
-            r = bone(f"hand_{side}").constraints.new("COPY_ROTATION")
-            r.target, r.target_space, r.owner_space = handles[f"hand_{side}"], "WORLD", "WORLD"
             rf = bone(f"foot_{side}").constraints.new("COPY_ROTATION")
             rf.target, rf.target_space, rf.owner_space = handles[f"foot_{side}"], "WORLD", "WORLD"
         return handles
@@ -375,14 +718,38 @@ def build(preview_dir: str | None = None):
                 bpy.data.actions.remove(a)
         return act
 
-    baked_actions: list[tuple[str, bpy.types.Action]] = []
-    for shot_name, channels in SHOTS.items():
-        clip_name = f"Shot_{shot_name}"
+    def solve_pose_arm(side, shoulder, target, want):
+        upper, lower, hand = (f"{part}_{side}" for part in ("upperarm", "lowerarm", "hand"))
+        elbow, wrist = solve_arm(to_game(shoulder), to_game(target), ARM_POLES[side], arm_lengths[side])
+        for name, child, dest in ((upper, lower, G(*elbow)), (lower, hand, G(*wrist))):
+            head = (W @ bone(name).matrix).translation
+            current = (W @ bone(child).matrix).translation - head
+            rot_about(name, current.rotation_difference(dest - head).to_matrix())
+
+        # Share roll before keying so the local quaternion curves are baked together.
+        lower_world = W @ bone(lower).matrix
+        neutral = lower_world.to_quaternion() @ (rest_rot[lower].inverted() @ rest_rot[hand]).to_quaternion()
+        fwd = rest_fingers[side]
+        neutral = (neutral @ fwd).rotation_difference(want @ fwd) @ neutral
+        delta = want @ neutral.inverted()
+        axis = (G(*wrist) - lower_world.translation).normalized()
+        twist = 2 * math.atan2(axis.dot(Vector((delta.x, delta.y, delta.z))), delta.w)
+        twist = math.atan2(math.sin(twist), math.cos(twist))
+        share = max(-80 * D2R, min(80 * D2R, twist * GRIP["forearmShare"]))
+        rot_about(lower, Quaternion(axis, share).to_matrix())
+        head = (W @ bone(hand).matrix).translation
+        bone(hand).matrix = Wi @ (Matrix.Translation(head) @ want.to_matrix().to_4x4())
+        bpy.context.view_layer.update()
+
+    baked_actions: list[tuple[str, bpy.types.Action, int]] = []
+    for clip_name, (channels, end_frame) in CLIPS.items():
+        shot_name = clip_name.removeprefix("Shot_")
         reset_pose()
         tg = setup_ik()
-        for f in range(END_FRAME + 1):
+        previous_rotations = {}
+        for f in range(end_frame + 1):
             t = f / FPS
-            v = {k: catmull(T, vals, t) for k, vals in channels.items()}
+            v = sample_channels(channels, t)
             scene.frame_set(f)
             for pb in arm.pose.bones:
                 pb.matrix_basis = Matrix.Identity(4)
@@ -393,12 +760,8 @@ def build(preview_dir: str | None = None):
             rot_about("pelvis", hips, G(v["px"], -v["drop"], v["shift"]))
             rot_about("spine_02", Matrix.Rotation(v["sturn"] * 0.5 * D2R, 3, "Z"))
             rot_about("spine_03", Matrix.Rotation(v["sturn"] * 0.5 * D2R, 3, "Z"))
-            total_turn = v["turn"] + v["sturn"]
-            head_undo = 0.85 if total_turn <= 0 else 0.65
-            rot_about(
-                "Head",
-                Matrix.Rotation(-total_turn * head_undo * D2R, 3, "Z") @ Matrix.Rotation(-v["lean"] * 0.55 * D2R, 3, "X"),
-            )
+            head = W @ bone("Head").matrix
+            rot_about("Head", (rest["Head"].to_quaternion() @ head.to_quaternion().inverted()).to_matrix())
 
             # Feet (clamped >= foot_y so shoes never dip below the turf) and knee poles aligned with toes.
             ly = max(foot_y, foot_y + v["ly"])
@@ -417,74 +780,58 @@ def build(preview_dir: str | None = None):
                 Matrix.Rotation(ryaw, 3, "Z") @ Matrix.Rotation(r_heel_pitch, 3, "X") @ rest_rot["foot_r"]
             ).to_quaternion()
 
-            # Bat handle axis and face normal (both hands stay HANDLE_GAP apart along the handle).
-            blade_g = Vector((v["bx"], v["by"], v["bz"]))
-            if blade_g.length < 1e-6:
-                blade_g = Vector((0.0, -1.0, 0.0))
-            blade_g.normalize()
-            face_g = Vector((v["fx"], v["fy"], v["fz"]))
-            face_g = face_g - blade_g * face_g.dot(blade_g)
-            if face_g.length < 1e-6:
-                face_g = Vector((0.0, 0.0, 1.0)) - blade_g * blade_g.z
-            face_g.normalize()
+            origin, bat_up_b, bat_face_b = (G(*value) for value in bat_target(v, t, shot_name))
+            wrist_targets = {}
+            hand_rotations = {}
+            for side in "lr":
+                fingers, palm, offset = hand_frame(bat_up_b, bat_face_b, side == "l")
+                delta = basis(fingers, palm) @ hand_basis_rest[side].inverted()
+                wrist = origin + offset - delta @ palm_off_rest[side]
+                wrist_targets[side] = wrist
+                hand_rotations[side] = (delta @ rest_rot[f"hand_{side}"]).to_quaternion()
 
-            bat_up_b = G(-blade_g.x, -blade_g.y, -blade_g.z).normalized()
-            bat_face_b = G(face_g.x, face_g.y, face_g.z).normalized()
-            z_col = bat_face_b.cross(bat_up_b).normalized()
-            b_target = Matrix((bat_face_b, bat_up_b, z_col)).transposed()
-
-            dR = {s: b_target @ hand_basis_rest[s].inverted() for s in "lr"}
-            palm_top = G(v["gx"], v["gy"], v["gz"])
-            palm_bot = palm_top - bat_up_b * HANDLE_GAP
-
-            # Ensure both wrists stay inside comfortable arm reach by pulling the grip pair together if needed.
-            bpy.context.view_layer.update()
-            shl = (W @ bone("upperarm_l").matrix).to_translation()
-            shr = (W @ bone("upperarm_r").matrix).to_translation()
-            sh_mid = (shl + shr) * 0.5
-            for _ in range(4):
-                wl = palm_top - (dR["l"] @ palm_off_rest["l"])
-                wr = palm_bot - (dR["r"] @ palm_off_rest["r"])
-                ex_l = (wl - shl).length - arm_len["l"] * 0.96
-                ex_r = (wr - shr).length - arm_len["r"] * 0.96
-                if ex_l <= 0.0 and ex_r <= 0.0:
+            # Keep the authored bat path, including at contact. Move the body if a wrist exceeds arm reach.
+            shoulders = {side: (W @ bone(f"upperarm_{side}").matrix).translation for side in "lr"}
+            for _ in range(12):
+                move = reach_adjustment(shoulders, wrist_targets, arm_lengths)
+                if move is None:
                     break
-                if ex_l >= ex_r:
-                    pull_dir = (shl - wl).normalized()
-                    step = ex_l + 0.002
-                else:
-                    pull_dir = (shr - wr).normalized()
-                    step = ex_r + 0.002
-                # Blend toward shoulder midpoint so the grip never oscillates between shoulders.
-                corr = (pull_dir * 0.7 + (sh_mid - (palm_top + palm_bot) * 0.5).normalized() * 0.3).normalized() * step
-                palm_top = palm_top + corr
-                palm_bot = palm_top - bat_up_b * HANDLE_GAP
+                rot_about("pelvis", Matrix.Identity(3), move)
+                shoulders = {side: (W @ bone(f"upperarm_{side}").matrix).translation for side in "lr"}
 
-            tg["hand_l"].location = palm_top - (dR["l"] @ palm_off_rest["l"])
-            tg["hand_r"].location = palm_bot - (dR["r"] @ palm_off_rest["r"])
-            tg["hand_l"].rotation_quaternion = (dR["l"] @ rest_rot["hand_l"]).to_quaternion()
-            tg["hand_r"].rotation_quaternion = (dR["r"] @ rest_rot["hand_r"]).to_quaternion()
-            # Natural batting elbow poles: front (left) elbow up/forward, bottom (right) elbow out/down/back.
-            tg["pole_arm_l"].location = shl + G(0.45, -0.18, 0.55)
-            tg["pole_arm_r"].location = shr + G(-0.65, -0.45, -0.35)
-
-            # Curl fingers firmly around the handle.
-            for bn, q in finger_curl_quats.items():
-                bone(bn).rotation_quaternion = q
-                bone(bn).keyframe_insert("rotation_quaternion", frame=f)
+            for side in "lr":
+                solve_pose_arm(side, shoulders[side], wrist_targets[side], hand_rotations[side])
+            for name, q in thumbs.items():
+                bone(name).rotation_quaternion = q
+                bone(name).keyframe_insert("rotation_quaternion", frame=f)
+            for side in "lr":
+                for finger, angles in GRIP["fingerCurl"].items():
+                    amount = curl_amount(side, shot_name, finger)
+                    for joint, angle in enumerate(angles, 1):
+                        name = f"{finger}_{joint:02d}_{side}"
+                        bone(name).rotation_quaternion = Quaternion(finger_axes[name], angle * amount)
+                        bone(name).keyframe_insert("rotation_quaternion", frame=f)
 
             for o in tg.values():
                 o.keyframe_insert("location", frame=f)
-            for n in ("hand_l", "hand_r", "foot_l", "foot_r"):
+            for n in ("foot_l", "foot_r"):
                 tg[n].keyframe_insert("rotation_quaternion", frame=f)
-            for n in ("pelvis", "spine_02", "spine_03", "Head"):
-                bone(n).keyframe_insert("rotation_quaternion", frame=f)
-                bone(n).keyframe_insert("location", frame=f)
+            moving_bones = ("pelvis", "spine_02", "spine_03", "Head", *(
+                f"{part}_{side}" for side in "lr" for part in ("upperarm", "lowerarm", "hand")))
+            for n in moving_bones:
+                pb = bone(n)
+                q = pb.rotation_quaternion.copy()
+                if n in previous_rotations and q.dot(previous_rotations[n]) < 0:
+                    q.negate()
+                pb.rotation_quaternion = q
+                previous_rotations[n] = q
+                pb.keyframe_insert("rotation_quaternion", frame=f)
+                pb.keyframe_insert("location", frame=f)
 
-        act = bake_clip(clip_name, END_FRAME, tg)
-        baked_actions.append((clip_name, act))
+        act = bake_clip(clip_name, end_frame, tg)
+        baked_actions.append((clip_name, act, end_frame))
 
-    for name, act in baked_actions:
+    for name, act, _ in baked_actions:
         track = arm.animation_data.nla_tracks.new()
         track.name = name
         track.strips.new(name, 0, act)
@@ -501,7 +848,18 @@ def build(preview_dir: str | None = None):
         export_apply=False,
         export_animation_mode="ACTIONS",
     )
-    summary = ", ".join(f"{name}({END_FRAME + 1}f, err={err * 1000:.1f}mm)" for name, err in stats)
+    document, _ = read_document(out)
+    exported = sorted(clip["name"] for clip in document.get("animations", []))
+    if exported != sorted(CLIPS):
+        raise RuntimeError(f"Unexpected exported batter clips: {exported}")
+    for clip in document["animations"]:
+        name = clip["name"]
+        inputs = [document["accessors"][sampler["input"]] for sampler in clip["samplers"]]
+        start = min(accessor["min"][0] for accessor in inputs)
+        end = max(accessor["max"][0] for accessor in inputs)
+        if abs(start) > 1e-4 or abs(end - CLIPS[name][1] / FPS) > 1e-4:
+            raise RuntimeError(f"{name}: unexpected exported time range {start:.4f}..{end:.4f} s")
+    summary = ", ".join(f"{name}({CLIPS[name][1] + 1}f, err={err * 1000:.1f}mm)" for name, err in stats)
     print(f"[anim_bat] baked {len(baked_actions)} clips: {summary} -> {out}")
     return out
 
@@ -514,11 +872,11 @@ def _make_preview_bat() -> bpy.types.Object:
         bm, size=1.0,
         matrix=Matrix.Translation((0.0, 0.0, -0.45)) @ Matrix.Diagonal((0.108, 0.036, 0.66, 1.0)),
     )
-    # Handle: Z in [-0.12, +0.18], radius 0.015.
+    # Handle and butt match the dimensions in equipment.py.
     bmesh.ops.create_cone(
         bm, cap_ends=True, cap_tris=False, segments=10,
-        radius1=0.015, radius2=0.016, depth=0.30,
-        matrix=Matrix.Translation((0.0, 0.0, 0.03)),
+        radius1=0.015, radius2=0.016, depth=GRIP["handleEnd"] + 0.100,
+        matrix=Matrix.Translation((0.0, 0.0, (GRIP["handleEnd"] - 0.100) * 0.5)),
     )
     mesh = bpy.data.meshes.new("__PreviewBat")
     bm.to_mesh(mesh)
@@ -531,27 +889,36 @@ def _make_preview_bat() -> bpy.types.Object:
     return obj
 
 
-def _place_preview_bat(bat_obj: bpy.types.Object, arm: bpy.types.Object) -> float:
-    """Orient and place the preview bat from the two palm sockets (exact same logic as stadium.ts).
-    Returns the palm-socket distance in metres."""
+def _hand_bat_frame(arm):
     W = arm.matrix_world
-    p_top = (W @ arm.pose.bones["Socket_BatGrip_L"].matrix).to_translation()
-    p_bot = (W @ arm.pose.bones["Socket_BatGrip"].matrix).to_translation()
-    sep = (p_top - p_bot).length
-    if sep < 1e-5:
-        return sep
-    y_axis = (p_top - p_bot) / sep  # handle UP
-    z_axis = (W @ arm.pose.bones["middle_01_l"].matrix).to_translation() - (W @ arm.pose.bones["hand_l"].matrix).to_translation()
-    z_axis = z_axis - y_axis * z_axis.dot(y_axis)
-    if z_axis.length < 1e-5:
-        z_axis = Vector((0.0, -1.0, 0.0)) - y_axis * (-y_axis.y)
-    z_axis.normalize()
-    x_axis = y_axis.cross(z_axis).normalized()
-    # Proxy bat local axes: +X = width, -Y = hitting face (+z_axis), +Z = handle UP (+y_axis).
-    rot = Matrix((x_axis, -z_axis, y_axis)).transposed().to_4x4()
-    origin = p_top - y_axis * 0.06
+    pos = lambda name: (W @ arm.pose.bones[name].matrix).translation
+    fingers = (pos("middle_01_l") - pos("hand_l")).normalized()
+    palm = fingers.cross(pos("index_01_l") - pos("pinky_01_l")).normalized()
+    up = palm.cross(fingers).normalized()
+    face = Quaternion(up, -hand_angles(True)) @ -palm
+    origin = pos("Socket_BatGrip_L") - hand_frame(up, face, True)[2]
+    return origin, up, face
+
+
+def _place_preview_bat(bat_obj: bpy.types.Object, arm: bpy.types.Object):
+    """Recover the clip's bat from the anatomical hand frame, matching the runtime."""
+    origin, up, face = _hand_bat_frame(arm)
+    rot = Matrix((up.cross(face), -face, up)).transposed().to_4x4()
     bat_obj.matrix_world = Matrix.Translation(origin) @ rot
-    return sep
+
+
+def _grip_metrics(arm):
+    origin, up, face = _hand_bat_frame(arm)
+    W = arm.matrix_world
+
+    def pos(name):
+        return (W @ arm.pose.bones[name].matrix).translation
+
+    def thumb_angle(side):
+        thumb = arm.pose.bones[f"thumb_01_{side}"].matrix_basis.to_quaternion()
+        return min(thumb.angle, math.tau - thumb.angle)
+
+    return grip_metrics(origin, up, face, pos, thumb_angle)
 
 
 def _verify_and_preview(arm, baked_actions, preview_dir: str | None) -> list[tuple[str, float]]:
@@ -575,22 +942,44 @@ def _verify_and_preview(arm, baked_actions, preview_dir: str | None) -> list[tup
 
     W = arm.matrix_world
     stats: list[tuple[str, float]] = []
-    for clip_name, action in baked_actions:
+    evidence = {}
+    for clip_name, action, end_frame in baked_actions:
         arm.animation_data.action = action
         max_err = 0.0
-        for f in range(END_FRAME + 1):
+        is_stance = clip_name == "Stance"
+        toe_heights = []
+        for f in range(end_frame + 1):
             scene.frame_set(f)
             bpy.context.view_layer.update()
             p_top = (W @ arm.pose.bones["Socket_BatGrip_L"].matrix).to_translation()
             p_bot = (W @ arm.pose.bones["Socket_BatGrip"].matrix).to_translation()
-            max_err = max(max_err, abs((p_top - p_bot).length - HANDLE_GAP))
+            get = lambda n: (W @ arm.pose.bones[n].matrix).translation
+            fingers = (get("middle_01_l") - get("hand_l")).normalized()
+            palm = fingers.cross(get("index_01_l") - get("pinky_01_l")).normalized()
+            up = palm.cross(fingers)
+            max_err = max(max_err, abs((p_top - p_bot).dot(up) - HANDLE_GAP))
+            if is_stance:
+                toe_heights.append(stance_toe_height(*(to_game(v) for v in _hand_bat_frame(arm))))
+                m = _grip_metrics(arm)
+                if not grip_passes(m):
+                    raise RuntimeError(f"{clip_name}: baked grip failed at {f / FPS:.2f} s: {json.dumps(m)}")
         stats.append((clip_name, max_err))
+        if max_err >= 0.01:
+            raise RuntimeError(f"{clip_name}: baked palm spacing drift {max_err * 100:.2f} cm")
+
+        sample = 0 if is_stance else T[3]
+        scene.frame_set(round(sample * FPS))
+        bpy.context.view_layer.update()
+        m = _grip_metrics(arm)
+        evidence[clip_name] = {"clip_seconds": sample, **m}
+        if not grip_passes(m):
+            raise RuntimeError(f"{clip_name}: baked grip failed at {sample:.2f} s: {json.dumps(m)}")
+        if is_stance:
+            evidence[clip_name]["toe_height_m"] = check_stance_toe(toe_heights, tolerance=.001)
 
         if preview_dir and bat_obj is not None:
             shot_slug = clip_name.removeprefix("Shot_")
-            for f in PREVIEW_FRAMES:
-                if f > END_FRAME:
-                    continue
+            for f in ((0, end_frame // 4, end_frame // 2) if is_stance else PREVIEW_FRAMES):
                 scene.frame_set(f)
                 bpy.context.view_layer.update()
                 _place_preview_bat(bat_obj, arm)
@@ -611,8 +1000,13 @@ def _verify_and_preview(arm, baked_actions, preview_dir: str | None) -> list[tup
         for m in bat_mats:
             if m and m.users == 0:
                 bpy.data.materials.remove(m)
+    if preview_dir:
+        Path(preview_dir, "grip_metrics.json").write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
     return stats
 
 
 if __name__ == "__main__":
-    build(os.environ.get("CREASE_PREVIEW"))
+    if "--selftest" in sys.argv:
+        selftest()
+    else:
+        build(os.environ.get("CREASE_PREVIEW"))

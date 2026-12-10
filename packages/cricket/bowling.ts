@@ -11,6 +11,7 @@
 import { BALL_RADIUS, BOWLER_CREASE_Z, RELEASE_TIME, STEP, STRIKER_CREASE_Z, WICKET_Z, type Difficulty } from './config';
 import { advanceBall, ballAt, copyBall, resetBall, type Ball, type Point } from './physics';
 import type { SurfaceProfile } from './surfaces';
+import actionFrames from '../../tools/cricket/bowling_timing.json';
 
 export type BowlerStyle = 'pace' | 'finger-spin' | 'wrist-spin';
 export type PaceBand = 'crawl' | 'gentle' | 'slow' | 'medium' | 'fast-medium' | 'fast';
@@ -85,6 +86,10 @@ export const BOWLERS: Record<string, BowlerProfile> = {
 
 /** Delivery stride + action (gather to release), seconds. Matches the bowling clip's release marker. */
 export const ACTION_TIME = RELEASE_TIME;
+export const BOWL_CLIP_RELEASE = actionFrames.release / actionFrames.fps;
+export function bowlingPlantTime(style: BowlerStyle) {
+  return (style === 'pace' ? actionFrames.fastFfc : actionFrames.spinFfc) / actionFrames.fps;
+}
 /** Run-up position profile x(u) = D * u^RUNUP_EASE: progressive acceleration, top speed RUNUP_EASE * D / T at the end. */
 export const RUNUP_EASE = 1.6;
 
@@ -116,6 +121,8 @@ export interface BowlingTimeline {
   topSpeed: number;
   /** Time to walk back from the follow-through to the mark between deliveries (s). */
   walkBack: number;
+  /** Fraction of the delivery stride's time elapsed at front-foot contact. */
+  plantProgress?: number;
 }
 
 /** Follow-through ends about here (the engine's bowler agent walks to z = -5.5 after release). */
@@ -126,8 +133,7 @@ export function runUpProfile(b: BowlerProfile): RunUpProfile {
 }
 
 /**
- * The bowler's timeline for a profile. The delivery stride covers topSpeed * ACTION_TIME / 2 metres with a linear
- * slow-down, so the speed is continuous from the run-up into the action (no sudden change, no slide).
+ * The profile sets the approach distance and release time. The rendering root brakes to a stop at front-foot contact.
  */
 export function bowlingTimeline(b: BowlerProfile): BowlingTimeline {
   const r = runUpProfile(b);
@@ -136,7 +142,8 @@ export function bowlingTimeline(b: BowlerProfile): BowlingTimeline {
   const runup = Math.round(RUNUP_EASE * r.distance / r.topSpeed / STEP) * STEP;
   const actionDistance = r.topSpeed * ACTION_TIME / 2;
   const mark = BOWLER_CREASE_Z - actionDistance - r.distance;
-  return { runup, action: ACTION_TIME, release: runup + ACTION_TIME, runupDistance: r.distance, actionDistance, topSpeed: r.topSpeed, walkBack: Math.abs(FOLLOW_THROUGH_END_Z - mark) / r.walkSpeed };
+  return { runup, action: ACTION_TIME, release: runup + ACTION_TIME, runupDistance: r.distance, actionDistance, topSpeed: r.topSpeed,
+    walkBack: Math.abs(FOLLOW_THROUGH_END_Z - mark) / r.walkSpeed, plantProgress: bowlingPlantTime(b.style) / BOWL_CLIP_RELEASE };
 }
 
 /**
@@ -150,8 +157,14 @@ export function bowlerApproach(tl: BowlingTimeline, t: number): { offset: number
     return { offset: -(tl.actionDistance + tl.runupDistance * (1 - Math.pow(u, RUNUP_EASE))), speed: tl.topSpeed * Math.pow(u, RUNUP_EASE - 1), phase: 'runup' };
   }
   if (t < tl.release) {
-    const k = (t - tl.runup) / tl.action; // decelerate linearly from topSpeed to 0 over the stride
-    return { offset: -tl.actionDistance * (1 - k) * (1 - k), speed: tl.topSpeed * (1 - k), phase: 'action' };
+    const duration = tl.action * (tl.plantProgress ?? bowlingPlantTime('pace') / BOWL_CLIP_RELEASE);
+    const k = (t - tl.runup) / duration;
+    if (k >= 1 || tl.actionDistance === 0) return { offset: 0, speed: 0, phase: 'action' };
+    // Cubic Hermite. Match run-up speed at the start, then hold the root through release while the pelvis moves in the clip.
+    const slope = tl.topSpeed * duration / tl.actionDistance;
+    const rest = 1 - k;
+    return { offset: -tl.actionDistance * rest * rest * (1 + (2 - slope) * k),
+      speed: tl.actionDistance / duration * rest * (slope + (6 - 3 * slope) * k), phase: 'action' };
   }
   return { offset: 0, speed: 0, phase: 'released' };
 }

@@ -8,15 +8,21 @@ import type { GameSnapshot, Shot, FielderView, RunnerView } from '../../../packa
 import { BALL_RADIUS, RELEASE_TIME, BAT_GEOMETRY } from '../../../packages/cricket';
 import { BOWLER_CREASE_Z, WICKET_HEIGHT, WICKET_Z } from '../../../packages/cricket/config';
 import { BAIL_X, BAIL_Y, STUMP_SPACING, type WicketEnd } from '../../../packages/cricket/jolt';
-import { bowlingClipTime } from '../../../packages/animation';
-import { bowlerApproach, RELEASE_BEHIND_FOOT } from '../../../packages/cricket/bowling';
+
+import { BOWL_CLIP_RELEASE, bowlerApproach, bowlingPlantTime, RELEASE_BEHIND_FOOT, type BowlerStyle } from '../../../packages/cricket/bowling';
 import { HumanRig } from './rig';
-import { poseBatter, poseBowler, poseFielder, poseCelebrate, poseRun, poseCatch, poseFielderRun, poseFielderWalk, poseBowlerRunup, poseUmpire, poseThrow, poseDismissed, poseBatterLive, poseBatterBody, type LiveBody } from './poses';
+import { BATTING_GRIP, batFrameFromTopHand, gripFrame } from './battingGrip';
+import { poseBatter, poseBowler, poseFielder, poseCelebrate, poseRun, poseCatch, poseFielderRun, poseFielderWalk, poseBowlerRunup, poseUmpire, poseThrow, poseDismissed, poseBatterLive, poseBatterBody, seatBottomHand, pinBowlerAnkle, type LiveBody } from './poses';
 import type { WorldBody } from '../../../packages/body-tracking';
 import { CameraDirector } from './cameraDirector';
 import { addSurfaceDetail } from './surfaceDetail';
 import { addFloodlightGlow, BigScreen } from './stadiumDressing';
 import { BallVisibility, type BallVisibilityMode } from './ballVisibility';
+
+const bowlClipTime = (time: number, release: number) => time <= release
+  ? Math.max(0, time / release) * BOWL_CLIP_RELEASE : Math.min(1.6, BOWL_CLIP_RELEASE + time - release);
+const BOWLER_BLEND = 0.16;
+const blendWeight = (t: number) => THREE.MathUtils.smoothstep(t, 0, BOWLER_BLEND);
 
 /**
  * glTF splits a character into one SkinnedMesh per primitive; Three updates the skeleton once per
@@ -199,52 +205,73 @@ export class Stadium {
   private hand: 'left' | 'right' = 'right';
   private idleClock = 0;
   /** Dev/test only: fixed camera for visual inspection and forced clip pose. */
-  debug?: { pos: [number, number, number]; look: [number, number, number]; shot?: Shot; progress?: number; outcome?: string; runT?: number; blend?: number; mode?: 'catch'|'run'|'throw'|'walk'|'pickup'|'dive'|'keep-crouch'|'keep-rise'|'keep-take'|'keep-diveR'|'keep-diveL'|'keep-stump'; k?: number; bowlT?: number; ump?: UmpClipName };
+  debug?: { pos: [number, number, number]; look: [number, number, number]; shot?: Shot; progress?: number; outcome?: string; runT?: number; blend?: number; mode?: 'catch'|'run'|'throw'|'walk'|'pickup'|'dive'|'keep-crouch'|'keep-rise'|'keep-take'|'keep-diveR'|'keep-diveL'|'keep-stump'; k?: number; bowlT?: number; bowlStyle?: BowlerStyle; ump?: UmpClipName };
   private batPivot = new THREE.Group();
   /** Smoothed facing per actor (Graphics V2: characters turn toward where they walk). */
   private heading = new Map<Actor, number>();
   private umpires:Actor[]=[];
-  /** Hand-keyed bowling clips "Bowl" and "RunUp" (tools/cricket/anim_bowl.py, built in Blender on Colab), played by clip time. */
-  private bowlMixer?:THREE.AnimationMixer;private bowlAction?:THREE.AnimationAction;private runUpAction?:THREE.AnimationAction;
-  /** The bowling action at clip time t (release 0.7333): the keyed clip when present (?bowlclip=0 = procedural). */
-  private poseBowlerAt(t:number){
-    if(this.bowlAction&&this.bowlMixer){
-      this.bowler?.rig.reset();
-      if(this.runUpAction)this.runUpAction.enabled=false;
-      this.bowlAction.enabled=true;
-      this.bowlAction.time=Math.max(0,Math.min(t,this.bowlAction.getClip().duration));
-      this.bowlMixer.update(0);
-    }
-    else if(this.bowler)poseBowler(this.bowler.rig,t);
+  private bowlMixer?: THREE.AnimationMixer;
+  private bowlActions = new Map<string, THREE.AnimationAction>();
+  private runUpPose?: ReturnType<HumanRig['capturePose']>;
+  private walkPose?: ReturnType<HumanRig['capturePose']>;
+  private walkYaw = 0;
+
+  private sampleBowlerClip(name: string, t: number): boolean {
+    const action = this.bowlActions.get(name);
+    if (!action || !this.bowlMixer || !this.bowler) return false;
+    // Foot pinning, blending and procedural poses edit these bones outside the mixer.
+    // Reactivate from the rest pose so cached samples cannot suppress a bone write.
+    this.bowlMixer.stopAllAction();
+    this.bowler.rig.reset();
+    action.time = THREE.MathUtils.clamp(t, 0, action.getClip().duration);
+    action.play().paused = true;
+    this.bowlMixer.update(0);
+    return true;
   }
-  /** The bowler run-up cycle driven by distance run (1.9 m/cycle, 0.769 s): keyed "RunUp" when present (?bowlclip=0 = procedural). */
-  private poseBowlerRunupAt(stride:number){
-    if(this.runUpAction&&this.bowlMixer){
-      this.bowler?.rig.reset();
-      if(this.bowlAction)this.bowlAction.enabled=false;
-      this.runUpAction.enabled=true;
-      const dur=this.runUpAction.getClip().duration||0.769;
-      const t=((stride/1.9)*0.769)%dur;
-      this.runUpAction.time=t<0?t+dur:t;
-      this.bowlMixer.update(0);
+
+  private poseBowlerAt(t: number, style: BowlerStyle = 'pace') {
+    if (!this.sampleBowlerClip(style === 'pace' ? 'Bowl' : 'Bowl_Spin', t) && this.bowler) {
+      poseBowler(this.bowler.rig, t, style);
     }
-    else if(this.bowler)poseBowlerRunup(this.bowler.rig,stride/4.8);
   }
-  /** Hand-keyed batting shot clips "Shot_<shot>" (tools/cricket/anim_bat.py, built in Blender on Colab), played by clip time. */
-  private batMixer?:THREE.AnimationMixer;private batActions=new Map<Shot,THREE.AnimationAction>();
-  /** Right-handed striker shot clip at progress (0..1; 0.42 = contact): keyed clip when present (?batclip=0 = procedural). */
-  private poseBatterClipAt(shot:Shot,progress:number):boolean{
-    if(this.hand!=='right'||!this.batter||!this.batMixer)return false;
-    const action=this.batActions.get(shot);
-    if(!action)return false;
-    this.batter.rig.reset();
-    for(const [k,a] of this.batActions)a.enabled=k===shot;
-    const dur=action.getClip().duration||1;
-    action.time=Math.max(0,Math.min(1,progress))*dur;
+
+  private blendBowlerPose(from: ReturnType<HumanRig['capturePose']> | undefined, weight: number) {
+    if (weight >= 1 || !from) return;
+    for (const { bone, position, quaternion } of from) {
+      bone.position.lerp(position, 1 - weight);
+      bone.quaternion.slerp(quaternion, 1 - weight);
+    }
+  }
+
+  private poseBowlerRunupAt(stride: number) {
+    const dur = this.bowlActions.get('RunUp')?.getClip().duration ?? 0.769;
+    if (!this.sampleBowlerClip('RunUp', (stride / 1.9 * dur) % dur) && this.bowler) {
+      poseBowlerRunup(this.bowler.rig, stride / 4.8);
+    }
+  }
+
+  private batMixer?: THREE.AnimationMixer;
+  private batActions = new Map<Shot | 'Stance', THREE.AnimationAction>();
+
+  private poseBatterClipAt(shot: Shot, progress: number): boolean {
+    if (this.hand !== 'right' || !this.batter || !this.batMixer) return false;
+    const inStance = progress <= 0;
+    const action = this.batActions.get(inStance ? 'Stance' : shot);
+    if (!action) return false;
+    const { root, rig } = this.batter;
+    rig.reset();
+    for (const a of this.batActions.values()) a.enabled = a === action;
+    const duration = action.getClip().duration;
+    action.time = inStance ? this.idleClock % duration : THREE.MathUtils.clamp(progress, 0, 1) * duration;
     this.batMixer.update(0);
-    const batQuat=this.batQuatFromSockets(this.batter,'l');
-    if(!batQuat)return false;
-    this.attachBat(this.batter,this.batPivot,batQuat,'l');
+    const modern = this.batActions.has('Stance');
+    const batQuat = this.batQuatFromSockets(this.batter, 'l', modern);
+    if (!batQuat) return false;
+    const palm = root.worldToLocal(rig.b('Socket_BatGrip_L').getWorldPosition(new THREE.Vector3()));
+    const origin = palm.sub(modern ? gripFrame(batQuat, 'l', true).offset
+      : new THREE.Vector3(0, BATTING_GRIP.physicsGripY, 0).applyQuaternion(batQuat));
+    seatBottomHand(rig, batQuat, origin, 'l', undefined, !inStance && shot === 'defend', null, modern);
+    this.placeBat(this.batter, this.batPivot, batQuat, origin);
     return true;
   }
   /** Hand-keyed fielding clips "Field_*" (tools/cricket/anim_field.py, built in Blender on Colab): one AnimationMixer per
@@ -344,6 +371,8 @@ export class Stadium {
   private stumps: Record<WicketEnd, THREE.Mesh[]> = { striker: [], bowler: [] };
   private lastEventCount = 0;
   private bowlerOffset = new THREE.Vector3();
+  private plantOffset = new THREE.Vector3();
+  private releaseStyle: BowlerStyle = 'pace';
   private handBallScale = 1;
   /** Release fit (diagnostics): engine release height, the hand ball's height at the release frame, bowler scale. */
   releaseFit = { target: 0, hand: 0, scale: 1 };
@@ -464,24 +493,29 @@ export class Stadium {
     {const useBatClip=new URLSearchParams(location.search).get('batclip')!=='0';
      if(useBatClip){
        const shotNames:Shot[]=['straight','cover','pull','sweep','defend','loft'];
-       const found=shotNames.map(s=>[s,batterGltf.animations.find(c=>c.name===`Shot_${s}`)] as const).filter((x):x is readonly [Shot,THREE.AnimationClip]=>!!x[1]);
-       if(found.length){
-         this.batMixer=new THREE.AnimationMixer(this.batter.root);
-         for(const [s,clip] of found){const act=this.batMixer.clipAction(clip);act.play();act.paused=true;act.enabled=false;this.batActions.set(s,act);}
+       this.batMixer = new THREE.AnimationMixer(this.batter.root);
+       for (const key of [...shotNames, 'Stance'] as const) {
+         const clip = batterGltf.animations.find(c => c.name === (key === 'Stance' ? key : `Shot_${key}`));
+         if (!clip) continue;
+         const action = this.batMixer.clipAction(clip).setLoop(THREE.LoopOnce, 1);
+         action.clampWhenFinished = true;
+         action.play().paused = true;
+         this.batActions.set(key, action);
        }
      }}
     this.nonStriker=spawn(batterGltf);if(!ownGrille)this.addGrille(this.nonStriker);this.nonStriker.root.position.set(1.1,0,-9.4);this.scene.add(this.nonStriker.root);
     const bat=equipment.scene.getObjectByName('Bat');
     if(bat){for(const pivot of [this.batPivot,this.batPivot2]){const b=bat.clone();b.name='Bat';b.position.set(0,0,0);b.rotation.set(0,0,0);pivot.add(b);this.scene.add(pivot);}}
     this.bowler=spawn(bowlerGltf);
-    {const useClip=new URLSearchParams(location.search).get('bowlclip')!=='0';
-     const bowlClip=useClip?bowlerGltf.animations.find(c=>c.name==='Bowl'):undefined;
-     const runUpClip=useClip?bowlerGltf.animations.find(c=>c.name==='RunUp'):undefined;
-     if(bowlClip||runUpClip){
-       this.bowlMixer=new THREE.AnimationMixer(this.bowler.root);
-       if(bowlClip){this.bowlAction=this.bowlMixer.clipAction(bowlClip);this.bowlAction.play();this.bowlAction.paused=true;}
-       if(runUpClip){this.runUpAction=this.bowlMixer.clipAction(runUpClip);this.runUpAction.play();this.runUpAction.paused=true;this.runUpAction.enabled=false;}
-     }}
+    if (new URLSearchParams(location.search).get('bowlclip') !== '0') {
+      this.bowlMixer = new THREE.AnimationMixer(this.bowler.root);
+      for (const clip of bowlerGltf.animations) {
+        if (!['Bowl', 'Bowl_Spin', 'RunUp'].includes(clip.name)) continue;
+        const action = this.bowlMixer.clipAction(clip).setLoop(THREE.LoopOnce, 1);
+        action.clampWhenFinished = true;
+        this.bowlActions.set(clip.name, action);
+      }
+    }
 {const hb=new THREE.Mesh(this.ball.geometry,this.ball.material);hb.name='HandBall';hb.castShadow=true;this.handBall=hb;const hand=this.bowler.rig.b('hand_r');const ws=new THREE.Vector3();hand.getWorldScale(ws);this.handBallScale=1/Math.max(ws.x,1e-4);hb.scale.setScalar(this.handBallScale);
       // Ball held in the fingers (at the middle-finger knuckle), not at the wrist bone.
       this.bowler.root.updateMatrixWorld(true);const knuckle=this.bowler.rig.b('middle_01_r').getWorldPosition(new THREE.Vector3());hb.position.copy(hand.worldToLocal(knuckle));hand.add(hb);}
@@ -664,15 +698,27 @@ gl_FragColor=vec4(c,1.);}`});
    * the engine's release height (a taller pace bowler releases higher; bounded to plausible builds), and store the
    * hand's horizontal offset from the root so the run-up places the hand exactly on the release spot. Render only.
    */
-  private calibrateBowler(releaseY:number){
+  private calibrateBowler(releaseY:number, style: BowlerStyle = 'pace'){
     const b=this.bowler,hb=this.handBall;if(!b||!hb)return;
     const root=b.root,pos=root.position.clone(),rot=root.rotation.clone(),p=new THREE.Vector3();
-    const measure=(scale:number)=>{root.position.set(0,0,0);root.rotation.set(0,0,0);root.scale.setScalar(scale);root.updateMatrixWorld(true);this.poseBowlerAt(bowlingClipTime(RELEASE_TIME,RELEASE_TIME));root.updateMatrixWorld(true);return hb.getWorldPosition(p);};
+    const measure=(scale:number)=>{root.position.set(0,0,0);root.rotation.set(0,0,0);root.scale.setScalar(scale);root.updateMatrixWorld(true);this.poseBowlerAt(BOWL_CLIP_RELEASE, style);root.updateMatrixWorld(true);return hb.getWorldPosition(p);};
     const h1=measure(1).y,scale=THREE.MathUtils.clamp(releaseY/Math.max(.5,h1),.95,1.12);
     measure(scale);this.bowlerOffset.set(p.x,0,p.z);this.releaseFit={target:releaseY,hand:p.y,scale};
+    this.releaseStyle = style;
+    b.rig.b('foot_l').getWorldPosition(this.plantOffset);
+    this.plantOffset.z = p.z + RELEASE_BEHIND_FOOT;
     hb.scale.setScalar(this.handBallScale/scale);
     root.position.copy(pos);root.rotation.copy(rot);root.updateMatrixWorld(true);
   }
+  /** Keep the ankle over the engine landing point while the torso advances and the shoe pivots. */
+  private pinBowlerFoot(t: number, style: BowlerStyle, releaseRoot = this.bowler?.root.position) {
+    const plant = bowlingPlantTime(style);
+    if (!this.bowler || !releaseRoot || t <= plant - 0.08 || t >= BOWL_CLIP_RELEASE + 0.1) return;
+    const weight = THREE.MathUtils.smoothstep(t, plant - 0.08, plant)
+      * (1 - THREE.MathUtils.smoothstep(t, BOWL_CLIP_RELEASE, BOWL_CLIP_RELEASE + 0.1));
+    pinBowlerAnkle(this.bowler.rig, this.plantOffset.clone().add(releaseRoot), weight);
+  }
+
   setLiveBat(bat:{grip:{x:number;y:number;z:number};tip:{x:number;y:number;z:number}}|null){this.liveBat=bat;}
   setLiveBody(body:WorldBody|null){this.liveBody=body;}
   /** Bowler walk-back progress from main.tsx (k in 0..1; a new id restarts the walk from the current position). */
@@ -807,32 +853,32 @@ gl_FragColor=vec4(c,1.);}`});
     actor.root.updateMatrixWorld(true);
     const socket=actor.root.getObjectByName(topSide==='l'?'Socket_BatGrip_L':'Socket_BatGrip');
     const q=actor.rig.toWorldQuat(batQuat);pivot.quaternion.copy(q);
-    if(socket){socket.getWorldPosition(pivot.position);pivot.position.sub(new THREE.Vector3(0,.06,0).applyQuaternion(q));}
+    if(socket){socket.getWorldPosition(pivot.position);pivot.position.sub(new THREE.Vector3(0,BATTING_GRIP.physicsGripY,0).applyQuaternion(q));}
   }
 
-  /** Derive bat orientation (character frame) from the two palm sockets: handle +Y from bottom to top, blade past bottom. */
-  private batQuatFromSockets(actor:Actor,topSide:'l'|'r'):THREE.Quaternion|null{
-    actor.root.updateMatrixWorld(true);
-    const topSock=actor.root.getObjectByName(topSide==='l'?'Socket_BatGrip_L':'Socket_BatGrip');
-    const botSock=actor.root.getObjectByName(topSide==='l'?'Socket_BatGrip':'Socket_BatGrip_L');
-    if(!topSock||!botSock)return null;
-    const inv=actor.root.matrixWorld.clone().invert();
-    const pTop=topSock.getWorldPosition(this.tmpA).applyMatrix4(inv);
-    const pBot=botSock.getWorldPosition(this.tmpB).applyMatrix4(inv);
-    const y=pTop.clone().sub(pBot);
-    if(y.lengthSq()<1e-8)return null;
-    y.normalize();
-    const wrist=actor.rig.b(`hand_${topSide}`).getWorldPosition(new THREE.Vector3()).applyMatrix4(inv);
-    const knuckle=actor.rig.b(`middle_01_${topSide}`).getWorldPosition(new THREE.Vector3()).applyMatrix4(inv);
-    const z=knuckle.sub(wrist);
-    z.addScaledVector(y,-z.dot(y));
-    if(z.lengthSq()<1e-6){
-      z.set(0,0,1).addScaledVector(y,-y.z);
-      if(z.lengthSq()<1e-6)z.set(1,0,0).addScaledVector(y,-y.x);
+  private placeBat(actor: Actor, pivot: THREE.Group, batQuat: THREE.Quaternion, origin: THREE.Vector3) {
+    pivot.quaternion.copy(actor.rig.toWorldQuat(batQuat));
+    actor.root.localToWorld(pivot.position.copy(origin));
+  }
+
+  private batQuatFromSockets(actor: Actor, topSide: 'l' | 'r', modern: boolean): THREE.Quaternion | null {
+    const { root, rig } = actor;
+    const worldToChar = root.getWorldQuaternion(new THREE.Quaternion()).invert();
+    const wrist = rig.b(`hand_${topSide}`).getWorldPosition(new THREE.Vector3());
+    const knuckle = rig.b(`middle_01_${topSide}`).getWorldPosition(new THREE.Vector3());
+    const fingers = knuckle.sub(wrist).normalize().applyQuaternion(worldToChar);
+    if (modern) {
+      const palm = rig.palmNormal(topSide).applyQuaternion(worldToChar);
+      // The palms sit on opposite sides of the handle, so their connecting line is not the handle axis.
+      const up = palm.clone().cross(fingers).multiplyScalar(topSide === 'l' ? 1 : -1);
+      return batFrameFromTopHand(palm, up, topSide);
     }
-    z.normalize();
-    const x=new THREE.Vector3().crossVectors(y,z).normalize();
-    return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x,y,z));
+    // Existing six-clip asset: its knuckles were authored along the face normal.
+    const p = (name: string) => rig.b(name).getWorldPosition(new THREE.Vector3());
+    const up = p('Socket_BatGrip_L').sub(p('Socket_BatGrip')).applyQuaternion(worldToChar).normalize();
+    const face = fingers.addScaledVector(up, -fingers.dot(up)).normalize();
+    if (up.lengthSq() === 0 || face.lengthSq() === 0) return null;
+    return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(up.clone().cross(face), up, face));
   }
 
   private poseRunner(actor:Actor,pivot:THREE.Group,r:RunnerView|undefined,idleStance:boolean){
@@ -862,8 +908,8 @@ gl_FragColor=vec4(c,1.);}`});
       const target=wicketNow?(this.debug?.blend??1):0;
       this.dismissBlend=this.debug?target:THREE.MathUtils.clamp(this.dismissBlend+Math.sign(target-this.dismissBlend)*Math.min(Math.abs(target-this.dismissBlend),(target>this.dismissBlend?2.2:3)*this.lastDt),0,1);
       if(this.dismissBlend>0.001){
-        const {batQuat,topSide}=poseDismissed(this.batter.rig,this.dismissBlend,this.idleClock,this.hand);
-        this.attachBat(this.batter,this.batPivot,batQuat,topSide);
+        const {batQuat,batOrigin}=poseDismissed(this.batter.rig,this.dismissBlend,this.idleClock,this.hand);
+        this.placeBat(this.batter,this.batPivot,batQuat,batOrigin);
       }else if(runs){
         this.runClock=this.debug!.runT!;const {batQuat,topSide}=poseRun(this.batter.rig,this.runClock,this.hand);this.attachBat(this.batter,this.batPivot,batQuat,topSide);
       }else if(strikerRunning&&!this.debug){
@@ -885,7 +931,7 @@ gl_FragColor=vec4(c,1.);}`});
         }
         const g=local(w.grip.x,w.grip.y,w.grip.z),tip=local(w.tip.x,w.tip.y,w.tip.z);
         const lb:LiveBody={hipsTurn:b.hipsTurn,shouldersTurn:b.shouldersTurn,leanFwd:b.leanFwd,leanSide:b.leanSide,drop:b.drop,headYaw:b.headYaw,headPitch:b.headPitch,headRoll:b.headRoll,footL:foot(b.feet[0]),footR:foot(b.feet[1]),footInfluence:b.footInfluence,footHeading:b.footHeading,freeHand};
-        let {batQuat}=poseBatterBody(this.batter.rig,g,tip.sub(g).normalize(),this.hand,lb);
+        let {batQuat,batOrigin}=poseBatterBody(this.batter.rig,g,tip.sub(g).normalize(),this.hand,lb);
         // Grounding (Playability V4): the tracked body can lift the pelvis above the standing height, so the feet hung
         // 3-6 cm above the turf. Lower (or raise) the whole batter until the lower foot rests on the ground (ankle
         // 0.105 m / toe 0.035 m in the rest stance), smoothed so it does not bob, then pose again so the hands stay on the
@@ -899,10 +945,9 @@ gl_FragColor=vec4(c,1.);}`});
            const g2=local(w.grip.x,w.grip.y,w.grip.z),tip2=local(w.tip.x,w.tip.y,w.tip.z);
            lb.footL=foot(b.feet[0]);lb.footR=foot(b.feet[1]);
            if(lb.freeHand&&wl&&wr){const free=h===1?wr:wl,top=h===1?wl:wr;lb.freeHand=local(w.grip.x+free.x-top.x,w.grip.y+free.y-top.y,w.grip.z+free.z-top.z);}
-           ({batQuat}=poseBatterBody(rig,g2,tip2.sub(g2).normalize(),this.hand,lb));
+           ({batQuat,batOrigin}=poseBatterBody(rig,g2,tip2.sub(g2).normalize(),this.hand,lb));
          }}
-        const q=this.batter.rig.toWorldQuat(batQuat);this.batPivot.quaternion.copy(q);
-        this.batPivot.position.set(w.grip.x,w.grip.y,w.grip.z).sub(new THREE.Vector3(0,.06,0).applyQuaternion(q));
+        this.placeBat(this.batter,this.batPivot,batQuat,batOrigin);
         this.wasLive=true;
       }else if(this.liveBat&&!this.debug){
         // Live batting: the bat sits exactly where the physics bat is; the batter steps so the hands stay reachable.
@@ -916,16 +961,15 @@ gl_FragColor=vec4(c,1.);}`});
         root.position.y=0;this.liveLift=0; // full-body grounding does not apply in bat-only play
         root.rotation.y=Math.PI;root.updateMatrixWorld(true);
         const g=root.worldToLocal(this.tmpA.set(w.grip.x,w.grip.y,w.grip.z)).clone(),tip=root.worldToLocal(this.tmpB.set(w.tip.x,w.tip.y,w.tip.z)).clone();
-        const {batQuat}=poseBatterLive(this.batter.rig,g,tip.sub(g).normalize(),this.hand);
-        const q=this.batter.rig.toWorldQuat(batQuat);this.batPivot.quaternion.copy(q);
-        this.batPivot.position.set(w.grip.x,w.grip.y,w.grip.z).sub(new THREE.Vector3(0,.06,0).applyQuaternion(q));
+        const {batQuat,batOrigin}=poseBatterLive(this.batter.rig,g,tip.sub(g).normalize(),this.hand);
+        this.placeBat(this.batter,this.batPivot,batQuat,batOrigin);
         this.wasLive=true;
       }else{
         const root=this.batter.root;
         if(this.wasLive||Math.abs(root.position.z-9.5)>0.01||root.rotation.y!==Math.PI){this.wasLive=false;this.liveLift=0;root.position.set(this.hand==='left'?.65:-.65,0,9.5);root.rotation.y=Math.PI;}
-        if(!(progress>0&&this.poseBatterClipAt(shot,progress))){
-          const {batQuat,topSide}=poseBatter(this.batter.rig,shot,progress,this.hand,this.idleClock);
-          this.attachBat(this.batter,this.batPivot,batQuat,topSide);
+        if(!this.poseBatterClipAt(shot,progress)){
+          const {batQuat,batOrigin}=poseBatter(this.batter.rig,shot,progress,this.hand,this.idleClock);
+          this.placeBat(this.batter,this.batPivot,batQuat,batOrigin);
         }
       }
     }
@@ -937,23 +981,33 @@ gl_FragColor=vec4(c,1.);}`});
     const bowlerAgent=fielders.find(x=>x.role==='bowler');
     if(this.bowler){
       const tl=s.bowling?.timeline,relT=s.releaseTime??RELEASE_TIME,rel=s.delivery?.release,b=this.bowler.root;
-      if(rel&&!this.debug&&Math.abs(rel.y-this.releaseFit.target)>.005)this.calibrateBowler(rel.y);
+      const style = s.bowling?.style ?? 'pace';
+      if(rel&&!this.debug&&(rel.y!==this.releaseFit.target||style!==this.releaseStyle))this.calibrateBowler(rel.y,style);
       // Release spot of the root (the bowling hand reaches the engine's release point at the clip's release marker).
       // Before the first delivery there is no release point yet: use the nominal release geometry (bowling.ts).
       const relX=rel?rel.x-this.bowlerOffset.x:b.position.x,relZ=(rel?rel.z:BOWLER_CREASE_Z-.025-RELEASE_BEHIND_FOOT)-this.bowlerOffset.z;
       const markZ=relZ+(tl?bowlerApproach(tl,0).offset:0);
       const runup=s.phase==='bowling'&&s.stage==='runup',inAction=runup||(s.stage==='delivery'&&s.time<relT+0.7)||!bowlerAgent;
-      if(this.debug){this.poseBowlerAt(this.debug.bowlT??bowlingClipTime(s.time,RELEASE_TIME));}
+      if(this.debug){this.poseBowlerAt(this.debug.bowlT??bowlClipTime(s.time,RELEASE_TIME),this.debug.bowlStyle??style);}
       else if(s.phase==='complete'){poseBowler(this.bowler.rig,0);} // over finished: stay where the bowler is
       else if(s.phase==='ready'&&tl){
         // Walk back to the mark at the progress main.tsx reports (paused during replays and pauses), then stand.
         const w=this.walkCmd;
-        if(w.id!==this.walkSeen){this.walkSeen=w.id;this.walkFrom.copy(b.position);}
+        if(w.id!==this.walkSeen){
+          this.walkSeen=w.id;this.walkFrom.copy(b.position);this.walkYaw=b.rotation.y;
+          this.walkPose=this.bowler.rig.capturePose();
+        }
+        this.runUpPose=undefined;
         if(w.k<1){
           const k=w.k,e=k*k*(3-2*k);
           const nx=this.walkFrom.x+(relX-this.walkFrom.x)*e,nz=this.walkFrom.z+(markZ-this.walkFrom.z)*e;
           this.bowlerStride+=Math.hypot(nx-b.position.x,nz-b.position.z);b.position.set(nx,0,nz);b.rotation.y=Math.PI;
-          poseFielderWalk(this.bowler.rig,this.bowlerStride/3.43); // a walk back, not a slow sprint
+          poseFielderWalk(this.bowler.rig,this.bowlerStride/3.43);
+          const weight=blendWeight(w.k*tl.walkBack);
+          const turn=Math.atan2(Math.sin(Math.PI-this.walkYaw),Math.cos(Math.PI-this.walkYaw));
+          b.rotation.y=this.walkYaw+turn*weight;
+          this.blendBowlerPose(this.walkPose,weight);
+          if(weight===1)this.walkPose=undefined;
         }else{b.position.set(relX,0,markZ);b.rotation.y=0;poseBowler(this.bowler.rig,0);}
       }else if(inAction&&tl){
         const a=bowlerApproach(tl,s.time);
@@ -963,12 +1017,18 @@ gl_FragColor=vec4(c,1.);}`});
           const z=relZ+a.offset;this.bowlerStride+=Math.max(0,z-b.position.z);b.position.set(x,0,z);b.rotation.y=0;
           // Run-up cycle (2.6 Hz, ~1.9 m per cycle): phase from distance keeps the feet planted (no slide).
           this.poseBowlerRunupAt(this.bowlerStride);
+          this.runUpPose=this.bowler.rig.capturePose();
         }else{
           // Follow-through: blend from the release spot to the engine's bowler agent so the hand-over to the fielding
           // agent (after release + 0.7 s) is seamless instead of a jump.
           const k=a.phase==='released'&&bowlerAgent?Math.min(1,(s.time-relT)/0.7):0,e=k*k*(3-2*k);
           b.position.set(relX+((bowlerAgent?.x??relX)-relX)*e,0,relZ+a.offset+((bowlerAgent?.z??relZ)-relZ)*e);b.rotation.y=0;
-          this.poseBowlerAt(bowlingClipTime(s.time-tl.runup,tl.action));
+          const clipT=bowlClipTime(s.time-tl.runup,tl.action);
+          this.poseBowlerAt(clipT,style);
+          const weight=blendWeight(clipT);
+          this.blendBowlerPose(this.runUpPose,weight);
+          if(weight===1)this.runUpPose=undefined;
+          this.pinBowlerFoot(clipT,style,this.tmpA.set(relX,0,relZ));
         }
       }else if(wicketCelebration&&s.phase==='result'){poseCelebrate(this.bowler.rig,this.idleClock);}
       else if(bowlerAgent){this.poseFielderActor(this.bowler,bowlerAgent,s,0,true);}
