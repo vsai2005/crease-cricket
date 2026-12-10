@@ -1,0 +1,464 @@
+{
+  "job": "env_a",
+  "sources": {
+    "kloofendal_48d_partly_cloudy_puresky": {
+      "author": "Poly Haven",
+      "license": "CC0 1.0",
+      "license_url": "https://polyhaven.com/license",
+      "asset_url": "https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky",
+      "filename": "kloofendal_48d_partly_cloudy_puresky_1k.hdr",
+      "source_url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/kloofendal_48d_partly_cloudy_puresky_1k.hdr",
+      "bytes": 1435119,
+      "sha256": "fd94c84997b8a3c353b62c2125a9b44e19509956986a126e472684432a02d798"
+    },
+    "qwantani_moonrise_puresky": {
+      "author": "Poly Haven",
+      "license": "CC0 1.0",
+      "license_url": "https://polyhaven.com/license",
+      "asset_url": "https://polyhaven.com/a/qwantani_moonrise_puresky",
+      "filename": "qwantani_moonrise_puresky_1k.hdr",
+      "source_url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/qwantani_moonrise_puresky_1k.hdr",
+      "bytes": 1272812,
+      "sha256": "6505b4c9869ed519772d90cc88e1fe9aa8e0fdfa86c7d7826c55f94a253fce6d"
+    },
+    "Grass001": {
+      "author": "ambientCG",
+      "license": "CC0 1.0",
+      "license_url": "https://docs.ambientcg.com/license/",
+      "asset_url": "https://ambientcg.com/view?id=Grass001",
+      "filename": "Grass001_1K-PNG.zip",
+      "source_url": "https://ambientcg.com/get?file=Grass001_1K-PNG.zip",
+      "bytes": 19229149,
+      "sha256": "43e6807e6fab786978a967a74b0a3abae9b43fadcce0f269e2e8045c758d5a3e"
+    },
+    "Ground037": {
+      "author": "ambientCG",
+      "license": "CC0 1.0",
+      "license_url": "https://docs.ambientcg.com/license/",
+      "asset_url": "https://ambientcg.com/view?id=Ground037",
+      "filename": "Ground037_1K-PNG.zip",
+      "source_url": "https://ambientcg.com/get?file=Ground037_1K-PNG.zip",
+      "bytes": 19321308,
+      "sha256": "cbd75f0660870b3299a68c4fe7fd54efb3951cf992d4295961209619eb284c47"
+    }
+  },
+  "stadium": {
+    "statistics": {
+      "nodes": 10,
+      "meshes": 10,
+      "triangles": 64330,
+      "node_triangles": 64330,
+      "materials": 20,
+      "images": 9,
+      "skins": 0,
+      "joints": 0,
+      "uv_primitives": 7,
+      "weighted_primitives": 0,
+      "animations": 0,
+      "external_files": []
+    },
+    "textures": [
+      {
+        "name": "stadium_boundary_color",
+        "width": 512,
+        "height": 512,
+        "bytes": 34500
+      },
+      {
+        "name": "stadium_concrete_normal",
+        "width": 512,
+        "height": 512,
+        "bytes": 257957
+      },
+      {
+        "name": "stadium_concrete_color",
+        "width": 512,
+        "height": 512,
+        "bytes": 61325
+      },
+      {
+        "name": "stadium_grass_normal",
+        "width": 512,
+        "height": 512,
+        "bytes": 302167
+      },
+      {
+        "name": "stadium_grass_color",
+        "width": 2048,
+        "height": 2048,
+        "bytes": 217003
+      },
+      {
+        "name": "stadium_apron_color",
+        "width": 512,
+        "height": 512,
+        "bytes": 33200
+      },
+      {
+        "name": "stadium_pitch_normal",
+        "width": 1024,
+        "height": 2048,
+        "bytes": 2132149
+      },
+      {
+        "name": "stadium_pitch_color",
+        "width": 1024,
+        "height": 2048,
+        "bytes": 394915
+      },
+      {
+        "name": "stadium_pitch_roughness",
+        "width": 1024,
+        "height": 2048,
+        "bytes": 1192459
+      }
+    ]
+  },
+  "artifacts": {
+    "stadium.glb": {
+      "asset_id": "stadium",
+      "category": "stadium",
+      "author": "CREASE project",
+      "license": "Original project procedural work; scan inputs CC0 1.0",
+      "source_url": "tools/cricket/stadium.py",
+      "format": "GLB",
+      "modifications": "Original procedural stadium with 20.12 m pitch, 70 m oval boundary, three-tier stands with steps and radial aisles, roof canopy, four floodlight towers, sight screen, scoreboard frame, perimeter ad boards, and seeded procedural grass, pitch, concrete, apron, and boundary textures; baked vertex AO and meshopt/KTX2 compression",
+      "status": "Built on Colab for Environment A. Browser and live camera review pending.",
+      "path": "public/assets/stadium.glb",
+      "bytes": 6038216,
+      "sha256": "0ddb01b8756706c7abe7c7c0fb0d6ab7429d9b0bbd29fe92771d677b55a63164",
+      "acquired": "2026-12-02",
+      "attribution": "Original CREASE procedural cricket kit",
+      "statistics": {
+        "nodes": 10,
+        "meshes": 10,
+        "triangles": 64330,
+        "node_triangles": 64330,
+        "materials": 20,
+        "images": 9,
+        "skins": 0,
+        "joints": 0,
+        "uv_primitives": 7,
+        "weighted_primitives": 0,
+        "animations": 0,
+        "external_files": []
+      },
+      "source_assets": [
+        {
+          "author": "ambientCG",
+          "license": "CC0 1.0",
+          "license_url": "https://docs.ambientcg.com/license/",
+          "asset_url": "https://ambientcg.com/view?id=Grass001",
+          "filename": "Grass001_1K-PNG.zip",
+          "source_url": "https://ambientcg.com/get?file=Grass001_1K-PNG.zip",
+          "bytes": 19229149,
+          "sha256": "43e6807e6fab786978a967a74b0a3abae9b43fadcce0f269e2e8045c758d5a3e"
+        },
+        {
+          "author": "ambientCG",
+          "license": "CC0 1.0",
+          "license_url": "https://docs.ambientcg.com/license/",
+          "asset_url": "https://ambientcg.com/view?id=Ground037",
+          "filename": "Ground037_1K-PNG.zip",
+          "source_url": "https://ambientcg.com/get?file=Ground037_1K-PNG.zip",
+          "bytes": 19321308,
+          "sha256": "cbd75f0660870b3299a68c4fe7fd54efb3951cf992d4295961209619eb284c47"
+        }
+      ]
+    },
+    "stadium_grass_color.png": {
+      "asset_id": "stadium-grass-color",
+      "category": "texture",
+      "author": "CREASE project",
+      "license": "Original project procedural work",
+      "source_url": "tools/cricket/surfaces.py",
+      "format": "PNG",
+      "modifications": "World-scale turf atlas with 2.8 m mowing bands, dormant strips, cricket square and painted 30-yard oval",
+      "status": "Built on Colab for Environment A. Browser and live camera review pending.",
+      "path": "public/assets/textures/stadium_grass_color.png",
+      "bytes": 927088,
+      "sha256": "5ffcc93c9eaf5a9e0fc866c0ddbccfb6b995f829bc88129c5d6a55dc5bfffd32",
+      "acquired": "2026-12-02",
+      "attribution": "Original CREASE procedural cricket kit",
+      "seed": 20260401,
+      "width": 2048,
+      "height": 2048
+    },
+    "stadium_grass_normal.png": {
+      "asset_id": "stadium-grass-normal",
+      "category": "texture",
+      "author": "CREASE project",
+      "license": "Original project procedural work; scan inputs CC0 1.0",
+      "source_url": "tools/cricket/surfaces.py",
+      "format": "PNG",
+      "modifications": "Repeating 2 m tangent-space grass blade normal map",
+      "status": "Built on Colab for Environment A. Browser and live camera review pending.",
+      "path": "public/assets/textures/stadium_grass_normal.png",
+      "bytes": 581514,
+      "sha256": "df94705c0f537de0b67f50c309208cade6459fa9597e31105d9259839647e7e5",
+      "acquired": "2026-12-02",
+      "attribution": "Original CREASE procedural cricket kit",
+      "seed": 20260401,
+      "width": 512,
+      "height": 512,
+      "source_assets": [
+        {
+          "author": "ambientCG",
+          "license": "CC0 1.0",
+          "license_url": "https://docs.ambientcg.com/license/",
+          "asset_url": "https://ambientcg.com/view?id=Grass001",
+          "filename": "Grass001_1K-PNG.zip",
+          "source_url": "https://ambientcg.com/get?file=Grass001_1K-PNG.zip",
+          "bytes": 19229149,
+          "sha256": "43e6807e6fab786978a967a74b0a3abae9b43fadcce0f269e2e8045c758d5a3e"
+        }
+      ]
+    },
+    "stadium_grass_detail_color.png": {
+      "asset_id": "stadium-grass-detail-color",
+      "category": "texture",
+      "author": "CREASE project",
+      "license": "Original project procedural work; scan inputs CC0 1.0",
+      "source_url": "tools/cricket/surfaces.py",
+      "format": "PNG",
+      "modifications": "Repeating 2 m grass albedo modulation with neutral average",
+      "status": "Built on Colab for Environment A. Browser and live camera review pending.",
+      "path": "public/assets/textures/stadium_grass_detail_color.png",
+      "bytes": 531640,
+      "sha256": "2c91e577f2c7030106cf96b0bf11ecb76636fa31c545fe27b19f4d321691bd8c",
+      "acquired": "2026-12-09",
+      "attribution": "Original CREASE procedural cricket kit",
+      "seed": 20260401,
+      "width": 512,
+      "height": 512,
+      "source_assets": [
+        {
+          "author": "ambientCG",
+          "license": "CC0 1.0",
+          "license_url": "https://docs.ambientcg.com/license/",
+          "asset_url": "https://ambientcg.com/view?id=Grass001",
+          "filename": "Grass001_1K-PNG.zip",
+          "source_url": "https://ambientcg.com/get?file=Grass001_1K-PNG.zip",
+          "bytes": 19229149,
+          "sha256": "43e6807e6fab786978a967a74b0a3abae9b43fadcce0f269e2e8045c758d5a3e"
+        }
+      ]
+    },
+    "stadium_pitch_color.png": {
+      "asset_id": "stadium-pitch-color",
+      "category": "texture",
+      "author": "CREASE project",
+      "license": "Original project procedural work; scan inputs CC0 1.0",
+      "source_url": "tools/cricket/surfaces.py",
+      "format": "PNG",
+      "modifications": "Rolled clay albedo with hairline cracks, guard and landing wear, painted creases and flush stump sockets",
+      "status": "Built on Colab for Environment A. Browser and live camera review pending.",
+      "path": "public/assets/textures/stadium_pitch_color.png",
+      "bytes": 3767753,
+      "sha256": "7aea597c09a259dd89c99db83b5d0f0a5c383d32c0f52f3254d05b023c45ed2d",
+      "acquired": "2026-12-02",
+      "attribution": "Original CREASE procedural cricket kit",
+      "seed": 20260401,
+      "width": 1024,
+      "height": 2048,
+      "source_assets": [
+        {
+          "author": "ambientCG",
+          "license": "CC0 1.0",
+          "license_url": "https://docs.ambientcg.com/license/",
+          "asset_url": "https://ambientcg.com/view?id=Ground037",
+          "filename": "Ground037_1K-PNG.zip",
+          "source_url": "https://ambientcg.com/get?file=Ground037_1K-PNG.zip",
+          "bytes": 19321308,
+          "sha256": "cbd75f0660870b3299a68c4fe7fd54efb3951cf992d4295961209619eb284c47"
+        }
+      ]
+    },
+    "stadium_pitch_normal.png": {
+      "asset_id": "stadium-pitch-normal",
+      "category": "texture",
+      "author": "CREASE project",
+      "license": "Original project procedural work; scan inputs CC0 1.0",
+      "source_url": "tools/cricket/surfaces.py",
+      "format": "PNG",
+      "modifications": "Clay tangent-space normal detail aligned with hairline cracks and scuffs",
+      "status": "Built on Colab for Environment A. Browser and live camera review pending.",
+      "path": "public/assets/textures/stadium_pitch_normal.png",
+      "bytes": 3937552,
+      "sha256": "cbc38ee0b333749be7d86c90fbc9941443006cba7dadc0f9b522a47434f95004",
+      "acquired": "2026-12-02",
+      "attribution": "Original CREASE procedural cricket kit",
+      "seed": 20260401,
+      "width": 1024,
+      "height": 2048,
+      "source_assets": [
+        {
+          "author": "ambientCG",
+          "license": "CC0 1.0",
+          "license_url": "https://docs.ambientcg.com/license/",
+          "asset_url": "https://ambientcg.com/view?id=Ground037",
+          "filename": "Ground037_1K-PNG.zip",
+          "source_url": "https://ambientcg.com/get?file=Ground037_1K-PNG.zip",
+          "bytes": 19321308,
+          "sha256": "cbd75f0660870b3299a68c4fe7fd54efb3951cf992d4295961209619eb284c47"
+        }
+      ]
+    },
+    "stadium_pitch_roughness.png": {
+      "asset_id": "stadium-pitch-roughness",
+      "category": "texture",
+      "author": "CREASE project",
+      "license": "Original project procedural work; scan inputs CC0 1.0",
+      "source_url": "tools/cricket/surfaces.py",
+      "format": "PNG",
+      "modifications": "Rolled clay roughness with dustier landing areas and batter guards",
+      "status": "Built on Colab for Environment A. Browser and live camera review pending.",
+      "path": "public/assets/textures/stadium_pitch_roughness.png",
+      "bytes": 1300122,
+      "sha256": "a4d9260e50b3e4c3043fea6a5646001c01aa79690016f49f361b703ee9b7c1d3",
+      "acquired": "2026-12-09",
+      "attribution": "Original CREASE procedural cricket kit",
+      "seed": 20260401,
+      "width": 1024,
+      "height": 2048,
+      "source_assets": [
+        {
+          "author": "ambientCG",
+          "license": "CC0 1.0",
+          "license_url": "https://docs.ambientcg.com/license/",
+          "asset_url": "https://ambientcg.com/view?id=Ground037",
+          "filename": "Ground037_1K-PNG.zip",
+          "source_url": "https://ambientcg.com/get?file=Ground037_1K-PNG.zip",
+          "bytes": 19321308,
+          "sha256": "cbd75f0660870b3299a68c4fe7fd54efb3951cf992d4295961209619eb284c47"
+        }
+      ]
+    },
+    "stadium_concrete_color.png": {
+      "asset_id": "stadium-concrete-color",
+      "category": "texture",
+      "author": "CREASE project",
+      "license": "Original project procedural work",
+      "source_url": "tools/cricket/surfaces.py",
+      "format": "PNG",
+      "modifications": "Seeded procedural architectural concrete texture with formwork joints for stadium stands",
+      "status": "Built on Colab for Environment A. Browser and live camera review pending.",
+      "path": "public/assets/textures/stadium_concrete_color.png",
+      "bytes": 274907,
+      "sha256": "4356a9e5b7d70c13ca959b09d322c305120c09e4fb7e6faa1f31164e13a96875",
+      "acquired": "2026-12-02",
+      "attribution": "Original CREASE procedural cricket kit",
+      "seed": 20260401,
+      "width": 512,
+      "height": 512
+    },
+    "stadium_concrete_normal.png": {
+      "asset_id": "stadium-concrete-normal",
+      "category": "texture",
+      "author": "CREASE project",
+      "license": "Original project procedural work",
+      "source_url": "tools/cricket/surfaces.py",
+      "format": "PNG",
+      "modifications": "Seeded procedural concrete tangent-space normal map matching stand formwork joints and aggregate",
+      "status": "Built on Colab for Environment A. Browser and live camera review pending.",
+      "path": "public/assets/textures/stadium_concrete_normal.png",
+      "bytes": 377733,
+      "sha256": "5358a179ebe39d0454d2cfe0387bfac074ac52ead0f4018507576f6c41d9b850",
+      "acquired": "2026-12-02",
+      "attribution": "Original CREASE procedural cricket kit",
+      "seed": 20260401,
+      "width": 512,
+      "height": 512
+    },
+    "stadium_apron_color.png": {
+      "asset_id": "stadium-apron-color",
+      "category": "texture",
+      "author": "CREASE project",
+      "license": "Original project procedural work",
+      "source_url": "tools/cricket/surfaces.py",
+      "format": "PNG",
+      "modifications": "Continuation of the outfield grass atlas with a gradual perimeter fade",
+      "status": "Built on Colab for Environment A. Browser and live camera review pending.",
+      "path": "public/assets/textures/stadium_apron_color.png",
+      "bytes": 147712,
+      "sha256": "59002c972a9021aa558b2356d413d4d79576954b45bb667ad2ef8858c0907683",
+      "acquired": "2026-12-02",
+      "attribution": "Original CREASE procedural cricket kit",
+      "seed": 20260401,
+      "width": 512,
+      "height": 512
+    },
+    "stadium_boundary_color.png": {
+      "asset_id": "stadium-boundary-color",
+      "category": "texture",
+      "author": "CREASE project",
+      "license": "Original project procedural work",
+      "source_url": "tools/cricket/surfaces.py",
+      "format": "PNG",
+      "modifications": "Seeded procedural braided white boundary rope texture with high-contrast accent bands",
+      "status": "Built on Colab for Environment A. Browser and live camera review pending.",
+      "path": "public/assets/textures/stadium_boundary_color.png",
+      "bytes": 190731,
+      "sha256": "65c9613cbb7d6933c52bf19ee75205cca53b646517e5fe7ada2bd0c6c51b8bc5",
+      "acquired": "2026-12-02",
+      "attribution": "Original CREASE procedural cricket kit",
+      "seed": 20260401,
+      "width": 512,
+      "height": 512
+    },
+    "stadium_day.hdr": {
+      "asset_id": "stadium-sky-day",
+      "path": "public/assets/env/stadium_day.hdr",
+      "category": "environment",
+      "format": "HDR",
+      "width": 512,
+      "height": 256,
+      "author": "Poly Haven",
+      "license": "CC0 1.0",
+      "source_url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/kloofendal_48d_partly_cloudy_puresky_1k.hdr",
+      "source_assets": [
+        {
+          "author": "Poly Haven",
+          "license": "CC0 1.0",
+          "license_url": "https://polyhaven.com/license",
+          "asset_url": "https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky",
+          "filename": "kloofendal_48d_partly_cloudy_puresky_1k.hdr",
+          "source_url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/kloofendal_48d_partly_cloudy_puresky_1k.hdr",
+          "bytes": 1435119,
+          "sha256": "fd94c84997b8a3c353b62c2125a9b44e19509956986a126e472684432a02d798"
+        }
+      ],
+      "modifications": "Resampled linear RGBE sky, normalized horizon and neutral lower hemisphere",
+      "bytes": 212237,
+      "sha256": "41fbbf064fe1e366f056955458a0d39f8839d96d4e5b9685e68133290e97d7fb",
+      "status": "Built on Colab for Environment A. Browser and live camera review pending."
+    },
+    "stadium_night.hdr": {
+      "asset_id": "stadium-sky-night",
+      "path": "public/assets/env/stadium_night.hdr",
+      "category": "environment",
+      "format": "HDR",
+      "width": 512,
+      "height": 256,
+      "author": "Poly Haven",
+      "license": "CC0 1.0",
+      "source_url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/qwantani_moonrise_puresky_1k.hdr",
+      "source_assets": [
+        {
+          "author": "Poly Haven",
+          "license": "CC0 1.0",
+          "license_url": "https://polyhaven.com/license",
+          "asset_url": "https://polyhaven.com/a/qwantani_moonrise_puresky",
+          "filename": "qwantani_moonrise_puresky_1k.hdr",
+          "source_url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/qwantani_moonrise_puresky_1k.hdr",
+          "bytes": 1272812,
+          "sha256": "6505b4c9869ed519772d90cc88e1fe9aa8e0fdfa86c7d7826c55f94a253fce6d"
+        }
+      ],
+      "modifications": "Resampled linear RGBE sky, normalized horizon and neutral lower hemisphere",
+      "bytes": 205306,
+      "sha256": "a5fac28941994d0d8e693f418ca0b50ef51e58571d1a01ae242a7e39ceda2c03",
+      "status": "Built on Colab for Environment A. Browser and live camera review pending."
+    }
+  }
+}

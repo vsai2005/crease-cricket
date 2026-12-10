@@ -1,5 +1,26 @@
 # Asset provenance and preparation
 
+## Environment rebuild A
+
+The Colab job prepares a daytime and a twilight sky from Poly Haven and incorporates ambientCG grass and soil scans. The sources are listed under CC0 1.0 by the providers. The installer records the SHA-256 of each downloaded source and each installed file after the job runs.
+
+<!-- env-a-provenance:start -->
+| Input | Licence | Download SHA-256 |
+| --- | --- | --- |
+| [kloofendal_48d_partly_cloudy_puresky](https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/kloofendal_48d_partly_cloudy_puresky_1k.hdr) | [CC0 1.0](https://polyhaven.com/license) | `fd94c84997b8a3c353b62c2125a9b44e19509956986a126e472684432a02d798` |
+| [qwantani_moonrise_puresky](https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/qwantani_moonrise_puresky_1k.hdr) | [CC0 1.0](https://polyhaven.com/license) | `6505b4c9869ed519772d90cc88e1fe9aa8e0fdfa86c7d7826c55f94a253fce6d` |
+| [Grass001](https://ambientcg.com/get?file=Grass001_1K-PNG.zip) | [CC0 1.0](https://docs.ambientcg.com/license/) | `43e6807e6fab786978a967a74b0a3abae9b43fadcce0f269e2e8045c758d5a3e` |
+| [Ground037](https://ambientcg.com/get?file=Ground037_1K-PNG.zip) | [CC0 1.0](https://docs.ambientcg.com/license/) | `cbd75f0660870b3299a68c4fe7fd54efb3951cf992d4295961209619eb284c47` |
+
+The 512 × 256 day RGBE sky has SHA-256 `41fbbf064fe1e366f056955458a0d39f8839d96d4e5b9685e68133290e97d7fb`.
+
+The 512 × 256 night RGBE sky has SHA-256 `a5fac28941994d0d8e693f418ca0b50ef51e58571d1a01ae242a7e39ceda2c03`.
+
+The build report records stadium counts and packed texture sizes. [Environment A metrics](../assets/processing/env-a-metrics.json)
+<!-- env-a-provenance:end -->
+
+## Existing assets
+
 The machine-readable manifest records local paths, byte lengths, SHA-256 hashes, provenance, licenses, and review status. It covers the 3D models, local typefaces, and pinned MediaPipe assets. The originals and optimized exports are stored separately. [Asset manifest](../assets/manifest.json)
 
 | Asset | Triangles | Materials | Images | Skin joints | Role |

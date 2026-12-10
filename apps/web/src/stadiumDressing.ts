@@ -10,7 +10,7 @@ import type { GameSnapshot } from '../../../packages/cricket';
 
 const LAMPS: [number, number, number][] = [[66.4, 50.2, -75.9], [66.4, 50.2, 75.9], [-66.4, 50.2, 75.9], [-66.4, 50.2, -75.9]];
 
-export function addFloodlightGlow(scene: THREE.Scene): THREE.Sprite[] {
+export function addFloodlightGlow(scene: THREE.Scene, night: boolean) {
   const cv = document.createElement('canvas'); cv.width = cv.height = 64;
   const g = cv.getContext('2d')!, gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
   gr.addColorStop(0, 'rgba(255,250,235,1)'); gr.addColorStop(.2, 'rgba(255,240,205,.6)'); gr.addColorStop(1, 'rgba(255,232,180,0)');
@@ -18,11 +18,62 @@ export function addFloodlightGlow(scene: THREE.Scene): THREE.Sprite[] {
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
   return LAMPS.map(([x, y, z]) => {
     // Pulled 1.5 m toward the ground centre, so the glow sits in front of the lamp panel, not inside the tower.
-    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false, opacity: .55 }));
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false, opacity: night ? .58 : .055 }));
     const k = 1 - 1.5 / Math.hypot(x, z);
-    sp.position.set(x * k, y, z * k); sp.scale.setScalar(16); sp.name = 'FloodlightGlow'; sp.renderOrder = 1;
+    sp.position.set(x * k, y, z * k); sp.scale.setScalar(night ? 14 : 6); sp.name = 'FloodlightGlow'; sp.renderOrder = 1;
     scene.add(sp); return sp;
   });
+}
+
+/** Ball and player contact shadows share one draw whenever the shadow map is off. */
+export class ContactShadows {
+  readonly mesh: THREE.InstancedMesh;
+  private readonly alpha: THREE.InstancedBufferAttribute;
+  private readonly transform = new THREE.Object3D();
+
+  constructor(scene: THREE.Scene, capacity: number) {
+    const canvas = document.createElement('canvas'); canvas.width = canvas.height = 32;
+    const ctx = canvas.getContext('2d')!;
+    const gradient = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
+    gradient.addColorStop(0, 'rgba(0,0,0,1)');
+    gradient.addColorStop(.55, 'rgba(0,0,0,.6)');
+    gradient.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = gradient; ctx.fillRect(0, 0, 32, 32);
+    const material = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true,
+      depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+    const geometry = new THREE.PlaneGeometry(1, 1);
+    this.alpha = new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1).setUsage(THREE.DynamicDrawUsage);
+    geometry.setAttribute('blobAlpha', this.alpha);
+    material.onBeforeCompile = shader => {
+      shader.vertexShader = 'attribute float blobAlpha; varying float contactAlpha;\n' + shader.vertexShader
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\ncontactAlpha = blobAlpha;');
+      shader.fragmentShader = 'varying float contactAlpha;\n' + shader.fragmentShader
+        .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.a *= contactAlpha;');
+    };
+    this.mesh = new THREE.InstancedMesh(geometry, material, capacity);
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.mesh.count = 0; this.mesh.frustumCulled = false; this.mesh.renderOrder = 1;
+    this.mesh.name = 'ContactShadows'; this.mesh.visible = false;
+    this.transform.rotation.x = -Math.PI / 2;
+    scene.add(this.mesh);
+  }
+
+  begin() { this.mesh.count = 0; }
+
+  add(x: number, z: number, width: number, length: number, opacity: number) {
+    this.transform.position.set(x, .006, z);
+    this.transform.scale.set(width, length, 1);
+    this.transform.updateMatrix();
+    this.mesh.setMatrixAt(this.mesh.count, this.transform.matrix);
+    this.alpha.setX(this.mesh.count++, opacity);
+  }
+
+  end() {
+    this.mesh.visible = this.mesh.count > 0;
+    if (!this.mesh.visible) return;
+    this.mesh.instanceMatrix.needsUpdate = true;
+    this.alpha.needsUpdate = true;
+  }
 }
 
 /** Live scoreboard on the stadium's big screen. */

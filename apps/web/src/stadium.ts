@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
@@ -14,9 +15,10 @@ import { HumanRig } from './rig';
 import { BATTING_GRIP, batFrameFromTopHand, gripFrame } from './battingGrip';
 import { poseBatter, poseBowler, poseFielder, poseCelebrate, poseRun, poseCatch, poseFielderRun, poseFielderWalk, poseBowlerRunup, poseUmpire, poseThrow, poseDismissed, poseBatterLive, poseBatterBody, seatBottomHand, pinBowlerAnkle, type LiveBody } from './poses';
 import type { WorldBody } from '../../../packages/body-tracking';
-import { CameraDirector } from './cameraDirector';
-import { addSurfaceDetail } from './surfaceDetail';
-import { addFloodlightGlow, BigScreen } from './stadiumDressing';
+import { CameraDirector, type CamState } from './cameraDirector';
+import { addSurfaceDetail, setMowingDetail } from './surfaceDetail';
+import { addFloodlightGlow, BigScreen, ContactShadows } from './stadiumDressing';
+import { shadowHalfSpan, stadiumMSAA } from './stadiumLighting';
 import { BallVisibility, type BallVisibilityMode } from './ballVisibility';
 
 const bowlClipTime = (time: number, release: number) => time <= release
@@ -175,9 +177,9 @@ export class Stadium {
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(47, 1, .1, 260);
   ball: THREE.Mesh;
-  /** Playability V4: soft contact shadow under the ball when real shadows are off (camera-play tiers), so the ball's
-   * height and bounce point stay readable. */
-  private ballBlob!: THREE.Mesh;
+  private readonly contactShadows: ContactShadows;
+  private readonly shadowActors: Actor[] = [];
+  private readonly shadowFoot = new THREE.Vector3();
   private readonly ballVisibility: BallVisibility;
   private ballVisibilityMode: BallVisibilityMode = 'natural';
   batter?: Actor;
@@ -376,7 +378,12 @@ export class Stadium {
   private handBallScale = 1;
   /** Release fit (diagnostics): engine release height, the hand ball's height at the release frame, bowler scale. */
   releaseFit = { target: 0, hand: 0, scale: 1 };
-  private renderKnobs = { aa: false, scale: 0.5, shadow: true };
+  private renderKnobs: { aa: boolean; scale: number; shadow: boolean };
+  private readonly night: boolean;
+  private readonly glowSprites: THREE.Sprite[];
+  private environment?: THREE.WebGLRenderTarget;
+  private skyTexture?: THREE.Texture;
+  private disposed = false;
   /** Stage 5.1 walk-back, driven by main.tsx (the single timer that also gates the next delivery): walk id and
    * progress 0..1. A new id starts a walk from wherever the bowler is now. */
   private walkCmd = { id: 0, k: 1 };
@@ -390,45 +397,40 @@ export class Stadium {
   /** Replay mode: the snapshot is historical (no event side effects). */
   replaying = false;
   constructor(private host: HTMLElement) {
-    // Stage 6: game rendering competes with pose inference for the integrated GPU (measured: inference ~31 ms alone vs
-    // ~72 ms in game). Defaults chosen from repeated in-game runs (docs/MOTION_OPTIMIZATION.md): MSAA off (?aa=1 restores
-    // it; the renderer exists before the control mode is chosen, so it cannot be per-mode) and a 0.5 render scale in
-    // camera play (?rscale= to change). Shadows had no measurable effect and stay on (?rshadow=0 for measurement).
     const rq = new URLSearchParams(location.search);
-    this.renderKnobs = { aa: rq.get('aa') === '1', scale: Math.min(1, Math.max(0.3, Number(rq.get('rscale') ?? 0.7) || 0.7)), shadow: rq.get('rshadow') !== '0' };
-    this.renderer = new THREE.WebGLRenderer({ antialias: this.renderKnobs.aa, powerPreference: 'low-power' });
-    this.ballVisibility = new BallVisibility(this.renderer, this.renderKnobs.aa);
+    this.night = rq.get('tod') === 'night';
+    this.renderKnobs = { aa: rq.get('aa') !== '0', scale: Math.min(1, Math.max(0.3, Number(rq.get('rscale') ?? 0.7) || 0.7)), shadow: rq.get('rshadow') !== '0' };
+    this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'low-power' });
+    this.ballVisibility = new BallVisibility(this.renderer);
+    this.ballVisibility.setAntialias(stadiumMSAA(this.quality, false, this.renderKnobs.aa));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.autoUpdate = false; // refreshed every other frame in draw()
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.3;
+    this.renderer.toneMapping = THREE.AgXToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
     host.appendChild(this.renderer.domElement);
-    this.scene.background = new THREE.Color('#b9c6d3');
-    this.scene.fog = new THREE.Fog('#c9cdd0', 110, 260);
-    this.addSky();
+    this.scene.fog = new THREE.FogExp2(this.night ? '#788ca9' : '#c9cdd0', this.night ? .0032 : .0026);
+    this.scene.background = this.scene.fog.color.clone();
     this.camera.position.set(2.4, 3.3, 15.5);
     this.camera.lookAt(0, 1.1, -4);
-    // Graphics V2 lighting: the ground bounce was strong grass green (#344e2b), so every down-facing surface (roof
-    // underside, stand fascias) read green; real grass bounce is a subtle olive-grey. Exposure trimmed for the baked AO.
-    this.scene.add(new THREE.HemisphereLight('#d5e7ff', '#5b5f52', 1.6));
-    const sun = this.sun = new THREE.DirectionalLight('#ffdbab', 3.1);
-    sun.position.set(-22, 38, -25); sun.castShadow = true;
-    sun.shadow.mapSize.set(1024, 1024); sun.shadow.camera.left = -35; sun.shadow.camera.right = 35;
-    sun.shadow.camera.top = 35; sun.shadow.camera.bottom = -35; sun.shadow.normalBias = .04;
+    this.scene.add(new THREE.HemisphereLight(this.night ? '#c0d4ff' : '#d5e7ff', '#777777', this.night ? .42 : .65));
+    const sun = this.sun = new THREE.DirectionalLight(this.night ? '#dce7ff' : '#fff0d6', this.night ? 3.1 : 3.5);
+    sun.position.set(-22, this.night ? 48 : 38, -25); sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024); sun.shadow.normalBias = .015;
     this.scene.add(sun);
-    const fill = new THREE.DirectionalLight('#93baff', 1.2); fill.position.set(30, 18, 20); this.scene.add(fill);
+    this.updateShadowCamera('lobby');
+    const fill = new THREE.DirectionalLight(this.night ? '#b7cdff' : '#c4d8ff', this.night ? .5 : .35);
+    fill.position.set(30, 18, 20); this.scene.add(fill);
+    this.glowSprites = addFloodlightGlow(this.scene, this.night);
     // The mesh, seam and shadow retain their physical scale in every graphics mode.
     this.ball = new THREE.Mesh(new THREE.SphereGeometry(BALL_RADIUS, 20, 14), new THREE.MeshStandardMaterial({ color: '#d8261c', roughness: .38, emissive: '#ba2406', emissiveIntensity: .45 }));
     this.ball.castShadow = true; this.scene.add(this.ball);
-    {const cv=document.createElement('canvas');cv.width=cv.height=32;const g=cv.getContext('2d')!,gr=g.createRadialGradient(16,16,0,16,16,16);gr.addColorStop(0,'rgba(0,0,0,1)');gr.addColorStop(.55,'rgba(0,0,0,.6)');gr.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=gr;g.fillRect(0,0,32,32);
-     const blob=this.ballBlob=new THREE.Mesh(new THREE.PlaneGeometry(1,1),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(cv),transparent:true,depthWrite:false,opacity:.6,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
-     blob.rotation.x=-Math.PI/2;blob.renderOrder=1;blob.name='BallBlobShadow';blob.visible=false;this.scene.add(blob);}
+    this.contactShadows = new ContactShadows(this.scene, 31);
     const seam = new THREE.Mesh(new THREE.TorusGeometry(BALL_RADIUS * 1.005, BALL_RADIUS * 0.09, 6, 28), new THREE.MeshStandardMaterial({ color: '#f4eee0', roughness: .6 }));
     this.ball.add(seam);
     if (new URLSearchParams(location.search).get('physdiag') === '1') { this.diag = new PhysicsDiagnostics(); this.scene.add(this.diag.group); }
-    this.ready = this.load();
+    this.ready = Promise.all([this.load(), this.addSky()]).then(() => {});
     this.observer = new ResizeObserver(()=>this.resize()); this.observer.observe(host); this.resize();
   }
   private async load() {
@@ -443,15 +445,31 @@ export class Stadium {
       group.geometries.push(floatGeometry(o.geometry).applyMatrix4(o.matrixWorld));
     }});
     batches.forEach(group=>{const geometry=mergeGeometries(group.geometries);if(geometry){if(geometry.getAttribute('color')&&group.material instanceof THREE.MeshStandardMaterial)group.material.vertexColors=true; /* Graphics V2: baked AO (tools/cricket/stadium_ao.py) */const mesh=new THREE.Mesh(geometry,group.material);mesh.name='stadium_batch'+(group.canopy?'_canopy':'');mesh.receiveShadow=true;mesh.castShadow=group.canopy;this.scene.add(mesh);}group.geometries.forEach(g=>g.dispose());});
-    for (const material of new Set([...batches.values()].map(group => group.material))) {
+    const materials = new Set([...batches.values()].map(group => group.material));
+    const rebuiltGround = [...materials].some(material => material instanceof THREE.MeshStandardMaterial
+      && material.name === 'Stadium_Pitch' && material.roughnessMap);
+    for (const material of materials) {
       if (!(material instanceof THREE.MeshStandardMaterial)) continue;
       if (material.name === 'Stadium_Pitch' || material.name === 'Stadium_Grass') {
-        material.color.multiplyScalar(.9);
-        material.normalScale.multiplyScalar(.55);
-        addSurfaceDetail(material, material.name === 'Stadium_Grass' ? 'grass' : 'pitch');
-        this.groundMaps.push(...[material.map, material.normalMap].filter((m): m is THREE.Texture => !!m));
-      } else if (material.name === 'Stadium_OutfieldApron') {
+        if (!rebuiltGround) {
+          material.color.multiplyScalar(.9);
+          material.normalScale.multiplyScalar(.55);
+          addSurfaceDetail(material, material.name === 'Stadium_Grass' ? 'grass' : 'pitch');
+        } else if (material.name === 'Stadium_Grass' && material.normalMap) {
+          material.normalMap.wrapS = material.normalMap.wrapT = THREE.RepeatWrapping;
+          material.normalMap.repeat.setScalar(153 / 2);
+          material.normalMap.offset.setScalar(-153 / 4);
+          material.normalMap.needsUpdate = true;
+          this.turf = material;
+          void this.loadTurfDetail();
+        }
+        this.groundMaps.push(...[material.map, material.normalMap, material.roughnessMap].filter((m): m is THREE.Texture => !!m));
+      } else if (material.name === 'Stadium_OutfieldApron' && !rebuiltGround) {
         addSurfaceDetail(material, 'apron');
+      } else if (material.name === 'Stadium_StandsNavy') {
+        material.color.set('#26354a');
+      } else if (material.name === 'Stadium_FloodlightLamp') {
+        material.emissiveIntensity = this.night ? 3.5 : .12;
       } else if (material.name === 'Stadium_AdBoardPanel') {
         material.color.set('#1b2c52'); material.roughness = .5; // fascia: deep navy, not saturated royal blue
       } else if (material.name === 'Stadium_SightScreen') {
@@ -467,12 +485,6 @@ export class Stadium {
     stadium.scene.traverse(o=>{if(o instanceof THREE.Mesh)o.geometry.dispose();});
     this.applyGroundFiltering();
     this.bigScreen=new BigScreen(this.scene);
-    // The 30-yard circle only: the boundary is the stadium's rope (packages/cricket/config BOUNDARY). A 43 m line used to
-    // be painted here as the scoring boundary, ~20 m inside the visible rope.
-    for(const radius of [27.43]){
-      const ring = new THREE.Mesh(new THREE.RingGeometry(radius,radius+.09,128),new THREE.MeshBasicMaterial({color:'#e2ded1',side:THREE.DoubleSide,transparent:true,opacity:radius===43?1:.35}));
-      ring.rotation.x=-Math.PI/2;ring.position.y=.025;this.scene.add(ring);
-    }
     [batterGltf,bowlerGltf,fielderGltf,fielderLod].forEach(g=>mergeSkinned(g.scene));
     const spawn=(gltf:typeof batterGltf)=>new Actor(clone(gltf.scene));
     batterGltf.scene.traverse(o=>{if(o instanceof THREE.Mesh){(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{const mm=m as THREE.MeshStandardMaterial;if(mm.name==='Batter_Pads')mm.color.set('#f7f7f4');else if(mm.name==='Batter_Gloves')mm.color.set('#f1f1ec');else if(mm.name==='Batter_Shoes'&&!mm.map)mm.color.set('#b9c0c8');});}});
@@ -552,7 +564,10 @@ export class Stadium {
       if(bails instanceof THREE.Mesh)this.bails[end]=splitWicketMesh(bails,e,[-BAIL_X,BAIL_X].map(x=>new THREE.Vector3(x,BAIL_Y,0)))
         .map(obj=>({obj,home:obj.position.clone(),homeQ:obj.quaternion.clone(),vel:new THREE.Vector3(),spin:new THREE.Vector3(),flying:false}));
     }
-    this.scene.traverse(o=>{if(o instanceof THREE.Mesh && !(o instanceof THREE.SkinnedMesh) && !o.name.startsWith('stadium_batch')){o.castShadow=o.name!=='Field';o.receiveShadow=true;}});
+    this.scene.traverse(o=>{if(o instanceof THREE.Mesh && !(o instanceof THREE.SkinnedMesh) && !o.name.startsWith('stadium_batch') && o!==this.contactShadows.mesh){o.castShadow=o.name!=='Field';o.receiveShadow=true;}});
+    for (const actor of [this.batter, this.nonStriker, this.bowler, ...this.fielders, ...this.umpires]) {
+      if (actor) this.shadowActors.push(actor);
+    }
     this.ball.castShadow=true;
     // Spectators (Stage 8A): torso + head figures in varied clothing, seated on the stand tiers found by ray casts (one
     // ray per section and row; seats along the row share its height). Placed in a shuffled order so the tier's count
@@ -586,21 +601,23 @@ export class Stadium {
         crowd.setMatrixAt(idx,dummy.matrix);crowd.setColorAt(idx,crowdColors[Math.floor(rnd()*crowdColors.length)]);if(!empty)placed++;
       }
     }
-    crowd.frustumCulled=false;this.crowd=crowd;this.scene.add(crowd);
+    crowd.frustumCulled=false;crowd.visible=!this.budget||this.tierCrowd;this.crowd=crowd;this.scene.add(crowd);
     this.onQuality=q=>{crowd.count=q==='ultra'?MAX:q==='low'?900:2400;};this.onQuality(this.quality);
     if(import.meta.env.DEV)(window as unknown as {__crowdPlaced:number}).__crowdPlaced=placed;
   }
-  private quality='balanced';private budget=false;private sun!:THREE.DirectionalLight;
-  /** Graphics tier: 'low' (Performance), 'balanced', 'ultra'. Ultra: 2x pixel ratio cap, 2048 soft shadows, denser
+  private quality='balanced';private budget=false;private cameraActive=false;private sun!:THREE.DirectionalLight;
+  /** Graphics tier: 'low' (Performance), 'balanced', 'ultra'. Ultra: 2x pixel ratio cap, 2048 shadows, denser
    * crowd and sharper ground textures. Camera play still steps down through the adaptive tiers (setRenderTier). */
   setQuality(quality:string) {
     const tierChanged=quality!==this.quality;this.quality=quality;
+    this.ballVisibility.setAntialias(stadiumMSAA(quality, this.cameraActive, this.renderKnobs.aa));
     this.renderer.shadowMap.enabled=quality!=='low'&&!(this.budget&&!this.renderKnobs.shadow);
     const ultra=quality==='ultra'&&!this.budget,size=ultra?2048:1024;
     if(this.sun&&this.sun.shadow.mapSize.x!==size){this.sun.shadow.mapSize.set(size,size);this.sun.shadow.map?.dispose();this.sun.shadow.map=null;}
-    const type=ultra?THREE.PCFSoftShadowMap:THREE.PCFShadowMap;if(this.renderer.shadowMap.type!==type){this.renderer.shadowMap.type=type;this.renderer.shadowMap.needsUpdate=true;}
     if(this.crowd)this.crowd.visible=!this.budget||this.tierCrowd;
+    for (const sprite of this.glowSprites) sprite.visible = !this.cameraActive;
     this.applyGroundFiltering();
+    this.updateTurfDetail();
     if(tierChanged)this.onQuality?.(quality);
     this.resize();
   }
@@ -610,7 +627,12 @@ export class Stadium {
   private groundMaps:THREE.Texture[]=[];
   private applyGroundFiltering(){const a=this.quality==='ultra'?8:this.quality==='low'?1:4,cap=this.renderer.capabilities.getMaxAnisotropy();for(const t of this.groundMaps){const v=Math.min(a,cap);if(t.anisotropy!==v){t.anisotropy=v;t.needsUpdate=true;}}}
   /** Camera batting shares the GPU with pose detection: render at reduced resolution while it is on. */
-  setCameraBudget(on:boolean){if(on===this.budget)return;this.budget=on;this.setQuality(this.quality);}
+  setCameraBudget(on: boolean, cameraActive = on) {
+    if (on === this.budget && cameraActive === this.cameraActive) return;
+    this.budget = on;
+    this.cameraActive = cameraActive;
+    this.setQuality(this.quality);
+  }
   /** Hardware-adaptive camera-play render tier (adaptive.ts): render scale, shadows and spectators. */
   setRenderTier(t:{scale:number;shadows:boolean;crowd:boolean}){this.renderKnobs={...this.renderKnobs,scale:t.scale,shadow:t.shadows};this.tierCrowd=t.crowd;this.setQuality(this.quality);}
   private crowd?:THREE.InstancedMesh;
@@ -622,41 +644,115 @@ export class Stadium {
     this.ballVisibilityMode = mode;
     if (needsResize) this.resize();
   }
-  /**
-   * Sky (Stage 8A): one atmosphere for the visible sky, the reflections and the sun. View-direction gradient (warm
-   * horizon haze -> blue zenith), a small sun disc plus a broad glow on the same direction as the shadow-casting sun,
-   * and drifting fbm clouds thinning toward the horizon. A prefiltered environment (PMREM) is generated once from the
-   * same sky so PBR materials (kit, helmets, seats) get coherent reflections; it is not rebuilt per frame.
-   */
-  private makeSkyMaterial(sunDir:THREE.Vector3,clouds:boolean){
-    return new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,
-      uniforms:{top:{value:new THREE.Color('#2f62a8')},mid:{value:new THREE.Color('#86aedb')},low:{value:new THREE.Color('#efe3cf')},sun:{value:sunDir.clone().normalize()},time:{value:0},clouds:{value:clouds?1:0}},
-      vertexShader:'varying vec3 d;void main(){d=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader:`uniform vec3 top;uniform vec3 mid;uniform vec3 low;uniform vec3 sun;uniform float time;uniform float clouds;varying vec3 d;
-float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
-float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<5;i++){v+=a*n(p);p*=2.03;a*=.5;}return v;}
-void main(){vec3 v=normalize(d);float t=clamp(v.y,0.,1.);
-vec3 c=mix(low,mid,smoothstep(0.,.22,t));c=mix(c,top,smoothstep(.18,.85,t));
-float s=max(dot(v,sun),0.);c+=vec3(1.,.86,.62)*(pow(s,8.)*.35+pow(s,64.)*.6)+vec3(1.,.97,.9)*smoothstep(.9994,.9998,s)*3.;
-if(clouds>.5&&v.y>.02){vec2 uv=v.xz/(v.y+.12)*1.6+vec2(time*.004,time*.0015);float cl=smoothstep(.52,.78,fbm(uv))*smoothstep(.02,.3,v.y);
-vec3 cc=mix(vec3(.93,.92,.9),vec3(1.,.93,.8),pow(s,4.));c=mix(c,cc,cl*.75);}
-if(v.y<0.)c=mix(low,low*.8,clamp(-v.y*4.,0.,1.));
-gl_FragColor=vec4(c,1.);}`});
+  private updateShadowCamera(state: CamState) {
+    const camera = this.sun.shadow.camera;
+    const span = shadowHalfSpan(state);
+    if (camera.right === span) return;
+    camera.left = camera.bottom = -span;
+    camera.right = camera.top = span;
+    camera.updateProjectionMatrix();
+    this.sun.shadow.needsUpdate = true;
   }
-  private skyMat?:THREE.ShaderMaterial;
-  private addSky(){
-    const sunDir=new THREE.Vector3(-22,38,-25).normalize();
-    this.skyMat=this.makeSkyMaterial(sunDir,true);
-    const sky=new THREE.Mesh(new THREE.SphereGeometry(240,32,16),this.skyMat);
-    // Environment: render the same sky (no clouds) into a prefiltered cube once.
-    const pm=new THREE.PMREMGenerator(this.renderer),envScene=new THREE.Scene();
-    envScene.add(new THREE.Mesh(new THREE.SphereGeometry(10,32,16),this.makeSkyMaterial(sunDir,false)));
-    const ground=new THREE.Mesh(new THREE.CircleGeometry(9,24),new THREE.MeshBasicMaterial({color:'#3d5a2c'}));ground.rotation.x=-Math.PI/2;ground.position.y=-1;envScene.add(ground);
-    this.scene.environment=pm.fromScene(envScene,0.02).texture;this.scene.environmentIntensity=0.55;pm.dispose();
-    sky.renderOrder=-10;this.scene.add(sky);
-    // Floodlight glow on the stadium's lamp heads (the earlier sprites floated 30 m inside the bowl, 14 m too low).
-    addFloodlightGlow(this.scene);
+
+  private turf?: THREE.MeshStandardMaterial;
+  private turfDetail?: THREE.Texture;
+  private turfDetailEnabled = false;
+
+  private async loadTurfDetail() {
+    try {
+      const detail = await new THREE.TextureLoader().loadAsync('/assets/textures/stadium_grass_detail_color.png');
+      if (this.disposed) { detail.dispose(); return; }
+      detail.colorSpace = THREE.SRGBColorSpace;
+      detail.wrapS = detail.wrapT = THREE.RepeatWrapping;
+      this.turfDetail = detail;
+      this.groundMaps.push(detail);
+      this.applyGroundFiltering();
+      this.updateTurfDetail();
+    } catch (error) {
+      if (!this.disposed) console.warn('Turf detail texture unavailable', error);
+    }
+  }
+
+  private updateTurfDetail() {
+    if (!this.turf || !this.turfDetail) return;
+    const enabled = this.quality !== 'low' && !this.cameraActive;
+    if (enabled === this.turfDetailEnabled) return;
+    this.turfDetailEnabled = enabled;
+    setMowingDetail(this.turf, enabled ? this.turfDetail : undefined);
+  }
+
+  private async addSky() {
+    let hdr: THREE.DataTexture | undefined;
+    try {
+      hdr = await new HDRLoader().loadAsync(`/assets/env/stadium_${this.night ? 'night' : 'day'}.hdr`);
+    } catch {
+      // The procedural sky also supports installations made before the HDR assets were built.
+    }
+    if (this.disposed) { hdr?.dispose(); return; }
+    const pm = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environmentIntensity = this.night ? .30 : .48;
+    try {
+      if (hdr) {
+        hdr.mapping = THREE.EquirectangularReflectionMapping;
+        this.environment = pm.fromEquirectangular(hdr);
+        this.skyTexture = hdr;
+        this.scene.background = hdr;
+        // RGBE rows run north to south. Average the +4° band used for the job's horizon normalization.
+        const { data, width, height } = hdr.image;
+        if (data instanceof Uint16Array) {
+          const horizon = this.scene.fog!.color.setRGB(0, 0, 0);
+          const row = Math.floor(height * (0.5 - 4 / 180));
+          for (let x = 0; x < width; x++) {
+            const offset = 4 * (row * width + x);
+            horizon.r += THREE.DataUtils.fromHalfFloat(data[offset]);
+            horizon.g += THREE.DataUtils.fromHalfFloat(data[offset + 1]);
+            horizon.b += THREE.DataUtils.fromHalfFloat(data[offset + 2]);
+          }
+          horizon.multiplyScalar(1 / width);
+        }
+      } else {
+        this.environment = this.addFallbackSky(pm);
+      }
+      this.scene.environment = this.environment.texture;
+    } finally {
+      pm.dispose();
+    }
+  }
+
+  private addFallbackSky(pm: THREE.PMREMGenerator) {
+    const material = new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false,
+      uniforms: {
+        horizon: { value: this.scene.fog!.color },
+        zenith: { value: new THREE.Color(this.night ? '#223455' : '#477fc0') },
+      },
+      vertexShader: `varying vec3 direction;
+        void main(){
+          direction = position;
+          vec4 clip = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.);
+          gl_Position = clip.xyww;
+        }`,
+      fragmentShader: `uniform vec3 horizon, zenith; varying vec3 direction;
+        void main(){
+          float up = normalize(direction).y;
+          gl_FragColor = vec4(mix(horizon, zenith, smoothstep(0., .85, up)), 1.);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    });
+    const geometry = new THREE.SphereGeometry(10, 32, 16);
+    const sky = new THREE.Mesh(geometry, material);
+    const envScene = new THREE.Scene();
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(9, 24), new THREE.MeshBasicMaterial({ color: '#808080' }));
+    ground.rotation.x = -Math.PI / 2; ground.position.y = -1;
+    envScene.add(sky, ground);
+    const environment = pm.fromScene(envScene, .02);
+    ground.geometry.dispose(); ground.material.dispose();
+    sky.removeFromParent();
+    sky.renderOrder = -10;
+    sky.frustumCulled = false;
+    this.scene.add(sky);
+    return environment;
   }
   private addGrille(a:Actor){
     const head=a.rig.b('Head'),inv=a.rig.restRootQuat('Head').clone().invert();
@@ -772,6 +868,27 @@ gl_FragColor=vec4(c,1.);}`});
     return { x, y, r };
   }
 
+  private updateContactShadows() {
+    const shadows = this.contactShadows;
+    shadows.begin();
+    if (!this.renderer.shadowMap.enabled) {
+      const position = this.ball.position;
+      const height = Math.max(0, position.y - BALL_RADIUS);
+      if (this.ball.visible && height < 12) {
+        const size = .16 + .05 * height;
+        shadows.add(position.x, position.z, size, size, .62 / (1 + .35 * height));
+      }
+      for (const { root, rig } of this.shadowActors) {
+        if (!root.visible || root.position.distanceToSquared(this.camera.position) > 35 ** 2) continue;
+        for (const foot of ['foot_l', 'foot_r']) {
+          const p = rig.b(foot).getWorldPosition(this.shadowFoot);
+          if (p.y < .38) shadows.add(p.x, p.z, .33, .33, .33 * (1 - Math.max(0, p.y - .1) / .28));
+        }
+      }
+    }
+    shadows.end();
+  }
+
   draw(s:GameSnapshot,dt:number,lobby:boolean){
     this.elapsed+=dt;this.frame++;if(this.elapsed>=1){this.fps=Math.round(this.frame/this.elapsed);this.elapsed=0;this.frame=0;}
     const inHand=!this.debug&&(s.phase==='ready'||s.phase==='complete'||s.stage==='runup');
@@ -779,7 +896,7 @@ gl_FragColor=vec4(c,1.);}`});
     this.ball.visible=!inHand&&!lobby;
     this.ball.position.set(s.ball.x,s.ball.y,s.ball.z);
     if(s.ballOrientation)this.ball.quaternion.set(s.ballOrientation.x,s.ballOrientation.y,s.ballOrientation.z,s.ballOrientation.w);
-    this.idleClock+=dt;this.lastDt=dt;if(this.skyMat)this.skyMat.uniforms.time.value+=dt;
+    this.idleClock+=dt;this.lastDt=dt;
     this.resultClock=s.phase==='result'?this.resultClock+dt:0;
     this.updateBails(s,dt);
     this.updatePitchRing(s);
@@ -794,16 +911,14 @@ gl_FragColor=vec4(c,1.);}`});
       // Just thrown: the throw starts from the engine's carry point; blend the drawn ball from the hand to it (~50 ms).
       this.releaseOffsetK*=Math.exp(-dt/0.05);this.ball.position.addScaledVector(this.releaseOffset,this.releaseOffsetK);
     }else this.releaseOffsetK=0;
-    // Blob shadow (after possession sync: it follows the DRAWN ball): only when the shadow map is off; darker and
-    // tighter near the ground. 6 mm above the turf (polygon offset), so it never cuts through a bouncing ball.
-    {const p=this.ball.position,h=Math.max(0,p.y-BALL_RADIUS),b=this.ballBlob;b.visible=this.ball.visible&&!this.renderer.shadowMap.enabled&&h<12;
-     if(b.visible){b.position.set(p.x,.006,p.z);b.scale.setScalar(.16+.05*h);(b.material as THREE.MeshBasicMaterial).opacity=.62/(1+.35*h);}}
     this.diag?.update(s);
-    if(this.debug){this.camera.position.set(...this.debug.pos);this.camera.lookAt(...this.debug.look);this.renderer.shadowMap.needsUpdate=true;this.ballVisibility.draw(this.scene,this.camera,this.ball.position,this.ballVisibilityMode,false,false);return;}
+    if(this.debug){this.camera.position.set(...this.debug.pos);this.camera.lookAt(...this.debug.look);this.updateShadowCamera('inspect');this.updateContactShadows();this.renderer.shadowMap.needsUpdate=true;this.ballVisibility.draw(this.scene,this.camera,this.ball.position,this.ballVisibilityMode,false,false);return;}
     const view=this.director.update(s,dt,{lobby,hand:this.hand,aspect:this.camera.aspect,replay:this.replaying});
     this.camera.position.copy(view.position);this.camera.lookAt(view.look);
     if(Math.abs(this.camera.fov-view.fov)>0.01){this.camera.fov=view.fov;this.camera.updateProjectionMatrix();}
-    this.renderer.shadowMap.needsUpdate=(this.frame&1)===0;
+    this.updateShadowCamera(this.director.state);
+    this.updateContactShadows();
+    this.renderer.shadowMap.needsUpdate=this.sun.shadow.needsUpdate||(this.frame&1)===0;
     const showAid = this.ball.visible && (s.ballHeld ?? -1) < 0 && (s.stage === 'delivery' || s.stage === 'in-play');
     this.ballVisibility.draw(this.scene, this.camera, this.ball.position, this.ballVisibilityMode, showAid, s.stage === 'delivery');
   }
@@ -1197,7 +1312,7 @@ gl_FragColor=vec4(c,1.);}`});
     if(isBowler||(this.frame+i)%3===0)poseFielder(actor.rig,this.idleClock+i*.9,s.stage==='delivery'||a.role==='keeper'?1:0);
   }
 
-  dispose(){this.observer.disconnect();this.bowlMixer?.stopAllAction();this.batMixer?.stopAllAction();this.fieldMixers.forEach(e=>e.mixer.stopAllAction());this.fieldMixers.clear();this.umpMixers.forEach(e=>e.mixer.stopAllAction());this.umpMixers.clear();this.scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});this.ballVisibility.dispose();this.renderer.dispose();this.renderer.domElement.remove();}
+  dispose(){this.disposed=true;this.observer.disconnect();this.bowlMixer?.stopAllAction();this.batMixer?.stopAllAction();this.fieldMixers.forEach(e=>e.mixer.stopAllAction());this.fieldMixers.clear();this.umpMixers.forEach(e=>e.mixer.stopAllAction());this.umpMixers.clear();this.scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});this.contactShadows.mesh.dispose();(this.contactShadows.mesh.material as THREE.MeshBasicMaterial).map?.dispose();this.glowSprites[0]?.material.map?.dispose();for(const sprite of this.glowSprites)sprite.material.dispose();this.turfDetail?.dispose();this.skyTexture?.dispose();this.environment?.dispose();this.sun.shadow.dispose();this.ballVisibility.dispose();this.renderer.dispose();this.renderer.domElement.remove();}
 }
 
 /** Graphics V2: a copy of the geometry with float attributes. Meshopt-compressed assets store quantized (normalized
