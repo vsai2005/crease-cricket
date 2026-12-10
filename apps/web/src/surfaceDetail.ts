@@ -14,6 +14,37 @@ float sd_fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<4;i++){v+=a*sd_n(p);p*=2.07;a
 
 export type SurfaceKind = 'grass' | 'pitch' | 'apron' | 'cloth';
 
+/** The macro atlas and tiled grass normal already work on the base material. Add colour and directional sheen on
+ * the higher graphics tiers, where a second colour sample is affordable. */
+export function setMowingDetail(material: THREE.MeshStandardMaterial, detail?: THREE.Texture) {
+  material.customProgramCacheKey = () => detail ? 'mowing-detail' : 'mowing-base';
+  material.onBeforeCompile = shader => {
+    if (!detail) return;
+    shader.uniforms.grassDetail = { value: detail };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 turfWorld;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nturfWorld = (modelMatrix * vec4(transformed, 1.)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 turfWorld; uniform sampler2D grassDetail;\n' + NOISE)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        vec2 turf = vec2(turfWorld.x, -turfWorld.z);
+        vec3 turfView = cameraPosition - turfWorld;
+        float detailFade = 1. - smoothstep(16., 60., length(turfView));
+        vec3 blades = texture2D(grassDetail, turf * .5).rgb;
+        float patch = sd_n(turf * .045);
+        diffuseColor.rgb *= mix(vec3(1.), .65 + .7 * blades, detailFade) * mix(.94, 1.06, patch);`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        // Successive passes lean the blades in opposite directions along the pitch.
+        float phase = (turf.x + 76.5) * (3.14159265 / 2.8);
+        float lean = smoothstep(-.28, .28, sin(phase)) * 2. - 1.;
+        float stripeFade = 1. - smoothstep(.35, 1.7, fwidth(phase));
+        float square = 1. - smoothstep(-.8, 0., max(abs(turf.x) - 14., abs(turf.y) - 12.));
+        float along = dot(turfView / max(length(turfView), .001), vec3(0., 0., -1.));
+        roughnessFactor = clamp(roughnessFactor - .12 * lean * along * stripeFade * (1. - square), .64, 1.);`);
+  };
+  material.needsUpdate = true;
+}
+
 export function addSurfaceDetail(material: THREE.MeshStandardMaterial, kind: SurfaceKind, strength = 1): void {
   material.onBeforeCompile = shader => {
     shader.uniforms.sdStrength = { value: strength };

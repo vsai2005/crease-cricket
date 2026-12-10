@@ -18,6 +18,8 @@ except ImportError:
 # Stadium dimensions in metres (Blender Z-up -> glTF/Three.js Y-up on export).
 PITCH_LENGTH = 20.12
 PITCH_WIDTH = 3.05
+# Flat shoulders carry the popping crease past the sides of the named match strip.
+PITCH_PAINT_WIDTH = 3.86
 POPPING_CREASE_Y = 8.84
 BOWLING_CREASE_Y = 10.035
 RETURN_CREASE_X = 1.32
@@ -93,13 +95,11 @@ def _make_material(
 
 
 def _create_materials() -> dict[str, bpy.types.Material]:
-    """Create all 22 Stadium* materials using the Horizon palette."""
+    """Create the Stadium* materials using the Horizon palette."""
     specs = [
         ("Stadium_Grass", "#2D5D40", 0.92, 0.0, None, 0.0),
         ("Stadium_OutfieldApron", "#234733", 0.95, 0.0, None, 0.0),
         ("Stadium_Pitch", "#B8A27A", 0.88, 0.0, None, 0.0),
-        ("Stadium_PitchCrease", "#F4F7FA", 0.85, 0.0, None, 0.0),
-        ("Stadium_PitchStumpSocket", "#2A241E", 0.70, 0.10, None, 0.0),
         ("Stadium_BoundaryRope", "#F4F7FA", 0.75, 0.0, None, 0.0),
         ("Stadium_BoundaryPad", "#FF7A18", 0.55, 0.0, None, 0.0),
         ("Stadium_Concrete", "#3A4656", 0.88, 0.0, None, 0.0),
@@ -468,53 +468,27 @@ def _sector_layout() -> tuple[list[list[float]], list[list[float]], list[float]]
 
 
 def _build_pitch(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
-    """Build the 20.12 m cricket pitch with creases and stump positions."""
-    mb = MeshBuilder()
+    """Fit the named 3.05 x 20.12 m playing strip into the outfield's ground plane."""
+    half_length = PITCH_LENGTH / 2
+    edge, shoulder = PITCH_WIDTH / 2, PITCH_PAINT_WIDTH / 2
 
-    # Main clay pitch strip: exact Y span [-10.06, +10.06] = 20.12 m.
-    mb.add_box(
-        (0.0, 0.0, 0.0075),
-        (PITCH_WIDTH, PITCH_LENGTH, 0.035),
-        mats["Stadium_Pitch"],
-        top_uv_fn=lambda pt: ((pt.x + PITCH_WIDTH * 0.5) / PITCH_WIDTH, (pt.y + PITCH_LENGTH * 0.5) / PITCH_LENGTH),
-    )
+    def strip(builder: MeshBuilder, left: float, right: float) -> None:
+        points = [(left, -half_length, 0), (right, -half_length, 0),
+                  (right, half_length, 0), (left, half_length, 0)]
+        uv = [(x / PITCH_PAINT_WIDTH + 0.5, y / PITCH_LENGTH + 0.5) for x, y, _ in points]
+        builder.add_quad(*points, mats["Stadium_Pitch"], uvs=uv)
 
-    crease_z = 0.0275
-    crease_h = 0.005
-
-    for sign in (-1.0, 1.0):
-        # Popping crease (y = +-8.84)
-        mb.add_box((0.0, sign * POPPING_CREASE_Y, crease_z), (3.66, 0.05, crease_h), mats["Stadium_PitchCrease"])
-        # Bowling crease (outer edge strictly at +-10.06)
-        mb.add_box((0.0, sign * BOWLING_CREASE_Y, crease_z), (2.64, 0.05, crease_h), mats["Stadium_PitchCrease"])
-        # Return creases (between popping crease +-8.84 and +-10.06)
-        ret_y = sign * 9.45
-        for x_side in (-RETURN_CREASE_X, RETURN_CREASE_X):
-            mb.add_box((x_side, ret_y, crease_z), (0.05, 1.22, crease_h), mats["Stadium_PitchCrease"])
-        # Wide guidelines
-        for x_wide in (-WIDE_GUIDE_X, WIDE_GUIDE_X):
-            mb.add_box((x_wide, ret_y, crease_z), (0.04, 1.22, crease_h), mats["Stadium_PitchCrease"])
-
-        # Stump socket collars at both ends (3 sockets per end, y = +-10.035)
-        stump_y = sign * BOWLING_CREASE_Y
-        mb.add_box((0.0, stump_y, 0.029), (0.28, 0.04, 0.006), mats["Stadium_PitchStumpSocket"])
-        for x_stump in (-STUMP_SPACING, 0.0, STUMP_SPACING):
-            mb.add_cylinder(
-                (x_stump, stump_y, 0.025),
-                (x_stump, stump_y, 0.038),
-                0.020,
-                0.018,
-                12,
-                mats["Stadium_PitchStumpSocket"],
-                cap_ends=True,
-                smooth=True,
-            )
-
-    return mb.finish("Pitch")
+    margins = MeshBuilder()
+    strip(margins, -shoulder, -edge)
+    strip(margins, edge, shoulder)
+    margins.finish("PitchShoulders")
+    pitch = MeshBuilder()
+    strip(pitch, -edge, edge)
+    return pitch.finish("Pitch")
 
 
 def _build_outfield(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
-    """Build the oval grass field, 30-yard fielding circle, and outer perimeter apron."""
+    """Build the grass and apron in one plane with an exact opening for the pitch."""
     mb = MeshBuilder()
     segments = 64
     radial_rings = [0.22, 0.48, 0.75, 1.0]
@@ -522,22 +496,25 @@ def _build_outfield(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
     def grass_uv(pt: Vector) -> tuple[float, float]:
         return ((pt.x + 76.5) / 153.0, (pt.y + 76.5) / 153.0)
 
-    ring_pts: list[list[Vector]] = []
+    # Add exact corner bearings so the hole and the pitch edges share the same outline.
+    half_width, half_length = PITCH_PAINT_WIDTH / 2, PITCH_LENGTH / 2
+    angles = sorted({i * math.tau / segments for i in range(segments)} | {
+        math.atan2(x, y) % math.tau for x in (-half_width, half_width) for y in (-half_length, half_length)
+    })
+    segments = len(angles)
+    hole = []
+    for angle in angles:
+        x, y = math.sin(angle), math.cos(angle)
+        distance = min(half_width / max(abs(x), 1e-10), half_length / max(abs(y), 1e-10))
+        hole.append(Vector((x * distance, y * distance, 0)))
+
+    ring_pts = [hole]
     for scale in radial_rings:
         pts = [
-            Vector((OVAL_RX * scale * math.sin(i * math.tau / segments), OVAL_RY * scale * math.cos(i * math.tau / segments), 0.0))
-            for i in range(segments)
+            Vector((OVAL_RX * scale * math.sin(angle), OVAL_RY * scale * math.cos(angle), 0.0))
+            for angle in angles
         ]
         ring_pts.append(pts)
-
-    center = Vector((0.0, 0.0, 0.0))
-    for i in range(segments):
-        i_next = (i + 1) % segments
-        # Inner triangle fan as degenerate quad? Use polygon for clean triangles.
-        p_a = ring_pts[0][i]
-        p_b = ring_pts[0][i_next]
-        # Clockwise theta -> p_b - center x p_a - center = +Z
-        mb.add_polygon([center, p_b, p_a], mats["Stadium_Grass"], uvs=[grass_uv(center), grass_uv(p_b), grass_uv(p_a)])
 
     for r_idx in range(len(radial_rings) - 1):
         inner = ring_pts[r_idx]
@@ -547,47 +524,13 @@ def _build_outfield(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
             p0, p1, p2, p3 = inner[i], inner[i_next], outer[i_next], outer[i]
             mb.add_quad(p0, p1, p2, p3, mats["Stadium_Grass"], uvs=[grass_uv(p) for p in (p0, p1, p2, p3)])
 
-    # Outer perimeter apron from dr = 0.0 to dr = 6.8 m at z = -0.004
-    apron_inner: list[Vector] = []
-    apron_outer: list[Vector] = []
-    for i in range(segments):
-        theta = i * math.tau / segments
-        pi_pt, _, _ = _oval_point_and_normal(OVAL_RX, OVAL_RY, theta, -0.1)
-        po_pt, _, _ = _oval_point_and_normal(OVAL_RX, OVAL_RY, theta, 6.8)
-        pi_pt.z = -0.004
-        po_pt.z = -0.004
-        apron_inner.append(pi_pt)
-        apron_outer.append(po_pt)
+    apron_inner = ring_pts[-1]
+    apron_outer = [_oval_point_and_normal(OVAL_RX, OVAL_RY, angle, 6.8)[0] for angle in angles]
 
     for i in range(segments):
         i_next = (i + 1) % segments
         p0, p1, p2, p3 = apron_inner[i], apron_inner[i_next], apron_outer[i_next], apron_outer[i]
         mb.add_quad(p0, p1, p2, p3, mats["Stadium_OutfieldApron"], uvs=[grass_uv(p) for p in (p0, p1, p2, p3)])
-
-    # Cricket 30-yard fielding circle (27.43 m semicircles centered at y = +-10.06 m)
-    circle_pts: list[tuple[Vector, Vector]] = []
-    half_arc = 24
-    r_in = CIRCLE_30YD_RADIUS - 0.05
-    r_out = CIRCLE_30YD_RADIUS + 0.05
-    z_line = 0.006
-
-    # Top semicircle centered at (0, +10.06): x from -R to +R
-    for k in range(half_arc + 1):
-        ang = math.pi - k * math.pi / half_arc
-        ca, sa = math.cos(ang), math.sin(ang)
-        circle_pts.append((Vector((r_in * ca, 10.06 + r_in * sa, z_line)), Vector((r_out * ca, 10.06 + r_out * sa, z_line))))
-    # Bottom semicircle centered at (0, -10.06): x from +R to -R
-    for k in range(half_arc + 1):
-        ang = -k * math.pi / half_arc
-        ca, sa = math.cos(ang), math.sin(ang)
-        circle_pts.append((Vector((r_in * ca, -10.06 + r_in * sa, z_line)), Vector((r_out * ca, -10.06 + r_out * sa, z_line))))
-
-    total_c = len(circle_pts)
-    for i in range(total_c):
-        i_next = (i + 1) % total_c
-        in0, out0 = circle_pts[i]
-        in1, out1 = circle_pts[i_next]
-        mb.add_quad(in0, out0, out1, in1, mats["Stadium_PitchCrease"])
 
     return mb.finish("Outfield")
 
@@ -600,8 +543,8 @@ def _build_boundary(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
     mb.add_oval_tube(
         OVAL_RX,
         OVAL_RY,
-        z_center=0.11,
-        tube_radius=0.11,
+        z_center=0.05,
+        tube_radius=0.05,
         major_segments=96,
         minor_segments=10,
         mat=mats["Stadium_BoundaryRope"],

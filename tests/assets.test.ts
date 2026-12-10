@@ -1151,7 +1151,8 @@ describe('stadium procedural surface textures acceptance criteria', () => {
     expect(maxColG - minColG, 'Grass mowing stripe contrast too low').toBeGreaterThanOrEqual(15);
 
     const threshold = (minColG + maxColG) * 0.5;
-    const minRunWidth = Math.max(4, Math.floor(grass.width / 40));
+    // The atlas spans 153 m. Half a 2.8 m mowing pass rejects noise without discarding the intended stripes.
+    const minRunWidth = Math.max(4, Math.floor(grass.width * 1.4 / 153));
     const bands: Array<{ light: boolean; width: number }> = [];
 
     let curLight = colGreen[0] >= threshold;

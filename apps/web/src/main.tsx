@@ -315,7 +315,10 @@ function App(){
     // SCALE_FLOOR 0.6, Playability V4) without MSAA (Stage 6
     // measured: inference ~72 -> ~42 ms and ~7 -> ~19 poses/s in game; docs/MOTION_OPTIMIZATION.md).
     const camPlay=inputRef.current==='camera'&&screenRef.current==='play'&&budgetOn;
-    arena.current?.setCameraBudget(camPlay);
+    const stream=video.current?.srcObject;
+    const cameraActive=(inputRef.current==='camera'&&(screenRef.current==='camera'||screenRef.current==='play'))
+      || (typeof MediaStream!=='undefined'&&stream instanceof MediaStream&&stream.active);
+    arena.current?.setCameraBudget(camPlay,cameraActive);
     // Entering camera play: apply the controller's current tier at once (the stadium's own default is not a tier).
     if(camPlay&&!wasCamPlay&&adaptOn){arena.current?.setRenderTier(adaptive.tier);renderFps=adaptive.tier.fps;}
     wasCamPlay=camPlay;

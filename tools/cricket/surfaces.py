@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+import os
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,13 +14,17 @@ import numpy as np
 
 try:
     from tools.cricket.common import PUBLIC_ASSETS_DIR, export_scene_glb, upsert_manifest_entry
+    from tools.cricket import stadium
 except ImportError:
     from common import PUBLIC_ASSETS_DIR, export_scene_glb, upsert_manifest_entry
+    import stadium
 
 DEFAULT_SEED = 20260401
 MAX_TEXTURE_EDGE = 2048
 MAX_TOTAL_TEXTURE_BYTES = 16 * 1024 * 1024
 TEXTURES_DIR = PUBLIC_ASSETS_DIR / "textures"
+GRASS_SPAN = 153.0  # Matches the outfield UV box in stadium.py.
+SQUARE_COLOR = np.array([0.42, 0.50, 0.25], dtype=np.float32)
 
 REQUIRED_STADIUM_OBJECTS = (
     "Pitch",
@@ -187,45 +192,77 @@ def _smoothstep(edge0: float, edge1: float, value: np.ndarray) -> np.ndarray:
     return (t * t * (np.float32(3.0) - np.float32(2.0) * t)).astype(np.float32)
 
 
-def _generate_grass_maps(seed: int) -> tuple[np.ndarray, np.ndarray]:
-    """Generate 1024x1024 grass base color with 16 mowing stripes and 512x512 blade normal map."""
+def _read_scan(asset: str, channel: str) -> np.ndarray | None:
+    directory = os.environ.get("CREASE_ENV_A_SCANS")
+    if directory is None:
+        return None  # Standalone procedural builds remain usable without an acquisition job.
+    path = Path(directory) / f"{asset}_{channel}.png"
+    image = bpy.data.images.load(str(path), check_existing=False)
+    try:
+        image.colorspace_settings.name = "Non-Color"
+        width, height = image.size
+        pixels = np.empty(width * height * 4, dtype=np.float32)
+        image.pixels.foreach_get(pixels)
+        return pixels.reshape(height, width, 4)[:, :, :3].copy()
+    finally:
+        bpy.data.images.remove(image)
+
+
+def _sample_tile(image: np.ndarray, u: np.ndarray, v: np.ndarray) -> np.ndarray:
+    """Sample a repeating scan at texel centres, with linear interpolation at tile seams."""
+    h, w = image.shape[:2]
+    x, y = u * w - .5, v * h - .5
+    left, bottom = np.floor(x).astype(np.int32), np.floor(y).astype(np.int32)
+    fx, fy = (x - left).astype(np.float32)[..., None], (y - bottom).astype(np.float32)[..., None]
+    a, b = left % w, (left + 1) % w
+    c, d = bottom % h, (bottom + 1) % h
+    return (image[c, a] * (1 - fx) + image[c, b] * fx) * (1 - fy) + (image[d, a] * (1 - fx) + image[d, b] * fx) * fy
+
+
+def _scan_at_size(asset: str, channel: str, u: np.ndarray, v: np.ndarray) -> np.ndarray | None:
+    scan = _read_scan(asset, channel)
+    return _sample_tile(scan, u, v) if scan is not None else None
+
+
+def _mix_normals(base: np.ndarray, scan: np.ndarray, scale: float) -> np.ndarray:
+    normal = base * 2 - 1
+    normal[..., :2] += (scan[..., :2] * 2 - 1) * scale
+    normal /= np.linalg.norm(normal, axis=-1, keepdims=True)
+    return normal * .5 + .5
+
+
+def _generate_grass_maps(seed: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Bake the grass macro atlas and create two reusable 2 m blade-detail maps."""
     rng = np.random.default_rng(seed + 101)
 
-    # 1. Grass base color (1024x1024) with 16 crisp alternating mowing stripes along u.
-    h, w = 1024, 1024
-    u = np.linspace(0.0, 1.0, w, endpoint=False, dtype=np.float32)[None, :]
-    stripe_mask = np.float32(0.5) + np.float32(0.5) * np.tanh(
-        np.float32(16.0) * np.sin(np.float32(math.pi * 16.0) * u)
-    )
+    h = w = 2048
+    axis = ((np.arange(w, dtype=np.float32) + .5) / w - .5) * GRASS_SPAN
+    x, y = axis[None, :], axis[:, None]
+    stripe_mask = _smoothstep(-.25, .25, np.sin((x + GRASS_SPAN / 2) * np.float32(math.pi / 2.8)))
 
     macro_patch = _periodic_fbm(
         h,
         w,
-        [(8, 8, 0.55), (20, 20, 0.30), (48, 48, 0.15)],
+        [(6, 6, 0.55), (17, 17, 0.30), (42, 42, 0.15)],
         rng,
     )
-    blade_noise = _periodic_fbm(
-        h,
-        w,
-        [(128, 128, 0.50), (256, 256, 0.35), (512, 512, 0.15)],
-        rng,
-    )
-    mow_streak = _periodic_value_noise(h, w, 16, 256, rng)
+    light = np.array([.36, .49, .23], dtype=np.float32)
+    dark = np.array([.29, .405, .18], dtype=np.float32)
+    grass_rgb = dark + (light - dark) * stripe_mask[..., None] + (macro_patch[..., None] - .5) * .11
 
-    light_stripe = np.array([0.26, 0.50, 0.29], dtype=np.float32)[None, None, :]
-    dark_stripe = np.array([0.15, 0.34, 0.21], dtype=np.float32)[None, None, :]
-    base = dark_stripe + (light_stripe - dark_stripe) * stripe_mask[:, :, None]
+    # One surface at Z=0: the 28 x 24 m table reads from the baked colour transition.
+    edge = np.maximum(np.abs(x) - 14, np.abs(y) - 12) + (macro_patch - .5) * .25
+    square = 1 - _smoothstep(-.7, 0, edge)
+    strip_dist = np.abs(np.abs(x) - np.round(np.abs(x) / 3.12) * 3.12)
+    dormant = (1 - _smoothstep(1.10, 1.48, strip_dist)) * _smoothstep(1.93, 2.4, np.abs(x))
+    dormant = dormant * (1 - _smoothstep(9.9, 11.4, np.abs(y)))
+    square_rgb = SQUARE_COLOR + (macro_patch[..., None] - .5) * .055 + dormant[..., None] * np.array([.045, .013, .009], np.float32)
+    grass_rgb += (square_rgb - grass_rgb) * square[..., None]
 
-    # Subtle organic turf patchiness and blade variation preserving clear stripe contrast.
-    patch_delta = (macro_patch - np.float32(0.5)) * np.float32(0.055)
-    blade_delta = (blade_noise - np.float32(0.5)) * np.float32(0.050)
-    streak_delta = (mow_streak - np.float32(0.5)) * np.float32(0.025)
-
-    grass_rgb = np.empty((h, w, 3), dtype=np.float32)
-    grass_rgb[:, :, 0] = base[:, :, 0] + patch_delta * np.float32(0.75) + blade_delta * np.float32(0.65)
-    grass_rgb[:, :, 1] = base[:, :, 1] + patch_delta + blade_delta + streak_delta
-    grass_rgb[:, :, 2] = base[:, :, 2] + patch_delta * np.float32(0.60) + blade_delta * np.float32(0.55)
-    grass_rgb = np.clip(grass_rgb, 0.0, 1.0).astype(np.float32)
+    # The straight sides and two semicircles use the same 30-yard radius as the old mesh.
+    distance = np.hypot(x, np.maximum(0, np.abs(y) - stadium.PITCH_LENGTH / 2))
+    paint = 1 - _smoothstep(.015, .09, np.abs(distance - stadium.CIRCLE_30YD_RADIUS))
+    grass_rgb += (np.array([.79, .80, .72], np.float32) - grass_rgb) * paint[..., None] * .9
 
     # 2. Matching tileable grass blade normal map (512x512).
     nh, nw = 512, 512
@@ -242,16 +279,26 @@ def _generate_grass_maps(seed: int) -> tuple[np.ndarray, np.ndarray]:
         1.0,
     ).astype(np.float32)
     grass_normal = _height_to_normal_rgb(blade_height, strength=2.3, tileable=True)
-    return grass_rgb, grass_normal
+    uv = (np.arange(nw, dtype=np.float32) + .5) / nw
+    color_scan = _scan_at_size("Grass001", "Color", uv[None, :], uv[:, None])
+    normal_scan = _scan_at_size("Grass001", "NormalGL", uv[None, :], uv[:, None])
+    if normal_scan is not None:
+        grass_normal = _mix_normals(grass_normal, normal_scan, .35)
+    blade_color = (blade_height[..., None] - .5) if color_scan is None else (color_scan - color_scan.mean(axis=(0, 1)))
+    detail_color = np.broadcast_to(.735 + blade_color * .85, (nh, nw, 3)).copy()
+    return np.clip(grass_rgb, 0, 1), grass_normal, np.clip(detail_color, 0, 1)
 
 
-def _generate_pitch_maps(seed: int) -> tuple[np.ndarray, np.ndarray]:
-    """Generate 512x1024 worn clay pitch color and aligned normal maps with crease wear & cracks."""
+def _generate_pitch_maps(seed: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Bake pitch albedo, tangent normals and roughness with flush painted creases."""
     rng = np.random.default_rng(seed + 202)
-    h, w = 1024, 512
+    h, w = 2048, 1024
 
-    v = np.linspace(0.0, 1.0, h, endpoint=False, dtype=np.float32)[:, None]
-    u = np.linspace(0.0, 1.0, w, endpoint=False, dtype=np.float32)[None, :]
+    v = (np.arange(h, dtype=np.float32)[:, None] + .5) / h
+    u = (np.arange(w, dtype=np.float32)[None, :] + .5) / w
+    x = (u - .5) * stadium.PITCH_PAINT_WIDTH
+    y = (v - .5) * stadium.PITCH_LENGTH
+    ax, ay = np.abs(x), np.abs(y)
 
     soil_fbm = _periodic_fbm(
         h,
@@ -266,8 +313,8 @@ def _generate_pitch_maps(seed: int) -> tuple[np.ndarray, np.ndarray]:
     # Two-scale Voronoi crack network.
     # Graphics V2: real pitches show FINE hairline cracks in dry patches, not 15 cm 'mud tile' cells (40x20 cells,
     # 88 % darkening everywhere read as dried mud tiles in game).
-    primary_edge = _voronoi_edge_distance(h, w, 110, 55, rng, warp_y=warp_y, warp_x=warp_x)
-    hairline_edge = _voronoi_edge_distance(h, w, 190, 95, rng, warp_y=warp_y * np.float32(1.4), warp_x=warp_x * np.float32(1.4))
+    primary_edge = _voronoi_edge_distance(h, w, 85, 38, rng, warp_y=warp_y, warp_x=warp_x)
+    hairline_edge = _voronoi_edge_distance(h, w, 150, 64, rng, warp_y=warp_y * np.float32(1.4), warp_x=warp_x * np.float32(1.4))
 
     primary_cracks = (np.float32(1.0) - _smoothstep(0.004, 0.022, primary_edge)) * np.float32(0.7)
     hairline_cracks = (np.float32(1.0) - _smoothstep(0.003, 0.016, hairline_edge)) * np.float32(0.35)
@@ -301,21 +348,21 @@ def _generate_pitch_maps(seed: int) -> tuple[np.ndarray, np.ndarray]:
         1.0,
     ).astype(np.float32)
 
-    # Grass fringe along pitch side edges (u < 0.08 and u > 0.92).
-    edge_dist = np.minimum(u, np.float32(1.0) - u)
-    grass_fringe = np.float32(1.0) - _smoothstep(0.03, 0.11, edge_dist + (soil_fbm - np.float32(0.5)) * np.float32(0.04))
+    grass_fringe = _smoothstep(1.47, 1.9, ax + (soil_fbm - .5) * .12)
 
     clay_base = np.array([0.74, 0.65, 0.49], dtype=np.float32)[None, None, :]
     worn_earth = np.array([0.51, 0.42, 0.30], dtype=np.float32)[None, None, :]
     crack_dark = np.array([0.27, 0.21, 0.15], dtype=np.float32)[None, None, :]
-    edge_grass = np.array([0.36, 0.47, 0.28], dtype=np.float32)[None, None, :]
-
     soil_delta = (soil_fbm - np.float32(0.5)) * np.float32(0.11) + (fine_grit - np.float32(0.5)) * np.float32(0.05)
+    rolled = np.sin(x * np.float32(math.tau / .46) + (soil_fbm - .5) * .5)
+    soil_delta += rolled * .017
+    clay_scan = _scan_at_size("Ground037", "Color", x / 2, y / 2)
     pitch_rgb = np.clip(clay_base + soil_delta[:, :, None], 0.0, 1.0)
+    if clay_scan is not None:
+        pitch_rgb += (clay_scan - clay_scan.mean(axis=(0, 1))) * .30
     pitch_rgb = pitch_rgb * (np.float32(1.0) - crease_wear[:, :, None] * np.float32(0.75)) + (
         worn_earth * (crease_wear[:, :, None] * np.float32(0.75))
     )
-    pitch_rgb = pitch_rgb * (np.float32(1.0) - grass_fringe[:, :, None]) + edge_grass * grass_fringe[:, :, None]
     pitch_rgb = pitch_rgb * (np.float32(1.0) - crack_intensity[:, :, None] * np.float32(0.6)) + (
         crack_dark * (crack_intensity[:, :, None] * np.float32(0.6))
     )
@@ -334,8 +381,42 @@ def _generate_pitch_maps(seed: int) -> tuple[np.ndarray, np.ndarray]:
     # Live grass cover: a faint green tint away from the worn areas (a prepared pitch is straw with some green).
     cover = (np.float32(0.10) + np.float32(0.10) * soil_fbm) * (np.float32(1.0) - crease_wear)
     pitch_rgb = np.clip(pitch_rgb * (np.float32(1.0) - cover[:, :, None]) + np.array([0.46, 0.52, 0.30], dtype=np.float32)[None, None, :] * cover[:, :, None], 0.0, 1.0).astype(np.float32)
-    pitch_normal = _height_to_normal_rgb(pitch_height, strength=1.8, tileable=False)
-    return pitch_rgb, pitch_normal
+    # End wear stays as fine grit in the PBR response, even when the clay albedo is strongly lit.
+    guard = np.exp(-((ay - 9.07) / .25) ** 2 - (ax / .32) ** 2)
+    landing = np.exp(-((ay - 7.65) / .94) ** 2 - ((ax - .59) / .27) ** 2) * scuff_mod
+    dusty = np.clip(crease_wear * .64 + guard * .55 + landing * .68, 0, 1)
+    pitch_rgb *= (1 - dusty * .13)[..., None]
+    roughness = .67 + dusty * .29 + rolled * .019
+    rough_scan = _scan_at_size("Ground037", "Roughness", x / 2, y / 2)
+    if rough_scan is not None:
+        roughness += (rough_scan[..., 0] - rough_scan[..., 0].mean()) * .12
+
+    pitch_rgb += (SQUARE_COLOR - pitch_rgb) * grass_fringe[..., None]
+    roughness += (.87 - roughness) * grass_fringe
+    # Anti-alias the 50 mm paint in physical units at the texture's asymmetric texel size.
+    half_px_x, half_px_y = stadium.PITCH_PAINT_WIDTH / w / 2, stadium.PITCH_LENGTH / h / 2
+
+    def line(distance: np.ndarray, width: float, half_texel: float) -> np.ndarray:
+        return 1 - _smoothstep(width / 2 - half_texel, width / 2 + half_texel, distance)
+
+    paint = line(np.abs(ay - stadium.POPPING_CREASE_Y), .05, half_px_y) * (ax <= 1.83)
+    bowling = line(np.abs(ay - stadium.BOWLING_CREASE_Y), .05, half_px_y) * (ax <= stadium.RETURN_CREASE_X)
+    returns = line(np.abs(ax - stadium.RETURN_CREASE_X), .05, half_px_x)
+    guides = line(np.abs(ax - stadium.WIDE_GUIDE_X), .04, half_px_x)
+    paint = np.maximum(paint, np.maximum(bowling, np.maximum(returns, guides) * (ay >= stadium.POPPING_CREASE_Y)))
+    paint *= 1 - np.clip(dusty * (.10 + .24 * fine_grit), 0, .32)
+    pitch_rgb += (np.array([.91, .90, .865], np.float32) - pitch_rgb) * paint[..., None]
+    roughness += (.9 - roughness) * paint
+    for stump in (-stadium.STUMP_SPACING, 0, stadium.STUMP_SPACING):
+        hole = 1 - _smoothstep(.013, .023, np.hypot(x - stump, ay - stadium.BOWLING_CREASE_Y))
+        pitch_rgb += (np.array([.21, .17, .13], np.float32) - pitch_rgb) * hole[..., None]
+        pitch_height -= hole * .12
+    pitch_normal = _height_to_normal_rgb(pitch_height, strength=2.1, tileable=False)
+    clay_normal = _scan_at_size("Ground037", "NormalGL", x / 2, y / 2)
+    if clay_normal is not None:
+        pitch_normal = _mix_normals(pitch_normal, clay_normal, .25)
+    rough_rgb = np.repeat(np.clip(roughness, .55, 1)[..., None], 3, axis=-1)
+    return np.clip(pitch_rgb, 0, 1), pitch_normal, rough_rgb
 
 
 def _generate_concrete_maps(seed: int) -> tuple[np.ndarray, np.ndarray]:
@@ -390,26 +471,14 @@ def _generate_concrete_maps(seed: int) -> tuple[np.ndarray, np.ndarray]:
     return concrete_rgb, concrete_normal
 
 
-def _generate_apron_color(seed: int) -> np.ndarray:
-    """Generate 512x512 tileable deep perimeter outfield apron turf texture."""
-    rng = np.random.default_rng(seed + 404)
-    h, w = 512, 512
-
-    turf = _periodic_fbm(
-        h,
-        w,
-        [(10, 10, 0.42), (28, 28, 0.33), (84, 84, 0.25)],
-        rng,
-    )
-    fine = _periodic_value_noise(h, w, 192, 192, rng)
-    base = np.array([0.14, 0.28, 0.20], dtype=np.float32)[None, None, :]
-
-    delta = (turf - np.float32(0.5)) * np.float32(0.065) + (fine - np.float32(0.5)) * np.float32(0.035)
-    apron_rgb = np.empty((h, w, 3), dtype=np.float32)
-    apron_rgb[:, :, 0] = base[:, :, 0] + delta * np.float32(0.75)
-    apron_rgb[:, :, 1] = base[:, :, 1] + delta
-    apron_rgb[:, :, 2] = base[:, :, 2] + delta * np.float32(0.65)
-    return np.clip(apron_rgb, 0.0, 1.0).astype(np.float32)
+def _generate_apron_color(grass: np.ndarray) -> np.ndarray:
+    """Continue the same turf pattern across the rope, fading into the perimeter."""
+    size = 512
+    block = grass.shape[0] // size
+    apron = grass.reshape(size, block, size, block, 3).mean(axis=(1, 3))
+    axis = ((np.arange(size, dtype=np.float32) + .5) / size - .5) * GRASS_SPAN
+    radius = np.hypot(axis[None, :] / stadium.OVAL_RX, axis[:, None] / stadium.OVAL_RY)
+    return apron * (1 - .24 * _smoothstep(1.005, 1.095, radius))[..., None]
 
 
 def _generate_boundary_color(seed: int) -> np.ndarray:
@@ -449,10 +518,10 @@ TEXTURE_SPECS: tuple[TextureSpec, ...] = (
     TextureSpec(
         asset_id="stadium-grass-color",
         filename="stadium_grass_color.png",
-        width=1024,
-        height=1024,
+        width=2048,
+        height=2048,
         colorspace="sRGB",
-        modifications="Seeded procedural grass base color map with 16 alternating mowing stripes and turf grain",
+        modifications="World-scale turf atlas with 2.8 m mowing bands, dormant strips, cricket square and painted 30-yard oval",
     ),
     TextureSpec(
         asset_id="stadium-grass-normal",
@@ -460,23 +529,39 @@ TEXTURE_SPECS: tuple[TextureSpec, ...] = (
         width=512,
         height=512,
         colorspace="Non-Color",
-        modifications="Seeded procedural grass tangent-space normal map with fine blade micro-noise",
+        modifications="Repeating 2 m tangent-space grass blade normal map",
+    ),
+    TextureSpec(
+        asset_id="stadium-grass-detail-color",
+        filename="stadium_grass_detail_color.png",
+        width=512,
+        height=512,
+        colorspace="sRGB",
+        modifications="Repeating 2 m grass albedo modulation with neutral average",
     ),
     TextureSpec(
         asset_id="stadium-pitch-color",
         filename="stadium_pitch_color.png",
-        width=512,
-        height=1024,
+        width=1024,
+        height=2048,
         colorspace="sRGB",
-        modifications="Seeded procedural cricket pitch clay map with dry cracks and footmark wear near both creases",
+        modifications="Rolled clay albedo with hairline cracks, guard and landing wear, painted creases and flush stump sockets",
     ),
     TextureSpec(
         asset_id="stadium-pitch-normal",
         filename="stadium_pitch_normal.png",
-        width=512,
-        height=1024,
+        width=1024,
+        height=2048,
         colorspace="Non-Color",
-        modifications="Seeded procedural cricket pitch tangent-space normal map aligned with cracks and crease scuffs",
+        modifications="Clay tangent-space normal detail aligned with hairline cracks and scuffs",
+    ),
+    TextureSpec(
+        asset_id="stadium-pitch-roughness",
+        filename="stadium_pitch_roughness.png",
+        width=1024,
+        height=2048,
+        colorspace="Non-Color",
+        modifications="Rolled clay roughness with dustier landing areas and batter guards",
     ),
     TextureSpec(
         asset_id="stadium-concrete-color",
@@ -500,7 +585,7 @@ TEXTURE_SPECS: tuple[TextureSpec, ...] = (
         width=512,
         height=512,
         colorspace="sRGB",
-        modifications="Seeded procedural deep outfield perimeter apron turf texture framing the boundary",
+        modifications="Continuation of the outfield grass atlas with a gradual perimeter fade",
     ),
     TextureSpec(
         asset_id="stadium-boundary-color",
@@ -515,17 +600,19 @@ TEXTURE_SPECS: tuple[TextureSpec, ...] = (
 
 def generate_texture_maps(seed: int = DEFAULT_SEED) -> dict[str, np.ndarray]:
     """Generate all procedural stadium surface RGB float32 arrays deterministically from seed."""
-    grass_rgb, grass_normal = _generate_grass_maps(seed)
-    pitch_rgb, pitch_normal = _generate_pitch_maps(seed)
+    grass_rgb, grass_normal, grass_detail = _generate_grass_maps(seed)
+    pitch_rgb, pitch_normal, pitch_roughness = _generate_pitch_maps(seed)
     concrete_rgb, concrete_normal = _generate_concrete_maps(seed)
-    apron_rgb = _generate_apron_color(seed)
+    apron_rgb = _generate_apron_color(grass_rgb)
     boundary_rgb = _generate_boundary_color(seed)
 
     return {
         "stadium_grass_color.png": grass_rgb,
         "stadium_grass_normal.png": grass_normal,
+        "stadium_grass_detail_color.png": grass_detail,
         "stadium_pitch_color.png": pitch_rgb,
         "stadium_pitch_normal.png": pitch_normal,
+        "stadium_pitch_roughness.png": pitch_roughness,
         "stadium_concrete_color.png": concrete_rgb,
         "stadium_concrete_normal.png": concrete_normal,
         "stadium_apron_color.png": apron_rgb,
@@ -638,9 +725,10 @@ def _apply_material_textures(
     *,
     base_color_img: bpy.types.Image | None = None,
     normal_img: bpy.types.Image | None = None,
+    roughness_img: bpy.types.Image | None = None,
     normal_strength: float = 0.65,
 ) -> None:
-    """Wire base color and normal image textures into a Principled BSDF stadium material."""
+    """Wire the surface maps into a Principled BSDF stadium material."""
     mat = bpy.data.materials.get(mat_name)
     if mat is None:
         raise KeyError(f"Missing stadium material: {mat_name}")
@@ -694,6 +782,13 @@ def _apply_material_textures(
 
         tree.links.new(tex_norm.outputs["Color"], norm_map.inputs["Color"])
         tree.links.new(norm_map.outputs["Normal"], bsdf.inputs["Normal"])
+
+    if roughness_img is not None:
+        tex_rough = tree.nodes.new("ShaderNodeTexImage")
+        tex_rough.name = "Surfaces_Roughness"
+        tex_rough.image = roughness_img
+        tex_rough.extension = "EXTEND"
+        tree.links.new(tex_rough.outputs["Color"], bsdf.inputs["Roughness"])
 
 
 def build(seed: int = DEFAULT_SEED) -> Path:
@@ -757,8 +852,12 @@ def build(seed: int = DEFAULT_SEED) -> Path:
         "Stadium_Pitch",
         base_color_img=loaded_images["stadium_pitch_color.png"],
         normal_img=loaded_images["stadium_pitch_normal.png"],
-        normal_strength=0.75,
+        roughness_img=loaded_images["stadium_pitch_roughness.png"],
+        normal_strength=0.72,
     )
+    for node in bpy.data.materials["Stadium_Pitch"].node_tree.nodes:
+        if node.type == "TEX_IMAGE" and node.name.startswith("Surfaces_"):
+            node.extension = "EXTEND"
     _apply_material_textures(
         "Stadium_Concrete",
         base_color_img=loaded_images["stadium_concrete_color.png"],

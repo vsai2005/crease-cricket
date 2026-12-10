@@ -92,6 +92,7 @@ export function ballAid(physicalRadius: number, creaseDistance: number, mode: Ex
 /** The stadium renders once at its GPU budget. The display pass adds a depth-tested aid in CSS pixels. */
 export class BallVisibility {
   private readonly target: THREE.WebGLRenderTarget;
+  private readonly maxSamples: number;
   private readonly viewport = new THREE.Vector2();
   private readonly screenBall = new THREE.Vector4();
   private readonly rimStyle = new THREE.Vector2();
@@ -102,11 +103,16 @@ export class BallVisibility {
   private readonly triangle = new THREE.BufferGeometry();
   private readonly material: THREE.ShaderMaterial;
 
-  constructor(private readonly renderer: THREE.WebGLRenderer, antialias: boolean) {
+  constructor(private readonly renderer: THREE.WebGLRenderer) {
+    const halfFloat = renderer.extensions.has('EXT_color_buffer_float');
+    const gl = renderer.getContext() as WebGL2RenderingContext;
+    const samples = (format: number): Int32Array => gl.getInternalformatParameter(gl.RENDERBUFFER, format, gl.SAMPLES);
+    const depthSamples = samples(gl.DEPTH_COMPONENT24);
+    this.maxSamples = Math.max(0, ...samples(halfFloat ? gl.RGBA16F : gl.RGBA8)
+      .filter(count => count <= 4 && depthSamples.includes(count)));
     this.target = new THREE.WebGLRenderTarget(1, 1, {
-      type: renderer.extensions.has('EXT_color_buffer_float') ? THREE.HalfFloatType : THREE.UnsignedByteType,
+      type: halfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType,
       depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType),
-      samples: antialias ? Math.min(4, renderer.capabilities.maxSamples) : 0,
     });
     this.material = new THREE.ShaderMaterial({
       name: 'Ball visibility display pass',
@@ -132,9 +138,17 @@ export class BallVisibility {
     this.displayScene.add(screen);
   }
 
+  setAntialias(enabled: boolean) {
+    const samples = enabled ? this.maxSamples : 0;
+    if (this.target.samples === samples) return;
+    // Three allocates the multisample attachments when it first binds the target.
+    this.target.dispose();
+    this.target.samples = samples;
+  }
+
   resize(width: number, height: number, stadiumPixelRatio: number, mode: BallVisibilityMode) {
     this.viewport.set(width, height);
-    if (mode !== 'natural') {
+    if (mode !== 'natural' || this.target.samples > 0) {
       this.target.setSize(Math.max(1, Math.floor(width * stadiumPixelRatio)), Math.max(1, Math.floor(height * stadiumPixelRatio)));
     }
     const pixelRatio = mode === 'natural' ? stadiumPixelRatio : window.devicePixelRatio;
@@ -145,7 +159,7 @@ export class BallVisibility {
 
   draw(scene: THREE.Scene, camera: THREE.PerspectiveCamera, ballPosition: THREE.Vector3, mode: BallVisibilityMode, showAid: boolean, incoming: boolean) {
     const renderer = this.renderer;
-    if (mode === 'natural') {
+    if (mode === 'natural' && this.target.samples === 0) {
       renderer.render(scene, camera);
       return;
     }
@@ -153,7 +167,7 @@ export class BallVisibility {
     renderer.setRenderTarget(this.target);
     renderer.render(scene, camera);
     this.screenBall.w = 0;
-    if (showAid) this.project(camera, ballPosition, mode, incoming);
+    if (showAid && mode !== 'natural') this.project(camera, ballPosition, mode, incoming);
     renderer.setRenderTarget(null);
     // Keep the stadium's draw statistics when the display pass adds its single triangle.
     const autoReset = renderer.info.autoReset;
