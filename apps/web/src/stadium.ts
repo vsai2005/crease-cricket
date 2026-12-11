@@ -18,7 +18,7 @@ import type { WorldBody } from '../../../packages/body-tracking';
 import { CameraDirector, type CamState } from './cameraDirector';
 import { addSurfaceDetail, setMowingDetail } from './surfaceDetail';
 import { addFloodlightGlow, BigScreen, ContactShadows } from './stadiumDressing';
-import { shadowHalfSpan, stadiumMSAA } from './stadiumLighting';
+import { AMBIENT, shadowHalfSpan, stadiumMSAA } from './stadiumLighting';
 import { BallVisibility, type BallVisibilityMode } from './ballVisibility';
 
 const bowlClipTime = (time: number, release: number) => time <= release
@@ -414,7 +414,7 @@ export class Stadium {
     this.scene.background = this.scene.fog.color.clone();
     this.camera.position.set(2.4, 3.3, 15.5);
     this.camera.lookAt(0, 1.1, -4);
-    this.scene.add(new THREE.HemisphereLight(this.night ? '#c0d4ff' : '#d5e7ff', '#777777', this.night ? .42 : .65));
+    this.scene.add(new THREE.HemisphereLight(this.night ? '#c0d4ff' : '#d5e7ff', '#777777', AMBIENT[this.night ? 'night' : 'day'].hemisphere));
     const sun = this.sun = new THREE.DirectionalLight(this.night ? '#dce7ff' : '#fff0d6', this.night ? 3.1 : 3.5);
     sun.position.set(-22, this.night ? 48 : 38, -25); sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024); sun.shadow.normalBias = .015;
@@ -705,7 +705,7 @@ export class Stadium {
     }
     if (this.disposed) { hdr?.dispose(); return; }
     const pm = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environmentIntensity = this.night ? .30 : .48;
+    this.scene.environmentIntensity = AMBIENT[this.night ? 'night' : 'day'].environment;
     try {
       if (hdr) {
         hdr.mapping = THREE.EquirectangularReflectionMapping;

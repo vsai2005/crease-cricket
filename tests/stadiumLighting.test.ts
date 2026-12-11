@@ -19,3 +19,12 @@ describe('stadium rendering tiers', () => {
     }
   });
 });
+
+describe('Graphics V3 ambient balance', () => {
+  it('lets the HDRI carry the ambient light, with the hemisphere lowered to compensate', async () => {
+    const { AMBIENT } = await import('../apps/web/src/stadiumLighting');
+    expect(AMBIENT.day.environment).toBeGreaterThan(AMBIENT.day.hemisphere);
+    expect(AMBIENT.night.environment).toBeLessThan(AMBIENT.day.environment);
+    expect(AMBIENT.day.environment + AMBIENT.day.hemisphere).toBeLessThan(0.48 + 0.65 + 0.05); // no brighter overall than before
+  });
+});
