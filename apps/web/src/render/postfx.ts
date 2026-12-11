@@ -1,0 +1,179 @@
+// Graphics V3 step 2: post-processing chain (pmndrs postprocessing + N8AO), behind a small interface (PostChain) so a
+// later WebGPU renderer can supply its own implementation.
+//   off      : no composer (low tier, camera play). BallVisibility's own MSAA / display pass draws as before.
+//   balanced : RenderPass -> EffectPass(bloom, AgX tone mapping, LUT grade, ball aid) -> EffectPass(SMAA)
+//   ultra    : as balanced + N8AO (half resolution) after the RenderPass, composer multisampling 4.
+// The renderer itself stays at NoToneMapping while the chain is on (tone mapping happens in the chain).
+import * as THREE from 'three';
+import {
+  BlendFunction, BloomEffect, Effect, EffectAttribute, EffectComposer, EffectPass, LookupTexture, LUT3DEffect,
+  RenderPass, SMAAEffect, SMAAPreset, ToneMappingEffect, ToneMappingMode,
+} from 'postprocessing';
+import { N8AOPostPass } from 'n8ao';
+
+export type PostTier = 'off' | 'balanced' | 'ultra';
+
+/** Shared with BallVisibility: the screen-space ball aid (same uniforms as its display pass). */
+export interface BallAidUniforms {
+  viewport: THREE.Vector2;   // CSS px
+  ball: THREE.Vector4;       // centre (CSS px), radius (CSS px), fade
+  rimStyle: THREE.Vector2;   // inner light / outer dark rim widths (CSS px)
+  depth: THREE.Vector3;      // near, far, front of the ball (view-space m)
+  glow: { value: number };   // halo width (CSS px)
+  feather: { value: number };
+}
+
+/** What the renderer needs from a post chain; implemented below for WebGLRenderer. */
+export interface PostChain {
+  readonly tier: PostTier;
+  setTier(tier: PostTier): void;
+  setSize(width: number, height: number): void;
+  render(scene: THREE.Scene, camera: THREE.Camera, deltaSeconds: number): void;
+  dispose(): void;
+}
+
+export function postTierFor(quality: string, cameraPlay: boolean): PostTier {
+  if (cameraPlay || quality === 'low') return 'off';
+  return quality === 'ultra' ? 'ultra' : 'balanced';
+}
+
+const ballAidFragment = /* glsl */`
+uniform vec2 viewport;
+uniform vec4 ball;
+uniform vec2 rimStyle;
+uniform vec3 ballDepth;
+uniform float glow;
+uniform float feather;
+
+vec3 toLinear(vec3 c) { return pow(c, vec3(2.2)); }
+
+void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
+  outputColor = inputColor;
+  if (ball.w <= 0.0) return;
+  vec2 delta = uv * viewport - ball.xy;
+  if (max(abs(delta.x), abs(delta.y)) > ball.z + glow + 1.0) return;
+  float r = length(delta);
+  float edge = feather;
+  float outer = 1.0 - smoothstep(ball.z - edge, ball.z + edge, r);
+  float halo = glow > 0.0 ? (1.0 - smoothstep(ball.z, ball.z + glow, r)) : 0.0;
+  if (outer <= 0.0 && halo <= 0.0) return;
+  float centerDistance = -getViewZ(readDepth(ball.xy / viewport));
+  float sceneDistance = -getViewZ(depth);
+  if (min(centerDistance, sceneDistance) + 0.01 < ballDepth.z) return;
+  float leatherRadius = ball.z - rimStyle.x - rimStyle.y;
+  float leather = 1.0 - smoothstep(leatherRadius - edge, leatherRadius + edge, r);
+  float lightRim = 1.0 - smoothstep(ball.z - rimStyle.y - edge, ball.z - rimStyle.y + edge, r);
+  float highlight = 1.0 - smoothstep(0.0, 1.4, length(delta / leatherRadius - vec2(-0.30, 0.40)));
+  vec3 red = mix(vec3(0.78, 0.05, 0.06), vec3(1.0, 0.34, 0.26), highlight);
+  vec3 dark = mix(vec3(0.14, 0.047, 0.055), vec3(0.055, 0.018, 0.025), step(1.0, rimStyle.y));
+  vec3 light = mix(vec3(0.99, 0.88, 0.76), vec3(1.0, 0.96, 0.86), step(1.0, rimStyle.y));
+  vec3 rim = mix(dark, light, lightRim);
+  // The chain runs in linear light; the aid's palette was designed in sRGB (BallVisibility display pass).
+  outputColor.rgb = mix(outputColor.rgb, toLinear(vec3(1.0, 0.92, 0.38)), halo * halo * 0.65 * ball.w);
+  outputColor.rgb = mix(outputColor.rgb, toLinear(mix(rim, red, leather)), outer * ball.w);
+}
+`;
+
+/** The ball-visibility aid as a depth-aware effect, after tone mapping (display-referred, like the display pass). */
+class BallAidEffect extends Effect {
+  constructor(u: BallAidUniforms) {
+    super('BallAidEffect', ballAidFragment, {
+      attributes: EffectAttribute.DEPTH,
+      uniforms: new Map<string, THREE.Uniform>([
+        ['viewport', new THREE.Uniform(u.viewport)], ['ball', new THREE.Uniform(u.ball)],
+        ['rimStyle', new THREE.Uniform(u.rimStyle)], ['ballDepth', new THREE.Uniform(u.depth)],
+        ['glow', u.glow as THREE.Uniform], ['feather', u.feather as THREE.Uniform],
+      ]),
+    });
+  }
+}
+
+/** A light colour grade: gentle S-curve contrast, +6 % saturation, a touch of warmth. 32^3 LUT. */
+export function gradeLut(): LookupTexture {
+  const lut = LookupTexture.createNeutral(32);
+  const data = lut.image.data as Float32Array | Uint8Array;
+  const scale = data instanceof Uint8Array ? 255 : 1;
+  for (let i = 0; i < data.length; i += 4) {
+    let r = data[i] / scale, g = data[i + 1] / scale, b = data[i + 2] / scale;
+    const curve = (x: number) => THREE.MathUtils.lerp(x, x * x * (3 - 2 * x), 0.15); // 15 % toward smoothstep
+    r = curve(r); g = curve(g); b = curve(b);
+    const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    r = l + (r - l) * 1.06; g = l + (g - l) * 1.06; b = l + (b - l) * 1.06;
+    r *= 1.012; b *= 0.985;
+    data[i] = THREE.MathUtils.clamp(r, 0, 1) * scale;
+    data[i + 1] = THREE.MathUtils.clamp(g, 0, 1) * scale;
+    data[i + 2] = THREE.MathUtils.clamp(b, 0, 1) * scale;
+  }
+  lut.needsUpdate = true;
+  return lut;
+}
+
+export class WebGLPostChain implements PostChain {
+  tier: PostTier = 'off';
+  private composer?: EffectComposer;
+  private renderPass?: RenderPass;
+  private ao?: InstanceType<typeof N8AOPostPass>;
+  private lut?: LookupTexture;
+  private size = { width: 1, height: 1 };
+  private scene?: THREE.Scene;
+  private camera?: THREE.Camera;
+
+  constructor(private readonly renderer: THREE.WebGLRenderer, private readonly aid: BallAidUniforms, private readonly toneMappingOff: () => void, private readonly toneMappingOn: () => void) {}
+
+  setTier(tier: PostTier) {
+    if (tier === this.tier) return;
+    this.tier = tier;
+    this.teardown();
+    if (tier === 'off') { this.toneMappingOn(); return; }
+    this.toneMappingOff();
+  }
+
+  setSize(width: number, height: number) {
+    this.size = { width, height };
+    this.composer?.setSize(width, height, false);
+  }
+
+  private build(scene: THREE.Scene, camera: THREE.Camera) {
+    const ultra = this.tier === 'ultra';
+    const composer = new EffectComposer(this.renderer, { frameBufferType: THREE.HalfFloatType, multisampling: ultra ? 4 : 0, stencilBuffer: false });
+    this.renderPass = new RenderPass(scene, camera);
+    composer.addPass(this.renderPass);
+    if (ultra) {
+      const ao = new N8AOPostPass(scene, camera, this.size.width, this.size.height);
+      ao.autosetGamma = false;
+      Object.assign(ao.configuration, { halfRes: true, gammaCorrection: false, aoRadius: 1.6, distanceFalloff: 0.6, intensity: 2.2, aoSamples: 8, denoiseSamples: 4, denoiseRadius: 10 });
+      composer.addPass(ao);
+      this.ao = ao;
+    }
+    const bloom = new BloomEffect({ luminanceThreshold: 0.9, luminanceSmoothing: 0.08, intensity: 0.45, mipmapBlur: true, radius: 0.55 });
+    const tone = new ToneMappingEffect({ mode: ToneMappingMode.AGX });
+    this.lut = gradeLut();
+    const lut = new LUT3DEffect(this.lut, { blendFunction: BlendFunction.NORMAL });
+    composer.addPass(new EffectPass(camera, bloom, tone, lut, new BallAidEffect(this.aid)));
+    composer.addPass(new EffectPass(camera, new SMAAEffect({ preset: SMAAPreset.HIGH })));
+    composer.setSize(this.size.width, this.size.height, false);
+    this.composer = composer;
+    this.scene = scene;
+    this.camera = camera;
+  }
+
+  render(scene: THREE.Scene, camera: THREE.Camera, deltaSeconds: number) {
+    if (this.tier === 'off') throw new Error('post chain is off');
+    if (!this.composer || scene !== this.scene || camera !== this.camera) { this.teardown(); this.build(scene, camera); }
+    // Count the whole frame (scene + every post pass): with autoReset each composer pass would reset the counters.
+    this.renderer.info.reset();
+    const autoReset = this.renderer.info.autoReset;
+    this.renderer.info.autoReset = false;
+    this.composer!.render(deltaSeconds);
+    this.renderer.info.autoReset = autoReset;
+  }
+
+  private teardown() {
+    this.composer?.dispose();
+    this.lut?.dispose();
+    this.composer = undefined; this.renderPass = undefined; this.ao = undefined; this.lut = undefined;
+    this.scene = undefined; this.camera = undefined;
+  }
+
+  dispose() { this.teardown(); }
+}

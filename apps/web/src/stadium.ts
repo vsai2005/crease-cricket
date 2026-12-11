@@ -19,6 +19,7 @@ import { CameraDirector, type CamState } from './cameraDirector';
 import { addSurfaceDetail, setMowingDetail } from './surfaceDetail';
 import { addFloodlightGlow, BigScreen, ContactShadows } from './stadiumDressing';
 import { AMBIENT, shadowHalfSpan, stadiumMSAA } from './stadiumLighting';
+import { postTierFor } from './render/postfx';
 import { BallVisibility, type BallVisibilityMode } from './ballVisibility';
 
 const bowlClipTime = (time: number, release: number) => time <= release
@@ -626,6 +627,7 @@ export class Stadium {
   setQuality(quality:string) {
     const tierChanged=quality!==this.quality;this.quality=quality;
     this.ballVisibility.setAntialias(stadiumMSAA(quality, this.cameraActive, this.renderKnobs.aa));
+    this.ballVisibility.setPostTier(postTierFor(quality, this.budget || this.cameraActive));
     this.renderer.shadowMap.enabled=quality!=='low'&&!(this.budget&&!this.renderKnobs.shadow);
     const ultra=quality==='ultra'&&!this.budget,size=ultra?4096:1024; // Graphics V3: 4096 sun shadows on Ultra (was 2048)
     if(this.sun&&this.sun.shadow.mapSize.x!==size){this.sun.shadow.mapSize.set(size,size);this.sun.shadow.map?.dispose();this.sun.shadow.map=null;}

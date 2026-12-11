@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BALL_RADIUS, CONTACT_Z, LAST_CONTACT_Z } from '../../../packages/cricket/config';
+import { WebGLPostChain, type PostChain, type PostTier } from './render/postfx';
 
 export type BallVisibilityMode = 'natural' | 'enhanced' | 'high';
 
@@ -102,6 +103,11 @@ export class BallVisibility {
   private readonly displayCamera = new THREE.Camera();
   private readonly triangle = new THREE.BufferGeometry();
   private readonly material: THREE.ShaderMaterial;
+  /** Graphics V3: the post chain (balanced / ultra). While it is on, it replaces this class's MSAA target and display
+   * pass; the ball aid is drawn by its BallAidEffect from the same uniforms. */
+  private readonly post: PostChain;
+  private savedToneMapping: THREE.ToneMapping = THREE.AgXToneMapping;
+  private lastDraw = 0;
 
   constructor(private readonly renderer: THREE.WebGLRenderer) {
     const halfFloat = renderer.extensions.has('EXT_color_buffer_float');
@@ -136,7 +142,16 @@ export class BallVisibility {
     const screen = new THREE.Mesh(this.triangle, this.material);
     screen.frustumCulled = false;
     this.displayScene.add(screen);
+    this.post = new WebGLPostChain(renderer, {
+      viewport: this.viewport, ball: this.screenBall, rimStyle: this.rimStyle, depth: this.depth,
+      glow: this.material.uniforms.glow, feather: this.material.uniforms.feather,
+    }, () => { this.savedToneMapping = renderer.toneMapping; renderer.toneMapping = THREE.NoToneMapping; },
+    () => { renderer.toneMapping = this.savedToneMapping; });
   }
+
+  /** Post tier (postfx.ts postTierFor). Call resize afterwards. */
+  setPostTier(tier: PostTier) { this.post.setTier(tier); }
+  get postTier(): PostTier { return this.post.tier; }
 
   setAntialias(enabled: boolean) {
     const samples = enabled ? this.maxSamples : 0;
@@ -148,6 +163,14 @@ export class BallVisibility {
 
   resize(width: number, height: number, stadiumPixelRatio: number, mode: BallVisibilityMode) {
     this.viewport.set(width, height);
+    if (this.post.tier !== 'off') {
+      // The chain renders everything at the stadium's pixel ratio; its SMAA (and MSAA on ultra) replaces this class's.
+      this.material.uniforms.feather.value = .55 / stadiumPixelRatio;
+      if (stadiumPixelRatio !== this.renderer.getPixelRatio()) this.renderer.setPixelRatio(stadiumPixelRatio);
+      this.renderer.setSize(width, height);
+      this.post.setSize(width, height);
+      return;
+    }
     if (mode !== 'natural' || this.target.samples > 0) {
       this.target.setSize(Math.max(1, Math.floor(width * stadiumPixelRatio)), Math.max(1, Math.floor(height * stadiumPixelRatio)));
     }
@@ -159,6 +182,14 @@ export class BallVisibility {
 
   draw(scene: THREE.Scene, camera: THREE.PerspectiveCamera, ballPosition: THREE.Vector3, mode: BallVisibilityMode, showAid: boolean, incoming: boolean) {
     const renderer = this.renderer;
+    if (this.post.tier !== 'off') {
+      this.screenBall.w = 0;
+      if (showAid && mode !== 'natural') this.project(camera, ballPosition, mode, incoming);
+      const now = performance.now(), dt = this.lastDraw ? Math.min(.1, (now - this.lastDraw) / 1000) : 1 / 60;
+      this.lastDraw = now;
+      this.post.render(scene, camera, dt);
+      return;
+    }
     if (mode === 'natural' && this.target.samples === 0) {
       renderer.render(scene, camera);
       return;
@@ -193,6 +224,7 @@ export class BallVisibility {
   }
 
   dispose() {
+    this.post.dispose();
     this.target.dispose();
     this.triangle.dispose();
     this.material.dispose();
