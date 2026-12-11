@@ -1421,7 +1421,7 @@ interface AnimationReport {
 describe('cricket animation clips acceptance criteria', () => {
   it('ships the textured MakeHuman bowler with embedded KTX2 and clips bound to its rendered skin', () => {
     const { buffer, json, bin } = parseGlb(path.join(PUBLIC_ASSETS_DIR, 'bowler.glb'));
-    expect(buffer.length).toBeLessThanOrEqual(2.5 * 1024 * 1024);
+    expect(buffer.length).toBeLessThanOrEqual(12 * 1024 * 1024);
     expect(json.extensionsRequired).toContain('KHR_texture_basisu');
     const images = json.images ?? [];
     const textures = json.textures ?? [];

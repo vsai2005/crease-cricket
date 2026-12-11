@@ -584,7 +584,11 @@ export class Stadium {
       mat.onBeforeCompile=sh=>{sh.vertexShader=sh.vertexShader.replace('#include <color_vertex>',['#if defined( USE_COLOR_ALPHA )','vColor = vec4( color.rgb, 1.0 );','#ifdef USE_INSTANCING_COLOR','vColor.rgb = mix( instanceColor.rgb, color.rgb, color.a );','#endif','#else','#include <color_vertex>','#endif'].join(String.fromCharCode(10)));};
     }catch{const torso=new THREE.CylinderGeometry(.16,.21,.56,6),head=new THREE.SphereGeometry(.105,6,4);head.translate(0,.4,0);
       geo=mergeGeometries([torso.toNonIndexed(),head.toNonIndexed()])!;torso.dispose();head.dispose();mat=new THREE.MeshStandardMaterial({roughness:.9});}
-    const SECTIONS=48,ROWS=10,SEATS=12,MAX=SECTIONS*ROWS*SEATS;
+    // Graphics V3: spectators sit on the stadium's real seats (tools/cricket/stadium.py writes stadium_seats.bin:
+    // float32 x, y, z, yaw per seat pan). Ultra fills ~80 % of the bowl; the grid + ray-cast layout below is the fallback.
+    let seatData:Float32Array|null=null;
+    try{const r=await fetch('/assets/stadium_seats.bin');if(r.ok){const buf=await r.arrayBuffer();if(buf.byteLength>=16*100&&buf.byteLength%16===0)seatData=new Float32Array(buf);}}catch{/* fallback grid */}
+    const SECTIONS=48,ROWS=10,SEATS=12,MAX=seatData?seatData.length/4:SECTIONS*ROWS*SEATS;
     const crowd=new THREE.InstancedMesh(geo,mat,MAX);const dummy=new THREE.Object3D();
     const crowdColors=['#1f4f9a','#2a63b8','#e06a1c','#f0f0ea','#d9d4c7','#1b1f27','#b8302a','#e8c13a','#5d6670','#2f7a4a','#8a5a3c','#c8d6e8'].map(c=>new THREE.Color(c));
     const stands:THREE.Object3D[]=[stadium.scene];
@@ -593,7 +597,14 @@ export class Stadium {
     let seed=1234567;const rnd=()=>{seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;return ((seed>>>0)%100000)/100000;};
     const order=Array.from({length:MAX},(_,i)=>i);for(let i=MAX-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[order[i],order[j]]=[order[j],order[i]];}
     let placed=0;
-    for(let section=0;section<SECTIONS;section++)for(let row=0;row<ROWS;row++){
+    if(seatData){
+      for(let i=0;i<MAX;i++){
+        const idx=order[i],x=seatData[i*4],y=seatData[i*4+1],z=seatData[i*4+2],yaw=seatData[i*4+3];
+        dummy.position.set(x,y+CROWD_SEAT_OFFSET,z);dummy.rotation.set(0,yaw+(rnd()-.5)*.35,0);
+        const sc=.92+rnd()*.16;dummy.scale.set(sc,sc,sc);dummy.updateMatrix();
+        crowd.setMatrixAt(idx,dummy.matrix);crowd.setColorAt(idx,crowdColors[Math.floor(rnd()*crowdColors.length)]);placed++;
+      }
+    }else for(let section=0;section<SECTIONS;section++)for(let row=0;row<ROWS;row++){
       const k=1.12+row*0.034,a0=section*Math.PI/24;
       ray.set(from.set(Math.sin(a0)*64*k,60,Math.cos(a0)*70*k),down);ray.far=60;
       const hit=ray.intersectObjects(stands,true).find(h=>!h.object.name.includes('Canopy')&&!h.object.name.includes('Floodlight')&&h.point.y>1.5&&h.point.y<26&&Math.hypot(h.point.x/64,h.point.z/70)>1.05);
@@ -606,7 +617,7 @@ export class Stadium {
       }
     }
     crowd.frustumCulled=false;crowd.visible=!this.budget||this.tierCrowd;this.crowd=crowd;this.scene.add(crowd);
-    this.onQuality=q=>{crowd.count=q==='ultra'?MAX:q==='low'?900:2400;};this.onQuality(this.quality);
+    this.onQuality=q=>{crowd.count=seatData?(q==='ultra'?Math.round(MAX*.8):q==='low'?Math.min(MAX,1500):Math.min(MAX,6000)):(q==='ultra'?MAX:q==='low'?900:2400);};this.onQuality(this.quality);
     if(import.meta.env.DEV)(window as unknown as {__crowdPlaced:number}).__crowdPlaced=placed;
   }
   private quality='balanced';private budget=false;private cameraActive=false;private sun!:THREE.DirectionalLight;
@@ -616,7 +627,7 @@ export class Stadium {
     const tierChanged=quality!==this.quality;this.quality=quality;
     this.ballVisibility.setAntialias(stadiumMSAA(quality, this.cameraActive, this.renderKnobs.aa));
     this.renderer.shadowMap.enabled=quality!=='low'&&!(this.budget&&!this.renderKnobs.shadow);
-    const ultra=quality==='ultra'&&!this.budget,size=ultra?2048:1024;
+    const ultra=quality==='ultra'&&!this.budget,size=ultra?4096:1024; // Graphics V3: 4096 sun shadows on Ultra (was 2048)
     if(this.sun&&this.sun.shadow.mapSize.x!==size){this.sun.shadow.mapSize.set(size,size);this.sun.shadow.map?.dispose();this.sun.shadow.map=null;}
     if(this.crowd)this.crowd.visible=!this.budget||this.tierCrowd;
     for (const sprite of this.glowSprites) sprite.visible = !this.cameraActive;
@@ -629,7 +640,7 @@ export class Stadium {
   private onQuality?:(q:string)=>void;
   /** Ground colour / normal maps: anisotropic filtering by tier (sharp mowing stripes at grazing broadcast angles). */
   private groundMaps:THREE.Texture[]=[];
-  private applyGroundFiltering(){const a=this.quality==='ultra'?8:this.quality==='low'?1:4,cap=this.renderer.capabilities.getMaxAnisotropy();for(const t of this.groundMaps){const v=Math.min(a,cap);if(t.anisotropy!==v){t.anisotropy=v;t.needsUpdate=true;}}}
+  private applyGroundFiltering(){const a=this.quality==='ultra'?16:this.quality==='low'?1:4,cap=this.renderer.capabilities.getMaxAnisotropy();for(const t of this.groundMaps){const v=Math.min(a,cap);if(t.anisotropy!==v){t.anisotropy=v;t.needsUpdate=true;}}}
   /** Camera batting shares the GPU with pose detection: render at reduced resolution while it is on. */
   setCameraBudget(on: boolean, cameraActive = on) {
     if (on === this.budget && cameraActive === this.cameraActive) return;
@@ -1318,6 +1329,9 @@ export class Stadium {
 
   dispose(){this.disposed=true;this.observer.disconnect();this.bowlMixer?.stopAllAction();this.batMixer?.stopAllAction();this.fieldMixers.forEach(e=>e.mixer.stopAllAction());this.fieldMixers.clear();this.umpMixers.forEach(e=>e.mixer.stopAllAction());this.umpMixers.clear();this.scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});this.contactShadows.mesh.dispose();(this.contactShadows.mesh.material as THREE.MeshBasicMaterial).map?.dispose();this.glowSprites[0]?.material.map?.dispose();for(const sprite of this.glowSprites)sprite.material.dispose();this.turfDetail?.dispose();this.skyTexture?.dispose();this.environment?.dispose();this.sun.shadow.dispose();this.ballVisibility.dispose();this.renderer.dispose();this.renderer.domElement.remove();}
 }
+
+/** Height of a spectator's origin (feet) relative to the seat pan's top (stadium_seats.bin y). */
+const CROWD_SEAT_OFFSET = -0.4;
 
 /** Graphics V3: shade a stadium material's DIRECT light by the baked sun visibility (lightmap G channel) as well as
  * its indirect light by the baked AO (R, three.js default). */

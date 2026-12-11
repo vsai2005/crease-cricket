@@ -9,7 +9,7 @@ import subprocess
 
 CLIPS = {"Bowl", "Bowl_Spin", "RunUp"}
 TEXTURED_MATERIALS = {"Bowler_Skin", "Bowler_KitWhite", "Bowler_Trousers", "Bowler_Shoes"}
-MAX_BYTES = 5 * 1024**2 // 2
+MAX_BYTES = 12 * 1024**2  # Graphics V3 quality-first (was 2.5 MB)
 KTX2_MAGIC = bytes.fromhex("ab4b5458203230bb0d0a1a0a")
 
 
