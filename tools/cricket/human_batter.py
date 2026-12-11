@@ -12,8 +12,13 @@ Run: blender --background --factory-startup --python-expr "import sys; sys.path[
 """
 from __future__ import annotations
 
+import importlib
+import os
+from pathlib import Path
+
 import bmesh
 import bpy
+import numpy as np
 from mathutils import Matrix, Vector
 
 try:
@@ -24,7 +29,7 @@ except ImportError:  # run from tools/cricket on sys.path
 BATTER_GLB = PUBLIC_ASSETS_DIR / "batter.glb"
 EQUIPMENT_GLB = PUBLIC_ASSETS_DIR / "equipment.glb"
 CC0_LICENSE_PATH = ASSETS_DIR / "licenses" / "cc0-1.0.txt"
-TEXTURE_LIMIT = 1024
+TEXTURE_LIMIT = 2048
 
 # A young adult male of average build (no real person's likeness). MakeHuman macro sliders, 0..1.
 PHENOTYPE = {"gender": 1.0, "age": 0.5, "muscle": 0.6, "weight": 0.5, "proportions": 1.0}
@@ -36,10 +41,8 @@ ASSETS = {
     "proxy": "male_generic/male_generic.proxy",
     "clothes": ["male_casualsuit01/male_casualsuit01.mhclo", "shoes05/shoes05.mhclo"],
 }
-# Triangle targets per part (assets test budget: 25 000 for the whole character).
-# Hero character budget (tests/assets.test.ts BATTER_MAX_TRIANGLES): the face and hands stay at full resolution; only
-# the clothing and shoes are simplified gently (aggressive decimation tore the face and shirt into shards).
-TRI_TARGETS = {"clothes": 11000, "shoes": 2000, "eyes": 1000}
+# Keep the body at full resolution and only simplify other parts above these ceilings.
+TRI_TARGETS = {"clothes": 40000, "shoes": 8000, "eyes": 4000}
 CREAM = (0.93, 0.90, 0.83)
 SKIN_TINT = (0.86, 0.72, 0.62)
 HAND_BONES = {"hand_l", "hand_r"} | {f"{f}_{n:02d}_{s}" for f in ("index", "middle", "ring", "pinky", "thumb") for n in (1, 2, 3) for s in "lr"}
@@ -51,27 +54,38 @@ def _game_name(name: str) -> str:
     return "Head" if name == "head" else name
 
 
-def _import_game_batter():
-    bpy.ops.import_scene.gltf(filepath=str(BATTER_GLB))
+def _import_game_rig(source):
+    if bpy.ops.import_scene.gltf(filepath=str(source)) != {"FINISHED"}:
+        raise RuntimeError(f"Could not import character rig from {source}")
     arm = next(o for o in bpy.context.scene.objects if o.type == "ARMATURE")
     old_meshes = [o for o in bpy.context.scene.objects if o.type == "MESH"]
     joints = {b.name: (arm.matrix_world @ b.head_local, arm.matrix_world @ b.tail_local) for b in arm.data.bones}
     return arm, old_meshes, joints
 
 
-def _make_human():
-    from bl_ext.blender_org.mpfb.services.humanservice import HumanService
-    from bl_ext.blender_org.mpfb.services.targetservice import TargetService
+def _make_human(module, phenotype_overrides, hair_asset):
+    HumanService = importlib.import_module(f"{module}.services.humanservice").HumanService
+    TargetService = importlib.import_module(f"{module}.services.targetservice").TargetService
     info = HumanService._create_default_human_info_dict()
     phenotype = TargetService.get_default_macro_info_dict()
-    phenotype.update(PHENOTYPE)
+    phenotype.update(phenotype_overrides)
     info["phenotype"] = phenotype
     info.update({"rig": "game_engine", "skin_mhmat": f"{SKIN}/{SKIN}.mhmat", "skin_material_type": "GAMEENGINE",
                  "eyes_material_type": "GAMEENGINE", "clothes_material_type": "GAMEENGINE", "name": "Batter", **ASSETS})
+    if hair_asset is not None:
+        info.update(hair=hair_asset, hair_material_type="GAMEENGINE")
     settings = HumanService.get_default_deserialization_settings()
     settings["subdiv_levels"] = 0
     basemesh = HumanService.deserialize_from_dict(info, settings)
     return basemesh
+
+
+def _select_hair(module, candidates):
+    hair_dir = Path(bpy.utils.extension_path_user(module, path="data")) / "hair"
+    for candidate in candidates:
+        if (hair_dir / candidate).is_file():
+            return candidate
+    raise FileNotFoundError(f"No CC0 short hair proxy in {hair_dir}; tried {', '.join(candidates)}")
 
 
 def _collapse_shape_keys(obj) -> None:
@@ -180,35 +194,69 @@ def _principled(material):
     return next((n for n in material.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None) if material and material.use_nodes else None
 
 
+def _base_color_image(bsdf):
+    color = bsdf.inputs["Base Color"]
+    if color.is_linked:
+        node = color.links[0].from_node
+        if node.type == "TEX_IMAGE" and node.image is not None:
+            return node
+    return None
+
+
+def _image_pixels(image):
+    width, height = image.size
+    pixels = np.empty((width * height, 4), dtype=np.float32)
+    image.pixels.foreach_get(pixels.ravel())
+    return pixels
+
+
+def _replace_color_image(image_node, name, pixels) -> None:
+    width, height = image_node.image.size
+    img = bpy.data.images.new(name, width, height, alpha=True)
+    img.colorspace_settings.name = image_node.image.colorspace_settings.name
+    img.pixels.foreach_set(pixels.ravel())
+    img.pack()
+    image_node.image = img
+
+
 def _cream_texture(material, tint) -> None:
-    """Recolour a clothing material to cricket cream: the diffuse texture becomes its own luminance (folds and seams
-    kept) times the tint, brightened so the fabric reads white."""
+    """Recolour only the diffuse image, preserving the fabric shading and the other MPFB maps."""
     bsdf = _principled(material)
     if bsdf is None:
         return
-    link = next((l for l in material.node_tree.links if l.to_socket == bsdf.inputs["Base Color"]), None)
-    image_node = link.from_node if link and link.from_node.type == "TEX_IMAGE" else None
-    if image_node is None or image_node.image is None:
+    image_node = _base_color_image(bsdf)
+    if image_node is None:
         bsdf.inputs["Base Color"].default_value = (*tint, 1.0)
         return
-    src = image_node.image
-    width, height = src.size
-    px = list(src.pixels)
-    lum = [0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2] for i in range(0, len(px), 4)]
-    mean = sum(lum) / max(1, len(lum))
-    out = [0.0] * len(px)
-    for j, l in enumerate(lum):
-        shade = min(1.0, 0.82 + 0.35 * (l - mean))  # keep the fabric's shading around a bright base
-        out[4 * j:4 * j + 4] = [tint[0] * shade, tint[1] * shade, tint[2] * shade, px[4 * j + 3]]
-    img = bpy.data.images.new(f"{material.name}_cream", width, height, alpha=True)
-    img.pixels.foreach_set(out)
-    img.pack()
-    image_node.image = img
-    bsdf.inputs["Roughness"].default_value = 0.85
-    bsdf.inputs["Metallic"].default_value = 0.0
+    pixels = _image_pixels(image_node.image)
+    luminance = pixels[:, :3] @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
+    shade = np.minimum(1.0, 0.82 + 0.35 * (luminance - luminance.mean()))
+    pixels[:, :3] = shade[:, None] * tint
+    _replace_color_image(image_node, f"{material.name}_cream", pixels)
 
 
-def _fix_alpha(material, cutout: bool) -> None:
+def _darken_hair(material) -> None:
+    bsdf = _principled(material)
+    if bsdf is None:
+        return
+    image_node = _base_color_image(bsdf)
+    if image_node is None:
+        color = bsdf.inputs["Base Color"]
+        if not color.is_linked and max(color.default_value[:3]) > 0.25:
+            color.default_value = (0.09, 0.06, 0.04, 1.0)
+        return
+    pixels = _image_pixels(image_node.image)
+    visible = pixels[:, 3] >= 0.5
+    if not visible.any():
+        return
+    luminance = pixels[visible, :3] @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
+    brightness = float(luminance.mean())
+    if brightness > 0.25:
+        pixels[:, :3] *= (0.16 / brightness) * np.array([1, 0.85, 0.72], dtype=np.float32)
+        _replace_color_image(image_node, f"{material.name}_dark", pixels)
+
+
+def _fix_alpha(material, cutout: bool, use_diffuse_alpha: bool = False) -> None:
     """MPFB's game-engine materials link the texture alpha, which glTF exports as alphaMode BLEND: the game then
     draws skin and clothing as unsorted transparent layers (eyeballs through the eyelids, the shirt's inside showing
     as shards). Opaque parts get the alpha link removed; hair-like cards (eyebrows, eyelashes) get an alpha cutout
@@ -217,18 +265,25 @@ def _fix_alpha(material, cutout: bool) -> None:
     if bsdf is None:
         return
     tree = material.node_tree
-    link = next((l for l in tree.links if l.to_socket == bsdf.inputs["Alpha"]), None)
-    if link is None:
-        return
-    src = link.from_socket
-    tree.links.remove(link)
-    if cutout:
+    alpha = bsdf.inputs["Alpha"]
+    src = None
+    if alpha.is_linked:
+        link = alpha.links[0]
+        src = link.from_socket
+        tree.links.remove(link)
+    elif use_diffuse_alpha:
+        image_node = _base_color_image(bsdf)
+        if image_node is not None:
+            src = image_node.outputs["Alpha"]
+        else:
+            raise RuntimeError(f"Hair material {material.name} has no cutout texture")
+    if cutout and src is not None:
         rnd = tree.nodes.new("ShaderNodeMath")
         rnd.operation = "ROUND"
         tree.links.new(src, rnd.inputs[0])
-        tree.links.new(rnd.outputs[0], bsdf.inputs["Alpha"])
-    else:
-        bsdf.inputs["Alpha"].default_value = 1.0
+        tree.links.new(rnd.outputs[0], alpha)
+    elif not cutout:
+        alpha.default_value = 1.0
 
 
 def _flat(name, rgb, roughness):
@@ -504,15 +559,32 @@ def _cap_textures() -> None:
             image.scale(max(1, round(w * k)), max(1, round(h * k)))
 
 
-def build_scene() -> dict:
+def _batting_gear(arm, body, joints, hair) -> None:
+    _gloves_from_hands(body, arm)
+    _glove_rolls(arm, joints)
+    _helmet(arm, body, joints)
+    _pads(arm, joints)
+
+
+def build_scene(*, source=BATTER_GLB, tri_targets=TRI_TARGETS, phenotype=PHENOTYPE,
+                hair_candidates=(), gear=_batting_gear) -> dict:
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.preferences.addon_enable(module="bl_ext.blender_org.mpfb")
-    game_arm, old_meshes, joints = _import_game_batter()
-    basemesh = _make_human()
+    module = os.environ.get("CREASE_MPFB_MODULE", "bl_ext.blender_org.mpfb")
+    if bpy.ops.preferences.addon_enable(module=module) != {"FINISHED"}:
+        raise RuntimeError(f"Could not enable {module}")
+    hair_asset = _select_hair(module, hair_candidates) if hair_candidates else None
+    game_arm, old_meshes, joints = _import_game_rig(source)
+    basemesh = _make_human(module, phenotype, hair_asset)
     mp_arm = next(o for o in bpy.context.scene.objects if o.type == "ARMATURE" and o is not game_arm)
     human = [o for o in bpy.context.scene.objects if o.type == "MESH" and o not in old_meshes]
     proxy = next((o for o in human if o is not basemesh and "male_generic" in o.name), None)
     body = proxy or basemesh
+    hair = None
+    if hair_asset is not None:
+        stem = Path(hair_asset).stem.lower()
+        hair = next((o for o in human if stem in o.name.lower() or "hair" in o.name.lower()), None)
+        if hair is None:
+            raise RuntimeError(f"MPFB did not attach {hair_asset}; got {[o.name for o in human]}")
     if proxy is not None:  # the proxy is the visible body; the basemesh only drives fitting
         human.remove(basemesh)
         bpy.data.objects.remove(basemesh, do_unlink=True)
@@ -543,9 +615,11 @@ def build_scene() -> dict:
         if m.users == 0:
             bpy.data.materials.remove(m)
     for o in human:
-        kind = "clothes" if "casualsuit" in o.name else "shoes" if "shoes" in o.name else "eyes" if "high-poly" in o.name else "body" if o is body else "other"
-        if kind in TRI_TARGETS:
-            _decimate(o, TRI_TARGETS[kind])
+        kind = ("hair" if o is hair else "clothes" if "casualsuit" in o.name else
+                "shoes" if "shoes" in o.name else "eyes" if "high-poly" in o.name else
+                "body" if o is body else "other")
+        if kind in tri_targets:
+            _decimate(o, tri_targets[kind])
         if kind == "clothes":
             shirt = o.data.materials[0]
             shirt.name = "Batter_KitWhite"
@@ -559,6 +633,13 @@ def build_scene() -> dict:
                     poly.material_index = 1
         elif kind == "shoes":
             o.data.materials[0].name = "Batter_Shoes"
+        elif kind == "hair":
+            materials = [m for m in o.data.materials if m is not None]
+            if not materials:
+                raise RuntimeError(f"MPFB attached {hair_asset} without a hair material")
+            for m in materials:
+                m.name = "Batter_Hair"
+                _darken_hair(m)
         elif kind == "body":
             skin_mat = o.data.materials[0]
             skin_mat.name = "Batter_Skin"
@@ -574,13 +655,11 @@ def build_scene() -> dict:
     for o in human:
         for m in o.data.materials:
             if m:
-                _fix_alpha(m, cutout=("eyebrow" in o.name or "eyelash" in o.name))
-    for o in human:
+                _fix_alpha(m, cutout=(o is hair or "eyebrow" in o.name or "eyelash" in o.name),
+                           use_diffuse_alpha=o is hair)
         _rebind(o, game_arm)
-    _gloves_from_hands(body, game_arm)
-    _glove_rolls(game_arm, joints)
-    _helmet(game_arm, body, joints)
-    _pads(game_arm, joints)
+    if gear is not None:
+        gear(game_arm, body, joints, hair)
     mp_arm_data = mp_arm.data
     bpy.data.objects.remove(mp_arm, do_unlink=True)
     bpy.data.armatures.remove(mp_arm_data)
@@ -590,12 +669,12 @@ def build_scene() -> dict:
             bpy.data.objects.remove(o, do_unlink=True)
     _cap_textures()
     tris = {o.name: sum(len(p.vertices) - 2 for p in o.data.polygons) for o in bpy.context.scene.objects if o.type == "MESH"}
-    return {"tris": tris, "total_tris": sum(tris.values()), "offsets_cm": {k: round(v.length * 100, 1) for k, v in offsets.items()}}
+    return {"tris": tris, "total_tris": sum(tris.values()), "hair_asset": hair_asset,
+            "offsets_cm": {k: round(v.length * 100, 1) for k, v in offsets.items()}}
 
 
-def _preview(outdir: str) -> None:
-    """Debug renders of the finished character (Workbench, textured): front, side, back and face."""
-    import os
+def _preview(outdir: str, views=None, prefix="") -> None:
+    """Render the finished character at rest with its exported materials."""
     os.makedirs(outdir, exist_ok=True)
     for o in bpy.context.scene.objects:
         if o.type == "ARMATURE":
@@ -615,20 +694,23 @@ def _preview(outdir: str) -> None:
     sun.rotation_euler = (0.9, 0.2, -0.6)
     scene.collection.objects.link(sun)
     scene.render.resolution_x, scene.render.resolution_y = 700, 1000
+    scene.render.image_settings.file_format = "PNG"
     cam = bpy.data.objects.new("PreviewCam", bpy.data.cameras.new("PreviewCam"))
     scene.collection.objects.link(cam)
     scene.camera = cam
-    for tag, pos, target in [("front", (0, -4.2, 1.0), 1.0), ("side", (4.2, 0, 1.0), 1.0), ("back", (0, 4.2, 1.0), 1.0),
-                             ("face", (0, -1.0, 1.62), 1.62)]:
+    if views is None:
+        views = [("front", (0, -4.2, 1.0), 1.0), ("side", (4.2, 0, 1.0), 1.0), ("back", (0, 4.2, 1.0), 1.0),
+                 ("face", (0, -1.0, 1.62), 1.62)]
+    for tag, pos, target in views:
         cam.location = Vector(pos)
         cam.rotation_euler = (Vector((0, 0, target)) - cam.location).to_track_quat("-Z", "Y").to_euler()
-        scene.render.filepath = os.path.join(outdir, f"{tag}.png")
-        bpy.ops.render.render(write_still=True)
+        scene.render.filepath = os.path.join(outdir, f"{prefix}{tag}.png")
+        if bpy.ops.render.render(write_still=True) != {"FINISHED"}:
+            raise RuntimeError(f"Could not render {scene.render.filepath}")
     bpy.data.objects.remove(cam, do_unlink=True)
 
 
 def build():
-    import os
     report = build_scene()
     out = export_scene_glb(BATTER_GLB, export_animations=True, export_apply=False)
     if os.environ.get("CREASE_PREVIEW"):  # after the export: the preview switches the armature to its rest pose
@@ -639,7 +721,7 @@ def build():
         format="GLB", modifications=(
             "MakeHuman (MPFB) body, face, eyes, eyebrows, eyelashes and clothing (CC0 system assets) fitted to the game's "
             "batter rig; clothing recoloured to cricket cream; gloves from the hands; equipment helmet and pads bound to "
-            "the Head / calf bones; decimated to the character triangle budget; textures capped at 1024 px"),
+            f"the Head / calf bones; high-detail mesh budgets; textures capped at {TEXTURE_LIMIT} px"),
         status="built by headless Blender harness (human_batter step), structurally verified",
         license_url="https://creativecommons.org/publicdomain/zero/1.0/", license_path=CC0_LICENSE_PATH)
     print("[human_batter]", report)

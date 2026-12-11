@@ -1,12 +1,8 @@
-"""Graphics V2: MakeHuman (MPFB, CC0) bowler and fielder on the game's rig, built like the batter (human_batter.py).
-
-The bowler and fielders were the Quaternius "superhero" body, which looked toy-like next to the MakeHuman batter.
-This step reuses the batter's fitting (human pose -> game rest pose, joint offsets, MPFB game_engine weights) for
-each role's own GLB, dresses them in cricket whites (no pads / helmet / gloves), gives the fielder a navy cap, keeps
-the material names the game and tests use (Bowler_* / Fielder_*), and decimates to the 25k character budget.
-Run after characters / rig / animations (on Colab: tools/colab/job_all.py with STEPS including human_players).
-"""
+"""Fit high-detail CC0 MakeHuman players and umpire to the existing game rigs."""
 from __future__ import annotations
+
+import json
+from math import cos, pi, sin, tau
 
 import bmesh
 import bpy
@@ -25,24 +21,57 @@ ROLES = {
     # Umpires (Graphics V2): fitted on the fielder skeleton, light shirt, dark trousers (tinted in game), wide-brim hat.
     "umpire": {"file": "fielder.glb", "out": "umpire.glb", "prefix": "Umpire", "shirt": "Shirt", "cap": False, "hat": True},
 }
-# 25k character budget (tests/assets.test.ts MAX_CHARACTER_TRIANGLES): body 13k, clothes 6k, shoes 1.2k, eyes 0.6k.
-TRI_TARGETS = {"body": 13000, "clothes": 6000, "shoes": 1200, "eyes": 600}
+# Leave room for the full-resolution body and headwear within the 80k character budget.
+TRI_TARGETS = {"clothes": 25000, "shoes": 6000, "eyes": 3000, "hair": 15000}
+HAIR_CANDIDATES = (
+    "short02/short02.mhclo",
+    "short04/short04.mhclo",
+    "short01/short01.mhclo",
+    "short03/short03.mhclo",
+)
 
 
-def _cap(arm, body, joints) -> None:
-    """A navy cricket cap: the upper skull shell and a forward peak, bound to the head."""
+def _head_bounds(body):
     names = {vg.index: vg.name for vg in body.vertex_groups}
     pts = [body.matrix_world @ v.co for v in body.data.vertices
            if any(names.get(g.group) in ("Head", "head") and g.weight > 0.6 for g in v.groups)]
     lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
     hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+    return lo, hi
+
+
+def _cap(arm, body, joints, hair) -> None:
+    """Fit the navy cap to the skull, then trim the hair under its crown."""
+    lo, hi = _head_bounds(body)
     cx, cy = (lo.x + hi.x) / 2, (lo.y + hi.y) / 2
     hw, hd = (hi.x - lo.x) / 2 + 0.008, (hi.y - lo.y) / 2 + 0.008
     base = lo.z + (hi.z - lo.z) * 0.62
+    rise = hi.z + 0.012 - base
+    if hair is not None:
+        bm = bmesh.new()
+        bm.from_mesh(hair.data)
+        covered, protruding = [], []
+        for face in bm.faces:
+            center = hair.matrix_world @ face.calc_center_median()
+            if center.z < base:
+                continue
+            footprint = ((center.x - cx) / hw) ** 2 + ((center.y - cy) / hd) ** 2
+            if footprint + ((center.z - base) / rise) ** 2 <= 1:
+                covered.append(face)
+            elif footprint <= 1.15:
+                protruding.append(face)
+        if protruding:
+            # Keep the fringe below the cap. If the proxy has no fringe, leave concealed cards in place.
+            faces = covered + protruding
+            if len(faces) == len(bm.faces):
+                faces = protruding
+            bmesh.ops.delete(bm, geom=faces, context="FACES")
+            bm.to_mesh(hair.data)
+        bm.free()
     mat = hb._flat("Fielder_Cap", (0.03, 0.05, 0.12), 0.8)
     bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=12, location=(cx, cy, base))
     shell = bpy.context.active_object
-    shell.scale = (hw, hd, hi.z + 0.012 - base)
+    shell.scale = (hw, hd, rise)
     bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
     bm = bmesh.new(); bm.from_mesh(shell.data)
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.z < -0.0005], context="VERTS")
@@ -69,53 +98,67 @@ def _cap(arm, body, joints) -> None:
     hb._bind_rigid(cap, arm, "Head")
 
 
-def _hat(arm, body, joints) -> None:
-    """An umpire's wide-brim white hat: a crown over the skull and a full round brim, bound to the head."""
-    names = {vg.index: vg.name for vg in body.vertex_groups}
-    pts = [body.matrix_world @ v.co for v in body.data.vertices
-           if any(names.get(g.group) in ("Head", "head") and g.weight > 0.6 for g in v.groups)]
-    lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
-    hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+def _hat(arm, body, joints, hair) -> None:
+    """Build the thick, drooping brim, raised band and rounded crown as one mesh."""
+    lo, hi = _head_bounds(body)
     cx, cy = (lo.x + hi.x) / 2, (lo.y + hi.y) / 2
     hw, hd = (hi.x - lo.x) / 2 + 0.012, (hi.y - lo.y) / 2 + 0.012
     base = lo.z + (hi.z - lo.z) * 0.66
-    mat = hb._flat("Umpire_Hat", (0.92, 0.91, 0.86), 0.85)
-    bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=1.0, depth=hi.z + 0.03 - base, location=(cx, cy, (base + hi.z + 0.03) / 2))
-    crown = bpy.context.active_object
-    crown.scale = (hw, hd, 1.0)
-    bpy.ops.mesh.primitive_cylinder_add(vertices=32, radius=1.0, depth=0.008, location=(cx, cy, base + 0.004))
-    brim = bpy.context.active_object
-    brim.scale = (hw + 0.07, hd + 0.07, 1.0)
-    for o in (crown, brim):
-        bpy.context.view_layer.objects.active = o
-        o.select_set(True)
-        bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-        o.data.materials.clear(); o.data.materials.append(mat)
-    bpy.ops.object.select_all(action="DESELECT")
-    crown.select_set(True); brim.select_set(True)
-    bpy.context.view_layer.objects.active = crown
-    bpy.ops.object.join()
-    hat = bpy.context.view_layer.objects.active
-    hat.name = "UmpireHat"
+    top = hi.z + 0.065
+    segments = 64
+    angles = [tau * i / segments for i in range(segments)]
+    vertices, faces, material_indices = [], [], []
+
+    def add_ring(rx, ry, z, material=0):
+        start = len(vertices)
+        vertices.extend((cx + rx * cos(a), cy + ry * sin(a), z) for a in angles)
+        if start:
+            for i in range(segments):
+                j = (i + 1) % segments
+                faces.append((start - segments + i, start - segments + j, start + j, start + i))
+                material_indices.append(material)
+
+    # Trace the underside outwards and the top back inwards, rounding the rim between them.
+    for thickness, fractions in ((-0.005, (0, 0.25, 0.5, 0.75, 0.98)),
+                                 (0, (0.98, 0.75, 0.5, 0.25, 0))):
+        for f in fractions:
+            add_ring(hw + 0.07 * f, hd + 0.07 * f, base - 0.015 * f * f + thickness)
+        if thickness < 0:
+            add_ring(hw + 0.07, hd + 0.07, base - 0.015 - 0.0025)
+
+    crown_base = base + 0.012
+    add_ring(hw + 0.002, hd + 0.002, base + 0.002, material=1)
+    add_ring(hw + 0.002, hd + 0.002, crown_base - 0.002, material=1)
+    add_ring(hw, hd, crown_base, material=1)
+    for i in range(1, 13):
+        angle = pi * i / 26
+        radius = cos(angle) * (1 - 0.08 * sin(angle))
+        add_ring(hw * radius, hd * radius, crown_base + (top - crown_base) * sin(angle))
+    pole = len(vertices)
+    vertices.append((cx, cy, top))
+    for i in range(segments):
+        faces.append((pole - segments + i, pole - segments + (i + 1) % segments, pole))
+        material_indices.append(0)
+
+    mesh = bpy.data.meshes.new("UmpireHat")
+    mesh.from_pydata(vertices, [], faces)
+    mesh.materials.append(hb._flat("Umpire_Hat", (0.92, 0.91, 0.86), 0.85))
+    mesh.materials.append(hb._flat("Umpire_HatBand", (0.025, 0.022, 0.020), 0.85))
+    for polygon, material in zip(mesh.polygons, material_indices):
+        polygon.material_index = material
+        polygon.use_smooth = True
+    hat = bpy.data.objects.new("UmpireHat", mesh)
+    bpy.context.scene.collection.objects.link(hat)
     hb._bind_rigid(hat, arm, "Head")
 
 
 def _build_role(role: str):
     cfg = ROLES[role]
-    saved = {k: getattr(hb, k) for k in ("BATTER_GLB", "TRI_TARGETS", "PHENOTYPE", "_gloves_from_hands", "_glove_rolls", "_helmet", "_pads")}
-    try:
-        hb.BATTER_GLB = PUBLIC_ASSETS_DIR / cfg["file"]
-        hb.TRI_TARGETS = TRI_TARGETS
-        # Taller than the batter build (1.74 m without a helmet): the game rig and the asset test use 1.80 m.
-        hb.PHENOTYPE = {**hb.PHENOTYPE, "height": 0.62}
-        hb._gloves_from_hands = lambda *a, **k: None
-        hb._glove_rolls = lambda *a, **k: None
-        hb._pads = lambda *a, **k: None
-        hb._helmet = _cap if cfg["cap"] else _hat if cfg.get("hat") else (lambda *a, **k: None)
-        report = hb.build_scene()
-    finally:
-        for k, v in saved.items():
-            setattr(hb, k, v)
+    report = hb.build_scene(
+        source=PUBLIC_ASSETS_DIR / cfg["file"], tri_targets=TRI_TARGETS,
+        phenotype={**hb.PHENOTYPE, "height": 0.62}, hair_candidates=HAIR_CANDIDATES,
+        gear=_cap if cfg["cap"] else _hat if cfg.get("hat") else None,
+    )
     for m in bpy.data.materials:
         if m.name.startswith("Batter_"):
             rest = m.name[len("Batter_"):]
@@ -123,12 +166,24 @@ def _build_role(role: str):
                 rest = cfg["shirt"]
             m.name = f"{cfg['prefix']}_{rest}"
     out = export_scene_glb(PUBLIC_ASSETS_DIR / cfg.get("out", cfg["file"]), export_animations=True, export_apply=False)
-    print(f"[human_players] {role}: total_tris {report['total_tris']}")
+    details = {"triangles": report["total_tris"], "hair_asset": report["hair_asset"]}
+    print(f"[human_players] {role}: {json.dumps(details)}", flush=True)
     return out
 
 
 def build():
     return [_build_role(r) for r in ROLES]
+
+
+def render_previews(outdir: str) -> None:
+    for role, config in ROLES.items():
+        source = PUBLIC_ASSETS_DIR / config.get("out", config["file"])
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        if bpy.ops.import_scene.gltf(filepath=str(source)) != {"FINISHED"}:
+            raise RuntimeError(f"Could not import {source} for previews")
+        views = [("front", (0, -4.2, 0.92), 0.92), ("three_quarter", (2.5, -3.4, 1.25), 0.92),
+                 ("face", (0, -1.1, 1.66), 1.66)]
+        hb._preview(outdir, views, prefix=f"{role}_")
 
 
 if __name__ == "__main__":

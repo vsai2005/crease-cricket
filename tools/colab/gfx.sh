@@ -10,7 +10,7 @@
 # VM is gone. Git Bash: MSYS_NO_PATHCONV keeps /content paths intact; Windows paths (pwd -W) for the colab CLI.
 set -euo pipefail
 export MSYS_NO_PATHCONV=1 PYTHONIOENCODING=utf-8
-S=gfx
+S="${GFX_SESSION:-gfx}"  # GFX_SESSION=bake GFX_GPU=L4 tools/colab/gfx.sh ... for a GPU VM (Cycles bakes)
 ROOT="$(cd "$(dirname "$0")/../.." && pwd -W)"
 TMP="${TMPDIR:-/tmp}"; TMPW="$(cd "$TMP" && pwd -W)"
 q() { grep -v "new version\|pip install --upgrade\|silence this check\|colab update\|^\s*$" || true; }
@@ -28,7 +28,7 @@ detached() { # run a shell command detached on the VM, log to $2, poll until it 
 }
 up() {
   alive && { echo "[gfx] VM is running"; return 0; }
-  colab new -s "$S" 2>&1 | q
+  colab new -s "$S" ${GFX_GPU:+--gpu "$GFX_GPU"} 2>&1 | q
   tar --force-local --exclude='__pycache__' --exclude='assets/processing' --exclude='*.log' -czf "$TMPW/gfx_assets.tgz" -C "$ROOT" assets public/assets/textures
   colab upload -s "$S" "$TMPW/gfx_assets.tgz" /content/game.tgz 2>&1 | q; rm -f "$TMPW/gfx_assets.tgz"
   colab upload -s "$S" "$ROOT/tools/colab/vm_setup.py" /content/setup.py 2>&1 | q
