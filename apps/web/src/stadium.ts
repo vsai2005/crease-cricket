@@ -597,7 +597,7 @@ export class Stadium {
         const idx=order[(section*ROWS+row)*SEATS+seat],a=a0+(seat-(SEATS-1)/2)*.0105+(rnd()-.5)*.003;
         const empty=!hit||rnd()<.12;
         dummy.position.set(Math.sin(a)*64*k,empty?-60:hit!.point.y+seatLift+rnd()*.06,Math.cos(a)*70*k);
-        dummy.rotation.set(0,a+Math.PI+(rnd()-.5)*.5,0);const sc=.9+rnd()*.2;dummy.scale.set(sc,sc,sc);dummy.updateMatrix();
+        dummy.rotation.set(0,a+Math.PI+(rnd()-.5)*.5,0);const sc=empty?0:.9+rnd()*.2;dummy.scale.set(sc,sc,sc);dummy.updateMatrix();
         crowd.setMatrixAt(idx,dummy.matrix);crowd.setColorAt(idx,crowdColors[Math.floor(rnd()*crowdColors.length)]);if(!empty)placed++;
       }
     }

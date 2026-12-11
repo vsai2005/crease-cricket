@@ -31,8 +31,8 @@ export function setMowingDetail(material: THREE.MeshStandardMaterial, detail?: T
         vec3 turfView = cameraPosition - turfWorld;
         float detailFade = 1. - smoothstep(16., 60., length(turfView));
         vec3 blades = texture2D(grassDetail, turf * .5).rgb;
-        float patch = sd_n(turf * .045);
-        diffuseColor.rgb *= mix(vec3(1.), .65 + .7 * blades, detailFade) * mix(.94, 1.06, patch);`)
+        float turfPatch = sd_n(turf * .045);
+        diffuseColor.rgb *= mix(vec3(1.), .65 + .7 * blades, detailFade) * mix(.94, 1.06, turfPatch);`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         // Successive passes lean the blades in opposite directions along the pitch.
         float phase = (turf.x + 76.5) * (3.14159265 / 2.8);
