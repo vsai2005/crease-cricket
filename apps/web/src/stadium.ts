@@ -450,6 +450,10 @@ export class Stadium {
       && material.name === 'Stadium_Pitch' && material.roughnessMap);
     for (const material of materials) {
       if (!(material instanceof THREE.MeshStandardMaterial)) continue;
+      // Graphics V3: the shell's baked lightmap (tools/cricket/stadium_lightmap.py) arrives as the occlusion texture on
+      // TEXCOORD_1: R = ambient occlusion (three.js applies it to indirect light), G = sun visibility, which also
+      // shades the direct light by day (roof and tier shadows on the stands). Night has no sun term.
+      if (material.aoMap) applyStadiumLightmap(material, this.night ? 0 : 1);
       if (material.name === 'Stadium_Pitch' || material.name === 'Stadium_Grass') {
         if (!rebuiltGround) {
           material.color.multiplyScalar(.9);
@@ -1313,6 +1317,23 @@ export class Stadium {
   }
 
   dispose(){this.disposed=true;this.observer.disconnect();this.bowlMixer?.stopAllAction();this.batMixer?.stopAllAction();this.fieldMixers.forEach(e=>e.mixer.stopAllAction());this.fieldMixers.clear();this.umpMixers.forEach(e=>e.mixer.stopAllAction());this.umpMixers.clear();this.scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});this.contactShadows.mesh.dispose();(this.contactShadows.mesh.material as THREE.MeshBasicMaterial).map?.dispose();this.glowSprites[0]?.material.map?.dispose();for(const sprite of this.glowSprites)sprite.material.dispose();this.turfDetail?.dispose();this.skyTexture?.dispose();this.environment?.dispose();this.sun.shadow.dispose();this.ballVisibility.dispose();this.renderer.dispose();this.renderer.domElement.remove();}
+}
+
+/** Graphics V3: shade a stadium material's DIRECT light by the baked sun visibility (lightmap G channel) as well as
+ * its indirect light by the baked AO (R, three.js default). */
+export function applyStadiumLightmap(material: THREE.MeshStandardMaterial, sunShadow: number): void {
+  material.aoMapIntensity = 1;
+  material.onBeforeCompile = shader => {
+    shader.uniforms.lightmapSun = { value: sunShadow };
+    shader.fragmentShader = 'uniform float lightmapSun;\n' + shader.fragmentShader.replace('#include <aomap_fragment>', `#include <aomap_fragment>
+#ifdef USE_AOMAP
+  float sunVisibility = mix(1.0, texture2D(aoMap, vAoMapUv).g, lightmapSun);
+  reflectedLight.directDiffuse *= sunVisibility;
+  reflectedLight.directSpecular *= sunVisibility;
+#endif`);
+  };
+  material.customProgramCacheKey = () => 'stadium-lightmap';
+  material.needsUpdate = true;
 }
 
 /** Graphics V2: a copy of the geometry with float attributes. Meshopt-compressed assets store quantized (normalized

@@ -30,9 +30,11 @@ OVAL_RX = 64.0
 OVAL_RY = 70.0
 CIRCLE_30YD_RADIUS = 27.43
 
-NUM_SECTORS = 16
-BAYS_PER_SECTOR = 3
-AISLE_DEG = 1.6
+# Graphics V3: 32 sectors (was 16) for a smooth bowl; individual seats (SEAT_PITCH) instead of continuous strips.
+NUM_SECTORS = 32
+BAYS_PER_SECTOR = 2
+AISLE_DEG = 1.1
+SEAT_PITCH = 0.52
 
 
 def _hex_to_linear_rgb(hex_color: str) -> tuple[float, float, float]:
@@ -117,6 +119,16 @@ def _create_materials() -> dict[str, bpy.types.Material]:
         ("Stadium_PavilionWhite", "#EEE7D8", 0.80, 0.0, None, 0.0),
         ("Stadium_PavilionRoof", "#8E3B2E", 0.70, 0.0, None, 0.0),
         ("Stadium_PavilionGlass", "#1B2A3A", 0.15, 0.30, "#3A5A7A", 0.2),
+        # Graphics V3: seat materials are used by the Seats object only (it carries baked vertex light); the bands and
+        # trims that shared the seat colours get their own materials (they carry the lightmap UVs).
+        ("Stadium_TrimGold", "#E0B45A", 0.45, 0.10, None, 0.0),
+        ("Stadium_TrimOrange", "#E86A1C", 0.50, 0.05, None, 0.0),
+        ("Stadium_GlassBalustrade", "#9DB4C8", 0.08, 0.0, None, 0.0),
+        ("Stadium_Vomitory", "#07090C", 0.95, 0.0, None, 0.0),
+        ("Stadium_Soffit", "#C9CDD2", 0.75, 0.10, None, 0.0),
+        ("Stadium_Timber", "#6E4A2E", 0.65, 0.0, None, 0.0),
+        ("Stadium_ClockFace", "#F6F1E3", 0.40, 0.0, "#F6F1E3", 0.15),
+        ("Stadium_AdBoardLED", "#FFFFFF", 0.35, 0.0, "#FFFFFF", 1.0),
     ]
     return {
         name: _make_material(
@@ -580,6 +592,86 @@ def _build_boundary(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
     return mb.finish("Boundary")
 
 
+# Graphics V3: original LED ad-board graphics (invented slogans only, no real brands) drawn with a 5x7 pixel font.
+_GLYPHS = {
+    "A": "01110 10001 10001 11111 10001 10001 10001", "B": "11110 10001 10001 11110 10001 10001 11110",
+    "C": "01111 10000 10000 10000 10000 10000 01111", "D": "11110 10001 10001 10001 10001 10001 11110",
+    "E": "11111 10000 10000 11110 10000 10000 11111", "F": "11111 10000 10000 11110 10000 10000 10000",
+    "G": "01111 10000 10000 10011 10001 10001 01111", "H": "10001 10001 10001 11111 10001 10001 10001",
+    "I": "11111 00100 00100 00100 00100 00100 11111", "K": "10001 10010 10100 11000 10100 10010 10001",
+    "L": "10000 10000 10000 10000 10000 10000 11111", "N": "10001 11001 10101 10011 10001 10001 10001",
+    "O": "01110 10001 10001 10001 10001 10001 01110", "P": "11110 10001 10001 11110 10000 10000 10000",
+    "R": "11110 10001 10001 11110 10100 10010 10001", "S": "01111 10000 10000 01110 00001 00001 11110",
+    "T": "11111 00100 00100 00100 00100 00100 00100", "U": "10001 10001 10001 10001 10001 10001 01110",
+    "V": "10001 10001 10001 10001 01010 01010 00100", "W": "10001 10001 10001 10101 10101 11011 10001",
+    "X": "10001 01010 00100 00100 00100 01010 10001", "Y": "10001 01010 00100 00100 00100 00100 00100",
+    "Z": "11111 00010 00100 00100 01000 10000 11111", " ": "00000 00000 00000 00000 00000 00000 00000",
+}
+_AD_DESIGNS = [  # (text, background, text colour, accent colour)
+    ("CREASE", "#0F2A6B", "#FFFFFF", "#FF7A18"), ("HORIZON OVAL", "#F2F2EE", "#0F2A6B", "#E0B45A"),
+    ("SIXES", "#C2261E", "#FFFFFF", "#FFD24A"), ("BOUNDARY", "#101418", "#3FE07A", "#FFFFFF"),
+    ("PLAY FAIR", "#1E6E3A", "#FFFFFF", "#F2E6B8"), ("GO BIG", "#FF7A18", "#101418", "#FFFFFF"),
+    ("CRICKET LIVE", "#3B1C6E", "#FFFFFF", "#25C9F0"), ("FOLLOW THE BALL", "#F4C430", "#101418", "#C2261E"),
+    ("CREASE", "#FFFFFF", "#C2261E", "#0F2A6B"), ("HORIZON", "#0B6E78", "#FFFFFF", "#F4C430"),
+    ("WICKET", "#101418", "#FF7A18", "#FFFFFF"), ("BIG HIT", "#25C9F0", "#0F2A6B", "#FFFFFF"),
+    ("OVAL", "#7A1630", "#F2E6B8", "#E0B45A"), ("SPIN", "#2B2B30", "#FFFFFF", "#3FE07A"),
+    ("PACE", "#0F2A6B", "#25C9F0", "#FFFFFF"), ("CREASE", "#1E6E3A", "#F4C430", "#FFFFFF"),
+]
+AD_TEX_W, AD_TEX_H, AD_ROWS = 2048, 1024, 8  # 16 designs: 8 rows x 2 halves, each 1024 x 128 px
+
+
+def _adboard_image() -> bpy.types.Image:
+    import numpy as np
+    img = np.zeros((AD_TEX_H, AD_TEX_W, 3), dtype=np.float32)
+    row_h, cell_w = AD_TEX_H // AD_ROWS, AD_TEX_W // 2
+
+    def lin(hex_color: str) -> np.ndarray:
+        return np.array(_hex_to_linear_rgb(hex_color), dtype=np.float32) ** (1 / 2.2)  # stored sRGB
+
+    for d, (text, bg, fg, accent) in enumerate(_AD_DESIGNS):
+        y0, x0 = (d // 2) * row_h, (d % 2) * cell_w
+        cell = img[y0:y0 + row_h, x0:x0 + cell_w]
+        cell[:] = lin(bg)
+        # Accent: a slanted stripe band at both ends and a thin rule along the bottom.
+        yy, xx = np.mgrid[0:row_h, 0:cell_w]
+        for cx in (70, cell_w - 70):
+            cell[np.abs((xx - cx) + (yy - row_h / 2) * 0.45) < 16] = lin(accent)
+        cell[row_h - 10:row_h - 4, 130:cell_w - 130] = lin(accent)
+        # Text, centred, as large as fits.
+        cols = len(text) * 6 - 1
+        px = max(4, min(int((cell_w - 300) / cols), int((row_h - 30) / 7)))
+        tx = (cell_w - cols * px) // 2
+        ty = (row_h - 7 * px) // 2 - 2
+        for i, ch in enumerate(text):
+            rows = _GLYPHS.get(ch, _GLYPHS[" "]).split()
+            for r, bits in enumerate(rows):
+                for c, bit in enumerate(bits):
+                    if bit == "1":
+                        gx = tx + (i * 6 + c) * px
+                        gy = ty + r * px
+                        cell[gy:gy + px - 1, gx:gx + px - 1] = lin(fg)
+        # LED pixel grid: faint dark lines every 4 px.
+        cell[::4, :, :] *= 0.82
+        cell[:, ::4, :] *= 0.82
+    flipped = img[::-1]  # Blender images start at the bottom row
+    rgba = np.concatenate([flipped, np.ones((AD_TEX_H, AD_TEX_W, 1), dtype=np.float32)], axis=2)
+    image = bpy.data.images.new("Stadium_AdBoardLED", AD_TEX_W, AD_TEX_H, alpha=False)
+    image.colorspace_settings.name = "sRGB"
+    image.pixels.foreach_set(rgba.ravel())
+    image.pack()
+    return image
+
+
+def _texture_adboard_material(mat: bpy.types.Material) -> None:
+    tree = mat.node_tree
+    bsdf = next(n for n in tree.nodes if n.type == "BSDF_PRINCIPLED")
+    tex = tree.nodes.new("ShaderNodeTexImage")
+    tex.image = _adboard_image()
+    tree.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    tree.links.new(tex.outputs["Color"], bsdf.inputs["Emission Color"])
+    bsdf.inputs["Emission Strength"].default_value = 0.6
+
+
 def _build_ad_boards(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
     """Build the perimeter LED advertising board ring with structural framing and struts."""
     mb = MeshBuilder()
@@ -588,7 +680,7 @@ def _build_ad_boards(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
 
     for i in range(num_bays):
         # Leave 4 northern bays open behind the bowler for the SightScreen view corridor
-        if i in (0, 1, num_bays - 2, num_bays - 1):
+        if i in (0, 1, num_bays - 2, num_bays - 1, num_bays // 2 - 1, num_bays // 2):
             continue
         theta = (i + 0.5) * math.tau / num_bays
         t0 = i * math.tau / num_bays
@@ -603,6 +695,15 @@ def _build_ad_boards(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
         # Main LED screen panel
         panel_center = pt + Vector((0.0, 0.0, 0.60))
         mb.add_box(panel_center, (bay_w, 0.20, 1.02), mats["Stadium_AdBoardPanel"], rot_z=yaw)
+        # Graphics V3: the LED face (field side) with one of the 16 original designs.
+        design = (i * 7) % len(_AD_DESIGNS)
+        u0, u1 = (design % 2) * 0.5, (design % 2) * 0.5 + 0.5
+        v1 = 1.0 - (design // 2) / AD_ROWS
+        v0 = v1 - 1.0 / AD_ROWS
+        face_c = pt - normal * 0.105 + Vector((0.0, 0.0, 0.60))
+        half_w, half_h = tangent * (bay_w * 0.5 - 0.02), Vector((0.0, 0.0, 0.48))
+        mb.add_quad(face_c - half_w - half_h, face_c + half_w - half_h, face_c + half_w + half_h, face_c - half_w + half_h,
+                    mats["Stadium_AdBoardLED"], uvs=[(u0, v0), (u1, v0), (u1, v1), (u0, v1)])
 
         # Top and bottom dark steel rails
         mb.add_box(pt + Vector((0.0, 0.0, 1.15)), (bay_w + 0.06, 0.24, 0.08), mats["Stadium_SteelDark"], rot_z=yaw)
@@ -623,51 +724,90 @@ def _build_ad_boards(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
 
 
 def _build_sight_screen(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
-    """Build the slatted matte-white sight screen directly behind the bowler (+Y in Blender)."""
+    """Graphics V3: matte off-white panelled sight screens at BOTH ends (the old 12 louvres aliased into moire), on
+    wheeled steel frames with rear A-frame braces."""
     mb = MeshBuilder()
-    screen_y = 73.6
-    width = 14.0
-
-    # 12 horizontal matte-white louvers with slight anti-glare tilt
-    num_louvers = 12
-    for idx in range(num_louvers):
-        lz = 0.68 + idx * 0.48
-        mb.add_box(
-            (0.0, screen_y, lz),
-            (width - 0.36, 0.14, 0.42),
-            mats["Stadium_SightScreen"],
-            rot_x=math.radians(8.0),
-        )
-
-    # Perimeter steel frame (left/right posts, top/bottom beams)
-    mb.add_box((-width * 0.5, screen_y, 3.35), (0.28, 0.34, 6.2), mats["Stadium_SteelDark"])
-    mb.add_box((width * 0.5, screen_y, 3.35), (0.28, 0.34, 6.2), mats["Stadium_SteelDark"])
-    mb.add_box((0.0, screen_y, 6.45), (width + 0.28, 0.36, 0.28), mats["Stadium_SteelDark"])
-    mb.add_box((0.0, screen_y, 0.32), (width + 0.50, 0.56, 0.26), mats["Stadium_SteelDark"])
-
-    # Vertical backing mullions and rear A-frame diagonal braces
-    for mx in (-3.5, 0.0, 3.5):
-        mb.add_box((mx, screen_y + 0.24, 3.35), (0.18, 0.22, 6.0), mats["Stadium_SteelDark"])
-    for bx in (-5.5, -1.8, 1.8, 5.5):
-        mb.add_box((bx, screen_y + 1.25, 0.14), (0.20, 2.50, 0.18), mats["Stadium_SteelDark"])
-        mb.add_cylinder(
-            (bx, screen_y + 2.35, 0.20),
-            (bx, screen_y + 0.25, 5.60),
-            0.09,
-            0.09,
-            6,
-            mats["Stadium_SteelDark"],
-            smooth=False,
-        )
-        # Wheeled bogie block at the base
-        mb.add_box((bx, screen_y + 0.10, 0.12), (0.42, 0.65, 0.24), mats["Stadium_SteelDark"])
-
+    white, steel = mats["Stadium_SightScreen"], mats["Stadium_SteelDark"]
+    width, height, panels = 14.0, 6.2, 6
+    for sign in (1, -1):
+        y = 73.6 * sign
+        face = y - 0.07 * sign  # field side
+        pw = width / panels
+        for k in range(panels):
+            x0 = -width / 2 + k * pw + 0.03
+            x1 = x0 + pw - 0.06
+            pts = [Vector((x0, face, 0.55)), Vector((x1, face, 0.55)), Vector((x1, face, 0.55 + height)), Vector((x0, face, 0.55 + height))]
+            if sign < 0:
+                pts = [pts[1], pts[0], pts[3], pts[2]]
+            mb.add_quad(*pts, white, uvs=[(0, 0), (1, 0), (1, 1), (0, 1)])
+            mb.add_box((0.5 * (x0 + x1), y + 0.04 * sign, 0.55 + height / 2), (pw - 0.06, 0.08, height), white)
+        # Frame: posts, beams, panel joints.
+        for x in (-width / 2 - 0.12, width / 2 + 0.12):
+            mb.add_box((x, y, 0.55 + height / 2), (0.24, 0.3, height + 0.3), steel)
+        mb.add_box((0.0, y, 0.55 + height + 0.12), (width + 0.5, 0.3, 0.24), steel)
+        mb.add_box((0.0, y, 0.42), (width + 0.5, 0.42, 0.26), steel)
+        for bx in (-5.5, -1.8, 1.8, 5.5):
+            mb.add_box((bx, y + 1.25 * sign, 0.14), (0.20, 2.50, 0.18), steel)
+            mb.add_cylinder((bx, y + 2.35 * sign, 0.20), (bx, y + 0.25 * sign, 5.60), 0.09, 0.09, 8, steel, smooth=False)
+            for wx in (-0.16, 0.16):  # wheels
+                mb.add_cylinder((bx + wx - 0.05, y + 0.1 * sign, 0.14), (bx + wx + 0.05, y + 0.1 * sign, 0.14), 0.14, 0.14, 12, steel)
     return mb.finish("SightScreen")
+
+
+def _arc_stations(arc: list[float], dr: float, spacing: float, margin: float) -> list[tuple[Vector, Vector, Vector]]:
+    """Points every `spacing` metres along the offset oval between the arc's first and last angle (point, outward
+    normal, tangent), `margin` metres in from both ends."""
+    samples = 96
+    t0, t1 = arc[0], arc[-1]
+    pts = [_oval_point_and_normal(OVAL_RX, OVAL_RY, t0 + (t1 - t0) * i / samples, dr) for i in range(samples + 1)]
+    lengths = [0.0]
+    for a, b in zip(pts, pts[1:]):
+        lengths.append(lengths[-1] + (b[0] - a[0]).length)
+    total = lengths[-1]
+    count = int((total - 2 * margin) // spacing) + 1
+    if count < 1:
+        return []
+    start = (total - (count - 1) * spacing) / 2
+    out, k = [], 0
+    for n in range(count):
+        target = start + n * spacing
+        while k < samples - 1 and lengths[k + 1] < target:
+            k += 1
+        f = (target - lengths[k]) / max(1e-9, lengths[k + 1] - lengths[k])
+        p = pts[k][0].lerp(pts[k + 1][0], f)
+        nrm = pts[k][1].lerp(pts[k + 1][1], f).normalized()
+        tan = Vector((nrm.y, -nrm.x, 0.0))
+        out.append((p, nrm, tan))
+    return out
+
+
+def _add_seat(mb: "MeshBuilder", p: Vector, nrm: Vector, tan: Vector, z: float, mat: bpy.types.Material) -> None:
+    """One moulded stadium seat facing the field (-normal): pan top, pan front lip, raked back with a top edge, and
+    the back's rear face (seen from the upper tiers). 10 triangles."""
+    up = Vector((0.0, 0.0, 1.0))
+    hw = 0.22
+
+    def at(t: float, n: float, h: float) -> Vector:
+        return p + tan * t + nrm * n + up * (z + h)
+
+    # Pan (seat) 0.05..0.44 m from the riser edge, 0.42 m high.
+    mb.add_quad(at(-hw, 0.05, 0.42), at(hw, 0.05, 0.42), at(hw, 0.44, 0.44), at(-hw, 0.44, 0.44), mat,
+                uvs=[(0, 0), (1, 0), (1, 1), (0, 1)])
+    mb.add_quad(at(-hw, 0.05, 0.36), at(hw, 0.05, 0.36), at(hw, 0.05, 0.42), at(-hw, 0.05, 0.42), mat,
+                uvs=[(0, 0), (1, 0), (1, 1), (0, 1)])
+    # Back, raked 14 degrees, top at 0.82 m.
+    mb.add_quad(at(-hw, 0.44, 0.44), at(hw, 0.44, 0.44), at(hw, 0.54, 0.82), at(-hw, 0.54, 0.82), mat,
+                uvs=[(0, 0), (1, 0), (1, 1), (0, 1)])
+    mb.add_quad(at(-hw, 0.54, 0.82), at(hw, 0.54, 0.82), at(hw, 0.58, 0.81), at(-hw, 0.58, 0.81), mat,
+                uvs=[(0, 0), (1, 0), (1, 1), (0, 1)])
+    mb.add_quad(at(hw, 0.48, 0.44), at(-hw, 0.48, 0.44), at(-hw, 0.58, 0.81), at(hw, 0.58, 0.81), mat,
+                uvs=[(0, 0), (1, 0), (1, 1), (0, 1)])
 
 
 def _build_stands(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
     """Build three cantilevered stadium tiers with steps, radial aisles, seats, piers, and roof."""
     mb = MeshBuilder()
+    seats = MeshBuilder()  # Graphics V3: individual seats in their own object ("Seats", baked vertex light)
     seating_arcs, aisle_arcs, full_ring = _sector_layout()
 
     # 1. Perimeter front retaining wall & safety rail around full oval
@@ -714,28 +854,12 @@ def _build_stands(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
                 cap_ends=True,
             )
 
-            # Seat rows on each concrete step (inset slightly from step edges)
+            # Individual seats on each concrete step (Graphics V3; were continuous L-profile strips).
             for row_idx in range(num_steps):
                 r_dr = dr_start + row_idx * tread + 0.18
                 r_z = z_start + (row_idx + 1) * rise
-                seat_prof = [
-                    (r_dr, r_z),
-                    (r_dr + 0.48, r_z),
-                    (r_dr + 0.48, r_z + 0.54),
-                    (r_dr + 0.34, r_z + 0.54),
-                    (r_dr + 0.34, r_z + 0.20),
-                    (r_dr, r_z + 0.20),
-                ]
-                mb.add_swept_profile_arc(
-                    seat_prof,
-                    OVAL_RX,
-                    OVAL_RY,
-                    arc,
-                    seat_mat_fn(row_idx),
-                    closed_ring=False,
-                    closed_profile=True,
-                    cap_ends=True,
-                )
+                for p, nrm, tan in _arc_stations(arc, r_dr, SEAT_PITCH, 0.35):
+                    _add_seat(seats, p, nrm, tan, r_z, seat_mat_fn(row_idx))
 
         if include_aisle_stairs:
             sub_steps = num_steps * 2
@@ -792,6 +916,18 @@ def _build_stands(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
     for s_idx, arc in enumerate(seating_arcs):
         t1_wall_prof = [(21.2, 6.8), (21.8, 6.8), (21.8, 10.6), (21.2, 10.6)]
         mb.add_swept_profile_arc(t1_wall_prof, OVAL_RX, OVAL_RY, arc, mats["Stadium_StandsNavy"], closed_ring=False)
+    # Graphics V3: dark vomitory portals (concourse tunnels) in the tier-1 back wall at every second aisle, with a
+    # concrete lintel; and a glazed hospitality / media band in the tier-1 back wall between them.
+    for a_idx, a_arc in enumerate(aisle_arcs):
+        theta = 0.5 * (a_arc[0] + a_arc[1])
+        pt, nrm, tan = _oval_point_and_normal(OVAL_RX, OVAL_RY, theta, 21.15)
+        yaw = math.atan2(tan.y, tan.x)
+        if a_idx % 2 == 0:
+            mb.add_box(pt + Vector((0.0, 0.0, 8.0)), (3.2, 0.08, 2.4), mats["Stadium_Vomitory"], rot_z=yaw)
+            mb.add_box(pt + Vector((0.0, 0.0, 9.35)), (3.8, 0.3, 0.3), mats["Stadium_Concrete"], rot_z=yaw)
+    for s_idx, arc in enumerate(seating_arcs):
+        mb.add_swept_profile_arc([(21.12, 9.55), (21.16, 9.55), (21.16, 10.45), (21.12, 10.45)], OVAL_RX, OVAL_RY, arc,
+                                 mats["Stadium_PavilionGlass"], closed_ring=False)
 
     # 3. Tier 2 (Middle / Club Tier): cantilevered dr = 17.5..26.5 m, z = 10.2..15.6 m (7 steps)
     t2_fascia = [
@@ -804,7 +940,10 @@ def _build_stands(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
     ]
     mb.add_swept_profile_arc(t2_fascia, OVAL_RX, OVAL_RY, full_ring, mats["Stadium_StandsNavy"], closed_ring=True)
     t2_gold_band = [(16.98, 9.55), (17.12, 9.55), (17.12, 10.10), (16.98, 10.10)]
-    mb.add_swept_profile_arc(t2_gold_band, OVAL_RX, OVAL_RY, full_ring, mats["Stadium_SeatGold"], closed_ring=True)
+    mb.add_swept_profile_arc(t2_gold_band, OVAL_RX, OVAL_RY, full_ring, mats["Stadium_TrimGold"], closed_ring=True)
+    # Glass balustrade on the tier-2 front (Graphics V3).
+    mb.add_swept_profile_arc([(17.20, 10.6), (17.24, 10.6), (17.24, 11.55), (17.20, 11.55)], OVAL_RX, OVAL_RY, full_ring,
+                             mats["Stadium_GlassBalustrade"], closed_ring=True)
     t2_rail = [(17.18, 10.60), (17.30, 10.60), (17.30, 11.45), (17.18, 11.45)]
     mb.add_swept_profile_arc(t2_rail, OVAL_RX, OVAL_RY, full_ring, mats["Stadium_SteelDark"], closed_ring=True)
 
@@ -841,7 +980,9 @@ def _build_stands(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
         if s_idx in (0, NUM_SECTORS - 1):
             continue
         mb.add_swept_profile_arc(t3_fascia, OVAL_RX, OVAL_RY, arc, mats["Stadium_StandsNavy"], closed_ring=False)
-        mb.add_swept_profile_arc(t3_orange_band, OVAL_RX, OVAL_RY, arc, mats["Stadium_SeatOrange"], closed_ring=False)
+        mb.add_swept_profile_arc(t3_orange_band, OVAL_RX, OVAL_RY, arc, mats["Stadium_TrimOrange"], closed_ring=False)
+        mb.add_swept_profile_arc([(24.12, 20.45), (24.16, 20.45), (24.16, 21.4), (24.12, 21.4)], OVAL_RX, OVAL_RY, arc,
+                                 mats["Stadium_GlassBalustrade"], closed_ring=False)
         mb.add_swept_profile_arc(t3_rail, OVAL_RX, OVAL_RY, arc, mats["Stadium_SteelDark"], closed_ring=False)
 
     build_tier_bowl(
@@ -911,6 +1052,24 @@ def _build_stands(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
         closed_ring=True, z_mod_fn=roof_wave,
     )
 
+    # Graphics V3: circumferential purlins under the canopy, a fascia with a gutter on the inner edge, and a row of
+    # fascia light fittings.
+    for dr in (19.0, 22.5, 26.0, 29.5, 33.0, 36.4):
+        t = (dr - roof_inner) / (roof_outer - roof_inner)
+        z = roof_inner_z + (roof_outer_z - roof_inner_z) * t - 0.32
+        mb.add_swept_profile_arc([(dr - 0.11, z - 0.24), (dr + 0.11, z - 0.24), (dr + 0.11, z), (dr - 0.11, z)],
+                                 OVAL_RX, OVAL_RY, roof_angles, roof_steel, closed_ring=True, z_mod_fn=roof_wave)
+    mb.add_swept_profile_arc([(16.05, 32.75), (16.25, 32.75), (16.25, 34.15), (16.05, 34.15)], OVAL_RX, OVAL_RY,
+                             roof_angles, mats["Stadium_Soffit"], closed_ring=True, z_mod_fn=roof_wave)
+    for i in range(len(roof_angles)):
+        if i % 2:
+            continue
+        theta = roof_angles[i]
+        pt, _, tan = _oval_point_and_normal(OVAL_RX, OVAL_RY, theta, 16.6)
+        pt.z = roof_wave(theta, 16.6, roof_inner_z - 0.55)
+        mb.add_box(pt, (0.9, 0.5, 0.22), mats["Stadium_FloodlightLamp"], rot_z=math.atan2(tan.y, tan.x))
+
+    seats.finish("Seats")
     return mb.finish("Stands")
 
 
@@ -1033,8 +1192,8 @@ def _build_scoreboard(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
     mb.add_box((frame_w * 0.5 - 0.6, sb_y - 0.15, sb_z), (1.2, frame_d * 0.6, frame_h - 2.2), mats["Stadium_StandsNavy"])
 
     # Horizon Gold architectural header/footer trim bars
-    mb.add_box((0.0, sb_y - 0.48, sb_z + frame_h * 0.5 - 0.18), (frame_w + 0.3, 0.25, 0.28), mats["Stadium_SeatGold"])
-    mb.add_box((0.0, sb_y - 0.48, sb_z - frame_h * 0.5 + 0.18), (frame_w + 0.3, 0.25, 0.28), mats["Stadium_SeatGold"])
+    mb.add_box((0.0, sb_y - 0.48, sb_z + frame_h * 0.5 - 0.18), (frame_w + 0.3, 0.25, 0.28), mats["Stadium_TrimGold"])
+    mb.add_box((0.0, sb_y - 0.48, sb_z - frame_h * 0.5 + 0.18), (frame_w + 0.3, 0.25, 0.28), mats["Stadium_TrimGold"])
 
     # Recessed LED screen panel facing -Y (toward batter/camera)
     mb.add_box((0.0, sb_y - 0.18, sb_z), (21.2, 0.24, 8.1), mats["Stadium_ScoreboardScreen"])
@@ -1043,25 +1202,58 @@ def _build_scoreboard(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
 
 
 def _build_pavilion(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
-    """Graphics V2: a classic cricket pavilion at the south end (opposite the scoreboard): three storeys of balconies
-    with navy railings, columns, glazed bands, a red pitched roof and a clock tower, on the upper deck."""
+    """Graphics V3 heritage pavilion at the south end, on the upper deck: three storeys of deep shaded verandas with
+    white columns, timber balcony fronts and balustrade posts, glazed walls with mullions, a pitched roof with eaves,
+    gable pediment, and a clock tower with a white face and hands."""
     mb = MeshBuilder()
     white, roof, glass, navy = mats["Stadium_PavilionWhite"], mats["Stadium_PavilionRoof"], mats["Stadium_PavilionGlass"], mats["Stadium_StandsNavy"]
+    timber, dark, steel, clock = mats["Stadium_Timber"], mats["Stadium_Vomitory"], mats["Stadium_SteelDark"], mats["Stadium_ClockFace"]
     y0, base, w, h, d = -99.0, 18.0, 34.0, 15.0, 10.0
     front = y0 + d / 2
-    mb.add_box((0.0, y0, base + h / 2), (w, d, h), white)
-    for i, z in enumerate((base + 1.5, base + 6.0, base + 10.5)):
-        mb.add_box((0.0, front + 0.06, z + 2.0), (w - 2.0, 0.2, 2.6), glass)            # glazed band
-        mb.add_box((0.0, front + 1.1, z), (w + 0.6, 2.2, 0.35), white)                 # balcony slab
-        mb.add_box((0.0, front + 2.15, z + 0.6), (w + 0.6, 0.12, 1.0), navy)           # railing
-    for k in range(9):                                                                  # columns
+    mb.add_box((0.0, y0 - 0.6, base + h / 2), (w, d - 1.2, h), white)                    # main block, set back
+    storeys = (base + 0.4, base + 5.2, base + 10.0)
+    for z in storeys:
+        mb.add_box((0.0, front - 0.55, z + 2.3), (w - 1.0, 0.12, 3.6), glass)            # glazed wall
+        for k in range(17):                                                             # mullions
+            x = -16.0 + k * 2.0
+            mb.add_box((x, front - 0.47, z + 2.3), (0.12, 0.1, 3.6), white)
+        mb.add_box((0.0, front - 0.5, z + 4.2), (w - 1.0, 0.3, 0.35), white)            # transom
+        mb.add_box((0.0, front + 1.25, z), (w + 0.8, 3.6, 0.32), white)                 # veranda floor slab
+        mb.add_box((0.0, front + 3.0, z + 0.55), (w + 0.8, 0.1, 0.9), timber)           # timber balcony front
+        mb.add_box((0.0, front + 3.0, z + 1.05), (w + 1.0, 0.22, 0.1), white)           # handrail
+        for k in range(69):                                                             # balustrade posts
+            x = -17.0 + k * 0.5
+            mb.add_box((x, front + 3.05, z + 0.62), (0.05, 0.05, 0.8), white)
+        mb.add_box((0.0, front + 1.25, z + 4.55), (w + 0.8, 3.6, 0.25), white)          # veranda ceiling
+        mb.add_box((0.0, front + 0.2, z + 2.3), (w - 1.2, 0.05, 3.8), dark)             # deep shade at the back
+    for k in range(9):                                                                  # columns + capitals
         x = -16.0 + k * 4.0
-        mb.add_cylinder((x, front + 2.0, base), (x, front + 2.0, base + h), 0.32, 0.32, 10, white)
-    for sgn in (-1, 1):                                                                 # pitched roof
-        mb.add_box((0.0, y0 + sgn * 2.55, base + h + 2.0), (w + 1.2, 6.4, 0.4), roof, rot_x=sgn * -0.62)
-    mb.add_box((0.0, y0 + 2.0, base + h + 5.0), (4.2, 4.2, 5.5), white)               # clock tower
-    mb.add_box((0.0, y0 + 2.0, base + h + 8.2), (4.8, 4.8, 0.5), roof)
-    mb.add_cylinder((0.0, y0 + 4.05, base + h + 5.4), (0.0, y0 + 4.25, base + h + 5.4), 1.3, 1.3, 20, navy)
+        mb.add_cylinder((x, front + 2.6, base), (x, front + 2.6, base + h), 0.34, 0.30, 16, white)
+        for z in storeys:
+            mb.add_box((x, front + 2.6, z + 4.35), (0.85, 0.85, 0.25), white)
+            mb.add_box((x, front + 2.6, z + 0.45), (0.8, 0.8, 0.3), white)
+    # Pitched roof with eaves overhang, ridge and a central gable pediment facing the field.
+    for sgn in (-1, 1):
+        mb.add_box((0.0, y0 + sgn * 3.1 + 0.6, base + h + 2.0), (w + 2.4, 7.6, 0.35), roof, rot_x=sgn * -0.55)
+    mb.add_box((0.0, y0 + 0.6, base + h + 4.05), (w + 2.4, 0.4, 0.4), roof)
+    mb.add_box((0.0, front + 3.2, base + h + 0.25), (w + 2.6, 0.5, 0.5), white)        # eaves fascia
+    ped = [Vector((-7.0, front + 3.25, base + h + 0.5)), Vector((7.0, front + 3.25, base + h + 0.5)), Vector((0.0, front + 3.25, base + h + 4.2))]
+    mb.add_polygon([ped[1], ped[0], ped[2]], white)
+    # Clock tower and face.
+    tx, ty = 0.0, y0 + 0.6
+    mb.add_box((tx, ty, base + h + 5.6), (4.2, 4.2, 7.0), white)
+    mb.add_box((tx, ty, base + h + 9.3), (5.0, 5.0, 0.5), roof)
+    for sgn in (-1, 1):
+        mb.add_box((tx, ty + sgn * 1.25, base + h + 10.6), (5.2, 2.9, 0.3), roof, rot_x=sgn * -0.8)
+    fy = ty + 2.12
+    mb.add_cylinder((tx, fy, base + h + 6.0), (tx, fy + 0.12, base + h + 6.0), 1.45, 1.45, 32, navy)
+    mb.add_cylinder((tx, fy + 0.1, base + h + 6.0), (tx, fy + 0.2, base + h + 6.0), 1.3, 1.3, 32, clock)
+    for k in range(12):                                                                 # hour marks
+        a = k * math.tau / 12
+        mb.add_box((tx + math.sin(a) * 1.1, fy + 0.23, base + h + 6.0 + math.cos(a) * 1.1), (0.08, 0.04, 0.22), steel,
+                   rot_y=-a)
+    mb.add_box((tx + 0.25, fy + 0.26, base + h + 6.0 + 0.25), (0.08, 0.04, 0.75), steel, rot_y=-0.8)   # hands
+    mb.add_box((tx - 0.3, fy + 0.27, base + h + 6.0 + 0.1), (0.06, 0.04, 0.95), steel, rot_y=1.25)
     return mb.finish("Pavilion")
 
 
@@ -1072,6 +1264,7 @@ def build() -> Path:
     bpy.context.scene.unit_settings.scale_length = 1.0
 
     mats = _create_materials()
+    _texture_adboard_material(mats["Stadium_AdBoardLED"])
 
     _build_pitch(mats)
     _build_outfield(mats)
