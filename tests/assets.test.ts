@@ -17,12 +17,14 @@ const GLB_MAGIC_ASCII = 'glTF';
 const GLB_MAGIC_UINT32 = 0x46546c67;
 const GLB_CHUNK_JSON = 0x4e4f534a;
 const GLB_CHUNK_BIN = 0x004e4942;
-const MAX_STADIUM_BYTES = 12 * 1024 * 1024;
-const MAX_STADIUM_TRIANGLES = 120_000;
-const MAX_STADIUM_MATERIALS = 24;
+// Graphics V3 (2026-12-11): quality-first budgets at the player's request ("best quality, no need to optimize").
+// The device tiers (Performance / Balanced / Ultra) still thin crowd, shadows and render scale at runtime.
+const MAX_STADIUM_BYTES = 40 * 1024 * 1024;
+const MAX_STADIUM_TRIANGLES = 600_000;
+const MAX_STADIUM_MATERIALS = 48;
 const MIN_TEXTURE_COUNT = 6;
-const MAX_TEXTURE_EDGE = 2048;
-const MAX_TOTAL_TEXTURE_BYTES = 16 * 1024 * 1024;
+const MAX_TEXTURE_EDGE = 4096;
+const MAX_TOTAL_TEXTURE_BYTES = 96 * 1024 * 1024;
 const MIN_GRASS_STRIPES = 8;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const REQUIRED_SURFACE_TEXTURES = [
@@ -38,13 +40,13 @@ const CHARACTER_ASSETS = [
   { id: 'bowler', file: 'bowler.glb', expectedMaterials: ['Bowler_KitWhite', 'Bowler_Trousers', 'Bowler_Shoes'] },
   { id: 'fielder', file: 'fielder.glb', expectedMaterials: ['Fielder_TeamKit', 'Fielder_Trousers', 'Fielder_Shoes', 'Fielder_Cap'] },
 ] as const;
-const MAX_CHARACTER_TRIANGLES = 25_000;
+const MAX_CHARACTER_TRIANGLES = 80_000;
 /** The batter is the single hero character, seen close up in the batting camera: a MakeHuman face, hands and clothing
  * at full resolution (tools/cricket/human_batter.py); decimating to 25k tore the face and shirt into shards. The
  * fielders keep 25k and use LOD meshes. */
-const BATTER_MAX_TRIANGLES = 45_000;
+const BATTER_MAX_TRIANGLES = 120_000;
 const triangleBudget = (file: string) => (file === 'batter.glb' ? BATTER_MAX_TRIANGLES : MAX_CHARACTER_TRIANGLES);
-const MAX_CHARACTER_MATERIALS = 12;
+const MAX_CHARACTER_MATERIALS = 20;
 const MIN_CHARACTER_JOINTS = 50;
 const ORIGINAL_CHARACTER_JOINTS = 65;
 const REQUIRED_CHARACTER_RIG_NODES = [
@@ -105,7 +107,7 @@ const MIN_CLIP_DURATION_S = 0.3;
 const MAX_CLIP_DURATION_S = 3.0;
 const ANIMATION_REPORT_PATH = path.join(REPO_ROOT, 'assets', 'processing', 'animation-report.json');
 const REQUIRED_EQUIPMENT_NODES = ['Bat', 'Ball', 'Stumps', 'Bails', 'Pads', 'Helmet'] as const;
-const MAX_EQUIPMENT_TRIANGLES = 30_000;
+const MAX_EQUIPMENT_TRIANGLES = 80_000;
 const TARGET_BAT_LENGTH_M = 0.96;
 const BAT_LENGTH_TOLERANCE_M = 0.01;
 const TARGET_BAT_BLADE_WIDTH_M = 0.108;
