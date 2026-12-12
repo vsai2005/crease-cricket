@@ -32,3 +32,19 @@ describe('Graphics V3 ambient balance', () => {
     expect(AMBIENT.day.environment + AMBIENT.day.hemisphere).toBeLessThan(0.48 + 0.65 + 0.05); // no brighter overall than before
   });
 });
+
+describe('sky matched to the key light (Graphics V3 step 9)', () => {
+  it('finds the brightest texel above the horizon and turns it to the key azimuth', async () => {
+    const { skyPeakAzimuth, skyYawToKey } = await import('../apps/web/src/stadiumLighting');
+    const w = 16, h = 8, data = new Float32Array(w * h * 4).fill(0.1);
+    const put = (x: number, y: number, v: number) => { const o = 4 * (y * w + x); data[o] = data[o + 1] = data[o + 2] = v; };
+    put(12, 2, 5);  // sky peak
+    put(3, 6, 50);  // brighter, but below the horizon (ignored)
+    const peak = skyPeakAzimuth(data, w, h)!;
+    expect(peak).toBeCloseTo(((12.5 / w) - 0.5) * Math.PI * 2, 6);
+    const key = -2.29, yaw = skyYawToKey(peak, key);
+    // three.js shows sky azimuth p at p - yaw: the peak lands on the key.
+    expect(Math.cos(peak - yaw - key)).toBeCloseTo(1, 6);
+    expect(Math.abs(yaw)).toBeLessThanOrEqual(Math.PI);
+  });
+});

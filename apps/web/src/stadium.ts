@@ -21,7 +21,7 @@ import { addPitchWear, addSurfaceDetail, setMowingDetail } from './surfaceDetail
 import { turfVariationTexture } from './render/turfMaps';
 import { GrassCards } from './render/grassCards';
 import { addFloodlightGlow, BigScreen, ContactShadows } from './stadiumDressing';
-import { AMBIENT, NO_SHADOW_PROPS, shadowFrame, stadiumMSAA } from './stadiumLighting';
+import { AMBIENT, FLOODLIGHT_EMISSIVE, NO_SHADOW_PROPS, shadowFrame, SKY_BACKGROUND, skyPeakAzimuth, skyYawToKey, stadiumMSAA } from './stadiumLighting';
 import { postTierFor } from './render/postfx';
 import { BallVisibility, type BallVisibilityMode } from './ballVisibility';
 import { applyCrowdVat, CrowdReaction, crowdInstanceAttributes, loadCrowdVat, vatIndexChannel } from './render/crowdVat';
@@ -496,7 +496,7 @@ export class Stadium {
       } else if (material.name === 'Stadium_StandsNavy') {
         material.color.set('#26354a');
       } else if (material.name === 'Stadium_FloodlightLamp') {
-        material.emissiveIntensity = this.night ? 3.5 : .12;
+        material.emissiveIntensity = FLOODLIGHT_EMISSIVE[this.night ? 'night' : 'day']; // Graphics V3 step 9: night panels bloom
       } else if (material.name === 'Stadium_AdBoardPanel') {
         material.color.set('#1b2c52'); material.roughness = .5; // fascia: deep navy, not saturated royal blue
       } else if (material.name === 'Stadium_SightScreen') {
@@ -769,6 +769,14 @@ export class Stadium {
         this.environment = pm.fromEquirectangular(hdr);
         this.skyTexture = hdr;
         this.scene.background = hdr;
+        // Graphics V3 step 9: turn the sky (backdrop and image-based light) so its brightest part sits at the key light's
+        // azimuth (the shadow-casting sun by day; the floodlight key at night); dark sky behind the floodlights at night.
+        const peak = skyPeakAzimuth(hdr.image.data as ArrayLike<number>, hdr.image.width, hdr.image.height, hdr.image.data instanceof Uint16Array ? THREE.DataUtils.fromHalfFloat : undefined);
+        if (peak !== null) {
+          const key = this.sun.position.clone().sub(this.sun.target.position), yaw = skyYawToKey(peak, Math.atan2(key.z, key.x));
+          this.scene.backgroundRotation.set(0, yaw, 0); this.scene.environmentRotation.set(0, yaw, 0);
+        }
+        this.scene.backgroundIntensity = SKY_BACKGROUND[this.night ? 'night' : 'day'];
         // RGBE rows run north to south. Average the +4° band used for the job's horizon normalization.
         const { data, width, height } = hdr.image;
         if (data instanceof Uint16Array) {
