@@ -25,7 +25,7 @@ import { BAT_BOX_LENGTH, initJolt, JoltWorld, type WicketEnd, type WicketPoses }
 import { canReachBall, classifyTiming, PERFECT_TIMING_FRACTION, SHOTS, type ContactQuality, type Handedness, type Range, type Shot, type ShotProfile } from './shots';
 import { bowlerFor, bowlerSideX, bowlingTimeline, chooseDelivery, releasePoint, PACE_BANDS, shotSide, solveDelivery, type BowlingTimeline, type PaceBand, type BallMemory, type BowlerProfile, type BowlRequest, type LengthKind, type SolvedDelivery, type Variation } from './bowling';
 import { OUTFIELDS, PITCHES, type OutfieldKind, type PitchKind } from './surfaces';
-import {
+import { ROPE_LEAP, oacMemory, oacVelocity, type OacMemory,
   attemptProbability, cloneFielders, makeField, moveFielder, planIntercept, predictBall, reachContact, relocate, solveThrow,
   timeToReach, type Fielder, type InterceptPlan, type PredictedSample,
 } from './fielding';
@@ -78,7 +78,9 @@ export type GameEventType =
   | 'release' | 'bounce' | 'bat' | 'pad' | 'catch' | 'drop' | 'collect' | 'misfield' | 'throw' | 'dive'
   | 'wicket-broken' | 'boundary' | 'run' | 'dismissal' | 'wide' | 'no-ball' | 'dead' | 'correction' | 'not-out'
   /** Batting verdict for the player (detail: BatVerdict, value: timing error in s when known). Emitted once per ball. */
-  | 'verdict';
+  | 'verdict'
+  /** Law 19.5: a catch at the rope parried back into the field (it can still be caught). */
+  | 'parry';
 export interface GameEvent { t: number; type: GameEventType; fielder?: number; end?: 'striker' | 'bowler'; x?: number; y?: number; z?: number; detail?: string; value?: number }
 
 export interface FielderView {
@@ -172,6 +174,9 @@ export function boundaryDecision(s: { touched: boolean; beyond: boolean; overRop
   if (s.beyond) return s.airborne ? { award: 0, overRope: true } : { award: 4, overRope: false };
   return { award: 0, overRope: false };
 }
+
+/** Physics plan step 8: seconds before a planned catch at which OAC steering hands over to the exact intercept. */
+export const OAC_HANDOVER = 1.3;
 
 export type CricketOptions = {
   seed?: number;
@@ -305,6 +310,8 @@ interface World {
   /** Physics plan step 7: a hit crossed the rope line in the air and has not landed yet (Law 19: the six is decided
    * where it first lands, or when it touches the rope). */
   overRope: boolean;
+  /** Physics plan step 8: OAC gaze memory per fielder chasing a skier. */
+  oac: Record<number, OacMemory>;
   /** Fielder holding the ball, -1 none, -2 the bowler's hand during the run-up. */
   held: number;
   fielders: Fielder[];
@@ -377,6 +384,7 @@ function cloneWorld(w: World): World {
     ball,
     prevBall: { ...w.prevBall },
     prevOrientation: { ...w.prevOrientation },
+    oac: Object.fromEntries(Object.entries(w.oac).map(([k, m]) => [k, { t: [...m.t], tan: [...m.tan], bearing: [...m.bearing] }])),
     fielders: cloneFielders(w.fielders),
     runners: [{ ...w.runners[0] }, { ...w.runners[1] }],
     calls: [...w.calls],
@@ -556,7 +564,7 @@ export class CricketGame {
     const fielders = makeField(this.presetFor(), this.handedness, this.keeperDistance(), bowlerSideX(this.bowler), this.difficulty === 'practice' ? 'club' : this.difficulty === 'pro' ? 'pro' : 'good');
     const release = this.bowlerRelease();
     return {
-      tick: 0, stage: 'between', ball: Object.assign(ballAt(release, { x: 0, y: 0, z: 0 }), { wind: { ...this.wind } }), prevBall: { ...release }, prevOrientation: { x: 0, y: 0, z: 0, w: 1 }, overRope: false, held: -2,
+      tick: 0, stage: 'between', ball: Object.assign(ballAt(release, { x: 0, y: 0, z: 0 }), { wind: { ...this.wind } }), prevBall: { ...release }, prevOrientation: { x: 0, y: 0, z: 0, w: 1 }, overRope: false, oac: {}, held: -2,
       fielders, runners: makeRunners(this.handedness, bowlerSideX(this.bowler)), rng: (this.seed ^ 0x5f3759df) | 0,
       batTouched: false, bodyTouched: false, fielderTouched: false, bouncesAtBat: 0, possessed: false, contactT: -1, passedT: -1, releasedT: -1,
       wide: false, noBall: false, calls: [], pitchPoint: null, pitchPrediction: null, lbw: null, dismissal: null, boundary: 0,
@@ -1589,8 +1597,24 @@ export class CricketGame {
       if (f.state === 'bowl') { f.stateTime += dt; continue; }
       // Wicket at the stumps: a fielder holding the ball near a wicket breaks it if a batter is out of ground there.
       if (f.hasBall) this.tryBreakWicket(f, time);
+      this.oacSteer(f, time);
       moveFielder(f, w.fielders, dt, f.state === 'return' ? 5.5 : undefined);
     }
+  }
+
+  /**
+   * Physics plan step 8: the primary fielder under a skier runs by optical acceleration cancellation (fielding.ts
+   * oacVelocity) until OAC_HANDOVER s before the planned catch; then the intercept plan's exact point takes over (hands
+   * placement). The gaze memory lives in the world (cloned with checkpoints: rewinds stay deterministic).
+   */
+  private oacSteer(f: Fielder, time: number): void {
+    const w = this.world, plan = this.plans[f.id];
+    const skier = f.id === w.primary && !!plan?.catchable && w.batTouched && w.ball.bounces === w.bouncesAtBat && !w.fielderTouched && w.held < 0;
+    if (!skier || f.state === 'dive' || !(plan.t - time > OAC_HANDOVER)) { if (w.oac[f.id]) delete w.oac[f.id]; return; }
+    const mem = (w.oac[f.id] ??= oacMemory());
+    const v = oacVelocity(mem, f, w.ball.position, time);
+    if (!v) return;
+    f.targetX = f.x + v.vx * 0.5; f.targetZ = f.z + v.vz * 0.5; f.runThrough = false;
   }
 
   private keeperTrack(time: number): void {
@@ -1693,7 +1717,9 @@ export class CricketGame {
       if (f.hasBall || f.state === 'recover' || f.state === 'bowl' || (f.state === 'follow-through' && f.stateTime < 0.3)) continue;
       if (w.throwInfo && w.throwInfo.thrower === f.id && time - w.throwInfo.t < 0.5) continue;
       const diving = f.state === 'dive';
-      const reach = f.params.reach + (diving ? f.params.diveReach * Math.min(1, f.stateTime / 0.25) : 0);
+      // Law 19.5 (physics plan step 8): at the rope a fielder can leap for a catch beyond the rope line.
+      const nearRope = inAir && beyondRope(f.x, f.z, -1.5);
+      const reach = f.params.reach + (diving ? f.params.diveReach * Math.min(1, f.stateTime / 0.25) : 0) + (nearRope ? ROPE_LEAP : 0);
       const centre = diving ? { x: f.x + f.diveX * 0.4, z: f.z + f.diveZ * 0.4 } : undefined;
       const maxH = inAir ? 2.45 : 1.6;
       const k = reachContact(f, from, to, reach, maxH, centre);
@@ -1710,6 +1736,9 @@ export class CricketGame {
       const side = bv > 1 ? Math.abs(dx * bvz - dz * bvx) / bv : Math.hypot(dx, dz);
       const stretch = Math.min(Math.hypot(dx, dz), side) / Math.max(0.1, reach);
       const rel = Math.hypot(w.ball.velocity.x - f.vx, w.ball.velocity.z - f.vz);
+      // Physics plan step 8: a catch's difficulty comes from the ball's speed relative to the hands (3D), not its
+      // absolute speed (running with a skier makes it easier; running into a hot return catch harder).
+      const relHands = Math.hypot(w.ball.velocity.x - f.vx, w.ball.velocity.y, w.ball.velocity.z - f.vz);
       const catching = inAir;
       // Realism loop 1: a throw coming in is taken with the hands like a catch (keeper / bowler at the stumps), standing:
       // it was fielded as a ground ball with a dive and fumbled again and again (the 'won't return the ball' bug).
@@ -1718,11 +1747,22 @@ export class CricketGame {
       const takingThrow = (!!w.throwInfo || (f.role === 'keeper' && !w.batTouched && at.y > 0.12)) && !catching;
       const skill = catching || takingThrow ? f.params.catchSkill : f.params.groundSkill;
       const p = takingThrow ? attemptProbability(skill + 0.06, Math.min(speed, 20), stretch * 0.7, 0.9, false, true)
-        : attemptProbability(skill, catching ? speed : rel, stretch, at.y, diving, catching);
+        : attemptProbability(skill, catching ? relHands : rel, stretch, at.y, diving, catching);
       const ok = this.rand() < p;
       if (CricketGame.attemptLog) CricketGame.attemptLog.push({ catching, throw: takingThrow, p: +p.toFixed(2), ok, dive: diving, stretch: +stretch.toFixed(2), speed: +(catching ? speed : rel).toFixed(1), height: +at.y.toFixed(2), role: f.role, position: f.position });
       copyPoint(w.ball.position, at);
       w.fielderTouched = true;
+      // Law 19.5: a catch taken beyond the rope line, or with the fielder's momentum carrying him over it, cannot be
+      // completed inside the boundary: he parries the ball back into the field (it can still be caught, by anyone).
+      const outward = (f.x * f.vx + f.z * f.vz) / Math.max(1e-6, Math.hypot(f.x, f.z));
+      if (ok && catching && (beyondRope(at.x, at.z) || (beyondRope(f.x, f.z, -0.8) && outward > 2.5))) {
+        const r = Math.max(1e-6, Math.hypot(at.x, at.z));
+        w.ball.velocity.x = -at.x / r * 5; w.ball.velocity.z = -at.z / r * 5; w.ball.velocity.y = 3.5;
+        w.ball.spin.x = 0; w.ball.spin.y = 0; w.ball.spin.z = 0;
+        f.lastAction = 'parried';
+        this.event({ type: 'parry', fielder: f.id, x: at.x, y: at.y, z: at.z });
+        return false;
+      }
       if (ok) {
         f.hasBall = true; w.held = f.id; w.heldSinceT = time; w.possessed = true; w.throwRuns = null;
         f.state = catching ? 'catch' : 'collect'; f.stateTime = 0; f.lastAction = catching ? 'caught' : 'collected';

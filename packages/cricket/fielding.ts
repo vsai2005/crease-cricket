@@ -35,13 +35,13 @@ export interface Fielder {
   hasBall: boolean;
   params: FielderParams;
   /** Last attempt result, for feedback/animation. */
-  lastAction: '' | 'caught' | 'dropped' | 'collected' | 'misfield' | 'threw' | 'dived';
+  lastAction: '' | 'caught' | 'dropped' | 'collected' | 'misfield' | 'threw' | 'dived' | 'parried';
 }
 
 export const FIELDER_PARAMS: FielderParams = {
   // accel 5.5: a club fielder covers 10 m from standing in ~1.9 s (10 m sprint tests); 4.5 left them late, diving.
   maxSpeed: 7.2, accel: 5.5, decel: 7, turnRate: 7, reaction: 0.22,
-  reach: 0.85, diveReach: 1.6, catchSkill: 0.86, groundSkill: 0.93, throwSpeed: 27, throwAccuracy: 0.85,
+  reach: 0.85, diveReach: 1.6, catchSkill: 0.86, groundSkill: 0.93, throwSpeed: 28.5, throwAccuracy: 0.85, // throws 24-33 m/s by standard (physics plan step 8)
 };
 export const KEEPER_PARAMS: FielderParams = {
   maxSpeed: 6.0, accel: 5.5, decel: 8, turnRate: 9, reaction: 0.12,
@@ -52,6 +52,8 @@ export interface PredictedSample { t: number; x: number; y: number; z: number; b
 
 /** Fielders stay this far inside the rope. */
 const ROPE_MARGIN = 0.6;
+/** Physics plan step 8 (Law 19.5): how much further (m) a fielder at the rope can leap for a catch beyond it. */
+export const ROPE_LEAP = 0.4;
 const CATCH_MAX_HEIGHT = 2.45;
 const PREDICT_DT = 1 / 30;
 const PREDICT_SECONDS = 5;
@@ -70,7 +72,7 @@ export function paramsFor(base: FielderParams, standard: FieldingStandard, keepe
     ...base,
     maxSpeed: base.maxSpeed + 0.4 * k * kk, accel: base.accel + 0.5 * k * kk, reaction: base.reaction - 0.03 * k * kk,
     catchSkill: Math.min(0.97, base.catchSkill + 0.05 * k * kk), groundSkill: Math.min(0.98, base.groundSkill + 0.03 * k * kk),
-    throwSpeed: base.throwSpeed + 2 * k * kk, throwAccuracy: Math.min(0.95, base.throwAccuracy + 0.04 * k * kk),
+    throwSpeed: base.throwSpeed + 4.5 * k * kk, throwAccuracy: Math.min(0.95, base.throwAccuracy + 0.04 * k * kk),
   };
 }
 /** The bowler fields from his follow-through: off balance, later to react, a hot return catch is a hard chance. */
@@ -146,7 +148,7 @@ export function planIntercept(f: Fielder, path: readonly PredictedSample[], now:
   if (ballStruckInAir) {
     for (let i = 1; i < path.length; i++) {
       const s = path[i];
-      if (beyondRope(s.x, s.z, p.reach - ROPE_MARGIN)) break;
+      if (beyondRope(s.x, s.z, p.reach + ROPE_LEAP - ROPE_MARGIN)) break; // a leap at the rope (Law 19.5 parry)
       if (s.bounces > 0) break;
       const prev = path[i - 1];
       if (s.y > 1.6 || s.y >= prev.y) continue; // descending, at a comfortable height
@@ -267,45 +269,77 @@ export function attemptProbability(skill: number, ballSpeed: number, stretch: nu
   return Math.max(0.04, Math.min(0.985, skill * (1 - difficulty) + 0.08));
 }
 
-export interface ThrowSolution { velocity: Point; flightTime: number; release: Point }
+export interface ThrowSolution { velocity: Point; flightTime: number; release: Point; /** One-bounce throw. */ bounce?: boolean }
+
+/** Physics plan step 8: a throw whose arc would rise more than this above the release is thrown flatter to bounce in. */
+export const THROW_MAX_APEX = 4.5;
 
 /**
- * Ballistic throw from a release point to a target point at the thrower's speed. Chooses the flatter of the two
- * drag-free solutions, then corrects the range once using the authoritative ball model (drag).
+ * Throw from a release point to a target point (physics plan step 8): the release angle is solved with the real flight
+ * model (drag, bisection on the height at the target's distance), at the speed the distance needs (a flick close in, up
+ * to the thrower's maximum). If that arc would rise more than THROW_MAX_APEX, the throw is a one-bounce throw: flatter,
+ * at full speed, pitching 4-12 m short of the target and skipping in.
  */
+const throwCache = new Map<string, { s: number; a: number; t: number; bounce: boolean }>();
 export function solveThrow(release: Point, target: Point, maxSpeed: number, scratch: Ball): ThrowSolution {
-  const g = 9.81;
-  const dx = target.x - release.x, dz = target.z - release.z, d = Math.max(0.5, Math.hypot(dx, dz));
-  const dy = target.y - release.y;
-  // Throw only as hard as needed for a flat-ish trajectory: a short underarm flick for close targets.
-  const speed = Math.min(maxSpeed, Math.max(8, 6 + d * 0.9));
-  const solve = (s: number) => {
-    const s2 = s * s, disc = s2 * s2 - g * (g * d * d + 2 * dy * s2);
-    if (disc < 0) return Math.PI / 4;
-    return Math.atan((s2 - Math.sqrt(disc)) / (g * d));
-  };
-  let s = speed, angle = solve(s);
-  // One drag correction: measure the achieved range at the target height and scale the speed.
-  for (let iter = 0; iter < 2; iter++) {
-    const v = { x: dx / d * Math.cos(angle) * s, y: Math.sin(angle) * s, z: dz / d * Math.cos(angle) * s };
-    copyBall(scratch, ballAt(release, v));
-    let t = 0, prev = { ...scratch.position };
-    let reached = 0;
-    while (t < 4) {
-      advanceBall(scratch, STEP, true); t += STEP;
-      const h = Math.hypot(scratch.position.x - release.x, scratch.position.z - release.z);
-      if (h >= d) { reached = d; break; }
-      if (scratch.position.y <= BALL_RADIUS + 1e-6 && scratch.bounces > 0) { reached = h; break; }
-      prev = { ...scratch.position };
+  const dx = target.x - release.x, dz = target.z - release.z, d = Math.max(0.5, Math.hypot(dx, dz)), ux = dx / d, uz = dz / d;
+  // A throw depends only on distance, height difference and the thrower's speed (calm air): solutions are cached on
+  // those, quantised (0.25 m, 0.1 m, 0.5 m/s), so planning can ask often. Deterministic (same inputs, same answer).
+  const key = `${Math.round(d * 4)}|${Math.round((target.y - release.y) * 10)}|${Math.round(maxSpeed * 2)}|${Math.round(release.y * 10)}`;
+  const hit = throwCache.get(key);
+  if (hit) return { velocity: { x: ux * Math.cos(hit.a) * hit.s, y: Math.sin(hit.a) * hit.s, z: uz * Math.cos(hit.a) * hit.s }, flightTime: hit.t, release, bounce: hit.bounce || undefined };
+  // Solved at the bucket's own values (not the first caller's), so a result never depends on what was solved before.
+  const dq = Math.round(d * 4) / 4, dyq = Math.round((target.y - release.y) * 10) / 10, sq = Math.round(maxSpeed * 2) / 2;
+  const ry = Math.round(release.y * 10) / 10;
+  const solved = solveThrowUncached({ x: 0, y: ry, z: 0 }, Math.max(0.5, dq), 0, 1, ry + dyq, sq, scratch);
+  if (throwCache.size > 4096) throwCache.clear();
+  throwCache.set(key, solved);
+  return { velocity: { x: ux * Math.cos(solved.a) * solved.s, y: Math.sin(solved.a) * solved.s, z: uz * Math.cos(solved.a) * solved.s }, flightTime: solved.t, release, bounce: solved.bounce || undefined };
+}
+
+function solveThrowUncached(release: Point, d: number, ux: number, uz: number, targetY: number, maxSpeed: number, scratch: Ball): { s: number; a: number; t: number; bounce: boolean } {
+  const target = { y: targetY };
+  const dt = STEP * 3;
+  const velocity = (s: number, a: number) => ({ x: ux * Math.cos(a) * s, y: Math.sin(a) * s, z: uz * Math.cos(a) * s });
+  /** Fly a throw: height and time where it reaches distance d (NaN if it stops short), apex, first bounce distance. */
+  const fly = (s: number, a: number) => {
+    copyBall(scratch, ballAt(release, velocity(s, a)));
+    let t = 0, apex = release.y, bounceAt = NaN, prevH = 0, prevY = release.y;
+    while (t < 6 && !scratch.stopped) {
+      advanceBall(scratch, dt, true); t += dt;
+      const h = (scratch.position.x - release.x) * ux + (scratch.position.z - release.z) * uz;
+      apex = Math.max(apex, scratch.position.y);
+      if (scratch.bounces > 0 && Number.isNaN(bounceAt)) bounceAt = h;
+      if (h >= d) { const k = (d - prevH) / Math.max(1e-9, h - prevH); return { y: prevY + (scratch.position.y - prevY) * k, t: t - dt + dt * k, apex, bounceAt, bounced: scratch.bounces > 0 }; }
+      prevH = h; prevY = scratch.position.y;
     }
-    void prev;
-    if (reached >= d || reached === 0) break;
-    s = Math.min(maxSpeed * 1.05, s * Math.sqrt(d / Math.max(0.5, reached)));
-    angle = solve(s);
-  }
-  const v = { x: dx / d * Math.cos(angle) * s, y: Math.sin(angle) * s, z: dz / d * Math.cos(angle) * s };
-  const flightTime = d / Math.max(1, Math.hypot(v.x, v.z));
-  return { velocity: v, flightTime, release };
+    return { y: NaN, t: Infinity, apex, bounceAt, bounced: scratch.bounces > 0 };
+  };
+  const bisect = (f: (a: number) => number, lo: number, hi: number) => { // f increasing in a; root of f
+    for (let i = 0; i < 14; i++) { const m = (lo + hi) / 2; if (f(m) < 0) lo = m; else hi = m; }
+    return (lo + hi) / 2;
+  };
+  // Direct throw: the lowest angle whose flight reaches the target height on the full.
+  let s = Math.min(maxSpeed, Math.max(8, 6 + d * 0.9));
+  const lo = -0.35, hi = 0.75; // rad
+  const direct = (sp: number) => {
+    const err = (a: number) => { const r = fly(sp, a); return Number.isNaN(r.y) || r.bounced ? -10 - a : r.y - target.y; };
+    if (err(hi) < 0) return null;
+    const a = bisect(err, lo, hi), r = fly(sp, a);
+    return Number.isNaN(r.y) || r.bounced ? null : { a, r };
+  };
+  let sol = direct(s);
+  if (!sol && s < maxSpeed) { s = maxSpeed; sol = direct(s); }
+  if (sol && sol.r.apex - release.y <= THROW_MAX_APEX) return { s, a: sol.a, t: sol.r.t, bounce: false };
+  // One-bounce throw at full speed: pitch it 4-12 m short of the target.
+  s = maxSpeed;
+  const gap = Math.min(12, Math.max(4, d * 0.25)), pitchAt = d - gap;
+  const aPitch = bisect(x => { const r = fly(s, x); return (Number.isNaN(r.bounceAt) ? d * 2 : r.bounceAt) - pitchAt; }, -0.3, 0.6);
+  // Never above the apex limit: a long throw pitches earlier and skips / runs the rest of the way.
+  const aCap = bisect(x => fly(s, x).apex - release.y - (THROW_MAX_APEX - 0.02), -0.3, 0.9);
+  const a = Math.min(aPitch, aCap);
+  const r = fly(s, a);
+  return { s, a, t: Number.isFinite(r.t) ? r.t : d / s * 1.4, bounce: true };
 }
 
 /** World positions of the two sets of stumps (x = 0). */
@@ -352,3 +386,45 @@ export function relocate(fielders: Fielder[], preset: FieldPreset, hand: 'left' 
 }
 
 export { positionToWorld };
+
+/**
+ * Physics plan step 8: optical acceleration cancellation (OAC) for a high catch. The fielder never computes where the
+ * ball lands: he watches the gaze elevation alpha and keeps d(tan alpha)/dt steady, and the ball's bearing still.
+ * - Depth: tan(alpha) accelerating means the ball will carry over him (back off); decelerating, it will fall short (come
+ *   in). This signal is used OAC_DEPTH_DELAY late: the sideways move is chosen ~220 ms before the depth move.
+ * - Lateral: cancel the drift of the ball's bearing at once.
+ * Returns the wanted ground velocity, or null until enough of the flight has been watched.
+ */
+export interface OacMemory { t: number[]; tan: number[]; bearing: number[] }
+export const OAC_DEPTH_DELAY = 0.22;
+const OAC_EYE = 1.6, OAC_WIN = 0.06, OAC_DEPTH_GAIN = 12, OAC_LATERAL_GAIN = 3;
+export function oacMemory(): OacMemory { return { t: [], tan: [], bearing: [] }; }
+
+export function oacVelocity(mem: OacMemory, f: Pick<Fielder, 'x' | 'z' | 'params'>, ball: Point, t: number): { vx: number; vz: number } | null {
+  const hx = ball.x - f.x, hz = ball.z - f.z, d = Math.max(0.5, Math.hypot(hx, hz));
+  mem.t.push(t); mem.tan.push((ball.y - OAC_EYE) / d); mem.bearing.push(Math.atan2(hx, hz));
+  while (mem.t.length > 2 && mem.t[0] < t - 1) { mem.t.shift(); mem.tan.shift(); mem.bearing.shift(); }
+  const at = (key: 'tan' | 'bearing', when: number): number | null => {
+    if (when < mem.t[0]) return null;
+    for (let i = mem.t.length - 1; i > 0; i--) if (mem.t[i - 1] <= when) {
+      const k = (when - mem.t[i - 1]) / Math.max(1e-9, mem.t[i] - mem.t[i - 1]);
+      return mem[key][i - 1] + (mem[key][i] - mem[key][i - 1]) * k;
+    }
+    return mem[key][0];
+  };
+  const late = t - OAC_DEPTH_DELAY;
+  const a0 = at('tan', late - 2 * OAC_WIN), a1 = at('tan', late - OAC_WIN), a2 = at('tan', late);
+  const b0 = at('bearing', t - OAC_WIN), b1 = mem.bearing[mem.bearing.length - 1];
+  if (b0 === null) return null;
+  // Until the delayed depth signal exists the fielder only moves sideways (the lateral decision comes first).
+  const tanAccel = a0 === null || a1 === null || a2 === null ? 0 : (a2 - 2 * a1 + a0) / (OAC_WIN * OAC_WIN);
+  let db = b1 - b0; if (db > Math.PI) db -= 2 * Math.PI; if (db < -Math.PI) db += 2 * Math.PI;
+  const bearingRate = db / OAC_WIN;
+  const ux = hx / d, uz = hz / d;                   // toward the ball
+  const depth = -OAC_DEPTH_GAIN * tanAccel;          // + toward the ball
+  const lateral = -OAC_LATERAL_GAIN * bearingRate * d; // cancel the bearing drift (fielder moves with the ball)
+  let vx = ux * depth + uz * -lateral, vz = uz * depth - ux * -lateral;
+  const s = Math.hypot(vx, vz), max = f.params.maxSpeed;
+  if (s > max) { vx *= max / s; vz *= max / s; }
+  return { vx, vz };
+}
