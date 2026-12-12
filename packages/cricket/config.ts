@@ -4,6 +4,17 @@ export const BOWLER_Z = -11;
 export const WICKET_Z = PITCH_LENGTH / 2;
 export const WICKET_HEIGHT = 0.711;
 export const WICKET_WIDTH = 0.2286;
+/** Wicket parts (shared by the Jolt bodies and the analytic swept-capsule wicket). */
+export const STUMP_RADIUS = 0.0175;
+export const STUMP_SPACING = (WICKET_WIDTH - 2 * STUMP_RADIUS) / 2;
+export const BAIL_X = 0.05605;
+export const BAIL_Y = WICKET_HEIGHT + 0.00035;
+/** Bail half-length and radius for the swept test (a bail is 10.95 cm long, ~1.2 cm thick; Law 8). */
+export const BAIL_HALF = 0.0548;
+export const BAIL_RADIUS = 0.006;
+/** Boundary rope tube radius and centre height (m), as built (tools/cricket/stadium.py). */
+export const ROPE_TUBE_RADIUS = 0.05;
+export const ROPE_HEIGHT = 0.05;
 export const BALL_RADIUS = 0.036;
 /**
  * Playing boundary: the rope the stadium draws (tools/cricket/stadium.py, measured in the loaded scene: an oval with

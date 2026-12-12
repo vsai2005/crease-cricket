@@ -1,5 +1,5 @@
 import type Jolt from 'jolt-physics/wasm-compat';
-import { BALL_RADIUS, BOUNDARY, STEP, WICKET_HEIGHT, WICKET_WIDTH, WICKET_Z } from './config';
+import { BAIL_X, BAIL_Y, BALL_RADIUS, BOUNDARY, STEP, STUMP_RADIUS, STUMP_SPACING, WICKET_HEIGHT, WICKET_WIDTH, WICKET_Z } from './config';
 import type { Ball, Point, Quat } from './physics';
 import { BAT_GEOMETRY } from './livebat';
 
@@ -16,10 +16,7 @@ export function initJolt(): Promise<JoltModule> {
 
 const STATIC = 0, WICKET = 1, BAT = 2, BALL = 3, FIELDER = 4, LAYERS = 5;
 export const JOLT_BALL_MASS = 0.156;
-export const STUMP_RADIUS = 0.0175;
-export const STUMP_SPACING = (WICKET_WIDTH - 2 * STUMP_RADIUS) / 2;
-export const BAIL_X = 0.05605;
-export const BAIL_Y = WICKET_HEIGHT + 0.00035;
+export { BAIL_X, BAIL_Y, STUMP_RADIUS, STUMP_SPACING } from './config'; // moved to config (physics plan step 6)
 export const BAT_BOX_LENGTH = 0.965;
 const GROOVE_FLOOR = WICKET_HEIGHT - 0.0055;
 const SPIGOT_RADIUS = 0.0058;

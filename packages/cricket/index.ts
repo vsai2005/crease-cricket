@@ -12,7 +12,7 @@ import {
   RESULT_DELAY, RULES, STEP, STRIKER_CREASE_Z, WAIST_HEIGHT, WICKET_HEIGHT, WICKET_WIDTH, WICKET_Z, WIDE_GUIDE_X,
   type Difficulty,
 } from './config';
-import { SWING_CS_DEFAULT,
+import { castAnalyticBowlerWicket, slerpQuat, SWING_CS_DEFAULT,
   advanceBall, ballAt, castAnalyticWicket, castBox, copyBall, copyPoint, createDelivery, mixPoint, predictFirstBounce, resetBall, sanitizeBall,
   WICKET_EXTENTS, wicketInRange,
   type Ball, type Point, type Quat,
@@ -101,6 +101,10 @@ export type GameSnapshot = {
   ball: Point;
   ballSpin?: Point;
   ballOrientation?: Quat;
+  /** Physics plan step 6 (rendering only): the ball interpolated between the last two fixed ticks, and its
+   * orientation slerped; one tick behind snapshot.ball, which stays the authoritative ball at `time`. */
+  ballRender?: Point;
+  ballOrientationRender?: Quat;
   ballHeld?: number;
   score: number;
   wickets: number;
@@ -146,6 +150,10 @@ export type GameSnapshot = {
   /** Batting verdict for the current delivery (null until the evidence is final). */
   verdict?: VerdictInfo | null;
 };
+
+/** Physics plan step 6: the longest frame the app's loop feeds the fixed-step engine (s); a longer frame (tab switch,
+ * hitch) loses the rest. Applied by the render loop; headless callers may fast-forward with larger steps. */
+export const MAX_FRAME_DT = 0.25;
 
 export type CricketOptions = {
   seed?: number;
@@ -274,6 +282,8 @@ interface World {
   stage: Stage;
   ball: Ball;
   prevBall: Point;
+  /** Physics plan step 6: the ball's orientation at the previous tick (render interpolation slerps from it). */
+  prevOrientation: Quat;
   /** Fielder holding the ball, -1 none, -2 the bowler's hand during the run-up. */
   held: number;
   fielders: Fielder[];
@@ -345,6 +355,7 @@ function cloneWorld(w: World): World {
     ...w,
     ball,
     prevBall: { ...w.prevBall },
+    prevOrientation: { ...w.prevOrientation },
     fielders: cloneFielders(w.fielders),
     runners: [{ ...w.runners[0] }, { ...w.runners[1] }],
     calls: [...w.calls],
@@ -524,7 +535,7 @@ export class CricketGame {
     const fielders = makeField(this.presetFor(), this.handedness, this.keeperDistance(), bowlerSideX(this.bowler), this.difficulty === 'practice' ? 'club' : this.difficulty === 'pro' ? 'pro' : 'good');
     const release = this.bowlerRelease();
     return {
-      tick: 0, stage: 'between', ball: Object.assign(ballAt(release, { x: 0, y: 0, z: 0 }), { wind: { ...this.wind } }), prevBall: { ...release }, held: -2,
+      tick: 0, stage: 'between', ball: Object.assign(ballAt(release, { x: 0, y: 0, z: 0 }), { wind: { ...this.wind } }), prevBall: { ...release }, prevOrientation: { x: 0, y: 0, z: 0, w: 1 }, held: -2,
       fielders, runners: makeRunners(this.handedness, bowlerSideX(this.bowler)), rng: (this.seed ^ 0x5f3759df) | 0,
       batTouched: false, bodyTouched: false, fielderTouched: false, bouncesAtBat: 0, possessed: false, contactT: -1, passedT: -1, releasedT: -1,
       wide: false, noBall: false, calls: [], pitchPoint: null, pitchPrediction: null, lbw: null, dismissal: null, boundary: 0,
@@ -844,6 +855,8 @@ export class CricketGame {
       ball,
       ballSpin: { ...w.ball.spin },
       ballOrientation: { ...w.ball.orientation },
+      ballRender: (() => { const r = interpolate ? this.renderBallAtNow() : { ...w.ball.position }; return { x: r.x + this.displayOffset.x, y: Math.max(BALL_RADIUS, r.y + this.displayOffset.y), z: r.z + this.displayOffset.z }; })(),
+      ballOrientationRender: interpolate ? this.orientationAtNow() : { ...w.ball.orientation },
       ballHeld: w.held,
       score: this.innings.runs,
       wickets: this.innings.wickets,
@@ -932,6 +945,7 @@ export class CricketGame {
       this.stepFielders(STEP);
       return;
     }
+    { const o = w.ball.orientation, p = w.prevOrientation; p.x = o.x; p.y = o.y; p.z = o.z; p.w = o.w; }
     this.stepBall(time);
     this.stepJolt(time);
     // Unstruck verdict once no late (latency-compensated) contact can still arrive: batSample accepts contact until
@@ -1069,10 +1083,24 @@ export class CricketGame {
    * at 25 m/s, so a player swinging at the drawn ball was systematically late and a fast bat crossing the drawn ball's
    * position missed the authoritative one. Extrapolating over < 8.3 ms is exact apart from drag/curvature (sub-mm).
    */
+  /** The authoritative ball at the snapshot time (between fixed ticks: advanced by velocity x remainder). */
   private ballAtNow(): Point {
     const b = this.world.ball, r = this.remainder;
     if (b.grounded || b.stopped) return { ...b.position };
     return { x: b.position.x + b.velocity.x * r, y: Math.max(BALL_RADIUS, b.position.y + b.velocity.y * r), z: b.position.z + b.velocity.z * r };
+  }
+
+  /** Physics plan step 6: the DRAWN ball, interpolated between the last two fixed ticks by alpha = remainder / STEP
+   * (no overshoot through bounces and contacts; one tick, 8.3 ms, behind). A teleport (release, strike) sets prevBall
+   * to the new position, so nothing is drawn across it. Rendering only: snapshot.ball stays authoritative. */
+  private renderBallAtNow(): Point {
+    const w = this.world, b = w.ball.position, a = Math.min(1, this.remainder / STEP), p = w.prevBall;
+    return { x: p.x + (b.x - p.x) * a, y: Math.max(BALL_RADIUS, p.y + (b.y - p.y) * a), z: p.z + (b.z - p.z) * a };
+  }
+
+  private orientationAtNow(): Quat {
+    const w = this.world;
+    return slerpQuat(w.prevOrientation, w.ball.orientation, Math.min(1, this.remainder / STEP));
   }
 
   /**
@@ -1171,7 +1199,7 @@ export class CricketGame {
         if (entry !== null) { mixInto(to, from, entry); this.wicketBroken('striker', w.fielderTouched ? 'ball' : 'bowled', time); if (w.stage === 'dead') return; this.deflectOffStumps(); }
       }
       if (!w.broken.bowler && wicketInRange(from, to, -WICKET_Z)) {
-        const entry = castBox(from, to, BOWLER_WICKET_CENTER, WICKET_EXTENTS);
+        const entry = castAnalyticBowlerWicket(from, to);
         if (entry !== null) { mixInto(to, from, entry); this.wicketBroken('bowler', w.fielderTouched ? 'ball' : 'unfielded', time); if (w.stage === 'dead') return; this.deflectOffStumps(); }
       }
     }

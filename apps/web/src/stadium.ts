@@ -989,8 +989,9 @@ export class Stadium {
     const inHand=!this.debug&&(s.phase==='ready'||s.phase==='complete'||s.stage==='runup');
     if(this.handBall)this.handBall.visible=inHand||(!!this.debug&&this.debug.outcome===undefined);
     this.ball.visible=!inHand&&!lobby;
-    this.ball.position.set(s.ball.x,s.ball.y,s.ball.z);
-    if(s.ballOrientation)this.ball.quaternion.set(s.ballOrientation.x,s.ballOrientation.y,s.ballOrientation.z,s.ballOrientation.w);
+    // Physics plan step 6: draw the render-interpolated ball (between fixed ticks, rotations slerped).
+    {const bp=s.ballRender??s.ball,bq=s.ballOrientationRender??s.ballOrientation;this.ball.position.set(bp.x,bp.y,bp.z);
+    if(bq)this.ball.quaternion.set(bq.x,bq.y,bq.z,bq.w);}
     this.idleClock+=dt;this.lastDt=dt;
     if(this.crowdVat){this.crowdVat.crowdTime.value=(this.crowdVat.crowdTime.value+dt)%3600;this.crowdVat.crowdReaction.value=this.crowdReaction.update(dt);}
     this.resultClock=s.phase==='result'?this.resultClock+dt:0;

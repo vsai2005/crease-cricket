@@ -18,7 +18,8 @@
  */
 import {
   BALL_PHYSICS, BALL_RADIUS, CONTACT_Z, LAST_CONTACT_Z, RELEASE_HEIGHT, RELEASE_TIME,
-  RELEASE_Z, RULES, STEP, WICKET_HEIGHT, WICKET_WIDTH, WICKET_Z,
+  RELEASE_Z, RULES, STEP, WICKET_HEIGHT, WICKET_WIDTH, WICKET_Z, BAIL_HALF, BAIL_RADIUS, BAIL_X, BAIL_Y, STUMP_RADIUS,
+  STUMP_SPACING, ROPE_HEIGHT, ROPE_TUBE_RADIUS, ropeDistance,
   type Difficulty,
 } from './config';
 import { OUTFIELDS, PITCHES, onPitchStrip, type SurfaceProfile } from './surfaces';
@@ -109,6 +110,17 @@ export type LaunchAngles = {
   /** Launch speed in m/s. */
   speed: number;
 };
+
+/** Spherical interpolation between unit quaternions (shortest arc). */
+export function slerpQuat(a: Quat, b: Quat, t: number): Quat {
+  let bx = b.x, by = b.y, bz = b.z, bw = b.w;
+  let c = a.x * bx + a.y * by + a.z * bz + a.w * bw;
+  if (c < 0) { c = -c; bx = -bx; by = -by; bz = -bz; bw = -bw; }
+  let ka: number, kb: number;
+  if (c > 0.9995) { ka = 1 - t; kb = t; } else { const th = Math.acos(c), s = Math.sin(th); ka = Math.sin((1 - t) * th) / s; kb = Math.sin(t * th) / s; }
+  const x = a.x * ka + bx * kb, y = a.y * ka + by * kb, z = a.z * ka + bz * kb, w = a.w * ka + bw * kb, n = Math.hypot(x, y, z, w) || 1;
+  return { x: x / n, y: y / n, z: z / n, w: w / n };
+}
 
 export function copyPoint(out: Point, source: Point): Point {
   out.x = source.x;
@@ -549,7 +561,78 @@ export function sanitizeBall(ball: Ball, fallback: Point): boolean {
 }
 
 /** Sweep a point through the radius-expanded wicket using segment slabs. */
-export const castAnalyticWicket: WicketCast = (from, to) => castBox(from, to, WICKET_CENTER, WICKET_EXTENTS);
+/** Distance from point p to segment ab. */
+export function pointSegmentDistance(p: Point, a: Point, b: Point): number {
+  const abx = b.x - a.x, aby = b.y - a.y, abz = b.z - a.z, l2 = abx * abx + aby * aby + abz * abz;
+  const t = l2 > 0 ? Math.min(1, Math.max(0, ((p.x - a.x) * abx + (p.y - a.y) * aby + (p.z - a.z) * abz) / l2)) : 0;
+  return Math.hypot(p.x - a.x - abx * t, p.y - a.y - aby * t, p.z - a.z - abz * t);
+}
+
+/**
+ * Physics plan step 6: earliest fraction (0..1) of a sphere moving from `from` to `to` at which it touches any of the
+ * capsules (segment a-b, radius), or null. Swept by sub-sampling the step finely enough that a ball cannot pass a
+ * capsule between samples (spacing under half the smallest contact distance), then bisecting the first entry.
+ */
+export function sweptSphereCapsules(from: Point, to: Point, radius: number, capsules: readonly { a: Point; b: Point; r: number }[]): number | null {
+  const gap = (t: number) => {
+    const p = { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t, z: from.z + (to.z - from.z) * t };
+    let g = Infinity;
+    for (const c of capsules) g = Math.min(g, pointSegmentDistance(p, c.a, c.b) - c.r - radius);
+    return g;
+  };
+  if (gap(0) <= 0) return 0;
+  const travel = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z);
+  const minR = Math.min(...capsules.map(c => c.r)) + radius;
+  const n = Math.max(1, Math.ceil(travel / (0.5 * minR)));
+  let prev = 0;
+  for (let i = 1; i <= n; i++) {
+    const t = i / n;
+    if (gap(t) <= 0) {
+      let lo = prev, hi = t;
+      for (let k = 0; k < 24; k++) { const m = (lo + hi) / 2; if (gap(m) <= 0) hi = m; else lo = m; }
+      return hi;
+    }
+    prev = t;
+  }
+  return null;
+}
+
+/** The three stumps and two bails of a wicket centred at z = `wicketZ`, as capsules (physics plan step 6). */
+export function wicketCapsules(wicketZ: number): { a: Point; b: Point; r: number }[] {
+  const top = WICKET_HEIGHT - STUMP_RADIUS;
+  const stumps = [-STUMP_SPACING, 0, STUMP_SPACING].map(x => ({ a: { x, y: 0, z: wicketZ }, b: { x, y: top, z: wicketZ }, r: STUMP_RADIUS }));
+  const bails = [-BAIL_X, BAIL_X].map(x => ({ a: { x: x - BAIL_HALF + BAIL_RADIUS, y: BAIL_Y, z: wicketZ }, b: { x: x + BAIL_HALF - BAIL_RADIUS, y: BAIL_Y, z: wicketZ }, r: BAIL_RADIUS }));
+  return [...stumps, ...bails];
+}
+const STRIKER_CAPSULES = wicketCapsules(WICKET_Z), BOWLER_CAPSULES = wicketCapsules(-WICKET_Z);
+
+/** Analytic wicket (no Jolt): swept sphere against the stump and bail capsules. Was a box around the wicket, which
+ * also "hit" a ball passing between the bail tops and the box's top corners. */
+export const castAnalyticWicket: WicketCast = (from, to) => sweptSphereCapsules(from, to, BALL_RADIUS, STRIKER_CAPSULES);
+export const castAnalyticBowlerWicket: WicketCast = (from, to) => sweptSphereCapsules(from, to, BALL_RADIUS, BOWLER_CAPSULES);
+
+/**
+ * Earliest fraction (0..1) of a ball moving from `from` to `to` at which it touches the boundary rope (an oval tube of
+ * radius ROPE_TUBE_RADIUS at height ROPE_HEIGHT on the rope line), or null. Touching the rope counts as beyond it
+ * (Law 19.3). Distance to the tube is taken in the vertical plane through the bearing (the oval's curvature over a few
+ * centimetres is negligible).
+ */
+export function sweptRopeTouch(from: Point, to: Point): number | null {
+  const gap = (t: number) => {
+    const x = from.x + (to.x - from.x) * t, y = from.y + (to.y - from.y) * t, z = from.z + (to.z - from.z) * t;
+    const radial = Math.hypot(x, z) - ropeDistance(x, z);
+    return Math.hypot(radial, y - ROPE_HEIGHT) - ROPE_TUBE_RADIUS - BALL_RADIUS;
+  };
+  if (gap(0) <= 0) return 0;
+  const travel = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z), n = Math.max(1, Math.ceil(travel / 0.04));
+  let prev = 0;
+  for (let i = 1; i <= n; i++) {
+    const t = i / n;
+    if (gap(t) <= 0) { let lo = prev, hi = t; for (let k = 0; k < 24; k++) { const m = (lo + hi) / 2; if (gap(m) <= 0) hi = m; else lo = m; } return hi; }
+    prev = t;
+  }
+  return null;
+}
 
 /** Segment-vs-axis-aligned-box slab test: entry fraction 0..1 or null. */
 export function castBox(from: Point, to: Point, center: Readonly<Point>, extents: Readonly<Point>): number | null {

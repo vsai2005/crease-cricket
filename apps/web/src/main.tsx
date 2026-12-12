@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { CricketGame, createCricketGame, type Shot, type Difficulty } from '../../../packages/cricket';
+import { CricketGame, createCricketGame, MAX_FRAME_DT, type Shot, type Difficulty } from '../../../packages/cricket';
 import { FreeMotionController } from '../../../packages/motion/free';
 import { BAT_LENGTH_M, batToWorld, NEUTRAL_GRIP_WORLD, type BatPose, type ControlMode } from '../../../packages/bat-tracking';
 import type { BowlLine, BowlRequest } from '../../../packages/cricket';
@@ -251,7 +251,7 @@ function App(){
    // Dev-only __freeze: game time stops (dt 0) while frames keep drawing, so probes can inspect a moving ball.
    // Playability V4 Beginner: game time slows near the bat (slowK, from the previous frame's snapshot).
    let slowK=1;
-   const frame=(now:number)=>{if(!alive)return;telemetry.current.recordFrame(now-last);const realDt=Math.min((now-last)/1000,.05),dt=(import.meta.env.DEV&&(window as unknown as {__freeze?:boolean}).__freeze)||now<hitStopUntil.current?0:realDt*slowK;last=now;
+   const frame=(now:number)=>{if(!alive)return;telemetry.current.recordFrame(now-last);const realDt=Math.min((now-last)/1000,MAX_FRAME_DT) /* physics plan step 6: 0.25 s (was 50 ms: slow frames ran the game slower than real time) */,dt=(import.meta.env.DEV&&(window as unknown as {__freeze?:boolean}).__freeze)||now<hitStopUntil.current?0:realDt*slowK;last=now;
     const p0=performance.now();engine.current.update(dt);const pm=performance.now()-p0;physMs.current.push(pm);if(physMs.current.length>240)physMs.current.shift();
     const s=engine.current.getSnapshot();engineClock.current.record(performance.now(),s.time);
     flushPhone();
