@@ -24,6 +24,7 @@ import { addFloodlightGlow, BigScreen, ContactShadows } from './stadiumDressing'
 import { AMBIENT, NO_SHADOW_PROPS, shadowFrame, stadiumMSAA } from './stadiumLighting';
 import { postTierFor } from './render/postfx';
 import { BallVisibility, type BallVisibilityMode } from './ballVisibility';
+import { applyCrowdVat, CrowdReaction, crowdInstanceAttributes, loadCrowdVat, vatIndexChannel } from './render/crowdVat';
 import { addShadowProxy, setCharacterSheen, SHADOW_LAYER, upgradeCharacterMaterials } from './render/characterMaterials';
 
 const bowlClipTime = (time: number, release: number) => time <= release
@@ -615,6 +616,9 @@ export class Stadium {
     try{const r=await fetch('/assets/stadium_seats.bin');if(r.ok){const buf=await r.arrayBuffer();if(buf.byteLength>=16*100&&buf.byteLength%16===0)seatData=new Float32Array(buf);}}catch{/* fallback grid */}
     const SECTIONS=48,ROWS=10,SEATS=12,MAX=seatData?seatData.length/4:SECTIONS*ROWS*SEATS;
     const crowd=new THREE.InstancedMesh(geo,mat,MAX);const dummy=new THREE.Object3D();
+    // Graphics V3 step 7: idle / cheer from the Blender-baked VAT (when the asset carries it), per-instance offsets.
+    {const vat=geo.getAttribute('uv')&&mat instanceof THREE.MeshStandardMaterial&&mat.vertexColors?await loadCrowdVat():null;
+     const channel=vat?vatIndexChannel(geo,vat.meta.vertices):null;if(vat&&channel&&!this.disposed){if(channel==='uv1')geo.setAttribute('uv',geo.getAttribute('uv1')); /* the shader reads uv */const {anim,look}=crowdInstanceAttributes(MAX);geo.setAttribute('crowdAnim',anim);geo.setAttribute('crowdLook',look);this.crowdVat=applyCrowdVat(mat as THREE.MeshStandardMaterial,vat);this.crowdVatTexture=vat.texture;}}
     const crowdColors=['#1f4f9a','#2a63b8','#e06a1c','#f0f0ea','#d9d4c7','#1b1f27','#b8302a','#e8c13a','#5d6670','#2f7a4a','#8a5a3c','#c8d6e8'].map(c=>new THREE.Color(c));
     const stands:THREE.Object3D[]=[stadium.scene];
     this.scene.updateMatrixWorld(true);
@@ -678,6 +682,12 @@ export class Stadium {
   /** Hardware-adaptive camera-play render tier (adaptive.ts): render scale, shadows and spectators. */
   setRenderTier(t:{scale:number;shadows:boolean;crowd:boolean}){this.renderKnobs={...this.renderKnobs,scale:t.scale,shadow:t.shadows};this.tierCrowd=t.crowd;this.setQuality(this.quality);}
   private crowd?:THREE.InstancedMesh;
+  /** Graphics V3 step 7: crowd VAT uniforms (clock, reaction) and the shared reaction to boundaries and wickets. */
+  private crowdVat?:{crowdTime:{value:number};crowdReaction:{value:number}};
+  private crowdVatTexture?:THREE.DataTexture;
+  private readonly crowdReaction=new CrowdReaction();
+  /** Make the crowd cheer (0..1); used by boundaries / wickets and by tools (gfxshot). */
+  cheerCrowd(strength=1){this.crowdReaction.trigger(strength);}
   private tierCrowd=true;
   private bigScreen?:BigScreen;
   setBallVisibility(mode: BallVisibilityMode) {
@@ -965,6 +975,7 @@ export class Stadium {
     this.ball.position.set(s.ball.x,s.ball.y,s.ball.z);
     if(s.ballOrientation)this.ball.quaternion.set(s.ballOrientation.x,s.ballOrientation.y,s.ballOrientation.z,s.ballOrientation.w);
     this.idleClock+=dt;this.lastDt=dt;
+    if(this.crowdVat){this.crowdVat.crowdTime.value=(this.crowdVat.crowdTime.value+dt)%3600;this.crowdVat.crowdReaction.value=this.crowdReaction.update(dt);}
     this.resultClock=s.phase==='result'?this.resultClock+dt:0;
     this.updateBails(s,dt);
     this.updatePitchRing(s);
@@ -1020,6 +1031,8 @@ export class Stadium {
       this.lastEventCount=Math.min(this.lastEventCount,events.length);
     }
     for(const e of events.slice(this.lastEventCount)){
+      if(e.type==='boundary')this.crowdReaction.trigger(e.value===6?1:.8);
+      else if(e.type==='dismissal')this.crowdReaction.trigger(.9);
       if(e.type!=='wicket-broken'||!e.end)continue;
       this.bails[e.end].forEach((b,i)=>{b.flying=true;const side=i%2?1:-1;b.vel.set(side*(0.8+0.3*i)+(e.x??0)*0.5,2.2+0.4*i,(e.end==='striker'?1:-1)*(1.6+0.5*i));b.spin.set(9*side,4,7);});
     }
@@ -1380,7 +1393,7 @@ export class Stadium {
     if(isBowler||(this.frame+i)%3===0)poseFielder(actor.rig,this.idleClock+i*.9,s.stage==='delivery'||a.role==='keeper'?1:0);
   }
 
-  dispose(){this.disposed=true;this.observer.disconnect();this.bowlMixer?.stopAllAction();this.batMixer?.stopAllAction();this.fieldMixers.forEach(e=>e.mixer.stopAllAction());this.fieldMixers.clear();this.umpMixers.forEach(e=>e.mixer.stopAllAction());this.umpMixers.clear();this.scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});this.contactShadows.mesh.dispose();(this.contactShadows.mesh.material as THREE.MeshBasicMaterial).map?.dispose();this.glowSprites[0]?.material.map?.dispose();for(const sprite of this.glowSprites)sprite.material.dispose();this.turfDetail?.dispose();this.turfVariation?.dispose();this.skyTexture?.dispose();this.environment?.dispose();this.sun.shadow.dispose();this.ballVisibility.dispose();this.renderer.dispose();this.renderer.domElement.remove();}
+  dispose(){this.disposed=true;this.observer.disconnect();this.bowlMixer?.stopAllAction();this.batMixer?.stopAllAction();this.fieldMixers.forEach(e=>e.mixer.stopAllAction());this.fieldMixers.clear();this.umpMixers.forEach(e=>e.mixer.stopAllAction());this.umpMixers.clear();this.scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});this.contactShadows.mesh.dispose();(this.contactShadows.mesh.material as THREE.MeshBasicMaterial).map?.dispose();this.glowSprites[0]?.material.map?.dispose();for(const sprite of this.glowSprites)sprite.material.dispose();this.turfDetail?.dispose();this.turfVariation?.dispose();this.crowdVatTexture?.dispose();this.skyTexture?.dispose();this.environment?.dispose();this.sun.shadow.dispose();this.ballVisibility.dispose();this.renderer.dispose();this.renderer.domElement.remove();}
 }
 
 /** Height of a spectator's origin (feet) relative to the seat pan's top (stadium_seats.bin y). */
