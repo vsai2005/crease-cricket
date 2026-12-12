@@ -10,7 +10,7 @@ import { advanceBall, ballAt, copyBall, type Ball, type Point } from './physics'
 import { positionToWorld, presetPositions, type FieldPositionName, type FieldPreset } from './fieldPositions';
 
 export type FielderState =
-  | 'ready' | 'anticipate' | 'chase' | 'intercept' | 'catch' | 'dive' | 'slide' | 'collect' | 'prepare-throw'
+  | 'ready' | 'walk-in' | 'split' | 'anticipate' | 'chase' | 'intercept' | 'catch' | 'dive' | 'slide' | 'long-barrier' | 'collect' | 'prepare-throw'
   | 'throw' | 'back-up' | 'cover-stumps' | 'return' | 'recover' | 'keep' | 'bowl' | 'follow-through';
 
 export interface FielderParams {
@@ -58,9 +58,6 @@ const CATCH_MAX_HEIGHT = 2.45;
 const PREDICT_DT = 1 / 30;
 const PREDICT_SECONDS = 5;
 
-/** `bowlerSide`: world x sign of the bowler's run-in (bowling.ts bowlerSideX); the bowler's home is on that side. */
-/** Slip cordon depth relative to the keeper (m): the slips stand level with a keeper who stands back, a little wider. */
-const CORDON: Partial<Record<string, number>> = { 'first-slip': 0.4, 'second-slip': 0.9, 'leg-slip': 0.4, gully: 2.5 };
 /**
  * Realism loop 2: fielding standard by level (a practice / club side fields worse than a professional one). Scales
  * speed, acceleration, reaction and hands; the keeper keeps most of his skill.
@@ -77,17 +74,10 @@ export function paramsFor(base: FielderParams, standard: FieldingStandard, keepe
 }
 /** The bowler fields from his follow-through: off balance, later to react, a hot return catch is a hard chance. */
 const bowlerHands = (p: FielderParams, role: string): FielderParams => role === 'bowler' ? { ...p, catchSkill: p.catchSkill - 0.18, reaction: p.reaction + 0.06 } : p;
+/** `bowlerSide`: world x sign of the bowler's run-in; the bowler's home is on that side. */
 export function makeField(preset: FieldPreset, hand: 'left' | 'right', keeperDistance: number, bowlerSide: 1 | -1 = 1, standard: FieldingStandard = 'good'): Fielder[] {
-  return presetPositions(preset, hand).map((p, id) => {
+  return presetPositions(preset, hand, keeperDistance).map((p, id) => {
     let { x, z } = p;
-    // Playability V4: the slips were at fixed 5.5-6.5 m from the stumps, in FRONT of a keeper standing back for pace.
-    const cordon = CORDON[p.name];
-    if (cordon !== undefined) {
-      const dx = x, dz = z - WICKET_Z, r = Math.hypot(dx, dz), want = Math.max(r, keeperDistance + cordon);
-      if (r > 1e-6) { x = dx * want / r; z = WICKET_Z + dz * want / r; }
-    }
-    // Players fix (Sai): squatting right behind the stumps (12 cm toward off, was 35 cm), a few steps back.
-    if (p.name === 'wicketkeeper') { x = hand === 'left' ? 0.12 : -0.12; z = WICKET_Z + keeperDistance; }
     if (p.name === 'bowler') { x = 0.6 * bowlerSide; z = -8; }
     const role = p.name === 'wicketkeeper' ? 'keeper' : p.name === 'bowler' ? 'bowler' : 'fielder';
     const f: Fielder = {
@@ -189,9 +179,11 @@ export function planIntercept(f: Fielder, path: readonly PredictedSample[], now:
 /** Steering: move a fielder toward its target with acceleration, deceleration, turn-rate limits and separation. */
 export function moveFielder(f: Fielder, all: readonly Fielder[], dt: number, speedCap?: number): void {
   const p = f.params;
-  if (f.state === 'recover' || f.state === 'prepare-throw' || f.state === 'throw' || f.state === 'catch' || f.state === 'collect') {
-    // Planted: bleed off speed.
-    const s = Math.hypot(f.vx, f.vz), ns = Math.max(0, s - p.decel * dt);
+  if (f.state === 'recover' || f.state === 'prepare-throw' || f.state === 'throw' || f.state === 'catch'
+    || f.state === 'collect' || f.state === 'split' || f.state === 'long-barrier' || f.state === 'slide') {
+    // Planted poses brake; a slide carries the fielder along their current heading as the turf slows them.
+    const decel = f.state === 'slide' ? 16 : p.decel;
+    const s = Math.hypot(f.vx, f.vz), ns = Math.max(0, s - decel * dt);
     if (s > 1e-6) { f.vx *= ns / s; f.vz *= ns / s; }
   } else if (f.state === 'dive') {
     const s = 4.5;

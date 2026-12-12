@@ -6,7 +6,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { GameSnapshot, Shot, FielderView, RunnerView } from '../../../packages/cricket';
-import { BALL_RADIUS, RELEASE_TIME, BAT_GEOMETRY, SHOTS } from '../../../packages/cricket';
+import { BALL_RADIUS, RELEASE_TIME, BAT_GEOMETRY, SHOTS, SPLIT_STEP_SECONDS } from '../../../packages/cricket';
 import { BOUNDARY, BOWLER_CREASE_Z, STRIKER_CREASE_Z, WICKET_HEIGHT, WICKET_Z } from '../../../packages/cricket/config';
 import { FOOTMARKS } from '../../../packages/cricket/footmarks';
 import { BAIL_X, BAIL_Y, STUMP_SPACING, type WicketEnd } from '../../../packages/cricket/jolt';
@@ -14,7 +14,7 @@ import { BAIL_X, BAIL_Y, STUMP_SPACING, type WicketEnd } from '../../../packages
 import { BOWL_CLIP_RELEASE, bowlerApproach, bowlingPlantTime, RELEASE_BEHIND_FOOT, type BowlerStyle } from '../../../packages/cricket/bowling';
 import { HumanRig } from './rig';
 import { BATTING_GRIP, batFrameFromTopHand, gripFrame } from './battingGrip';
-import { poseBatter, poseBowler, poseFielder, poseCelebrate, poseRun, poseCatch, poseFielderRun, poseFielderWalk, poseBowlerRunup, poseUmpire, poseThrow, poseDismissed, poseBatterLive, poseBatterBody, seatBottomHand, pinBowlerAnkle, type LiveBody } from './poses';
+import { poseBatter, poseBowler, poseFielder, poseCelebrate, poseRun, poseCatch, poseFielderRun, poseFielderWalk, poseFielderSlide, poseLongBarrier, poseBowlerRunup, poseUmpire, poseThrow, poseDismissed, poseBatterLive, poseBatterBody, seatBottomHand, pinBowlerAnkle, type LiveBody } from './poses';
 import type { WorldBody } from '../../../packages/body-tracking';
 import { CameraDirector, type CamState } from './cameraDirector';
 import { addPitchWear, addSurfaceDetail, setMowingDetail } from './surfaceDetail';
@@ -1370,7 +1370,8 @@ export class Stadium {
     // Graphics V2: face the way they walk / run when moving (returning to a position, chasing); face the engine's
     // facing (ball / batter) only when standing or playing the ball. Keepers stay facing the pitch while keeping or
     // diving laterally so Keep_DiveR / Keep_DiveL dive across the line of the ball.
-    const sp=Math.hypot(a.vx,a.vz),busy=a.state==='catch'||a.state==='collect'||a.state==='dive'||a.state==='throw'||a.state==='prepare-throw';
+    const sp=Math.hypot(a.vx,a.vz),busy=a.state==='catch'||a.state==='collect'||a.state==='dive'||a.state==='throw'||a.state==='prepare-throw'
+      ||a.state==='split'||a.state==='long-barrier'||a.state==='slide';
     const pitchFace=Math.atan2(-a.x,-a.z);
     const keepFacingPitch=isKeeper&&(a.state==='keep'||a.state==='dive'||(a.state==='recover'&&a.action==='dived'));
     const want=keepFacingPitch?pitchFace:sp>0.4&&!busy?Math.atan2(a.vx,a.vz):a.facing;
@@ -1393,7 +1394,27 @@ export class Stadium {
     const useClip=!isKeeper&&!!mixerEntry;
     const hasDiveClip=isKeeper?!!mixerEntry?.actions.has(this.keeperDiveClip):useClip&&!!mixerEntry?.actions.has('Field_Dive');
     this.tiltActor(actor,a.state==='dive'&&!hasDiveClip?1.25*(a.vx>=0?-1:1):0);
-    const speed=Math.hypot(a.vx,a.vz);
+    const stateTime=a.stateTime??0;
+    if(a.state==='split'){
+      const spread=THREE.MathUtils.smoothstep(stateTime,0,SPLIT_STEP_SECONDS*0.55);
+      const land=THREE.MathUtils.smoothstep(stateTime,SPLIT_STEP_SECONDS*0.45,SPLIT_STEP_SECONDS*0.8);
+      const hop=Math.min(1,stateTime/(SPLIT_STEP_SECONDS*0.55));
+      root.position.y=0.07*Math.sin(Math.PI*hop);
+      poseFielder(actor.rig,0,(isKeeper?0.78:0.18)+0.62*land,spread);
+      return;
+    }
+    if(a.state==='long-barrier'){
+      const k=a.hasBall?1-THREE.MathUtils.smoothstep(stateTime,0.12,0.25):THREE.MathUtils.smoothstep(stateTime,0,0.2);
+      poseLongBarrier(actor.rig,k);
+      return;
+    }
+    if(a.state==='slide'){
+      const lower=THREE.MathUtils.smoothstep(stateTime,0,0.1);
+      const rise=THREE.MathUtils.smoothstep(stateTime,0.25,0.4);
+      poseFielderSlide(actor.rig,lower*(1-rise));
+      return;
+    }
+    const speed=sp;
     const ballDist=Math.hypot(s.ball.x-a.x,s.ball.z-a.z);
     const ballNear=ballDist<2.2;
     const out=s.phase==='result'?s.lastResult?.outcome:undefined;
@@ -1449,7 +1470,7 @@ export class Stadium {
       return;
     }
     // Run cycle from distance (Field_Run / poseFielderRun cover ~1.8 m per cycle).
-    if(speed>2.2){
+    if(speed>2.2&&a.state!=='walk-in'){
       if(useClip&&this.poseFielderClipAt(actor,'Field_Run',(stride/1.8)*this.fieldClipDuration(actor,'Field_Run',0.7667),true))return;
       poseFielderRun(actor.rig,stride/4.68);return;
     }

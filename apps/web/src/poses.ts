@@ -250,14 +250,45 @@ export function pinBowlerAnkle(rig: HumanRig, target: THREE.Vector3, weight: num
 
 // ---- Fielders and keeper --------------------------------------------------------------------
 
-export function poseFielder(rig: HumanRig, t: number, crouch: number) {
+export function poseFielder(rig: HumanRig, t: number, crouch: number, spread = 0) {
   const sway = Math.sin(t * 3.4) * 0.01;
+  const stance = 0.26 + 0.13 * spread;
   applyBody(rig, {
     turn: 0, lean: (14 + crouch * 14) * D2R, drop: 0.14 + crouch * 0.38 + sway, shift: 0.08,
-    footL: V(0.26, FOOT_Y, 0.1), footR: V(-0.26, FOOT_Y, 0.0), footYawL: 8 * D2R, footYawR: -8 * D2R, headYaw: 0, headPitch: 0.05,
+    footL: V(stance, FOOT_Y, 0.1), footR: V(-stance, FOOT_Y, 0.0), footYawL: 8 * D2R, footYawR: -8 * D2R, headYaw: 0, headPitch: 0.05,
   });
   const y = 0.78 - crouch * 0.28;
   applyArms(rig, [{ side: 'l', pos: V(0.2, y, 0.42), fingers: V(0, -0.3, 1) }, { side: 'r', pos: V(-0.2, y, 0.42), fingers: V(0, -0.3, 1) }], 0.5);
+}
+
+/** Drop the right knee across the ball's line, with both hands low in front of the shin. */
+export function poseLongBarrier(rig: HumanRig, k: number) {
+  applyBody(rig, {
+    turn: -35 * D2R * k, hipTurn: -75 * D2R * k, lean: lerp(14, 85, k) * D2R,
+    drop: lerp(0.14, 0.62, k), shift: lerp(0.08, 0.18, k), side: 0.05 * k,
+    footL: V(lerp(0.26, 0.28, k), FOOT_Y, lerp(0.1, 0.44, k)),
+    footR: V(lerp(-0.26, 0.24, k), FOOT_Y, -0.18 * k),
+    footYawL: lerp(8, 5, k) * D2R, footYawR: lerp(-8, -90, k) * D2R,
+    headYaw: 35 * D2R * k, headPitch: 0.35 * k,
+  });
+  applyArms(rig, [
+    { side: 'l', pos: V(0.17, lerp(0.78, 0.16, k), lerp(0.42, 0.32, k)), fingers: V(0, -1, 0.5) },
+    { side: 'r', pos: V(-0.12, lerp(0.78, 0.15, k), lerp(0.42, 0.31, k)), fingers: V(0, -1, 0.5) },
+  ], 0.5);
+}
+
+/** Feet lead the slide, with the trailing leg folded and the outside hand braced. */
+export function poseFielderSlide(rig: HumanRig, k: number) {
+  applyBody(rig, {
+    turn: 18 * D2R * k, lean: lerp(14, -10, k) * D2R, sideLean: 22 * D2R * k,
+    drop: 0.14 + 0.59 * k, shift: 0.08 - 0.26 * k, side: 0.10 * k,
+    footL: V(0.26, FOOT_Y, lerp(0.1, 0.69, k)), footR: V(-0.26, FOOT_Y, 0.22 * k),
+    footYawL: 8 * D2R, footYawR: lerp(-8, -65, k) * D2R, headYaw: 0, headPitch: 0.27 * k,
+  });
+  applyArms(rig, [
+    { side: 'l', pos: V(lerp(0.2, 0.46, k), lerp(0.78, 0.16, k), lerp(0.42, -0.21, k)), fingers: V(0, -0.7, 1) },
+    { side: 'r', pos: V(lerp(-0.2, -0.12, k), lerp(0.78, 0.17, k), 0.42), fingers: V(0, -0.7, 1) },
+  ], 0.4);
 }
 
 export function poseCelebrate(rig: HumanRig, t: number) {

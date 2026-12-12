@@ -1,4 +1,4 @@
-import { ropeScale, WICKET_Z } from './config';
+import { INNER_CIRCLE, ropeScale, WICKET_Z } from './config';
 
 export type FieldPositionName =
   | 'wicketkeeper' | 'bowler' | 'first-slip' | 'second-slip' | 'gully'
@@ -27,10 +27,10 @@ export const FIELD_POSITIONS: Record<FieldPositionName, {
   'cover-point': { angleDeg: 75, distance: 23, label: 'Cover point', ring: 'inner' },
   cover: { angleDeg: 57, distance: 24, label: 'Cover', ring: 'inner' },
   'extra-cover': { angleDeg: 42, distance: 22, label: 'Extra cover', ring: 'inner' },
-  'mid-off': { angleDeg: 20, distance: 23, label: 'Mid-off', ring: 'inner' },
-  'mid-on': { angleDeg: -20, distance: 23, label: 'Mid-on', ring: 'inner' },
-  midwicket: { angleDeg: -53, distance: 23, label: 'Midwicket', ring: 'inner' },
-  'square-leg': { angleDeg: -90, distance: 23, label: 'Square leg', ring: 'inner' },
+  'mid-off': { angleDeg: 20, distance: 25, label: 'Mid-off', ring: 'inner' },
+  'mid-on': { angleDeg: -20, distance: 25, label: 'Mid-on', ring: 'inner' },
+  midwicket: { angleDeg: -53, distance: 26, label: 'Midwicket', ring: 'inner' },
+  'square-leg': { angleDeg: -90, distance: INNER_CIRCLE, label: 'Square leg', ring: 'inner' },
   'fine-leg': { angleDeg: -150, distance: 31, label: 'Fine leg', ring: 'outer' },
   'third-man': { angleDeg: 142, distance: 32, label: 'Third man', ring: 'outer' },
   'long-off': { angleDeg: 18, distance: 48, label: 'Long-off', ring: 'outer' },
@@ -49,7 +49,11 @@ export const FIELD_POSITIONS: Record<FieldPositionName, {
 type WorldPosition = { x: number; z: number };
 
 /** Deep fielders stand this far inside the rope (m). */
-export const DEEP_INSIDE_ROPE = 5;
+export const DEEP_INSIDE_ROPE = 1.5;
+const KEEPER_X = -0.12;
+const SLIP_OFFSET: Partial<Record<FieldPositionName, number>> = {
+  'first-slip': 1.75, 'second-slip': 3.25, 'leg-slip': -1.75,
+};
 /** Distance from the striker's stumps to DEEP_INSIDE_ROPE inside the boundary rope along a bearing (rope is an oval). */
 function deepDistance(angle: number): number {
   const dx = Math.sin(angle), dz = -Math.cos(angle);
@@ -64,15 +68,22 @@ export function mirrorX({ x, z }: WorldPosition): WorldPosition {
   return { x: x === 0 ? x : -x, z };
 }
 
-/** Converts a striker-relative bearing to world coordinates for either batting hand. */
+/** Places the named position in world coordinates for either batting hand. */
 export function positionToWorld(
   name: FieldPositionName,
   hand: BatterHand,
   keeperStandingUp = false,
+  keeperDistance = keeperStandingUp ? 0.7 : FIELD_POSITIONS.wicketkeeper.distance,
 ): WorldPosition {
+  const slip = SLIP_OFFSET[name];
+  if (name === 'wicketkeeper' || slip !== undefined) {
+    const world = { x: KEEPER_X + (slip ?? 0), z: WICKET_Z + keeperDistance };
+    return hand === 'left' ? mirrorX(world) : world;
+  }
   const position = FIELD_POSITIONS[name];
   const angle = position.angleDeg * Math.PI / 180;
-  const distance = name === 'wicketkeeper' && keeperStandingUp ? 0.7 : position.ring === 'outer' ? deepDistance(angle) : position.distance;
+  const distance = position.ring === 'outer' ? deepDistance(angle)
+    : name === 'gully' ? Math.max(position.distance, keeperDistance + 2.5) : position.distance;
   const world = {
     x: position.angleDeg % 180 === 0 ? 0 : distance * Math.sin(angle),
     z: WICKET_Z - distance * Math.cos(angle),
@@ -107,18 +118,18 @@ export const FIELD_PRESETS: Record<FieldPreset, FieldPositionName[]> = {
 };
 
 /** Places a preset on the ground, with the keeper standing up for spin. */
-export function presetPositions(preset: FieldPreset, hand: BatterHand): (WorldPosition & { name: FieldPositionName })[] {
+export function presetPositions(preset: FieldPreset, hand: BatterHand, keeperDistance?: number): (WorldPosition & { name: FieldPositionName })[] {
   const keeperStandingUp = preset === 'spin-attack' || preset === 'spin-defend';
-  return FIELD_PRESETS[preset].map(name => ({ name, ...positionToWorld(name, hand, keeperStandingUp) }));
+  return FIELD_PRESETS[preset].map(name => ({ name, ...positionToWorld(name, hand, keeperStandingUp, keeperDistance) }));
 }
 
-/** Counts supplied positions strictly beyond a circle centred at the ground origin. */
-export function countOutsideCircle(positions: WorldPosition[], circleRadius = 27.43): number {
-  return positions.filter(({ x, z }) => Math.hypot(x, z) > circleRadius).length;
+/** The painted circle has straight sides and a semicircle centred on each set of stumps. */
+export function countOutsideCircle(positions: WorldPosition[], circleRadius = INNER_CIRCLE): number {
+  return positions.filter(({ x, z }) => Math.hypot(x, Math.max(0, Math.abs(z) - WICKET_Z)) > circleRadius).length;
 }
 
 /** Checks the format's outside-circle limit for the nine outfielders. */
-export function satisfiesRestriction(preset: FieldPreset, hand: BatterHand, maxOutside: number, circleRadius = 27.43): boolean {
+export function satisfiesRestriction(preset: FieldPreset, hand: BatterHand, maxOutside: number, circleRadius = INNER_CIRCLE): boolean {
   const fielders = presetPositions(preset, hand).filter(({ name }) => name !== 'bowler' && name !== 'wicketkeeper');
   return countOutsideCircle(fielders, circleRadius) <= maxOutside;
 }
