@@ -24,6 +24,7 @@ import { addFloodlightGlow, BigScreen, ContactShadows } from './stadiumDressing'
 import { AMBIENT, NO_SHADOW_PROPS, shadowFrame, stadiumMSAA } from './stadiumLighting';
 import { postTierFor } from './render/postfx';
 import { BallVisibility, type BallVisibilityMode } from './ballVisibility';
+import { addShadowProxy, setCharacterSheen, SHADOW_LAYER, upgradeCharacterMaterials } from './render/characterMaterials';
 
 const bowlClipTime = (time: number, release: number) => time <= release
   ? Math.max(0, time / release) * BOWL_CLIP_RELEASE : Math.min(1.6, BOWL_CLIP_RELEASE + time - release);
@@ -56,6 +57,7 @@ function mergeSkinned(root: THREE.Object3D) {
   mesh.position.copy(first.position); mesh.quaternion.copy(first.quaternion); mesh.scale.copy(first.scale);
   meshes.forEach(m => m.removeFromParent());
   geoms.forEach(g => g.dispose());
+  addShadowProxy(mesh); // Graphics V3 step 6: one shadow draw per character, not one per material group
 }
 
 /** Skinned character posed procedurally each frame by the IK rig (no free-running clips). */
@@ -68,7 +70,17 @@ class Actor {
   travel(): number { const p = this.root.position, d = Number.isFinite(this.lastX) ? Math.hypot(p.x - this.lastX, p.z - this.lastZ) : 0; this.lastX = p.x; this.lastZ = p.z; if (d < 2) this.stride += d; return this.stride; }
   constructor(readonly root: THREE.Object3D) {
     this.rig = new HumanRig(root);
-    root.traverse(o => { if (o instanceof THREE.SkinnedMesh) { o.frustumCulled = false; o.castShadow = true; o.receiveShadow = true; } });
+    root.traverse(o => {
+      if (!(o instanceof THREE.SkinnedMesh)) return;
+      o.frustumCulled = false;
+      if (o.name === 'ShadowProxy' && o.parent instanceof THREE.SkinnedMesh) {
+        // SkeletonUtils.clone gave the proxy its own skeleton copy: share the character's (one bone update per frame).
+        o.skeleton = o.parent.skeleton;
+        o.castShadow = true;
+        return;
+      }
+      o.castShadow = !o.userData.shadowProxy; o.receiveShadow = true;
+    });
   }
 }
 
@@ -184,6 +196,8 @@ export class Stadium {
   private readonly contactShadows: ContactShadows;
   private readonly shadowActors: Actor[] = [];
   private readonly shadowFoot = new THREE.Vector3();
+  /** Graphics V3 step 6: standard -> physical replacements for the character materials (shared by the clones). */
+  private readonly characterMaterials = new Map<THREE.Material, THREE.Material>();
   private readonly ballVisibility: BallVisibility;
   private ballVisibilityMode: BallVisibilityMode = 'natural';
   batter?: Actor;
@@ -421,7 +435,7 @@ export class Stadium {
     this.scene.add(new THREE.HemisphereLight(this.night ? '#c0d4ff' : '#d5e7ff', '#777777', AMBIENT[this.night ? 'night' : 'day'].hemisphere));
     const sun = this.sun = new THREE.DirectionalLight(this.night ? '#dce7ff' : '#fff0d6', this.night ? 3.1 : 3.5);
     sun.position.set(-22, this.night ? 48 : 38, -25); sun.castShadow = true;
-    sun.shadow.mapSize.set(1024, 1024); sun.shadow.normalBias = .015;
+    sun.shadow.mapSize.set(1024, 1024); sun.shadow.normalBias = .015; sun.shadow.camera.layers.enable(SHADOW_LAYER);
     this.scene.add(sun);
     this.updateShadowCamera('lobby');
     const fill = new THREE.DirectionalLight(this.night ? '#b7cdff' : '#c4d8ff', this.night ? .5 : .35);
@@ -430,7 +444,7 @@ export class Stadium {
     // The mesh, seam and shadow retain their physical scale in every graphics mode.
     this.ball = new THREE.Mesh(new THREE.SphereGeometry(BALL_RADIUS, 20, 14), new THREE.MeshStandardMaterial({ color: '#d8261c', roughness: .38, emissive: '#ba2406', emissiveIntensity: .45 }));
     this.ball.castShadow = true; this.scene.add(this.ball);
-    this.contactShadows = new ContactShadows(this.scene, 31);
+    this.contactShadows = new ContactShadows(this.scene, 46); // ball + 15 actors x (2 feet + body)
     const seam = new THREE.Mesh(new THREE.TorusGeometry(BALL_RADIUS * 1.005, BALL_RADIUS * 0.09, 6, 28), new THREE.MeshStandardMaterial({ color: '#f4eee0', roughness: .6 }));
     this.ball.add(seam);
     if (new URLSearchParams(location.search).get('physdiag') === '1') { this.diag = new PhysicsDiagnostics(); this.scene.add(this.diag.group); }
@@ -502,6 +516,8 @@ export class Stadium {
     let ownGrille=false;batterGltf.scene.traverse(o=>{if(o instanceof THREE.Mesh)(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{if(m.name==='Batter_HelmetGrille')ownGrille=true;});});
     // Stage 8A kit: cricket whites are cream, matt fabric with weave and folds; helmets a lacquered navy shell; pads
     // off-white. Applied once per shared material (fielders / bowler share theirs).
+    // Graphics V3 step 6: players in MeshPhysicalMaterial (kit sheen, skin specular, alpha-hashed hair).
+    for(const g of [batterGltf,bowlerGltf,fielderGltf,fielderLod])upgradeCharacterMaterials(g.scene,this.characterMaterials);
     const kitDone=new Set<THREE.Material>();
     for(const g of [batterGltf,bowlerGltf,fielderGltf,fielderLod,equipment])g.scene.traverse(o=>{if(!(o instanceof THREE.Mesh))return;(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{
       const mm=m as THREE.MeshStandardMaterial;if(kitDone.has(mm)||!(mm instanceof THREE.MeshStandardMaterial))return;kitDone.add(mm);
@@ -552,6 +568,7 @@ export class Stadium {
     try{
       const ug=await loader.loadAsync('/assets/umpire.glb');
       mergeSkinned(ug.scene); // Graphics V3: one skinned mesh per umpire (was 8 parts: suit, hair, eyes, hat...)
+      upgradeCharacterMaterials(ug.scene,this.characterMaterials);
       const umpClips:Array<readonly [UmpClipName,THREE.AnimationClip]>=useUmpClip
         ?UMP_CLIP_NAMES.map(name=>[name,ug.animations.find(c=>c.name===name)] as const).filter((x):x is readonly [UmpClipName,THREE.AnimationClip]=>!!x[1])
         :[];
@@ -642,6 +659,7 @@ export class Stadium {
     for (const sprite of this.glowSprites) sprite.visible = !this.cameraActive;
     this.applyGroundFiltering();
     this.updateTurfDetail();
+    setCharacterSheen(this.characterMaterials.values(),quality!=='low');
     if(tierChanged)this.onQuality?.(quality);
     this.resize();
   }
@@ -912,6 +930,15 @@ export class Stadium {
   private updateContactShadows() {
     const shadows = this.contactShadows;
     shadows.begin();
+    // Graphics V3 step 6: a soft contact shadow under every player (ambient occlusion where the body meets the turf),
+    // on every tier; stronger when there is no sun shadow map. Fades as the pelvis rises (dives, jumps).
+    const sunShadows = this.renderer.shadowMap.enabled;
+    for (const { root, rig } of this.shadowActors) {
+      if (!root.visible) continue;
+      const p = rig.b('pelvis').getWorldPosition(this.shadowFoot);
+      const lift = Math.max(0, p.y - .95);
+      shadows.add(p.x, p.z, .95 + .5 * lift, .8 + .5 * lift, (sunShadows ? .24 : .3) / (1 + 2.5 * lift));
+    }
     if (!this.renderer.shadowMap.enabled) {
       const position = this.ball.position;
       const height = Math.max(0, position.y - BALL_RADIUS);
