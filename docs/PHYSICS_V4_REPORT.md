@@ -8,8 +8,10 @@ each. Jolt (already in packages/cricket/jolt.ts since Physics V3) is the rigid-b
 `tools/physbaseline.ts` (run: `node --experimental-transform-types --import ./tools/ts-resolve.mjs tools/physbaseline.ts 300`):
 - Launch check: a ball struck straight down the ground from the batter at 22 / 26 / 30 m/s and 5-45 deg (carry,
   total distance, rope reached).
-- 300 seeded keyboard-equivalent strokes on club, through the real engine (Jolt wicket world, stroke model), one long
-  game: shot, power and timing (+-120 ms) from a fixed seed. This replaces 300 strokes through tools/playfeedback.mjs in
+- 300 seeded deliveries on club with keyboard-equivalent strokes, through the real engine (Jolt wicket world, stroke model), one long
+  game: shot, power and timing (+-120 ms) from a fixed seed. About 92-100 of the 300 are leaves (swing() refused the
+  stroke: out of reach or outside the timing window), so each run is ~200 strokes; the seeded plan is identical in
+  every run, so the steps compare like for like. This replaces 300 strokes through tools/playfeedback.mjs in
   the browser (about 2 hours on this laptop for the same engine); results are in docs/physics/*.json.
 
 | After | 4s | 6s | Wickets (bowled / lbw / caught / run-out) | Runs per ball | Exit speed median / p90 (m/s) |
@@ -64,6 +66,16 @@ back) did not occur in these 300 balls. Launch check after step 1: 26 m/s at 5-1
 9. Step 8: OAC hands over to the exact intercept 1.3 s before the catch (from 10-12 m off, OAC alone ended 0.5-1.8 m
    away); OAC gains: depth 12, lateral 3; a fielder within 1.5 m of the rope can leap 0.4 m; a parry sends the ball
    back in at 5 m/s, 3.5 m/s up; one-bounce throws pitch 4-12 m short; throw solutions are cached on quantised inputs.
+
+## Browser check after step 8
+tools/overcheck.mjs (over completes, reset OK, no page errors), tools/playfeedback.mjs 6 club (verdicts, no fielders on
+the pitch at release, the visible held ball 11.5-11.8 cm from the hand), and e2e game.spec + graphics-budget.spec: all
+6 passed (the six-ball over now also fits its 120 s budget: the 0.25 s frame cap runs the game in real time here).
+
+## Open from the bug pass
+The soft look of the low follow cameras in play: the drawing buffer stays at full resolution in every phase and no CSS
+filter or transform is applied, so it is in the rendered image: most likely texture filtering at grazing angles (ground
+anisotropy was raised to 8x balanced / 2x performance in the bug pass); not proven.
 
 ## Not verified here
 - The Law 19.5 parry and the boards rule have no scripted engine scenario test (they are covered by the boundary
