@@ -9,7 +9,7 @@
  * Coordinates: see physics.ts. "Line" values are world x of the pitching point; +x is the right-hander's off side.
  */
 import { BALL_RADIUS, BOWLER_CREASE_Z, RELEASE_TIME, STEP, STRIKER_CREASE_Z, WICKET_Z, type Difficulty } from './config';
-import { advanceBall, ballAt, copyBall, resetBall, type Ball, type Point } from './physics';
+import { advanceBall, ballAt, copyBall, resetBall, swingDraw, SWING_CS_DEFAULT, type Ball, type Point } from './physics';
 import type { SurfaceProfile } from './surfaces';
 import actionFrames from '../../tools/cricket/bowling_timing.json';
 
@@ -181,6 +181,8 @@ export interface DeliveryPlan {
   speed: number;
   seamAngle: number;
   wear: number;
+  /** Physics plan step 2: this ball's conventional swing coefficient (seeded draw, physics.swingDraw). */
+  swingCs?: number;
   spin: Point;
   seamKick: number;
   release: Point;
@@ -276,7 +278,7 @@ export function solveDelivery(plan: DeliveryPlan, pitch: SurfaceProfile, outfiel
   const prepare = (yaw: number, pitchAngle: number) => {
     const ch = Math.cos(pitchAngle);
     resetBall(sim, plan.release, { x: plan.speed * ch * Math.sin(yaw), y: plan.speed * Math.sin(pitchAngle), z: plan.speed * ch * Math.cos(yaw) }, 0, 0, plan.spin);
-    sim.seamAngle = plan.seamAngle; sim.wear = plan.wear; sim.seamKick = plan.seamKick; sim.pitch = pitch; sim.outfield = outfield; sim.roughSeed = roughSeed;
+    sim.seamAngle = plan.seamAngle; sim.wear = plan.wear; sim.swingCs = plan.swingCs ?? SWING_CS_DEFAULT; sim.seamKick = plan.seamKick; sim.pitch = pitch; sim.outfield = outfield; sim.roughSeed = roughSeed;
     sim.orientation.x = 0; sim.orientation.y = 0; sim.orientation.z = 0; sim.orientation.w = 1;
   };
   // Error function: (x, z) of the first bounce, or (x, height) at the crease for a full toss.
@@ -475,9 +477,11 @@ export function chooseDelivery(ctx: BowlingContext, random: () => number): Deliv
   const over = random() < b.overstep ? 0.32 : 0;
   const frontFootZ = BOWLER_CREASE_Z - 0.025 + 0.125 * jitterZ + over;
   release.z += over;
+  // Physics plan step 2: how much this ball swings (one seeded draw, last so the earlier draws keep their order).
+  const swingCs = swingDraw(random, ctx.wear);
   return {
     bowler: b, variation, length, targetX: lineX, targetDistance: distance, targetHeight, speed, seamAngle,
-    wear: ctx.wear, spin: spinVec, seamKick: mv.seamKick, release, crease, frontFootZ,
+    wear: ctx.wear, swingCs, spin: spinVec, seamKick: mv.seamKick, release, crease, frontFootZ,
   };
 }
 

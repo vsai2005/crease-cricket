@@ -46,6 +46,9 @@ export type Ball = {
   seamAngle: number;
   /** Ball wear 0 (new) .. 1 (old, rough): lowers the reverse-swing critical speed. */
   wear: number;
+  /** Physics plan step 2: this delivery's conventional swing coefficient at the ideal seam angle (drawn per ball from
+   * the seeded RNG, swingDraw). Default SWING_CS_DEFAULT. */
+  swingCs: number;
   /** Seam kick for the first pitch bounce (-1..1), chosen at release (seeded). */
   seamKick: number;
   /** Seeded per-bounce roughness source; advanced at each bounce. */
@@ -122,6 +125,7 @@ export function resetBall(
   ball.swing = swing;
   ball.pitchDeviation = pitchDeviation;
   ball.seamAngle = 0;
+  ball.swingCs = SWING_CS_DEFAULT;
   ball.seamKick = 0;
   ball.stopped = false;
   return ball;
@@ -144,6 +148,7 @@ export function ballAt(
     pitchDeviation,
     seamAngle: 0,
     wear: 0,
+    swingCs: SWING_CS_DEFAULT,
     seamKick: 0,
     roughSeed: 0x2545f491,
     pitch: PITCHES.flat,
@@ -160,7 +165,7 @@ export function copyBall(out: Ball, src: Ball): Ball {
   out.orientation.x = src.orientation.x; out.orientation.y = src.orientation.y;
   out.orientation.z = src.orientation.z; out.orientation.w = src.orientation.w;
   out.grounded = src.grounded; out.bounces = src.bounces; out.swing = src.swing; out.pitchDeviation = src.pitchDeviation;
-  out.seamAngle = src.seamAngle; out.wear = src.wear; out.seamKick = src.seamKick; out.roughSeed = src.roughSeed;
+  out.seamAngle = src.seamAngle; out.wear = src.wear; out.swingCs = src.swingCs; out.seamKick = src.seamKick; out.roughSeed = src.roughSeed;
   out.pitch = src.pitch; out.outfield = src.outfield; out.stopped = src.stopped;
   copyPoint(out.wind, src.wind);
   return out;
@@ -217,16 +222,55 @@ export function measureLaunch(velocity: Point, lateralSign: 1 | -1 = 1): LaunchA
 
 const smoothstep = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-/** Swing side-force coefficient for a seam angle, speed and wear (signed: + pushes toward +x for a +x seam). */
-export function swingCoefficient(seamAngle: number, speed: number, wear: number): number {
-  if (seamAngle === 0) return 0;
-  // Reverse-swing crossover: ~40.5 m/s (146 km/h) for a new ball, falling to ~31 m/s (112 km/h) for an old, scuffed one
-  // (wind-tunnel data, Mehta). It was 36 m/s new, so an express bowler's first-over outswinger reversed into the batter
-  // (measured: -6.6 cm instead of an outswing).
-  const critical = 40.5 - 9.5 * Math.min(1, Math.max(0, wear));
-  const conventional = smoothstep(12, 22, speed) * (1 - smoothstep(critical - 3, critical + 1, speed)) * (1 - 0.5 * wear);
-  const reverse = smoothstep(critical, critical + 4, speed) * (0.5 + 0.5 * wear);
-  return 0.25 * Math.sin(2 * seamAngle) * (conventional - reverse);
+/**
+ * Physics plan step 2: swing. Side-force coefficient Cs (signed: + pushes toward +x for a +x seam angle), from the
+ * Reynolds number Re = rho v D / 1.8e-5 (4800 per m/s for a 72 mm ball in air at 1.2 kg/m^3):
+ * - conventional swing: this ball's Cs (drawn per delivery, swingDraw) times a seam-angle factor (0 at 0 deg, peak at
+ *   15-20 deg, gone by ~44 deg) and a backspin factor (a wobbling seam, under 5 rev/s backspin, swings less);
+ * - reverse swing above the critical Re: new ball 1.8-2.15e5 (37.5-44.8 m/s), sliding with wear to 1.3-1.5e5 for an
+ *   old ball; magnitude -0.05..-0.12 (new) to -0.10..-0.30 (old), scaled by the same draw.
+ * Below ~1e5 (laminar on both sides, < ~20 m/s) there is little swing.
+ */
+export const SWING_CS_DEFAULT = 0.3;
+export const RE_PER_MS = (BALL_PHYSICS.airDensity * 2 * BALL_RADIUS) / 1.8e-5;
+const SEAM_PEAK = 17.5 * Math.PI / 180;
+const BACKSPIN_FULL = 5 * 2 * Math.PI; // rad/s
+
+/** Seam-angle factor: 0 at 0, 1 at 17.5 deg, back to 0 at 2.5x that (~44 deg). */
+export function seamAngleFactor(seamAngle: number): number {
+  const t = Math.abs(seamAngle) / SEAM_PEAK;
+  if (t <= 1) return Math.sin(t * Math.PI / 2);
+  return Math.max(0, Math.cos((t - 1) / 1.5 * Math.PI / 2));
+}
+
+/** Reynolds-number band (start, end) of the switch to reverse swing for a ball's wear. */
+export function reverseBand(wear: number): [number, number] {
+  const w = Math.min(1, Math.max(0, wear));
+  return [1.8e5 + (1.3e5 - 1.8e5) * w, 2.15e5 + (1.5e5 - 2.15e5) * w];
+}
+
+/** Draw one delivery's conventional swing Cs (seeded): 44 % under 0.1, 41 % 0.1-0.3, 15 % above 0.3 (to 0.35 for a
+ * new ball, 0.45 for an old one). One random() call. */
+export function swingDraw(random: () => number, wear = 0): number {
+  const u = random(), top = 0.35 + 0.1 * Math.min(1, Math.max(0, wear));
+  if (u < 0.44) return 0.1 * (u / 0.44);
+  if (u < 0.85) return 0.1 + 0.2 * ((u - 0.44) / 0.41);
+  return 0.3 + (top - 0.3) * ((u - 0.85) / 0.15);
+}
+
+export function swingCoefficient(seamAngle: number, speed: number, wear: number, cs = SWING_CS_DEFAULT, backspin = Infinity): number {
+  if (seamAngle === 0 || cs <= 0) return 0;
+  const re = speed * RE_PER_MS;
+  const w = Math.min(1, Math.max(0, wear));
+  const [reA, reB] = reverseBand(w);
+  const toReverse = smoothstep(reA, reB, re);
+  const laminar = smoothstep(0.55e5, 1.05e5, re); // too slow: both boundary layers laminar
+  const angle = seamAngleFactor(seamAngle), spin = Math.min(1, Math.max(0, backspin) / BACKSPIN_FULL);
+  // Reverse magnitude: new 0.05-0.12, old 0.10-0.30, rising with this ball's draw (a well-kept ball reverses harder).
+  const q = Math.min(1, cs / 0.35);
+  const reverse = (0.05 + 0.07 * q) * (1 - w) + (0.1 + 0.2 * q) * w;
+  const conventional = cs * (1 - 0.3 * w); // a scuffed ball swings conventionally a little less
+  return Math.sign(seamAngle) * angle * laminar * ((1 - toReverse) * conventional * spin - toReverse * reverse);
 }
 
 const acc = { x: 0, y: 0, z: 0 };
@@ -252,7 +296,9 @@ function airAcceleration(ball: Ball, gvx: number, gvy: number, gvz: number): Poi
   // Swing (before the first bounce only): horizontal side force perpendicular to the path.
   if (ball.bounces === 0) {
     const hs = Math.hypot(vx, vz);
-    let cs = swingCoefficient(ball.seamAngle, speed, ball.wear);
+    // Backspin about the seam's horizontal axis: -(w . (up x v_hat)) (topspin is +).
+    const backspin = hs > 1e-6 ? -(ball.spin.x * vz - ball.spin.z * vx) / hs : 0;
+    let cs = swingCoefficient(ball.seamAngle, speed, ball.wear, ball.swingCs, backspin);
     if (ball.seamAngle === 0 && ball.swing !== 0) cs = ball.swing; // legacy scalar swing
     if (cs !== 0 && hs > 1e-6) {
       // Lateral unit vector: up x v_h / |v_h| -> (vz, 0, -vx)/hs.

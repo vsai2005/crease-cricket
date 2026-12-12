@@ -46,16 +46,19 @@ function playMixedOver(game: CricketGame, step: number) {
 describe('six-ball cricket over', () => {
   it('commits exactly six legal deliveries and preserves the target', () => {
     const game = new CricketGame({ seed: 41, difficulty: 'club', target: 17 });
-    for (let completed = 0; completed < 6; completed += 1) {
+    // Six legal balls; a wide or no-ball (seeded execution error) is an extra delivery that does not count.
+    for (let attempt = 0; attempt < 18 && game.getSnapshot().phase !== 'complete'; attempt += 1) {
+      const legalBefore = game.getSnapshot().balls;
       game.start();
       const started = game.getSnapshot();
       game.start();
       expect(game.getSnapshot()).toEqual(started);
       expect(started.phase).toBe('bowling');
-      expect(started.balls).toBe(completed);
+      expect(started.balls).toBe(legalBefore);
       expect(started.target).toBe(17);
       settle(game);
-      expect(game.getSnapshot().balls).toBe(completed + 1);
+      const last = game.getSnapshot().history.at(-1)!;
+      expect(game.getSnapshot().balls).toBe(legalBefore + (last.legal === false ? 0 : 1));
     }
     const over = game.getSnapshot();
     expect(over.phase).toBe('complete');
@@ -103,7 +106,7 @@ describe('six-ball cricket over', () => {
     try {
       expect(first.physicsBackend).toBe('jolt');
       expect(new CricketGame(options).physicsBackend).toBe('analytic');
-      for (let index = 0; index < 6; index += 1) {
+      for (let index = 0; index < 18 && first.getSnapshot().phase !== 'complete'; index += 1) {
         first.start();
         second.start();
         expect(first.getSnapshot()).toEqual(second.getSnapshot());

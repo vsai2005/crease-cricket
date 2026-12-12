@@ -31,6 +31,7 @@ function lateralSwing(speed: number, angle: number, wear: number): number {
   const ball = ballAt({ x: 0, y: 10, z: 0 }, { x: 0, y: 0, z: speed });
   ball.seamAngle = angle;
   ball.wear = wear;
+  ball.spin.x = -60; // a seam bowler's backspin (~9.5 rev/s); under 5 rev/s the seam wobbles and swings less
   stepFor(0.6, dt => advanceBall(ball, dt));
   expect(ball.bounces).toBe(0);
   return ball.position.x;
@@ -146,11 +147,12 @@ describe('Ball flight and surfaces', () => {
   });
 
   it('4. reverses swing at 40 m/s with a worn ball', () => {
-    // Wear lowers the documented reversal threshold to about 30 m/s, changing the side-force sign.
+    // Physics plan step 2: an old ball flips at Re 1.3-1.5e5 (27-31 m/s), a new one at 1.8-2.15e5 (37.5-45 m/s).
     expect(lateralSwing(30, seamAngle, 0)).toBeGreaterThan(0);
     expect(lateralSwing(40, seamAngle, 1)).toBeLessThan(0);
-    expect(swingCoefficient(seamAngle, 30, 1)).toBeGreaterThan(0);
+    expect(swingCoefficient(seamAngle, 26, 1)).toBeGreaterThan(0);
     expect(swingCoefficient(seamAngle, 40, 1)).toBeLessThan(0);
+    expect(swingCoefficient(seamAngle, 40, 0)).toBeGreaterThan(0); // a new ball still swings conventionally at 40 m/s
   });
 
   it('5. turns against the spin-driven contact slip on a dry pitch', () => {

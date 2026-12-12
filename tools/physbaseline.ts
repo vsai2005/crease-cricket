@@ -36,7 +36,7 @@ function advanceTo(game: CricketGame, time: number) {
 
 async function strokes(n: number) {
   const rnd = seededRandom(20261212);
-  const tally = { balls: 0, runs: 0, fours: 0, sixes: 0, dots: 0, wickets: 0, byKind: {} as Record<string, number>, exitSpeeds: [] as number[], noSwing: 0 };
+  const tally = { balls: 0, runs: 0, fours: 0, sixes: 0, dots: 0, wickets: 0, wides: 0, noBalls: 0, byKind: {} as Record<string, number>, exitSpeeds: [] as number[], noSwing: 0 };
   // One long game (one Jolt world): a game per over exhausted Jolt's WASM heap after ~45 worlds.
   const game = await createCricketGame({ seed: 7000, difficulty: 'club', overs: Math.ceil(n / 6) + 20, wickets: 9999, target: 99999 });
   {
@@ -55,6 +55,7 @@ async function strokes(n: number) {
       const h = snap.history.at(-1);
       if (!h) continue;
       tally.balls++;
+      if (h.extra === 'wide') tally.wides++; else if (h.extra === 'no-ball') tally.noBalls++;
       tally.runs += h.runs;
       if (h.runs === 4) tally.fours++; else if (h.runs === 6) tally.sixes++; else if (h.runs === 0 && !h.wicket) tally.dots++;
       if (h.wicket) { tally.wickets++; const k = h.dismissal ?? 'other'; tally.byKind[k] = (tally.byKind[k] ?? 0) + 1; }

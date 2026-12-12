@@ -12,7 +12,7 @@ import {
   RESULT_DELAY, RULES, STEP, STRIKER_CREASE_Z, WAIST_HEIGHT, WICKET_HEIGHT, WICKET_WIDTH, WICKET_Z, WIDE_GUIDE_X,
   type Difficulty,
 } from './config';
-import {
+import { SWING_CS_DEFAULT,
   advanceBall, ballAt, castAnalyticWicket, castBox, copyBall, copyPoint, createDelivery, mixPoint, predictFirstBounce, resetBall, sanitizeBall,
   WICKET_EXTENTS, wicketInRange,
   type Ball, type Point, type Quat,
@@ -1002,7 +1002,7 @@ export class CricketGame {
     w.held = -1;
     w.releasedT = this.releaseT;
     resetBall(w.ball, d.release, d.velocity, d.legacySwing ?? 0, d.legacyPitchDeviation ?? 0, d.spin);
-    w.ball.seamAngle = d.seamAngle; w.ball.wear = d.wear; w.ball.seamKick = d.seamKick;
+    w.ball.seamAngle = d.seamAngle; w.ball.wear = d.wear; w.ball.swingCs = d.swingCs ?? SWING_CS_DEFAULT; w.ball.seamKick = d.seamKick;
     copyPoint(w.prevBall, d.release);
     // Stamped with the true release time (the ball is advanced from it exactly), not the 1/120 s tick that processed it.
     this.event({ type: 'release', x: d.release.x, y: d.release.y, z: d.release.z, value: Math.hypot(d.velocity.x, d.velocity.y, d.velocity.z) }, this.releaseT);
