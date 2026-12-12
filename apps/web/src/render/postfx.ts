@@ -3,10 +3,12 @@
 //   off      : no composer (low tier, camera play). BallVisibility's own MSAA / display pass draws as before.
 //   balanced : RenderPass -> EffectPass(bloom, AgX tone mapping, LUT grade, ball aid) -> EffectPass(SMAA)
 //   ultra    : as balanced + N8AO (half resolution) after the RenderPass, composer multisampling 4.
+//   replays (balanced / ultra, Graphics V3 step 8): camera motion blur and depth of field (focused on the ball), in
+//   their own passes before the grade, enabled only while a replay plays.
 // The renderer itself stays at NoToneMapping while the chain is on (tone mapping happens in the chain).
 import * as THREE from 'three';
 import {
-  BlendFunction, BloomEffect, Effect, EffectAttribute, EffectComposer, EffectPass, LookupTexture, LUT3DEffect,
+  BlendFunction, BloomEffect, DepthOfFieldEffect, Effect, EffectAttribute, EffectComposer, EffectPass, LookupTexture, LUT3DEffect,
   RenderPass, SMAAEffect, SMAAPreset, ToneMappingEffect, ToneMappingMode,
 } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
@@ -29,6 +31,8 @@ export interface PostChain {
   setTier(tier: PostTier): void;
   setSize(width: number, height: number): void;
   render(scene: THREE.Scene, camera: THREE.Camera, deltaSeconds: number): void;
+  /** Replay look (motion blur + depth of field on `focus`); off during live play. */
+  setReplay(on: boolean, focus?: THREE.Vector3): void;
   dispose(): void;
 }
 
@@ -88,6 +92,53 @@ class BallAidEffect extends Effect {
   }
 }
 
+const motionBlurFragment = /* glsl */`
+uniform mat4 invViewProjection;
+uniform mat4 prevViewProjection;
+uniform float strength;
+void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
+  // Reproject this pixel's world position with last frame's camera: the screen-space motion of the camera (GPU Gems 3
+  // ch. 27). The sky (depth 1) moves with the camera's rotation only.
+  vec4 world = invViewProjection * vec4(uv * 2. - 1., depth * 2. - 1., 1.);
+  world /= world.w;
+  vec4 prev = prevViewProjection * world;
+  vec2 prevUv = prev.xy / prev.w * .5 + .5;
+  vec2 velocity = (uv - prevUv) * strength;
+  float len = length(velocity);
+  if (len < 4e-4) { outputColor = inputColor; return; }
+  velocity *= min(1., .04 / len); // cap at 4 % of the screen
+  vec4 sum = inputColor;
+  for (int i = 1; i < 8; i++) sum += texture2D(inputBuffer, uv - velocity * (float(i) / 7. - .5));
+  outputColor = sum / 8.;
+}
+`;
+
+/** Camera motion blur by depth reprojection (replays only). */
+class CameraMotionBlurEffect extends Effect {
+  private readonly prev = new THREE.Matrix4();
+  private readonly current = new THREE.Matrix4();
+  private primed = false;
+  constructor(private readonly camera: THREE.Camera) {
+    super('CameraMotionBlurEffect', motionBlurFragment, {
+      attributes: EffectAttribute.DEPTH | EffectAttribute.CONVOLUTION,
+      uniforms: new Map<string, THREE.Uniform>([
+        ['invViewProjection', new THREE.Uniform(new THREE.Matrix4())], ['prevViewProjection', new THREE.Uniform(new THREE.Matrix4())],
+        ['strength', new THREE.Uniform(0.6)],
+      ]),
+    });
+  }
+  /** Forget last frame's camera (after a cut, the jump is not motion). */
+  reset() { this.primed = false; }
+  override update(): void {
+    const cam = this.camera;
+    this.current.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    if (!this.primed) { this.prev.copy(this.current); this.primed = true; }
+    this.uniforms.get('invViewProjection')!.value.copy(this.current).invert();
+    this.uniforms.get('prevViewProjection')!.value.copy(this.prev);
+    this.prev.copy(this.current);
+  }
+}
+
 /** A light colour grade: gentle S-curve contrast, +6 % saturation, a touch of warmth. 32^3 LUT. */
 export function gradeLut(): LookupTexture {
   const lut = LookupTexture.createNeutral(32);
@@ -115,6 +166,11 @@ export class WebGLPostChain implements PostChain {
   private ao?: InstanceType<typeof N8AOPostPass>;
   private lut?: LookupTexture;
   private size = { width: 1, height: 1 };
+  private replayPasses: EffectPass[] = [];
+  private motionBlur?: CameraMotionBlurEffect;
+  private dof?: DepthOfFieldEffect;
+  private replay = false;
+  private readonly focus = new THREE.Vector3();
   private scene?: THREE.Scene;
   private camera?: THREE.Camera;
 
@@ -150,6 +206,12 @@ export class WebGLPostChain implements PostChain {
       composer.addPass(ao);
       this.ao = ao;
     }
+    // Replay look (step 8): off in live play (the passes are skipped while disabled).
+    this.motionBlur = new CameraMotionBlurEffect(camera);
+    this.dof = new DepthOfFieldEffect(camera, { focusDistance: 8, focusRange: 6, bokehScale: ultra ? 2.2 : 1.6 });
+    this.dof.target = this.focus;
+    this.replayPasses = [new EffectPass(camera, this.motionBlur), new EffectPass(camera, this.dof)];
+    for (const pass of this.replayPasses) { pass.enabled = this.replay; composer.addPass(pass); }
     const bloom = new BloomEffect({ luminanceThreshold: 0.9, luminanceSmoothing: 0.08, intensity: 0.45, mipmapBlur: true, radius: 0.55 });
     const tone = new ToneMappingEffect({ mode: ToneMappingMode.AGX });
     this.lut = gradeLut();
@@ -160,6 +222,14 @@ export class WebGLPostChain implements PostChain {
     this.composer = composer;
     this.scene = scene;
     this.camera = camera;
+  }
+
+  setReplay(on: boolean, focus?: THREE.Vector3) {
+    if (focus) this.focus.copy(focus);
+    if (on === this.replay) return;
+    this.replay = on;
+    this.motionBlur?.reset();
+    for (const pass of this.replayPasses) pass.enabled = on;
   }
 
   render(scene: THREE.Scene, camera: THREE.Camera, deltaSeconds: number) {
@@ -177,6 +247,7 @@ export class WebGLPostChain implements PostChain {
     this.composer?.dispose();
     this.lut?.dispose();
     this.composer = undefined; this.renderPass = undefined; this.ao = undefined; this.lut = undefined;
+    this.replayPasses = []; this.motionBlur = undefined; this.dof = undefined;
     this.scene = undefined; this.camera = undefined;
   }
 

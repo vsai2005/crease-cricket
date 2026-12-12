@@ -151,6 +151,8 @@ export class BallVisibility {
 
   /** Post tier (postfx.ts postTierFor). Call resize afterwards. */
   setPostTier(tier: PostTier) { this.post.setTier(tier); }
+  /** Replay look (post tiers only): camera motion blur + depth of field focused on `focus` (the ball). */
+  setReplay(on: boolean, focus?: THREE.Vector3) { this.post.setReplay(on, focus); }
   get postTier(): PostTier { return this.post.tier; }
 
   setAntialias(enabled: boolean) {
