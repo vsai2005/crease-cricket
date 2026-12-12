@@ -141,7 +141,12 @@ export class WebGLPostChain implements PostChain {
     if (ultra) {
       const ao = new N8AOPostPass(scene, camera, this.size.width, this.size.height);
       ao.autosetGamma = false;
-      Object.assign(ao.configuration, { halfRes: true, gammaCorrection: false, aoRadius: 1.6, distanceFalloff: 0.6, intensity: 2.2, aoSamples: 8, denoiseSamples: 4, denoiseRadius: 10 });
+      // Graphics V3 step 3: no transparency-aware AO. N8AO hides non-transparent objects for its two transparency passes
+      // with `visible = old && material.transparent && ...`; on the merged characters `material` is an array, so that
+      // yields `undefined` (not false) and three.js drew every character again (150 extra draw calls on ultra). The
+      // scene's only transparent objects (contact shadows, pitch marker, floodlight sprites) write no depth.
+      (ao as unknown as { autoDetectTransparency: boolean }).autoDetectTransparency = false; // public field, missing from the typings
+      Object.assign(ao.configuration, { transparencyAware: false, halfRes: true, gammaCorrection: false, aoRadius: 1.6, distanceFalloff: 0.6, intensity: 2.2, aoSamples: 8, denoiseSamples: 4, denoiseRadius: 10 });
       composer.addPass(ao);
       this.ao = ao;
     }

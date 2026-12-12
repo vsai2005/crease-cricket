@@ -1255,6 +1255,13 @@ describe('stadium procedural surface textures acceptance criteria', () => {
 });
 
 describe('Quaternius cricket character GLB acceptance criteria', () => {
+  it('keeps every shipped character GLB within the 12 MB quality-first budget (Sai, 2026-12-12)', () => {
+    for (const file of ['batter.glb', 'bowler.glb', 'fielder.glb', 'fielder_lod.glb', 'umpire.glb']) {
+      const { buffer } = parseGlb(path.join(PUBLIC_ASSETS_DIR, file));
+      expect(buffer.length, `${file} exceeds 12 MB`).toBeLessThanOrEqual(12 * 1024 * 1024);
+    }
+  });
+
   it('checks triangle and material budgets for batter.glb, bowler.glb, and fielder.glb', () => {
     for (const asset of CHARACTER_ASSETS) {
       const filePath = path.join(PUBLIC_ASSETS_DIR, asset.file);

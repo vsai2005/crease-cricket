@@ -18,7 +18,7 @@ import type { WorldBody } from '../../../packages/body-tracking';
 import { CameraDirector, type CamState } from './cameraDirector';
 import { addSurfaceDetail, setMowingDetail } from './surfaceDetail';
 import { addFloodlightGlow, BigScreen, ContactShadows } from './stadiumDressing';
-import { AMBIENT, shadowHalfSpan, stadiumMSAA } from './stadiumLighting';
+import { AMBIENT, NO_SHADOW_PROPS, shadowFrame, stadiumMSAA } from './stadiumLighting';
 import { postTierFor } from './render/postfx';
 import { BallVisibility, type BallVisibilityMode } from './ballVisibility';
 
@@ -546,6 +546,7 @@ export class Stadium {
     const useUmpClip=new URLSearchParams(location.search).get('umpclip')!=='0';
     try{
       const ug=await loader.loadAsync('/assets/umpire.glb');
+      mergeSkinned(ug.scene); // Graphics V3: one skinned mesh per umpire (was 8 parts: suit, hair, eyes, hat...)
       const umpClips:Array<readonly [UmpClipName,THREE.AnimationClip]>=useUmpClip
         ?UMP_CLIP_NAMES.map(name=>[name,ug.animations.find(c=>c.name===name)] as const).filter((x):x is readonly [UmpClipName,THREE.AnimationClip]=>!!x[1])
         :[];
@@ -569,7 +570,8 @@ export class Stadium {
       if(bails instanceof THREE.Mesh)this.bails[end]=splitWicketMesh(bails,e,[-BAIL_X,BAIL_X].map(x=>new THREE.Vector3(x,BAIL_Y,0)))
         .map(obj=>({obj,home:obj.position.clone(),homeQ:obj.quaternion.clone(),vel:new THREE.Vector3(),spin:new THREE.Vector3(),flying:false}));
     }
-    this.scene.traverse(o=>{if(o instanceof THREE.Mesh && !(o instanceof THREE.SkinnedMesh) && !o.name.startsWith('stadium_batch') && o!==this.contactShadows.mesh){o.castShadow=o.name!=='Field';o.receiveShadow=true;}});
+    const bailMeshes=new Set<THREE.Object3D>(Object.values(this.bails).flat().map(b=>b.obj));
+    this.scene.traverse(o=>{if(o instanceof THREE.Mesh && !(o instanceof THREE.SkinnedMesh) && !o.name.startsWith('stadium_batch') && o!==this.contactShadows.mesh){o.castShadow=o.name!=='Field'&&!NO_SHADOW_PROPS.test(o.name)&&!bailMeshes.has(o); /* Graphics V3 step 3: small props cast none */o.receiveShadow=true;}});
     for (const actor of [this.batter, this.nonStriker, this.bowler, ...this.fielders, ...this.umpires]) {
       if (actor) this.shadowActors.push(actor);
     }
@@ -663,11 +665,16 @@ export class Stadium {
   }
   private updateShadowCamera(state: CamState) {
     const camera = this.sun.shadow.camera;
-    const span = shadowHalfSpan(state);
-    if (camera.right === span) return;
+    const { halfSpan: span, centerZ } = shadowFrame(state);
+    if (camera.right === span && this.sun.target.position.z === centerZ) return;
     camera.left = camera.bottom = -span;
     camera.right = camera.top = span;
     camera.updateProjectionMatrix();
+    // Move the light and its target together: the shadow box shifts, the sun's direction (and the baked lightmap's sun)
+    // stays the same.
+    this.sun.position.z += centerZ - this.sun.target.position.z;
+    this.sun.target.position.set(0, 0, centerZ);
+    this.sun.target.updateMatrixWorld();
     this.sun.shadow.needsUpdate = true;
   }
 
@@ -846,7 +853,7 @@ export class Stadium {
       const g=new THREE.Group();
       const ring=new THREE.Mesh(new THREE.RingGeometry(.16,.24,48),new THREE.MeshBasicMaterial({color:'#fff3a8',transparent:true,opacity:.9,depthWrite:false}));
       const fill=new THREE.Mesh(new THREE.CircleGeometry(.16,32),new THREE.MeshBasicMaterial({color:'#ffd84a',transparent:true,opacity:.32,depthWrite:false}));
-      ring.name='PitchMarkerRing';fill.name='PitchMarkerFill';
+      ring.name='PitchMarkerRing';fill.name='PitchMarkerFill';ring.castShadow=fill.castShadow=false;
       this.pitchRing=ring;this.pitchMarker=g;g.name='PitchMarker';g.add(ring,fill);g.rotation.x=-Math.PI/2;ring.renderOrder=2;fill.renderOrder=2;
       this.scene.add(g);
     }
