@@ -26,6 +26,7 @@ import { postTierFor } from './render/postfx';
 import { BallVisibility, type BallVisibilityMode } from './ballVisibility';
 import { applyCrowdVat, CrowdReaction, crowdInstanceAttributes, loadCrowdVat, vatIndexChannel } from './render/crowdVat';
 import { BallStreak } from './render/ballStreak';
+import { applyProportions, setKit, stripUnitScaleTracks, type KitKind } from './render/proportions';
 import { addShadowProxy, setCharacterSheen, SHADOW_LAYER, upgradeCharacterMaterials } from './render/characterMaterials';
 
 const bowlClipTime = (time: number, release: number) => time <= release
@@ -72,6 +73,8 @@ class Actor {
   travel(): number { const p = this.root.position, d = Number.isFinite(this.lastX) ? Math.hypot(p.x - this.lastX, p.z - this.lastZ) : 0; this.lastX = p.x; this.lastZ = p.z; if (d < 2) this.stride += d; return this.stride; }
   constructor(readonly root: THREE.Object3D) {
     this.rig = new HumanRig(root);
+    // Players step 2: after the rig's skeleton.pose() (which rebuilds every bone from the bind matrices, scale too).
+    applyProportions(root);
     root.traverse(o => {
       if (!(o instanceof THREE.SkinnedMesh)) return;
       o.frustumCulled = false;
@@ -451,7 +454,7 @@ export class Stadium {
     const seam = new THREE.Mesh(new THREE.TorusGeometry(BALL_RADIUS * 1.005, BALL_RADIUS * 0.09, 6, 28), new THREE.MeshStandardMaterial({ color: '#f4eee0', roughness: .6 }));
     this.ball.add(seam);
     if (new URLSearchParams(location.search).get('physdiag') === '1') { this.diag = new PhysicsDiagnostics(); this.scene.add(this.diag.group); }
-    this.ready = Promise.all([this.load(), this.addSky()]).then(() => {});
+    this.ready = Promise.all([this.load(), this.addSky()]).then(() => { if (new URLSearchParams(location.search).get('kit') === 'coloured') this.setKit('coloured'); });
     this.observer = new ResizeObserver(()=>this.resize()); this.observer.observe(host); this.resize();
   }
   private async load() {
@@ -512,7 +515,7 @@ export class Stadium {
     stadium.scene.traverse(o=>{if(o instanceof THREE.Mesh)o.geometry.dispose();});
     this.applyGroundFiltering();
     this.bigScreen=new BigScreen(this.scene);
-    [batterGltf,bowlerGltf,fielderGltf,fielderLod].forEach(g=>mergeSkinned(g.scene));
+    [batterGltf,bowlerGltf,fielderGltf,fielderLod].forEach(g=>{mergeSkinned(g.scene);stripUnitScaleTracks(g.animations);}); // players step 2: scale tracks off (proportions in Actor)
     const spawn=(gltf:typeof batterGltf)=>new Actor(clone(gltf.scene));
     batterGltf.scene.traverse(o=>{if(o instanceof THREE.Mesh){(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{const mm=m as THREE.MeshStandardMaterial;if(mm.name==='Batter_Pads')mm.color.set('#f7f7f4');else if(mm.name==='Batter_Gloves')mm.color.set('#f1f1ec');else if(mm.name==='Batter_Shoes'&&!mm.map)mm.color.set('#b9c0c8');});}});
     // The MakeHuman batter (tools/cricket/human_batter.py) brings its own helmet grille and textured cream kit.
@@ -572,6 +575,7 @@ export class Stadium {
       const ug=await loader.loadAsync('/assets/umpire.glb');
       mergeSkinned(ug.scene); // Graphics V3: one skinned mesh per umpire (was 8 parts: suit, hair, eyes, hat...)
       upgradeCharacterMaterials(ug.scene,this.characterMaterials);
+      stripUnitScaleTracks(ug.animations);
       const umpClips:Array<readonly [UmpClipName,THREE.AnimationClip]>=useUmpClip
         ?UMP_CLIP_NAMES.map(name=>[name,ug.animations.find(c=>c.name===name)] as const).filter((x):x is readonly [UmpClipName,THREE.AnimationClip]=>!!x[1])
         :[];
@@ -697,6 +701,12 @@ export class Stadium {
   private readonly ballStreak=new BallStreak(BALL_RADIUS);
   /** Make the crowd cheer (0..1); used by boundaries / wickets and by tools (gfxshot). */
   cheerCrowd(strength=1){this.crowdReaction.trigger(strength);}
+  /** Players step 2: whites or coloured kit (batting side navy, fielding side orange; umpires unchanged). */
+  setKit(kind:KitKind){
+    for(const a of [this.batter,this.nonStriker])if(a)setKit(a.root,kind,'batting');
+    for(const a of [this.bowler,...this.fielders])if(a)setKit(a.root,kind,'fielding');
+    for(const u of this.umpires)setKit(u.root,kind,'umpire');
+  }
   private tierCrowd=true;
   private bigScreen?:BigScreen;
   setBallVisibility(mode: BallVisibilityMode) {
