@@ -1003,6 +1003,8 @@ export class CricketGame {
     w.releasedT = this.releaseT;
     resetBall(w.ball, d.release, d.velocity, d.legacySwing ?? 0, d.legacyPitchDeviation ?? 0, d.spin);
     w.ball.seamAngle = d.seamAngle; w.ball.wear = d.wear; w.ball.swingCs = d.swingCs ?? SWING_CS_DEFAULT; w.ball.seamKick = d.seamKick;
+    // Physics plan step 3: the pitch wears over the innings (full wear after 40 overs): more grip, more variable bounce.
+    w.ball.pitchWear = Math.min(1, this.innings.legalBalls / 240);
     copyPoint(w.prevBall, d.release);
     // Stamped with the true release time (the ball is advanced from it exactly), not the 1/120 s tick that processed it.
     this.event({ type: 'release', x: d.release.x, y: d.release.y, z: d.release.z, value: Math.hypot(d.velocity.x, d.velocity.y, d.velocity.z) }, this.releaseT);

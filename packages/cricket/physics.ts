@@ -22,6 +22,7 @@ import {
   type Difficulty,
 } from './config';
 import { OUTFIELDS, PITCHES, onPitchStrip, type SurfaceProfile } from './surfaces';
+import { footmarkDepthAt } from './footmarks';
 
 export const DELIVERY_TYPES = ['inswing', 'outswing', 'seam', 'straight'] as const;
 export type DeliveryType = typeof DELIVERY_TYPES[number];
@@ -49,8 +50,11 @@ export type Ball = {
   /** Physics plan step 2: this delivery's conventional swing coefficient at the ideal seam angle (drawn per ball from
    * the seeded RNG, swingDraw). Default SWING_CS_DEFAULT. */
   swingCs: number;
-  /** Seam kick for the first pitch bounce (-1..1), chosen at release (seeded). */
+  /** Seam kick for the first pitch bounce (-1..1), chosen at release (seeded): which way and how far (of
+   * SEAM_ROTATION_MAX) the seam turns the bounce friction. */
   seamKick: number;
+  /** Physics plan step 3: pitch wear 0 (fresh) .. 1 (worn) at this delivery: more grip, more variable bounce. */
+  pitchWear: number;
   /** Seeded per-bounce roughness source; advanced at each bounce. */
   roughSeed: number;
   pitch: SurfaceProfile;
@@ -88,7 +92,13 @@ const BALL_AREA = Math.PI * BALL_RADIUS * BALL_RADIUS;
 /** rho * A / (2 m): multiply by a coefficient and |v|^2 to get an acceleration. */
 export const AERO_FACTOR = (BALL_PHYSICS.airDensity * BALL_AREA) / (2 * BALL_PHYSICS.mass);
 const DRAG_FACTOR = AERO_FACTOR * BALL_PHYSICS.dragCoefficient;
-const BALL_INERTIA_FACTOR = 0.4; // I = 0.4 m R^2 (solid-sphere approximation; a cricket ball's core is close)
+/** I = k m R^2. Physics plan step 3 suggested k = 0.35 (est.); kept at 0.4 (solid sphere): with 0.35, even the plan's
+ * lowest bounce friction (0.25) left a 130 km/h good-length ball spinning ~20 % above its calibrated post-bounce spin.
+ * Sets the rolling limit of a bounce, v' = (v + k R w) / (1 + k), and the spin-up while skidding. */
+export const BALL_INERTIA_FACTOR = 0.4;
+/** Seam deviation off the pitch: the friction direction turns by up to this, scaled by moisture. The plan's 3 deg (est.)
+ * moved a seaming good-length ball 0.6 m instead of the calibrated ~0.96 m at the crease; tuned to 8 deg. */
+export const SEAM_ROTATION_MAX = 12 * Math.PI / 180;
 const STOP_SPEED = 0.06;
 
 export type LaunchAngles = {
@@ -150,6 +160,7 @@ export function ballAt(
     wear: 0,
     swingCs: SWING_CS_DEFAULT,
     seamKick: 0,
+    pitchWear: 0,
     roughSeed: 0x2545f491,
     pitch: PITCHES.flat,
     outfield: OUTFIELDS.standard,
@@ -165,7 +176,7 @@ export function copyBall(out: Ball, src: Ball): Ball {
   out.orientation.x = src.orientation.x; out.orientation.y = src.orientation.y;
   out.orientation.z = src.orientation.z; out.orientation.w = src.orientation.w;
   out.grounded = src.grounded; out.bounces = src.bounces; out.swing = src.swing; out.pitchDeviation = src.pitchDeviation;
-  out.seamAngle = src.seamAngle; out.wear = src.wear; out.swingCs = src.swingCs; out.seamKick = src.seamKick; out.roughSeed = src.roughSeed;
+  out.seamAngle = src.seamAngle; out.wear = src.wear; out.swingCs = src.swingCs; out.seamKick = src.seamKick; out.pitchWear = src.pitchWear; out.roughSeed = src.roughSeed;
   out.pitch = src.pitch; out.outfield = src.outfield; out.stopped = src.stopped;
   copyPoint(out.wind, src.wind);
   return out;
@@ -347,13 +358,13 @@ function roll(ball: Ball, seconds: number): void {
   const sx = velocity.x + w.z * R, sz = velocity.z - w.x * R, slip = Math.hypot(sx, sz);
   if (slip > 0.05) {
     const mu = surface.friction, g = BALL_PHYSICS.gravity;
-    // Do not overshoot: the friction step removes at most the slip that remains (3.5 mu g dt reaches rolling).
-    const dtSlide = Math.min(seconds, slip / (3.5 * mu * g));
+    // Do not overshoot: the friction step removes at most the slip that remains ((1 + 1/k) mu g dt reaches rolling).
+    const dtSlide = Math.min(seconds, slip / ((1 + 1 / BALL_INERTIA_FACTOR) * mu * g));
     const ax = -mu * g * sx / slip, az = -mu * g * sz / slip;
     const drag = DRAG_FACTOR * speed + (surface.grassDrag ?? 0);
     velocity.x += (ax - drag * velocity.x) * dtSlide; velocity.z += (az - drag * velocity.z) * dtSlide;
-    // Angular acceleration from the friction torque: alpha = (5 / 2R) (-a_z, 0, a_x).
-    w.x += 2.5 / R * -az * dtSlide; w.z += 2.5 / R * ax * dtSlide;
+    // Angular acceleration from the friction torque: alpha = (1 / kR) (-a_z, 0, a_x).
+    w.x += -az / (BALL_INERTIA_FACTOR * R) * dtSlide; w.z += ax / (BALL_INERTIA_FACTOR * R) * dtSlide;
     position.x += velocity.x * dtSlide; position.z += velocity.z * dtSlide;
     if (dtSlide >= seconds - 1e-12) return;
     return roll(ball, seconds - dtSlide);
@@ -378,54 +389,54 @@ function nextRough(ball: Ball): number {
   return ((s >>> 0) / 4294967295) * 2 - 1;
 }
 
-/** Bounce impulse at the ground contact. Mutates velocity and spin. */
+/**
+ * Physics plan step 3: bounce impulse at the ground contact. Mutates velocity and spin.
+ * - Normal: v_n' = e_n v_n (per pitch kind, 0.30-0.45 on the strip).
+ * - Friction: an impulse against the contact-point slip u = v_t + w x r, of size mu (1 + e_n) |v_n| per unit mass,
+ *   capped at the impulse that stops the slip (|u| k / (1 + k)): then the ball leaves rolling,
+ *   v' = (v + k R w) / (1 + k). The same impulse changes the spin (dw = r x dv / (k R^2)), so sidespin turns the ball
+ *   and topspin (less slip) kicks on.
+ * - Seam (first bounce on the strip): the friction direction turns by seamKick x SEAM_ROTATION_MAX x moisture.
+ * - Pitch wear (over the innings) raises mu and widens the e_n spread; footmarks (footmarks.ts, the same patches the
+ *   pitch shader draws) grip harder and bounce more variably.
+ */
 function bounce(ball: Ball, surface: SurfaceProfile): void {
   const { velocity, spin } = ball;
-  const rough = nextRough(ball) * surface.roughness;
+  const R = BALL_RADIUS, k = BALL_INERTIA_FACTOR;
+  const strip = onPitchStrip(ball.position.x, ball.position.z);
+  const wear = strip ? Math.min(1, Math.max(0, ball.pitchWear)) : 0;
+  const foot = strip ? footmarkDepthAt(ball.position.x, ball.position.z) : 0;
+  const rough = nextRough(ball) * surface.roughness * (1 + 1.5 * wear + 1.5 * foot);
   const impact = Math.max(0, -velocity.y);
-  // Contact point velocity (horizontal): v + w x r, r = (0, -R, 0) -> (w.z * -R... ) computed explicitly.
-  const R = BALL_RADIUS;
   // Contact point velocity u = v + w x r with r = (0, -R, 0): w x r = (R w.z, 0, -R w.x).
   const ux = velocity.x + R * spin.z, uz = velocity.z - R * spin.x;
   const ul = Math.hypot(ux, uz);
-  let restitution = surface.restitution;
-  let friction = surface.friction;
-  if (onPitchStrip(ball.position.x, ball.position.z)) {
-    const speed = Math.hypot(velocity.x, impact, velocity.z);
-    const steepness = impact / Math.max(speed, 1e-6);
-    // Keep the good-length calibration near its reference speed and angle.
-    const angleFactor = 1 - 0.20 * (steepness - 0.22) * Math.min(1, Math.max(0, (speed - 8) / 24));
-    const speedFactor = 1 - 0.07 * Math.max(0, Math.min(1, (speed - 32) / 24));
-    restitution *= angleFactor * speedFactor;
-    // The surface coefficient is calibrated at delivery speeds, not at zero slip.
-    // The 130 km/h good-length reference reaches the strip at about 33.4 m/s of patch slip.
-    const referenceSlip = 33.4;
-    const slipScale = 28;
-    friction *= 1 + 0.08 * (referenceSlip / (referenceSlip + slipScale) - ul / (ul + slipScale));
+  let en = surface.restitution, mu0 = surface.friction;
+  if (strip) {
+    // Physics V3 refinements of e_n and mu (kept): steeper and faster impacts rebound less (the ball deforms more),
+    // and the friction coefficient falls a little at high slip speeds (calibrated at the 130 km/h good length).
+    const speed = Math.hypot(velocity.x, impact, velocity.z), steepness = impact / Math.max(speed, 1e-6);
+    en *= (1 - 0.20 * (steepness - 0.22) * Math.min(1, Math.max(0, (speed - 8) / 24))) * (1 - 0.07 * Math.max(0, Math.min(1, (speed - 32) / 24)));
+    mu0 *= 1 + 0.08 * (33.4 / (33.4 + 28) - ul / (ul + 28));
   }
-  const e = Math.max(0.05, restitution * (1 + rough * 0.5));
-  const mu = friction * (1 + rough * 0.3);
+  const e = Math.min(0.9, Math.max(0.05, en * (1 + rough * 0.5)));
+  const mu = mu0 * (1 + 0.4 * wear) * (1 + 0.6 * foot) * (1 + rough * 0.3);
   if (ul > 1e-6) {
-    // Friction impulse per unit mass, limited so the contact point stops sliding (2/7 rule for a solid sphere);
-    // spinTransfer scales how much of it the surface can deliver (grip for turn).
-    const jt = Math.min(mu * (1 + e) * impact, (2 / 7) * ul) * (0.4 + 0.6 * surface.spinTransfer);
-    const tx = ux / ul, tz = uz / ul;
-    velocity.x -= tx * jt; velocity.z -= tz * jt;
-    // dw = (r x dJ) / (0.4 R^2) with dJ = (-tx jt, 0, -tz jt): r x dJ = (R tz jt, 0, -R tx jt).
-    const k = jt / (BALL_INERTIA_FACTOR * R);
-    spin.x += tz * k;
-    spin.z += -tx * k;
-  }
-  if (ball.bounces === 1 && onPitchStrip(ball.position.x, ball.position.z)) {
-    // Seam deviation off the pitch: sideways kick perpendicular to the path, scaled by the surface's seam response.
-    const hs = Math.hypot(velocity.x, velocity.z);
-    if (hs > 1e-3 && ball.seamKick !== 0) {
-      const kick = ball.seamKick * surface.seamResponse * hs / 35;
-      const lx = velocity.z / hs, lz = -velocity.x / hs;
-      velocity.x += lx * kick; velocity.z += lz * kick;
+    let tx = ux / ul, tz = uz / ul;
+    if (ball.bounces === 1 && strip && ball.seamKick !== 0) {
+      // Seam deviation: the seam meets the turf at an angle and turns the friction a little (moisture: green / damp
+      // pitches have the highest seamResponse).
+      const a = ball.seamKick * SEAM_ROTATION_MAX * (0.5 + surface.seamResponse), c = Math.cos(a), sn = Math.sin(a);
+      const rx = tx * c - tz * sn, rz = tx * sn + tz * c; tx = rx; tz = rz;
     }
-    if (ball.pitchDeviation) velocity.x += ball.pitchDeviation; // legacy classic deliveries
+    const jt = Math.min(mu * (1 + e) * impact, ul * k / (1 + k));
+    const dvx = -tx * jt, dvz = -tz * jt;
+    velocity.x += dvx; velocity.z += dvz;
+    // dw = (r x dv) / (k R^2), r x dv = (-R dv_z, 0, R dv_x).
+    spin.x += -dvz / (k * R);
+    spin.z += dvx / (k * R);
   }
+  if (ball.bounces === 1 && strip && ball.pitchDeviation) velocity.x += ball.pitchDeviation; // legacy classic deliveries
   velocity.y = impact * e;
 }
 
