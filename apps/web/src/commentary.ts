@@ -61,6 +61,8 @@ export function contextKey(verdict: string, s: Pick<GameSnapshot, 'deliveryInfo'
 
 export class Commentator {
   enabled = true;
+  /** Called with every line as it is spoken (on-screen caption; also when the browser has no voice). */
+  onLine?: (line: string) => void;
   private speaking: Kind | null = null;
   private lastLine = '';
   private lastKey = '';
@@ -148,6 +150,7 @@ export class Commentator {
     this.speaking = kind;
     const token = ++this.token;
     const done = () => { if (token === this.token) this.speaking = null; };
+    this.onLine?.(line);
     try { this.speak(line, done); } catch { this.speaking = null; return; }
     // Some speech engines never report the end (no voice installed, background tab): free the slot after the
     // line's expected length so commentary cannot fall silent for the rest of the session.

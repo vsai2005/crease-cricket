@@ -76,3 +76,15 @@ describe('contextual commentary (round 3)', () => {
     expect(r.said.at(-1)).toBe("They've done it!"); // the winning hit is called as the win
   });
 });
+
+describe('commentary captions', () => {
+  it('reports every spoken line to onLine (on-screen caption)', async () => {
+    const { Commentator } = await import('../apps/web/src/commentary');
+    const lines: string[] = [];
+    const c = new Commentator((_t, done) => done(), () => {});
+    c.onLine = l => lines.push(l);
+    c.onEvent({ t: 1, type: 'boundary', value: 6 }, { time: 1, target: 0, score: 6, balls: 1, events: [] } as never);
+    expect(lines).toHaveLength(1);
+    expect(lines[0].length).toBeGreaterThan(3);
+  });
+});
