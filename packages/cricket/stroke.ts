@@ -30,6 +30,14 @@ export interface StrokeTemplate {
   crossBat: boolean;
 }
 
+/** Physics plan step 1: the drag coefficient rose 0.36 -> 0.45 (a cricket ball's subcritical Cd), which shortened
+ * carries by 3-5 %. Keyboard strokes' template bat speeds are scaled by this so drives still reach the rope (measured
+ * over 300 seeded club strokes, tools/physbaseline.ts). Swing-shaped (camera) strokes use the measured bat speed. */
+export const DRAG_COMPENSATION = 1.04;
+/** The loft has to carry the rope (~78 m straight from the striker): with Cd 0.45 a perfectly timed full-power loft
+ * at ~34 deg needs ~36 m/s, so its bat speed gets a further 8 % (it landed inside the rope at 33-34 m/s). */
+const LOFT_COMPENSATION = 1.08;
+
 export const STROKES: Record<Shot, StrokeTemplate> = {
   straight: { speed: 21, swingElev: 4, faceElev: -6, height: 0.35, heightBand: [0.25, 1.05], crossBat: false },
   cover: { speed: 21, swingElev: 4, faceElev: -4, height: 0.4, heightBand: [0.25, 1.05], crossBat: false },
@@ -103,7 +111,7 @@ export function classicImpact(
   let normal: Point;
   const mistimed = 1 - 0.25 * Math.abs(spread) ** 2;
   const batSpeed = shape ? clamp(shape.speed, 0.5, 38) * mistimed
-    : shot === 'defend' ? T.speed * (0.4 + 0.6 * p) : T.speed * (0.62 + 0.38 * p) * mistimed;
+    : shot === 'defend' ? T.speed * (0.4 + 0.6 * p) : T.speed * DRAG_COMPENSATION * (shot === 'loft' ? LOFT_COMPENSATION : 1) * (0.62 + 0.38 * p) * mistimed;
   const batVelocity = (() => { const d = dir(angle, swingElev, hand); return { x: d.x * batSpeed, y: d.y * batSpeed, z: d.z * batSpeed }; })();
   if (quality === 'edge' && shot !== 'defend') {
     // Timing edge: the ball takes the edge of the blade and carries on toward the keeper / slips (early) or fine leg

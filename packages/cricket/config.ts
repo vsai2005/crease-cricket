@@ -44,9 +44,9 @@ export type Difficulty = keyof typeof RULES;
 
 export const BALL_PHYSICS = {
   gravity: 9.81,
-  mass: 0.16,
-  airDensity: 1.225,
-  dragCoefficient: 0.36,
+  mass: 0.156, // Physics plan step 1 (was 0.16)
+  airDensity: 1.2, // Physics plan step 1 (was 1.225)
+  dragCoefficient: 0.45, // Physics plan step 1 (was 0.36): a cricket ball's subcritical Cd ~0.4-0.5
   pitchRestitution: 0.55,
   outfieldRestitution: 0.35,
   pitchBounceFriction: 0.87,
