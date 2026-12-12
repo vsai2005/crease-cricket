@@ -7,7 +7,8 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { GameSnapshot, Shot, FielderView, RunnerView } from '../../../packages/cricket';
 import { BALL_RADIUS, RELEASE_TIME, BAT_GEOMETRY } from '../../../packages/cricket';
-import { BOWLER_CREASE_Z, WICKET_HEIGHT, WICKET_Z } from '../../../packages/cricket/config';
+import { BOUNDARY, BOWLER_CREASE_Z, STRIKER_CREASE_Z, WICKET_HEIGHT, WICKET_Z } from '../../../packages/cricket/config';
+import { FOOTMARKS } from '../../../packages/cricket/footmarks';
 import { BAIL_X, BAIL_Y, STUMP_SPACING, type WicketEnd } from '../../../packages/cricket/jolt';
 
 import { BOWL_CLIP_RELEASE, bowlerApproach, bowlingPlantTime, RELEASE_BEHIND_FOOT, type BowlerStyle } from '../../../packages/cricket/bowling';
@@ -16,7 +17,9 @@ import { BATTING_GRIP, batFrameFromTopHand, gripFrame } from './battingGrip';
 import { poseBatter, poseBowler, poseFielder, poseCelebrate, poseRun, poseCatch, poseFielderRun, poseFielderWalk, poseBowlerRunup, poseUmpire, poseThrow, poseDismissed, poseBatterLive, poseBatterBody, seatBottomHand, pinBowlerAnkle, type LiveBody } from './poses';
 import type { WorldBody } from '../../../packages/body-tracking';
 import { CameraDirector, type CamState } from './cameraDirector';
-import { addSurfaceDetail, setMowingDetail } from './surfaceDetail';
+import { addPitchWear, addSurfaceDetail, setMowingDetail } from './surfaceDetail';
+import { turfVariationTexture } from './render/turfMaps';
+import { GrassCards } from './render/grassCards';
 import { addFloodlightGlow, BigScreen, ContactShadows } from './stadiumDressing';
 import { AMBIENT, NO_SHADOW_PROPS, shadowFrame, stadiumMSAA } from './stadiumLighting';
 import { postTierFor } from './render/postfx';
@@ -467,6 +470,8 @@ export class Stadium {
           material.normalMap.needsUpdate = true;
           this.turf = material;
           void this.loadTurfDetail();
+        } else if (material.name === 'Stadium_Pitch') {
+          addPitchWear(material, FOOTMARKS, STRIKER_CREASE_Z); // Graphics V3 step 5: crease wear + footmark decals
         }
         this.groundMaps.push(...[material.map, material.normalMap, material.roughnessMap].filter((m): m is THREE.Texture => !!m));
       } else if (material.name === 'Stadium_OutfieldApron' && !rebuiltGround) {
@@ -644,7 +649,7 @@ export class Stadium {
   private onQuality?:(q:string)=>void;
   /** Ground colour / normal maps: anisotropic filtering by tier (sharp mowing stripes at grazing broadcast angles). */
   private groundMaps:THREE.Texture[]=[];
-  private applyGroundFiltering(){const a=this.quality==='ultra'?16:this.quality==='low'?1:4,cap=this.renderer.capabilities.getMaxAnisotropy();for(const t of this.groundMaps){const v=Math.min(a,cap);if(t.anisotropy!==v){t.anisotropy=v;t.needsUpdate=true;}}}
+  private applyGroundFiltering(){const a=this.quality==='ultra'?Infinity /* Graphics V3 step 5: GPU maximum */:this.quality==='low'?1:4,cap=this.renderer.capabilities.getMaxAnisotropy();for(const t of this.groundMaps){const v=Math.min(a,cap);if(t.anisotropy!==v){t.anisotropy=v;t.needsUpdate=true;}}}
   /** Camera batting shares the GPU with pose detection: render at reduced resolution while it is on. */
   setCameraBudget(on: boolean, cameraActive = on) {
     if (on === this.budget && cameraActive === this.cameraActive) return;
@@ -680,7 +685,9 @@ export class Stadium {
 
   private turf?: THREE.MeshStandardMaterial;
   private turfDetail?: THREE.Texture;
-  private turfDetailEnabled = false;
+  private turfVariation?: THREE.DataTexture;
+  private turfDetailKey = '';
+  private grassCards?: GrassCards;
 
   private async loadTurfDetail() {
     try {
@@ -697,12 +704,22 @@ export class Stadium {
     }
   }
 
+  /** Turf detail by tier (Graphics V3 step 5): low none; balanced blade colour + variation / roughness map; ultra adds
+   * the detail normal and the grass cards at the rope. Camera play keeps the base turf (GPU shared with tracking). */
   private updateTurfDetail() {
+    const ultra = this.quality === 'ultra' && !this.budget && !this.cameraActive;
+    if (ultra && !this.grassCards && this.turf) {
+      this.grassCards = new GrassCards({ rx: BOUNDARY.rx, rz: BOUNDARY.rz });
+      this.scene.add(this.grassCards.group);
+    }
+    if (this.grassCards) this.grassCards.group.visible = ultra;
     if (!this.turf || !this.turfDetail) return;
     const enabled = this.quality !== 'low' && !this.cameraActive;
-    if (enabled === this.turfDetailEnabled) return;
-    this.turfDetailEnabled = enabled;
-    setMowingDetail(this.turf, enabled ? this.turfDetail : undefined);
+    const key = enabled ? (ultra ? 'ultra' : 'balanced') : 'off';
+    if (key === this.turfDetailKey) return;
+    this.turfDetailKey = key;
+    if (enabled && !this.turfVariation) this.turfVariation = turfVariationTexture();
+    setMowingDetail(this.turf, enabled ? { detail: this.turfDetail, variation: this.turfVariation, detailNormal: ultra } : {});
   }
 
   private async addSky() {
@@ -1336,7 +1353,7 @@ export class Stadium {
     if(isBowler||(this.frame+i)%3===0)poseFielder(actor.rig,this.idleClock+i*.9,s.stage==='delivery'||a.role==='keeper'?1:0);
   }
 
-  dispose(){this.disposed=true;this.observer.disconnect();this.bowlMixer?.stopAllAction();this.batMixer?.stopAllAction();this.fieldMixers.forEach(e=>e.mixer.stopAllAction());this.fieldMixers.clear();this.umpMixers.forEach(e=>e.mixer.stopAllAction());this.umpMixers.clear();this.scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});this.contactShadows.mesh.dispose();(this.contactShadows.mesh.material as THREE.MeshBasicMaterial).map?.dispose();this.glowSprites[0]?.material.map?.dispose();for(const sprite of this.glowSprites)sprite.material.dispose();this.turfDetail?.dispose();this.skyTexture?.dispose();this.environment?.dispose();this.sun.shadow.dispose();this.ballVisibility.dispose();this.renderer.dispose();this.renderer.domElement.remove();}
+  dispose(){this.disposed=true;this.observer.disconnect();this.bowlMixer?.stopAllAction();this.batMixer?.stopAllAction();this.fieldMixers.forEach(e=>e.mixer.stopAllAction());this.fieldMixers.clear();this.umpMixers.forEach(e=>e.mixer.stopAllAction());this.umpMixers.clear();this.scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});this.contactShadows.mesh.dispose();(this.contactShadows.mesh.material as THREE.MeshBasicMaterial).map?.dispose();this.glowSprites[0]?.material.map?.dispose();for(const sprite of this.glowSprites)sprite.material.dispose();this.turfDetail?.dispose();this.turfVariation?.dispose();this.skyTexture?.dispose();this.environment?.dispose();this.sun.shadow.dispose();this.ballVisibility.dispose();this.renderer.dispose();this.renderer.domElement.remove();}
 }
 
 /** Height of a spectator's origin (feet) relative to the seat pan's top (stadium_seats.bin y). */
