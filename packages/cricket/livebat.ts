@@ -174,6 +174,22 @@ export interface BatFrame { grip: Point; dir: Point; face: Point }
 
 export interface Closest { distance: number; surface: Point; along: number; region: ContactRegion; normal: Point }
 
+/** Physics plan step 5: the face's flat part ends this far from the blade's centre line (m); beyond it the blade rounds
+ * off toward the edge (halfWidth, 54 mm). */
+export const EDGE_ROUND_START = 0.045;
+
+/**
+ * Contact normal on the face side of the blade (physics plan step 5): the face normal for a ball centred within
+ * EDGE_ROUND_START of the centre line; beyond it, turned round the edge about the bat axis, up to 90 deg at the edge
+ * (a ball centred at or beyond the edge glances off sideways). `w` is the ball centre's signed offset across the face.
+ */
+export function edgeTurnedNormal(face: Point, width: Point, w: number): Point {
+  const a = Math.abs(w);
+  if (a <= EDGE_ROUND_START) return { ...face };
+  const t = Math.min(1, (a - EDGE_ROUND_START) / (BAT_GEOMETRY.halfWidth - EDGE_ROUND_START)), ang = t * Math.PI / 2;
+  return norm(add(mul(face, Math.cos(ang)), mul(width, Math.sign(w) * Math.sin(ang))), face);
+}
+
 /**
  * Signed distance from a point (ball centre) to the bat surface (blade box + handle capsule), the closest surface point
  * and the contact region. `hand` decides which blade edge is the inside edge (+1 right-handed, -1 left-handed).
@@ -211,7 +227,7 @@ export function closestOnBat(frame: BatFrame, p: Point, hand: 1 | -1 = 1): Close
   else if (Math.abs(bl - g.sweetCentre) <= g.sweetHalf) region = 'sweet-spot';
   else if (bl < g.sweetCentre) region = 'upper-blade';
   else region = 'lower-blade';
-  const n = inside ? face : norm(sub(p, bladeSurface), face);
+  const n = region === 'back' || d < 0 || l > g.toe ? (inside ? face : norm(sub(p, bladeSurface), face)) : edgeTurnedNormal(face, width, w);
   return { distance: bladeDist, surface: bladeSurface, along: bl, region, normal: n };
 }
 
@@ -296,7 +312,8 @@ export function sweepBladeCcd(a: BatSample, b: BatSample, balls: readonly BallSa
       const side = cross(frame.dir, frame.face);
       const worldVector = (p: Point) => add(mul(side, p.x), add(mul(frame.dir, p.y), mul(frame.face, p.z)));
       c.surface = add(frame.grip, worldVector({ ...hit.surface, y: hit.surface.y + bladeCentre }));
-      c.normal = norm(worldVector(hit.normal), c.normal);
+      // Face and edges: the plan's edge-rounding rule (closestOnBat); the back of the blade keeps the mesh normal.
+      if (c.region === 'back') c.normal = norm(worldVector(hit.normal), c.normal);
       return buildHit(at, { c, ball, frame }, gripVel, omega);
     }
   }
