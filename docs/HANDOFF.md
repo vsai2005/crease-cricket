@@ -8,6 +8,15 @@ Rebuild characters: `blender --background --python-expr ...build_all.run_all(['a
 
 Zero additional spending; no Colab sessions used. OS autostart stays disabled.
 
+## Graphics V3 + sound + menu (2026-12-12, branch feature/graphics-v3) - LATEST
+Sai's graphics plan is done, one commit per step: 1 IBL (a3f8e40), 2 post chain (ccee8be), 3 shadows (1c1c82c), 4 baked
+stadium light (20faced), 5 turf/pitch (73cdfcb), 6 characters (fc12276), 7 crowd VAT (1fdd745), 8 ball streak +
+replay blur/DoF (fad478a), 9 sky (422addd), 10 adaptive scale + draw-call check (184600f). Then sound (0bc5e98) and menu /
+scoreboard polish (3ae5cfb). Measure: `node tools/gfxbaseline.mjs <tag>` (dev server :45173, `?dscale=0` built in),
+`npx playwright test tests/e2e/graphics-budget.spec.ts` (ultra < 300 calls). Colab: tools/colab/gfx.sh (GFX_SESSION=bake
+GFX_GPU=L4 for Cycles); if its poller loses the connection, read /content/job.log and `colab download` /content/out by hand.
+Next: bug + performance pass, then the physics plan (docs/PHYSICS_PLAN_QUEUED.md; Jolt is already in packages/cricket/jolt.ts).
+
 ## Session 2 state (2026-12-03)
 All independently executable prototype items are done (see docs/CHECKLIST.md): perf merge, celebration/run/ball-in-hand, kit details, sky/floodlights, a11y roles, Quick match/Practice naming. Only human webcam acceptance (docs/HUMAN_TEST.md) remains, plus optional premium Blender/Colab work, crowd detail, catch/throw animations and a real-GPU p95 frame-time measurement.
 Run e2e against a running dev server: `CRICKET_E2E_URL=http://127.0.0.1:45173 npx playwright test`. Debug views: tools/shoot6.mjs (window.__arena.debug incl. outcome/runT), tools/shoot7.mjs (desktop + landscape mobile).
