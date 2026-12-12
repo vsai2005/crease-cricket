@@ -93,13 +93,12 @@ for glb in [] if env_batch else sorted(src.glob("*.glb")):
     entry = by_path.get(rel)
     if glb.name == "bowler.glb":
         validate_bowler(data)
-        if entry is not None:
-            entry["statistics"] = inspect_asset(glb)
     if entry is not None:
         entry["bytes"] = len(data)
         entry["sha256"] = hashlib.sha256(data).hexdigest()
-        if "animations" in entry.get("statistics", {}):
-            entry["statistics"]["animations"] = len(document.get("animations", []))
+        # Every installed GLB gets fresh statistics (was the bowler only: the other characters kept stale counts
+        # and failed validate_assets.verify_manifest).
+        entry["statistics"] = inspect_asset(glb)
     else:
         print("no manifest entry for", rel)
     pending.append((rel, data))

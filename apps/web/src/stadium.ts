@@ -648,7 +648,9 @@ export class Stadium {
       }
     }
     crowd.frustumCulled=false;crowd.visible=!this.budget||this.tierCrowd;this.crowd=crowd;this.scene.add(crowd);
-    this.onQuality=q=>{crowd.count=seatData?(q==='ultra'?Math.round(MAX*.8):q==='low'?Math.min(MAX,1500):Math.min(MAX,6000)):(q==='ultra'?MAX:q==='low'?900:2400);};this.onQuality(this.quality);
+    // Real seats (Graphics V3 step 4): 22.6k seats x 186 triangles; ultra fills 45 % (shuffled order: an even spread
+    // through the bowl), balanced 5000. At 80 % ultra measured 124 ms vs 72 ms per frame on the Intel UHD.
+    this.onQuality=q=>{crowd.count=seatData?(q==='ultra'?Math.round(MAX*.45):q==='low'?Math.min(MAX,1500):Math.min(MAX,5000)):(q==='ultra'?MAX:q==='low'?900:2400);};this.onQuality(this.quality);
     if(import.meta.env.DEV)(window as unknown as {__crowdPlaced:number}).__crowdPlaced=placed;
   }
   private quality='balanced';private budget=false;private cameraActive=false;private sun!:THREE.DirectionalLight;

@@ -38,11 +38,16 @@ def main():
              '--texture-compress', 'ktx2', '--simplify', 'false', '--join', 'false', '--flatten', 'false',
              '--palette', 'false', '--instance', 'false', '--texture-size', '4096'])
     report_line = next((l for l in log.read_text(encoding='utf-8').splitlines() if l.startswith('[stadium_lightmap] report')), '')
-    metrics = stadium_metrics(OUT / 'stadium.glb')
+    try:  # env-a's metrics expect vertex AO on every primitive; V3 bakes a lightmap (only the seats keep COLOR_0)
+        metrics = stadium_metrics(OUT / 'stadium.glb')
+    except ValueError as error:
+        metrics = {'statistics': {'note': f'env-a metrics skipped: {error}'}}
     report = {'job': 'stadium_v3', 'minutes': round((time.time() - t0) / 60, 1), 'bake': report_line,
               'stadium': metrics.get('statistics', metrics), 'bytes': (OUT / 'stadium.glb').stat().st_size}
     (OUT / 'stadium_v3_report.json').write_text(json.dumps(report, indent=2, default=str) + '\n', encoding='utf-8')
-    (OUT / 'files.txt').write_text('stadium.glb\nstadium_v3_report.json\nblender_stadium.log\n', encoding='utf-8')
+    import shutil
+    shutil.copyfile(ROOT / 'public/assets/stadium_seats.bin', OUT / 'stadium_seats.bin')
+    (OUT / 'files.txt').write_text('stadium.glb\nstadium_seats.bin\nstadium_v3_report.json\nblender_stadium.log\n', encoding='utf-8')
     print(json.dumps({k: report[k] for k in ('minutes', 'bytes', 'bake')}), flush=True)
 
 

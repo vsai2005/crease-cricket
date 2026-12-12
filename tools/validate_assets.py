@@ -113,6 +113,11 @@ def buffer_payloads(document, binary, parent, dependencies, allow_external):
     payloads = []
     for index, buffer in enumerate(collection(document, 'buffers')):
         length = integer(buffer.get('byteLength'), f'buffer {index} byteLength', 1)
+        if buffer.get('extensions', {}).get('EXT_meshopt_compression', {}).get('fallback'):
+            # Decoded at load time (EXT_meshopt_compression): no stored bytes. Views into it carry the compressed data.
+            require('uri' not in buffer, f'Fallback buffer {index} must not have data')
+            payloads.append(None)
+            continue
         if 'uri' in buffer:
             payload = uri_data(parent, buffer['uri'], dependencies, allow_external)
             require(len(payload) == length, f'Buffer {index} byteLength does not match the dependency')
@@ -122,13 +127,35 @@ def buffer_payloads(document, binary, parent, dependencies, allow_external):
             payload = binary[:length]
         payloads.append(payload)
     if binary is not None:
-        require(payloads and 'uri' not in document['buffers'][0], 'GLB has an unreferenced BIN chunk')
+        require(payloads and payloads[0] is not None and 'uri' not in document['buffers'][0], 'GLB has an unreferenced BIN chunk')
     return payloads
+
+
+class Compressed:
+    """An EXT_meshopt_compression bufferView: its decoded size is known (ranges can be checked) but its bytes are
+    not decoded here, so index contents are not read."""
+    def __init__(self, length):
+        self.length = length
+
+    def __len__(self):
+        return self.length
 
 
 def buffer_views(document, payloads):
     views = []
     for index, view in enumerate(collection(document, 'bufferViews')):
+        meshopt = view.get('extensions', {}).get('EXT_meshopt_compression')
+        if meshopt is not None:
+            # Compressed view: check the compressed range in its real buffer; the decoded view (byteLength) is sized
+            # but holds no bytes here (Compressed: index contents are not read).
+            source = reference(payloads, meshopt.get('buffer'), f'bufferView {index} meshopt buffer')
+            require(source is not None, f'bufferView {index} meshopt data is in a fallback buffer')
+            start = integer(meshopt.get('byteOffset', 0), f'bufferView {index} meshopt offset')
+            size = integer(meshopt.get('byteLength'), f'bufferView {index} meshopt byteLength', 1)
+            require(start + size <= len(source), f'Buffer view {index} meshopt data overflows its buffer')
+            length = integer(view.get('byteLength'), f'bufferView {index} byteLength', 1)
+            views.append((Compressed(length), view.get('byteStride')))
+            continue
         payload = reference(payloads, view.get('buffer'), f'bufferView {index} buffer')
         offset = integer(view.get('byteOffset', 0), f'bufferView {index} offset')
         length = integer(view.get('byteLength'), f'bufferView {index} byteLength', 1)
@@ -187,6 +214,8 @@ def check_indices(accessor, views, vertex_count):
     width = COMPONENTS[component]
     payload, offset, _ = accessor_range(views, accessor['bufferView'], accessor.get('byteOffset', 0),
                                         accessor['count'], width, 'Primitive indices', packed=True)
+    if isinstance(payload, Compressed):
+        return  # meshopt-compressed indices: range checked above, contents are validated by the decoder at load
     section = payload[offset:offset + accessor['count'] * width]
     require(all(index < vertex_count for index, in struct.iter_unpack('<' + INDEX_TYPES[component], section)),
             'Primitive index points outside its POSITION accessor')
@@ -235,7 +264,7 @@ def inspect_asset(path, *, allow_external=False):
     path = Path(path).resolve()
     document, binary = read_document(path)
     require(document.get('asset', {}).get('version') == '2.0', 'Expected a glTF 2.0 document')
-    unsupported = {'KHR_draco_mesh_compression', 'EXT_meshopt_compression'}
+    unsupported = {'KHR_draco_mesh_compression'}
     require(not unsupported.intersection(document.get('extensionsRequired', [])), 'Compressed geometry requires a decoder')
     dependencies = set()
     payloads = buffer_payloads(document, binary, path.parent, dependencies, allow_external)

@@ -528,7 +528,10 @@ def _build_outfield(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
         ]
         ring_pts.append(pts)
 
-    for r_idx in range(len(radial_rings) - 1):
+    # ring_pts = [pitch hole, *radial rings]: one band per consecutive pair, out to the rope (scale 1.0). Graphics V3
+    # step 5 fix: this looped over len(radial_rings) - 1, which dropped the 0.75 -> 1.0 band and left a hole from
+    # ~50 m to the rope (the grey outfield edge: the sky environment showed through).
+    for r_idx in range(len(ring_pts) - 1):
         inner = ring_pts[r_idx]
         outer = ring_pts[r_idx + 1]
         for i in range(segments):
@@ -781,11 +784,26 @@ def _arc_stations(arc: list[float], dr: float, spacing: float, margin: float) ->
     return out
 
 
+SEAT_RECORDS: list[tuple[float, float, float, float]] = []  # three.js (x, y, z, yaw) of every seat pan, for the crowd
+
+
+def _write_seat_records() -> Path:
+    """public/assets/stadium_seats.bin: little-endian float32 [x, y, z, yaw] per seat in three.js coordinates (Y up),
+    the seat pan's top centre and the yaw that turns a +Z-facing spectator toward the field."""
+    import struct
+    out = PUBLIC_ASSETS_DIR / "stadium_seats.bin"
+    out.write_bytes(b"".join(struct.pack("<4f", *r) for r in SEAT_RECORDS))
+    print(f"[stadium] {len(SEAT_RECORDS)} seats -> {out.name}", flush=True)
+    return out
+
+
 def _add_seat(mb: "MeshBuilder", p: Vector, nrm: Vector, tan: Vector, z: float, mat: bpy.types.Material) -> None:
     """One moulded stadium seat facing the field (-normal): pan top, pan front lip, raked back with a top edge, and
     the back's rear face (seen from the upper tiers). 10 triangles."""
     up = Vector((0.0, 0.0, 1.0))
     hw = 0.22
+    c = p + nrm * 0.25
+    SEAT_RECORDS.append((c.x, z + 0.43, -c.y, math.atan2(-nrm.x, nrm.y)))
 
     def at(t: float, n: float, h: float) -> Vector:
         return p + tan * t + nrm * n + up * (z + h)
@@ -1264,6 +1282,7 @@ def build() -> Path:
     bpy.context.scene.unit_settings.scale_length = 1.0
 
     mats = _create_materials()
+    SEAT_RECORDS.clear()
     _texture_adboard_material(mats["Stadium_AdBoardLED"])
 
     _build_pitch(mats)
@@ -1276,6 +1295,7 @@ def build() -> Path:
     _build_scoreboard(mats)
     _build_pavilion(mats)
 
+    _write_seat_records()
     output_path = PUBLIC_ASSETS_DIR / "stadium.glb"
     exported = export_scene_glb(output_path, export_animations=False)
 
