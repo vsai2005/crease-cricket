@@ -682,6 +682,10 @@ export class Stadium {
     this.setQuality(this.quality);
   }
   /** Hardware-adaptive camera-play render tier (adaptive.ts): render scale, shadows and spectators. */
+  /** Graphics V3 step 10: dynamic render scale (0.7-1, adaptive.ts FrameScaler), on top of the tier's pixel ratio. */
+  private dynamicScale=1;
+  setDynamicScale(scale:number){const v=Math.min(1,Math.max(.5,scale));if(v===this.dynamicScale)return;this.dynamicScale=v;this.resize();}
+  get renderScale(){return this.dynamicScale;}
   setRenderTier(t:{scale:number;shadows:boolean;crowd:boolean}){this.renderKnobs={...this.renderKnobs,scale:t.scale,shadow:t.shadows};this.tierCrowd=t.crowd;this.setQuality(this.quality);}
   private crowd?:THREE.InstancedMesh;
   /** Graphics V3 step 7: crowd VAT uniforms (clock, reaction) and the shared reaction to boundaries and wickets. */
@@ -928,7 +932,7 @@ export class Stadium {
     const { width, height } = this.host.getBoundingClientRect();
     if (!width || !height) return;
     const base = this.quality === 'low' ? 1 : Math.min(devicePixelRatio, this.quality === 'ultra' ? 2 : 1.5);
-    const stadiumPixelRatio = this.budget ? Math.max(.3, base * this.renderKnobs.scale) : base;
+    const stadiumPixelRatio = (this.budget ? Math.max(.3, base * this.renderKnobs.scale) : base) * this.dynamicScale; // step 10
     this.ballVisibility.resize(width, height, stadiumPixelRatio, this.ballVisibilityMode);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();

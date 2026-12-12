@@ -35,7 +35,7 @@ import type { PoseFrame } from '../../../packages/motion-sdk/index';
 import { logEvent, recording } from './motionLog';
 import { GameAudio } from './audio';
 import { Commentator } from './commentary';
-import { AdaptiveRender } from './adaptive';
+import { AdaptiveRender, FrameScaler } from './adaptive';
 import { EngineClock } from './engineClock';
 import { BatPlayout } from '../../../packages/cricket/playout';
 import { verdictLabel, type BatVerdict } from '../../../packages/cricket';
@@ -233,7 +233,12 @@ function App(){
    let renderFps=Math.min(60,Math.max(10,Number(rq.get('rfps')??30)||30));
    // Hardware-adaptive render (camera play): off when a render knob is fixed in the URL or ?adapt=0.
    const adaptOn=rq.get('adapt')!=='0'&&!rq.has('rscale')&&!rq.has('rshadow')&&!rq.has('rfps');
-   const adaptive=new AdaptiveRender();let adaptAcc=0,adaptResults=-1;if(import.meta.env.DEV)(window as unknown as {__adaptive:AdaptiveRender}).__adaptive=adaptive;
+   const adaptive=new AdaptiveRender();let adaptAcc=0,adaptResults=-1;
+   // Graphics V3 step 10: dynamic render scale from frame time (all modes), tried before a camera-play tier drop.
+   // ?dscale=0 holds it at 1 (measurement tools).
+   const dscaleOn=rq.get('dscale')!=='0',scaler=new FrameScaler();
+   adaptive.beforeDrop=()=>{if(!dscaleOn||!scaler.stepDown())return false;arena.current?.setDynamicScale(scaler.scale);return true;};
+   if(import.meta.env.DEV)(window as unknown as {__scaler:FrameScaler}).__scaler=scaler;if(import.meta.env.DEV)(window as unknown as {__adaptive:AdaptiveRender}).__adaptive=adaptive;
    try{arena.current=new Stadium(host.current);if(import.meta.env.DEV)(window as unknown as {__arena:Stadium}).__arena=arena.current;arena.current.ready.then(()=>{if(alive)setLoaded(true);}).catch(e=>setError(`3D asset load failed: ${e.message}`));}catch(e){setError(`WebGL is unavailable: ${String(e)}`);return;}
    engineMounted.current=true;
    const request=++engineRequest.current;
@@ -331,12 +336,13 @@ function App(){
         if(t){arena.current?.setRenderTier(t);renderFps=t.fps;logEvent({type:'render-tier',tier:t.name});}}
       adaptResults=st.results;adaptAcc=0;}}
     else{adaptAcc=0;adaptResults=-1;}
+    const feedScaler=(ms:number,budget:number)=>{if(!dscaleOn)return;scaler.budgetMs=budget;const sc=scaler.update(ms,now);if(sc!==null){arena.current?.setDynamicScale(sc);logEvent({type:'render-scale',scale:sc});}};
     let drawSnap=s;
     if(player.current.active&&arena.current){const fr=player.current.step(dt);if(fr){drawSnap=fr.snap;arena.current.replaying=true;arena.current.setLiveBat(fr.bat);}else{arena.current.replaying=false;setReplaying(false);}}
     else if(arena.current)arena.current.replaying=false;
     if(screenRef.current==='camera'){camAcc+=realDt;if(camAcc>=.125){arena.current?.draw(drawSnap,camAcc,true);camAcc=0;}}
-    else if(camPlay){camAcc+=realDt;if(camAcc>=1/(renderFps+1)){arena.current?.draw(drawSnap,camAcc,false);camAcc=0;}}
-    else arena.current?.draw(drawSnap,dt,screenRef.current!=='play'&&screenRef.current!=='results');
+    else if(camPlay){camAcc+=realDt;if(camAcc>=1/(renderFps+1)){arena.current?.draw(drawSnap,camAcc,false);feedScaler(camAcc*1000,1000/renderFps);camAcc=0;}}
+    else{arena.current?.draw(drawSnap,dt,screenRef.current!=='play'&&screenRef.current!=='results');feedScaler(realDt*1000,1000/60);}
     // Playability V4 swing-now ring (camera Beginner / Easy): closes on the ball as it reaches the bat.
     {const rg=ringEl.current;if(rg){const rv=inputRef.current==='camera'&&controlRef.current!=='natural'&&screenRef.current==='play'&&!player.current.active?ringView(drawSnap):null;
      const bs=rv?arena.current?.ballScreen():null;

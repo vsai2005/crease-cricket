@@ -16,7 +16,7 @@ try {
     const errors = [];
     page.on('pageerror', e => errors.push(String(e).slice(0, 200)));
     page.on('console', m => { if (m.type() === 'error') errors.push(m.text().slice(0, 200)); });
-    await page.goto(`http://127.0.0.1:45173/?gfx=${gfx}&tod=${tod}`);
+    await page.goto(`http://127.0.0.1:45173/?gfx=${gfx}&tod=${tod}&dscale=0`);
     await page.waitForFunction(() => window.__arena?.batter && window.__arena?.umpires?.length, null, { timeout: 180000 });
     await page.evaluate(async () => { await window.__arena.ready; });
     await page.addStyleTag({ content: 'main>*:not(.world){display:none!important}.world-shade{display:none!important}' });
