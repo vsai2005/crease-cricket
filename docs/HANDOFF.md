@@ -8,7 +8,12 @@ Rebuild characters: `blender --background --python-expr ...build_all.run_all(['a
 
 Zero additional spending; no Colab sessions used. OS autostart stays disabled.
 
-## Graphics V3 + sound + menu (2026-12-12, branch feature/graphics-v3) - LATEST
+## Physics V4 (2026-12-12, branch feature/physics-v4) - LATEST
+Sai's 8-step physics plan done (b6ba021 baseline .. c234237 step 8); docs/PHYSICS_V4_REPORT.md has the per-step numbers
+and decisions. Measure: `node --experimental-transform-types --import ./tools/ts-resolve.mjs tools/physbaseline.ts 300`.
+Next: Sai's realistic players plan (docs/PLAYERS_PLAN_QUEUED.md). Branches are local only (not pushed).
+
+## Graphics V3 + sound + menu (2026-12-12, branch feature/graphics-v3)
 Sai's graphics plan is done, one commit per step: 1 IBL (a3f8e40), 2 post chain (ccee8be), 3 shadows (1c1c82c), 4 baked
 stadium light (20faced), 5 turf/pitch (73cdfcb), 6 characters (fc12276), 7 crowd VAT (1fdd745), 8 ball streak +
 replay blur/DoF (fad478a), 9 sky (422addd), 10 adaptive scale + draw-call check (184600f). Then sound (0bc5e98) and menu /
