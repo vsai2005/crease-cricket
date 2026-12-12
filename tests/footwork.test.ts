@@ -14,8 +14,10 @@ describe('footwork: charging down the pitch (round 3)', () => {
       const d = finish(g)?.dismissal; if (d === 'stumped') stumped++; if (d === 'bowled') bowled++;
     }
     expect(charged).toBe(20);
-    expect(stumped + bowled).toBeGreaterThanOrEqual(18); // measured 11 stumped + 9 bowled of 20
-    expect(stumped).toBeGreaterThanOrEqual(8);
+    // Physics V4 (more grip and 20-25 rev/s spin) turns more of them onto the stumps: measured 6 stumped + 14 bowled
+    // of 20 (was 11 + 9).
+    expect(stumped + bowled).toBeGreaterThanOrEqual(18);
+    expect(stumped).toBeGreaterThanOrEqual(5);
   });
   it('a charge brings the contact earlier, so the swing must come earlier; well timed it is hit', () => {
     const g = new CricketGame({ seed: 12000, difficulty: 'club', bowler: 'offspin' });
