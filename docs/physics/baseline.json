@@ -1,0 +1,147 @@
+{
+  "launch": [
+    {
+      "speed": 22,
+      "elevation": 5,
+      "carry": 14.3,
+      "total": 65.4,
+      "rope": false,
+      "flight": 8.22
+    },
+    {
+      "speed": 22,
+      "elevation": 15,
+      "carry": 25.5,
+      "total": 66.7,
+      "rope": false,
+      "flight": 8.28
+    },
+    {
+      "speed": 22,
+      "elevation": 25,
+      "carry": 34.8,
+      "total": 73,
+      "rope": false,
+      "flight": 8.78
+    },
+    {
+      "speed": 22,
+      "elevation": 35,
+      "carry": 40.4,
+      "total": 74.4,
+      "rope": false,
+      "flight": 9.12
+    },
+    {
+      "speed": 22,
+      "elevation": 45,
+      "carry": 41.6,
+      "total": 70.7,
+      "rope": false,
+      "flight": 9.3
+    },
+    {
+      "speed": 26,
+      "elevation": 5,
+      "carry": 18,
+      "total": 78.4,
+      "rope": true,
+      "flight": 7.72
+    },
+    {
+      "speed": 26,
+      "elevation": 15,
+      "carry": 33.5,
+      "total": 78.4,
+      "rope": true,
+      "flight": 6.22
+    },
+    {
+      "speed": 26,
+      "elevation": 25,
+      "carry": 45.8,
+      "total": 78.4,
+      "rope": true,
+      "flight": 5.36
+    },
+    {
+      "speed": 26,
+      "elevation": 35,
+      "carry": 52.9,
+      "total": 78.4,
+      "rope": true,
+      "flight": 5.47
+    },
+    {
+      "speed": 26,
+      "elevation": 45,
+      "carry": 54.3,
+      "total": 78.4,
+      "rope": true,
+      "flight": 6.42
+    },
+    {
+      "speed": 30,
+      "elevation": 5,
+      "carry": 22,
+      "total": 78.4,
+      "rope": true,
+      "flight": 5.38
+    },
+    {
+      "speed": 30,
+      "elevation": 15,
+      "carry": 42.2,
+      "total": 78.4,
+      "rope": true,
+      "flight": 4.29
+    },
+    {
+      "speed": 30,
+      "elevation": 25,
+      "carry": 57.4,
+      "total": 78.5,
+      "rope": true,
+      "flight": 4.02
+    },
+    {
+      "speed": 30,
+      "elevation": 35,
+      "carry": 65.9,
+      "total": 78.4,
+      "rope": true,
+      "flight": 4.29
+    },
+    {
+      "speed": 30,
+      "elevation": 45,
+      "carry": 67.4,
+      "total": 78.5,
+      "rope": true,
+      "flight": 5.05
+    }
+  ],
+  "strokes": {
+    "balls": 300,
+    "runs": 295,
+    "fours": 23,
+    "sixes": 19,
+    "dots": 111,
+    "wickets": 86,
+    "byKind": {
+      "bowled": 49,
+      "lbw": 13,
+      "caught": 22,
+      "run-out": 2
+    },
+    "noSwing": 99,
+    "exitSpeed": {
+      "n": 193,
+      "p25": 20.4,
+      "median": 26.2,
+      "p90": 32.8,
+      "max": 37
+    },
+    "runsPerBall": 0.983
+  }
+}
