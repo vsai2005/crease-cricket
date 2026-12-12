@@ -240,7 +240,20 @@ export function releasePoint(b: BowlerProfile, crease: 'close' | 'normal' | 'wid
 }
 
 /** Seam angle, wear and spin vector for a variation. Signs are for the RIGHT-handed batter frame (+x = off side). */
+/** Physics plan step 4: spinners impart 20-25 rev/s (skilled bowlers toward 25); the variation sets the spin axis. */
+const SPIN_VARIATIONS: ReadonlySet<Variation> = new Set<Variation>(['off-break', 'leg-break', 'googly', 'top-spinner', 'back-spinner']);
+export function spinnerRevs(skill: number): number { return 20 + 5 * Math.min(1, Math.max(0, skill)); }
+
 function movement(v: Variation, b: BowlerProfile, speed: number, random: () => number, wear: number): { seamAngle: number; spin: Point; seamKick: number; speedScale: number } {
+  const m = movementAxis(v, b, speed, random, wear);
+  if (SPIN_VARIATIONS.has(v)) {
+    const w = m.spin, n = Math.hypot(w.x, w.y, w.z), k = n > 1e-9 ? spinnerRevs(b.skill) * 2 * Math.PI / n : 0;
+    m.spin = { x: w.x * k, y: w.y * k, z: w.z * k };
+  }
+  return m;
+}
+
+function movementAxis(v: Variation, b: BowlerProfile, speed: number, random: () => number, wear: number): { seamAngle: number; spin: Point; seamKick: number; speedScale: number } {
   const skill = b.skill;
   const jitter = () => (random() - 0.5) * 2;
   const deg = (d: number) => d * Math.PI / 180;

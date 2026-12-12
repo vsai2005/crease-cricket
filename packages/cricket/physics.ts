@@ -284,6 +284,11 @@ export function swingCoefficient(seamAngle: number, speed: number, wear: number,
   return Math.sign(seamAngle) * angle * laminar * ((1 - toReverse) * conventional * spin - toReverse * reverse);
 }
 
+/** Physics plan step 4: Magnus lift coefficient C_L = slope x S (S = r w_perp / v), capped; spin decay per second. */
+export const MAGNUS_CL_SLOPE = 0.8;
+export const MAGNUS_CL_MAX = 0.32;
+export const SPIN_DECAY_PER_S = 0.015;
+
 const acc = { x: 0, y: 0, z: 0 };
 /** Aerodynamic + gravity acceleration for a ball state (written into `acc`). */
 function airAcceleration(ball: Ball, gvx: number, gvy: number, gvz: number): Point {
@@ -300,7 +305,8 @@ function airAcceleration(ball: Ball, gvx: number, gvy: number, gvz: number): Poi
   if (cn > 1e-9) {
     const speedSquared = speed * speed;
     const spinParameter = BALL_RADIUS * cn / speedSquared; // |w x v| / |v| is perpendicular spin.
-    const cl = Math.min(0.2, 0.6 * spinParameter);
+    // Physics plan step 4: C_L ~0.2 at S = r w / v = 0.25 (est.), rising linearly, saturating at 0.32.
+    const cl = Math.min(MAGNUS_CL_MAX, MAGNUS_CL_SLOPE * spinParameter);
     const k = AERO_FACTOR * cl * speedSquared / cn;
     acc.x += cx * k; acc.y += cy * k; acc.z += cz * k;
   }
@@ -333,8 +339,8 @@ function moveAirborne(ball: Ball, seconds: number): void {
   velocity.x = vx0 + a1.x * seconds;
   velocity.y = vy0 + a1.y * seconds;
   velocity.z = vz0 + a1.z * seconds;
-  // Spin decays slowly in the air (~3 %/s).
-  const decay = 1 - 0.03 * seconds;
+  // Spin decays slowly in the air (physics plan step 4: 1.5 %/s, est. 1-2 %/s).
+  const decay = 1 - SPIN_DECAY_PER_S * seconds;
   ball.spin.x *= decay; ball.spin.y *= decay; ball.spin.z *= decay;
 }
 
