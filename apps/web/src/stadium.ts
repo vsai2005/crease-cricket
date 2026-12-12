@@ -785,11 +785,14 @@ export class Stadium {
    * the detail normal and the grass cards at the rope. Camera play keeps the base turf (GPU shared with tracking). */
   private updateTurfDetail() {
     const ultra = this.quality === 'ultra' && !this.budget && !this.cameraActive;
-    if (ultra && !this.grassCards && this.turf) {
+    // Rope grass tufts: off by default (Sai: they read as dark speckles; ultra's ambient occlusion darkens the thin
+    // blades against the turf). ?grass=1 shows them.
+    const grassOn = ultra && new URLSearchParams(location.search).get('grass') === '1';
+    if (grassOn && !this.grassCards && this.turf) {
       this.grassCards = new GrassCards({ rx: BOUNDARY.rx, rz: BOUNDARY.rz });
       this.scene.add(this.grassCards.group);
     }
-    if (this.grassCards) this.grassCards.group.visible = ultra;
+    if (this.grassCards) this.grassCards.group.visible = grassOn;
     if (!this.turf || !this.turfDetail) return;
     const enabled = this.quality !== 'low' && !this.cameraActive;
     const key = enabled ? (ultra ? 'ultra' : 'balanced') : 'off';

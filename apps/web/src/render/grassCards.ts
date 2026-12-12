@@ -53,13 +53,14 @@ export class GrassCards {
       for (let i = 0; i < perChunk; i++) {
         const theta = ((k + rnd()) / chunks) * Math.PI * 2, f = inner + (outer - inner) * Math.sqrt(rnd());
         p.set(Math.sin(theta) * rx * f, 0, Math.cos(theta) * rz * f);
-        const tall = 0.05 + 0.07 * rnd() * (0.5 + 0.5 * (f - inner) / (outer - inner)); // longer right at the rope
+        const tall = 0.035 + 0.045 * rnd() * (0.5 + 0.5 * (f - inner) / (outer - inner)); // a little longer right at the rope
         q.setFromAxisAngle(up, rnd() * Math.PI * 2);
         sc.set(0.8 + 0.5 * rnd(), tall, 0.8 + 0.5 * rnd());
         mesh.setMatrixAt(i, m.compose(p, q, sc));
-        // Turf greens with some straw: matches the ground's base colour under the same light.
-        c.setRGB(0.16 + 0.06 * rnd(), 0.3 + 0.09 * rnd(), 0.08 + 0.04 * rnd(), THREE.SRGBColorSpace);
-        if (rnd() < 0.08) c.lerp(new THREE.Color(0.42, 0.4, 0.2), 0.5);
+        // Players fix (Sai): the tufts read as dark speckles; they now take the lit turf's tones (sRGB greens measured
+        // off the outfield), with a little straw.
+        c.setRGB(0.36 + 0.08 * rnd(), 0.5 + 0.1 * rnd(), 0.2 + 0.06 * rnd(), THREE.SRGBColorSpace);
+        if (rnd() < 0.08) c.lerp(new THREE.Color(0.62, 0.6, 0.36), 0.4);
         mesh.setColorAt(i, c);
       }
       mesh.instanceMatrix.needsUpdate = true;
