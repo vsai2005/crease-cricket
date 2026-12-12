@@ -27,6 +27,7 @@ import { BallVisibility, type BallVisibilityMode } from './ballVisibility';
 import { applyCrowdVat, CrowdReaction, crowdInstanceAttributes, loadCrowdVat, vatIndexChannel } from './render/crowdVat';
 import { BallStreak } from './render/ballStreak';
 import { applyProportions, setKit, stripUnitScaleTracks, type KitKind } from './render/proportions';
+import { BottomHandIk } from './render/gripIk';
 import { addShadowProxy, setCharacterSheen, SHADOW_LAYER, upgradeCharacterMaterials } from './render/characterMaterials';
 
 const bowlClipTime = (time: number, release: number) => time <= release
@@ -278,6 +279,9 @@ export class Stadium {
   private batMixer?: THREE.AnimationMixer;
   private batActions = new Map<Shot | 'Stance', THREE.AnimationAction>();
 
+  private bottomIk?: BottomHandIk;
+  /** Players step 3: distance (m) of the bottom hand's grip socket from its handle point after the CCD solve. */
+  bottomGripError = 0;
   private poseBatterClipAt(shot: Shot, progress: number): boolean {
     if (this.hand !== 'right' || !this.batter || !this.batMixer) return false;
     const inStance = progress <= 0;
@@ -296,6 +300,12 @@ export class Stadium {
     const origin = palm.sub(modern ? gripFrame(batQuat, 'l', true).offset
       : new THREE.Vector3(0, BATTING_GRIP.physicsGripY, 0).applyQuaternion(batQuat));
     seatBottomHand(rig, batQuat, origin, 'l', undefined, !inStance && shot === 'defend', null, modern);
+    // Players step 3: pin the bottom hand on the handle with CCD IK, after the mixer and the posture / reach solve.
+    if (modern) {
+      this.bottomIk ??= new BottomHandIk(root, n => rig.b(n), 'r');
+      const target = root.localToWorld(origin.clone().add(gripFrame(batQuat, 'l', false).offset));
+      this.bottomGripError = this.bottomIk.solve(target);
+    }
     this.placeBat(this.batter, this.batPivot, batQuat, origin);
     return true;
   }
