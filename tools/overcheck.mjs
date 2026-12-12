@@ -29,7 +29,7 @@ const secs = (Date.now() - t0) / 1000;
 const deliveries = await p.locator('.result-balls>span').count();
 const score = await p.locator('.result-score').innerText();
 await p.getByRole('button', { name: 'Play another over' }).click();
-await p.locator('.score').filter({ hasText: '0 / 0' }).waitFor({ timeout: 30000 });
+await p.locator('.score').filter({ hasText: /^0\s*\/\s*0$/ }).waitFor({ timeout: 30000 }); // score bar renders 0/0
 const ov = await p.evaluate(() => { const b = window.__ov.balls, f = window.__ov.fps.filter(x => x > 0).sort((a, c) => a - c); return { gaps: b.slice(1).map((t, i) => +((t - b[i]) / 1000).toFixed(1)), fpsMedian: f[f.length >> 1] }; });
 console.log(JSON.stringify({ secs: +secs.toFixed(0), deliveries, score: score.replace(/\s+/g, ' '), ...ov, reset: true, errors: errs }));
 await b.close();
