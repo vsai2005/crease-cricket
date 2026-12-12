@@ -27,7 +27,7 @@ function fakeAudio() {
   return class {
     state = 'running'; currentTime = 0; sampleRate = 8000; destination = node();
     static created = 0;
-    constructor() { (this.constructor as { created: number }).created++; }
+    constructor() { (this.constructor as unknown as { created: number }).created++; }
     resume() { return Promise.resolve(); } suspend() { return Promise.resolve(); }
     createBuffer(_c: number, n: number) { return { getChannelData: () => new Float32Array(n) }; }
     createGain = node; createOscillator = node; createBiquadFilter = node; createBufferSource = node; createDynamicsCompressor = node;
