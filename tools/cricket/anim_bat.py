@@ -1,9 +1,9 @@
 """Hand-keyed batting animations with Catmull-Rom curves, a two-bone arm solve and foot IK.
-Bakes the stance and six shots into batter.glb. Run headless after human_batter
-using tools/colab/job_batter_grip.py.
+Bakes the stance and eight shots into batter.glb. Run headless after human_batter
+using tools/colab/job_batclips.py.
 
 Stance is a 1.6 s idle loop with planted feet, a weight shift, a knee dip and a bat tap.
-Shots (all 1.0 s at 50 fps, identical stance at t = 0.0 s, backlift around 0.17 s, ball contact at
+Shots (all 1.0 s at 50 fps, identical stance at t = 0.0 s, backlift and trigger step around 0.17 s, ball contact at
 exactly 0.42 s / frame 21, athletic follow-through ending near a balanced finish):
   "Shot_straight"  front-foot straight drive (long 0.7 m stride, head over the ball, bat vertical, high finish)
   "Shot_cover"     front-foot cover drive (stride toward off side, bat angled to cover, high finish)
@@ -11,6 +11,8 @@ exactly 0.42 s / frame 21, athletic follow-through ending near a balanced finish
   "Shot_sweep"     sweep (low front/back knee near the ground, horizontal bat, finish round to leg)
   "Shot_defend"    forward defence (soft hands, bat angled down beside the front pad, held still after contact)
   "Shot_loft"      lofted drive (high backlift, full swing, very high finish)
+  "Shot_cut"       back-foot square cut (weight back, horizontal bat down through off, high finish)
+  "Shot_backdefend" back-foot defence (tall, bat vertical and close, held still after contact)
 
 Character frame used for the keys (same as the game's poses.ts, right-handed batter):
   +x = character's left (leg side), -x = character's right (off side), +y = up, +z = forward (toward the bowler).
@@ -61,6 +63,7 @@ STANCE = {
 # Per-shot channel tables aligned with T.
 # Angles in degrees; positions in metres (game character frame); ly/ry are height offsets above rest ankle height.
 # (bx, by, bz) = blade direction (hands -> toe); (fx, fy, fz) = bat hitting face normal.
+# The back-foot trigger at T[1] is 5 cm toward off (-X) and 4 cm back (-Z) from stance.
 SHOTS: dict[str, dict[str, list[float]]] = {
     "straight": {
         "turn":  [STANCE["turn"], -68, -52, -32, -18,  -4,  -8],
@@ -69,14 +72,14 @@ SHOTS: dict[str, dict[str, list[float]]] = {
         "drop":  [STANCE["drop"], 0.08, 0.16, 0.22, 0.18, 0.14, 0.15],
         "shift": [STANCE["shift"], 0.02, 0.22, 0.40, 0.42, 0.42, 0.40],
         "px":    [STANCE["px"],  -0.02, -0.04, -0.05, -0.04, -0.02, -0.02],
-        # Long 0.70 m front-foot stride (0.30 -> 1.00 m); back foot anchored, heel lifts slightly in follow-through
+        # Long front-foot stride; back foot anchored after the trigger, heel lifts slightly in follow-through
         "lx":    [STANCE["lx"],  -0.02, -0.05, -0.05, -0.05, -0.05, -0.05],
         "ly":    [0.0,            0.08,  0.00,  0.00,  0.00,  0.00,  0.00],
         "lz":    [STANCE["lz"],   0.42,  0.95,  1.00,  1.00,  1.00,  0.98],
         "lyaw":  [STANCE["lyaw"],  -52,   -28,   -26,   -24,   -22,   -24],
-        "rx":    [STANCE["rx"],   0.00,  0.00,  0.00,  0.00,  0.00,  0.00],
+        "rx":    [STANCE["rx"],  -0.05, -0.05, -0.05, -0.05, -0.05, -0.05],
         "ry":    [0.0,            0.00,  0.00,  0.01,  0.03,  0.03,  0.02],
-        "rz":    [STANCE["rz"],  -0.20, -0.20, -0.20, -0.18, -0.18, -0.18],
+        "rz":    [STANCE["rz"],  -0.22, -0.22, -0.22, -0.22, -0.22, -0.22],
         "ryaw":  [STANCE["ryaw"],  -88,   -82,   -78,   -74,   -70,   -72],
         # Top-hand palm target (Socket_BatGrip_L)
         "gx":    [STANCE["gx"],  -0.28, -0.18, -0.16, -0.10, -0.04, -0.06],
@@ -102,9 +105,9 @@ SHOTS: dict[str, dict[str, list[float]]] = {
         "ly":    [0.0,            0.08,  0.00,  0.00,  0.00,  0.00,  0.00],
         "lz":    [STANCE["lz"],   0.40,  0.88,  0.92,  0.92,  0.92,  0.90],
         "lyaw":  [STANCE["lyaw"],  -56,   -46,   -46,   -44,   -42,   -44],
-        "rx":    [STANCE["rx"],   0.00,  0.00,  0.00,  0.00,  0.00,  0.00],
+        "rx":    [STANCE["rx"],  -0.05, -0.05, -0.05, -0.05, -0.05, -0.05],
         "ry":    [0.0,            0.00,  0.00,  0.01,  0.03,  0.03,  0.02],
-        "rz":    [STANCE["rz"],  -0.20, -0.20, -0.20, -0.18, -0.18, -0.18],
+        "rz":    [STANCE["rz"],  -0.22, -0.22, -0.22, -0.22, -0.22, -0.22],
         "ryaw":  [STANCE["ryaw"],  -88,   -86,   -84,   -80,   -76,   -78],
         "gx":    [STANCE["gx"],  -0.28, -0.26, -0.34, -0.34, -0.22, -0.22],
         "gy":    [STANCE["gy"],   1.14,  1.00,  0.86,  1.20,  1.50,  1.44],
@@ -129,9 +132,9 @@ SHOTS: dict[str, dict[str, list[float]]] = {
         "ly":    [0.0,            0.08,  0.00,  0.00,  0.00,  0.00,  0.00],
         "lz":    [STANCE["lz"],   0.24,  0.20,  0.20,  0.20,  0.20,  0.22],
         "lyaw":  [STANCE["lyaw"],  -52,   -28,   -12,    10,    22,    18],
-        "rx":    [STANCE["rx"],   0.04,  0.04,  0.04,  0.04,  0.04,  0.04],
+        "rx":    [STANCE["rx"],  -0.05, -0.09, -0.09, -0.09, -0.09, -0.09],
         "ry":    [0.0,            0.04,  0.00,  0.00,  0.00,  0.02,  0.01],
-        "rz":    [STANCE["rz"],  -0.34, -0.40, -0.40, -0.40, -0.40, -0.38],
+        "rz":    [STANCE["rz"],  -0.22, -0.39, -0.40, -0.40, -0.40, -0.40],
         "ryaw":  [STANCE["ryaw"],  -82,   -74,   -68,   -52,   -40,   -46],
         # Hands pull across chest and finish high over the front (left) shoulder
         "gx":    [STANCE["gx"],  -0.26, -0.18,  0.12,  0.26,  0.34,  0.32],
@@ -157,9 +160,9 @@ SHOTS: dict[str, dict[str, list[float]]] = {
         "ly":    [0.0,            0.06,  0.00,  0.00,  0.00,  0.00,  0.00],
         "lz":    [STANCE["lz"],   0.46,  0.78,  0.80,  0.80,  0.80,  0.78],
         "lyaw":  [STANCE["lyaw"],  -52,   -40,   -36,   -28,   -22,   -26],
-        "rx":    [STANCE["rx"],   0.02,  0.04,  0.04,  0.04,  0.04,  0.04],
+        "rx":    [STANCE["rx"],  -0.05, -0.05, -0.05, -0.05, -0.05, -0.05],
         "ry":    [0.0,            0.02,  0.04,  0.04,  0.04,  0.04,  0.03],
-        "rz":    [STANCE["rz"],  -0.30, -0.42, -0.44, -0.44, -0.44, -0.42],
+        "rz":    [STANCE["rz"],  -0.22, -0.22, -0.22, -0.22, -0.22, -0.22],
         "ryaw":  [STANCE["ryaw"],  -86,   -82,   -78,   -72,   -68,   -70],
         "gx":    [STANCE["gx"],  -0.26, -0.22,  0.04,  0.24,  0.32,  0.30],
         "gy":    [STANCE["gy"],   1.06,  0.78,  0.64,  0.70,  0.88,  0.86],
@@ -184,9 +187,9 @@ SHOTS: dict[str, dict[str, list[float]]] = {
         "ly":    [0.0,            0.06,  0.00,  0.00,  0.00,  0.00,  0.00],
         "lz":    [STANCE["lz"],   0.42,  0.88,  0.92,  0.92,  0.92,  0.92],
         "lyaw":  [STANCE["lyaw"],  -52,   -36,   -34,   -34,   -34,   -34],
-        "rx":    [STANCE["rx"],   0.00,  0.00,  0.00,  0.00,  0.00,  0.00],
+        "rx":    [STANCE["rx"],  -0.05, -0.05, -0.05, -0.05, -0.05, -0.05],
         "ry":    [0.0,            0.00,  0.00,  0.01,  0.01,  0.01,  0.01],
-        "rz":    [STANCE["rz"],  -0.20, -0.20, -0.20, -0.20, -0.20, -0.20],
+        "rz":    [STANCE["rz"],  -0.22, -0.22, -0.22, -0.22, -0.22, -0.22],
         "ryaw":  [STANCE["ryaw"],  -88,   -84,   -84,   -84,   -84,   -84],
         # Soft hands: slight give after contact, then held still beside front pad
         "gx":    [STANCE["gx"],  -0.24, -0.18, -0.16, -0.16, -0.16, -0.16],
@@ -212,9 +215,9 @@ SHOTS: dict[str, dict[str, list[float]]] = {
         "ly":    [0.0,            0.10,  0.00,  0.00,  0.00,  0.00,  0.00],
         "lz":    [STANCE["lz"],   0.38,  0.76,  0.78,  0.78,  0.78,  0.76],
         "lyaw":  [STANCE["lyaw"],  -52,   -26,   -22,   -18,   -16,   -18],
-        "rx":    [STANCE["rx"],   0.00,  0.00,  0.00,  0.00,  0.00,  0.00],
+        "rx":    [STANCE["rx"],  -0.05, -0.05, -0.05, -0.05, -0.05, -0.05],
         "ry":    [0.0,            0.00,  0.00,  0.01,  0.02,  0.03,  0.02],
-        "rz":    [STANCE["rz"],  -0.20, -0.20, -0.20, -0.18, -0.18, -0.18],
+        "rz":    [STANCE["rz"],  -0.22, -0.22, -0.22, -0.22, -0.22, -0.22],
         "ryaw":  [STANCE["ryaw"],  -88,   -80,   -74,   -66,   -60,   -64],
         # High backlift -> full upward swing -> very high finish
         "gx":    [STANCE["gx"],  -0.28, -0.18, -0.12, -0.04,  0.08,  0.06],
@@ -227,9 +230,65 @@ SHOTS: dict[str, dict[str, list[float]]] = {
         "fy":    [STANCE["fy"],  -0.73, -0.73,  0.54,  0.88, -0.22, -0.14],
         "fz":    [STANCE["fz"],  -0.68,  0.68,  0.84, -0.48, -0.96, -0.98],
     },
+    "cut": {
+        "turn":  [STANCE["turn"], -76, -68, -49, -38, -32, -40],
+        "sturn": [STANCE["sturn"], -12, -16,  -4,  10,  15,  10],
+        "lean":  [STANCE["lean"],   9,   6,   5,   4,   2,   4],
+        "drop":  [STANCE["drop"], 0.07, 0.09, 0.10, 0.08, 0.06, 0.07],
+        "shift": [STANCE["shift"], -0.06, -0.19, -0.23, -0.21, -0.19, -0.19],
+        "px":    [STANCE["px"],  -0.03, -0.13, -0.16, -0.16, -0.14, -0.14],
+        # Back foot goes deep and across toward off; the front foot stays light.
+        "lx":    [STANCE["lx"],   0.00, -0.03, -0.03, -0.03, -0.03, -0.03],
+        "ly":    [0.0,            0.00,  0.02,  0.02,  0.01,  0.00,  0.00],
+        "lz":    [STANCE["lz"],   0.22,  0.17,  0.17,  0.17,  0.17,  0.17],
+        "lyaw":  [STANCE["lyaw"],  -68,   -62,   -58,   -51,   -48,   -50],
+        "rx":    [STANCE["rx"],  -0.05, -0.23, -0.23, -0.23, -0.23, -0.23],
+        "ry":    [0.0,            0.04,  0.00,  0.00,  0.00,  0.00,  0.00],
+        "rz":    [STANCE["rz"],  -0.22, -0.45, -0.45, -0.45, -0.45, -0.45],
+        "ryaw":  [STANCE["ryaw"],  -86,   -78,   -76,   -76,   -76,   -76],
+        # Hands come down from a high pickup, then travel through off and finish high.
+        "gx":    [STANCE["gx"],  -0.30, -0.34, -0.40, -0.48, -0.39, -0.35],
+        "gy":    [STANCE["gy"],   1.31,  1.29,  1.13,  1.12,  1.46,  1.40],
+        "gz":    [STANCE["gz"],  -0.07, -0.06, -0.02, -0.02, -0.07, -0.03],
+        # Nearly horizontal blade at contact; the hitting face is angled down toward square off.
+        "bx":    [STANCE["bx"],  -0.12,  0.10, -0.26, -0.98, -0.42, -0.44],
+        "by":    [STANCE["by"],   0.60,  0.27, -0.17,  0.01,  0.75,  0.68],
+        "bz":    [STANCE["bz"],  -0.80,  0.96,  0.95,  0.20, -0.51, -0.58],
+        "fx":    [STANCE["fx"],  -0.40, -0.98, -0.96, -0.21,  0.22,  0.24],
+        "fy":    [STANCE["fy"],  -0.73, -0.14, -0.18, -0.24, -0.47, -0.49],
+        "fz":    [STANCE["fz"],  -0.55,  0.14, -0.30, -0.94, -0.85, -0.84],
+    },
+    "backdefend": {
+        "turn":  [STANCE["turn"], -76, -69, -65, -65, -65, -65],
+        "sturn": [STANCE["sturn"],  -8,  -6,  -3,  -3,  -3,  -3],
+        "lean":  [STANCE["lean"],  10,   6,   5,   5,   5,   5],
+        "drop":  [STANCE["drop"], 0.06, 0.06, 0.07, 0.07, 0.07, 0.07],
+        "shift": [STANCE["shift"], -0.06, -0.19, -0.23, -0.23, -0.23, -0.23],
+        "px":    [STANCE["px"],  -0.03, -0.10, -0.13, -0.13, -0.13, -0.13],
+        # Step back and across, stay tall over the back pad, then hold the contact pose.
+        "lx":    [STANCE["lx"],   0.00, -0.02, -0.02, -0.02, -0.02, -0.02],
+        "ly":    [0.0,            0.00,  0.02,  0.00,  0.00,  0.00,  0.00],
+        "lz":    [STANCE["lz"],   0.22,  0.16,  0.16,  0.16,  0.16,  0.16],
+        "lyaw":  [STANCE["lyaw"],  -68,   -64,   -62,   -62,   -62,   -62],
+        "rx":    [STANCE["rx"],  -0.05, -0.20, -0.20, -0.20, -0.20, -0.20],
+        "ry":    [0.0,            0.04,  0.00,  0.00,  0.00,  0.00,  0.00],
+        "rz":    [STANCE["rz"],  -0.22, -0.41, -0.41, -0.41, -0.41, -0.41],
+        "ryaw":  [STANCE["ryaw"],  -86,   -80,   -78,   -78,   -78,   -78],
+        # Compact hands and an upright dead bat, with the face to the bowler.
+        "gx":    [STANCE["gx"],  -0.27, -0.28, -0.31, -0.31, -0.31, -0.31],
+        "gy":    [STANCE["gy"],   1.12,  1.19,  1.23,  1.23,  1.23,  1.23],
+        "gz":    [STANCE["gz"],  -0.04, -0.02,  0.04,  0.04,  0.04,  0.04],
+        "bx":    [STANCE["bx"],  -0.06, -0.07,  0.00,  0.00,  0.00,  0.00],
+        "by":    [STANCE["by"],   0.18, -0.88, -1.00, -1.00, -1.00, -1.00],
+        "bz":    [STANCE["bz"],  -0.98, -0.47,  0.00,  0.00,  0.00,  0.00],
+        "fx":    [STANCE["fx"],   0.00,  0.00,  0.00,  0.00,  0.00,  0.00],
+        "fy":    [STANCE["fy"],  -0.98, -0.47,  0.00,  0.00,  0.00,  0.00],
+        "fz":    [STANCE["fz"],  -0.18,  0.88,  1.00,  1.00,  1.00,  1.00],
+    },
 }
 
-PREVIEW_FRAMES = (0, 8, 15, 21, 33, 48)
+# Show each authored shot key at the nearest baked frame, including the trigger and held finish.
+PREVIEW_FRAMES = tuple(math.floor(t * FPS + 0.5) for t in T)
 CLIPS = {
     "Stance": (None, STANCE_END_FRAME),
     **{f"Shot_{shot}": (channels, END_FRAME) for shot, channels in SHOTS.items()},
@@ -262,8 +321,8 @@ def basis(fingers, palm):
     return Matrix((fingers, palm.cross(fingers), palm)).transposed()
 
 
-def catmull(ts, vs, t):
-    """Smooth key interpolation (Catmull-Rom through the key poses: no stops at keys, natural ease)."""
+def catmull(ts, vs, t, *, preserve_holds=False):
+    """Smooth key interpolation, with zero tangents at the edges of authored holds when requested."""
     if t <= ts[0]:
         return vs[0]
     if t >= ts[-1]:
@@ -272,7 +331,12 @@ def catmull(ts, vs, t):
     t0, t1 = ts[i], ts[i + 1]
     u = (t - t0) / (t1 - t0)
     p0, p1, p2, p3 = vs[max(0, i - 1)], vs[i], vs[i + 1], vs[min(len(vs) - 1, i + 2)]
-    return 0.5 * ((2 * p1) + (-p0 + p2) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u * u + (-p0 + 3 * p1 - 3 * p2 + p3) * u ** 3)
+    if preserve_holds and p1 == p2:
+        return p1
+    m1 = 0 if preserve_holds and p0 == p1 else (p2 - p0) * 0.5
+    m2 = 0 if preserve_holds and p2 == p3 else (p3 - p1) * 0.5
+    delta = p2 - p1
+    return p1 + m1 * u + (3 * delta - 2 * m1 - m2) * u ** 2 + (-2 * delta + m1 + m2) * u ** 3
 
 
 class Vec(NamedTuple):
@@ -335,7 +399,8 @@ def sample_channels(channels, t):
             "gy": STANCE["gy"] + 0.035 * lift - 0.020 * tap,
             "gz": STANCE["gz"] + 0.012 * lift,
         }
-    return {k: catmull(T, vals, t) for k, vals in channels.items()}
+    hold_finish = channels is SHOTS["backdefend"]
+    return {k: catmull(T, vals, t, preserve_holds=hold_finish or k in ("rx", "rz")) for k, vals in channels.items()}
 
 
 def bat_target(v, t, shot):
@@ -453,7 +518,7 @@ def thumb_direction(fingers, palm, side):
 def curl_amount(side, shot, finger):
     if side == "l":
         return 1
-    if shot == "defend":
+    if shot in ("defend", "backdefend"):
         if finger == "ring":
             return GRIP["defenceRing"]
         if finger == "pinky":
@@ -556,9 +621,9 @@ def _reframe(vector, old_fwd, old_palm, fwd, palm):
 
 
 def selftest():
-    assert len(SHOTS) == 6 and T[3] == 0.42 and all(a < b for a, b in zip(T, T[1:]))
+    assert len(SHOTS) == 8 and T[1] == 0.17 and T[3] == 0.42 and all(a < b for a, b in zip(T, T[1:]))
     assert math.isclose(T[3] * FPS, round(T[3] * FPS))
-    assert len(CLIPS) == 7 and "Stance" in CLIPS
+    assert len(CLIPS) == 9 and "Stance" in CLIPS
     rest = _rest_joints(PUBLIC_ASSETS_DIR / "batter.glb")
     arm_lengths = limb_lengths(rest)
     start = sample_channels(None, 0)
@@ -568,8 +633,11 @@ def selftest():
     for clip_name, (channels, end_frame) in CLIPS.items():
         shot = clip_name.removeprefix("Shot_")
         if channels is not None:
+            assert channels.keys() == STANCE.keys()
             assert all(len(v) == len(T) for v in channels.values())
             assert all(channels[k][0] == value for k, value in STANCE.items())
+            assert math.isclose(channels["rx"][1] - STANCE["rx"], -0.05)
+            assert math.isclose(channels["rz"][1] - STANCE["rz"], -0.04)
         times = sorted(set(T if channels is not None else ()) | {f / (FPS * 4) for f in range(end_frame * 4 + 1)})
         max_seat = max_reach = 0.0
         toe_heights = []
@@ -581,6 +649,10 @@ def selftest():
             if channels is None:
                 assert all(pose[k] == STANCE[k] for k in ("lx", "ly", "lz", "lyaw", "rx", "ry", "rz", "ryaw"))
                 toe_heights.append(stance_toe_height(*bat_target(pose, t, shot)))
+            elif shot in ("straight", "cover", "sweep", "defend", "loft") and t >= T[1]:
+                assert all(pose[k] == channels[k][1] for k in ("rx", "rz"))
+            elif shot == "backdefend" and t >= T[3]:
+                assert all(pose[k] == values[3] for k, values in channels.items())
             max_seat = max(max_seat, m["top"]["seat_error_m"], m["bottom"]["seat_error_m"])
             max_reach = max(max_reach, *reach.values())
             if t == (0 if channels is None else T[3]):

@@ -77,6 +77,8 @@ const EXPECTED_CHARACTER_CLIPS = {
     'Shot_sweep',
     'Shot_defend',
     'Shot_loft',
+    'Shot_cut',
+    'Shot_backdefend',
   ], // hand-keyed (tools/cricket/anim_bat.py); old Idle_Stance / Shot_* / Celebrate dropped
   'bowler.glb': ['Bowl', 'Bowl_Spin', 'RunUp'], // hand-keyed (tools/cricket/anim_bowl.py); old Run_Up / Deliver dropped
   'fielder.glb': [

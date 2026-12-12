@@ -6,7 +6,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { GameSnapshot, Shot, FielderView, RunnerView } from '../../../packages/cricket';
-import { BALL_RADIUS, RELEASE_TIME, BAT_GEOMETRY } from '../../../packages/cricket';
+import { BALL_RADIUS, RELEASE_TIME, BAT_GEOMETRY, SHOTS } from '../../../packages/cricket';
 import { BOUNDARY, BOWLER_CREASE_Z, STRIKER_CREASE_Z, WICKET_HEIGHT, WICKET_Z } from '../../../packages/cricket/config';
 import { FOOTMARKS } from '../../../packages/cricket/footmarks';
 import { BAIL_X, BAIL_Y, STUMP_SPACING, type WicketEnd } from '../../../packages/cricket/jolt';
@@ -121,6 +121,8 @@ function splitWicketMesh(source: THREE.Mesh, parent: THREE.Object3D, centres: re
 }
 
 type BailState = { obj: THREE.Object3D; home: THREE.Vector3; homeQ: THREE.Quaternion; vel: THREE.Vector3; spin: THREE.Vector3; flying: boolean };
+const BAT_CLIP_KEYS = [...SHOTS, 'cut', 'backdefend', 'Stance'] as const;
+type BatClipKey = typeof BAT_CLIP_KEYS[number];
 type FieldClipName =
   | 'Field_Ready' | 'Field_Walk' | 'Field_Run' | 'Field_Pickup' | 'Field_Throw' | 'Field_Catch' | 'Field_Dive'
   | 'Keep_Crouch' | 'Keep_Rise' | 'Keep_Take' | 'Keep_DiveR' | 'Keep_DiveL' | 'Keep_Stump';
@@ -279,7 +281,7 @@ export class Stadium {
   }
 
   private batMixer?: THREE.AnimationMixer;
-  private batActions = new Map<Shot | 'Stance', THREE.AnimationAction>();
+  private batActions = new Map<BatClipKey, THREE.AnimationAction>();
 
   private bottomIk?: BottomHandIk;
   /** Players fix: the last frame's bat-to-leg clearance (m, >= 0 once clear) and how far the guard turned the bat. */
@@ -566,9 +568,8 @@ export class Stadium {
     this.batter=spawn(batterGltf);if(!ownGrille)this.addGrille(this.batter);this.batter.root.position.set(-.65,0,9.5);this.batter.root.rotation.y=Math.PI;this.scene.add(this.batter.root);
     {const useBatClip=new URLSearchParams(location.search).get('batclip')!=='0';
      if(useBatClip){
-       const shotNames:Shot[]=['straight','cover','pull','sweep','defend','loft'];
        this.batMixer = new THREE.AnimationMixer(this.batter.root);
-       for (const key of [...shotNames, 'Stance'] as const) {
+       for (const key of BAT_CLIP_KEYS) {
          const clip = batterGltf.animations.find(c => c.name === (key === 'Stance' ? key : `Shot_${key}`));
          if (!clip) continue;
          const action = this.batMixer.clipAction(clip).setLoop(THREE.LoopOnce, 1);

@@ -13,6 +13,21 @@ float sd_n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(sd_
 float sd_fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<4;i++){v+=a*sd_n(p);p*=2.07;a*=.5;}return v;}
 `;
 
+const SHIRT_FOLDS = `
+  // Diagonal folds and local creases in the batter's T-pose, with arms extended along X.
+  vec2 sdFoldUv = vec2(6. * sdBind.x + 9. * sdBind.y, -3. * sdBind.x + 3. * sdBind.y + 5. * sdBind.z);
+  float sdFold = sd_fbm(sdFoldUv);
+  float sdFoldFade = 1. - smoothstep(.4, 1.3, length(fwidth(sdFoldUv * 4.3)));
+  float sdAx = abs(sdBind.x);
+  float sdElbow = 1. - smoothstep(.02, .08, abs(sdAx - .458));
+  float sdArmpit = (1. - smoothstep(.02, .09, abs(sdAx - .23)))
+    * (1. - smoothstep(.02, .07, abs(sdBind.y - 1.39)));
+  float sdWaist = 1. - smoothstep(.01, .09, abs(sdBind.y - 1.06));
+  float sdShoulder = (1. - smoothstep(0., .15, abs(sdAx - .24))) * smoothstep(1.39, 1.51, sdBind.y);
+  float sdCrease = max(sdElbow, max(sdArmpit, sdWaist)) * (1. - smoothstep(.02, .16, abs(sdFold - .48)));
+  float sdFoldHeight = .0025 * (sdFold - .5) + .003 * sdShoulder - .0035 * sdCrease;
+`;
+
 export type SurfaceKind = 'grass' | 'pitch' | 'apron' | 'cloth';
 
 /** Turf detail per graphics tier (Graphics V3 step 5). */
@@ -84,18 +99,20 @@ export function setMowingDetail(material: THREE.MeshStandardMaterial, opts: Turf
 }
 
 export function addSurfaceDetail(material: THREE.MeshStandardMaterial, kind: SurfaceKind, strength = 1): void {
+  const shirtFolds = kind === 'cloth' && material.name === 'Batter_KitWhite';
+  const varying = shirtFolds ? 'varying vec3 sdBind;' : 'varying vec3 sdWorld;';
   material.onBeforeCompile = shader => {
     shader.uniforms.sdStrength = { value: strength };
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 sdWorld;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nsdWorld=(modelMatrix*vec4(transformed,1.)).xyz;');
+      .replace('#include <common>', '#include <common>\n' + varying)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + (shirtFolds
+        ? 'sdBind = position;' : 'sdWorld=(modelMatrix*vec4(transformed,1.)).xyz;'));
     const body = kind === 'cloth' ? `
-      // Fabric: a fine weave (faded out by its own screen-space frequency, so it never aliases) and soft folds, on the
-      // bind-pose position so the pattern moves with the cloth instead of swimming across it.
-      vec3 p=sdWorld;
+      // Fade the weave by its screen-space frequency.
+      vec3 p=${shirtFolds ? 'sdBind' : 'sdWorld'};
       float w=sin(p.x*900.)*sin(p.y*900.+p.z*700.);
       float wf=1.-smoothstep(.25,.9,length(fwidth(p*900.)));
-      float fold=sd_fbm(p.xy*7.+p.z*5.);
+      float fold=${shirtFolds ? 'mix(.5, sdFold, sdFoldFade)' : 'sd_fbm(p.xy*7.+p.z*5.)'};
       vec3 c=diffuseColor.rgb*mix(.86,1.04,fold)*(1.+w*.05*wf);
       diffuseColor.rgb=mix(diffuseColor.rgb,c,sdStrength);` : kind === 'grass' ? `
       float big=sd_fbm(sdWorld.xz*.045), mid=sd_fbm(sdWorld.xz*.9+7.3), fine=sd_n(sdWorld.xz*9.);
@@ -119,11 +136,20 @@ export function addSurfaceDetail(material: THREE.MeshStandardMaterial, kind: Sur
       float big=sd_fbm(sdWorld.xz*.08);
       diffuseColor.rgb*=mix(1.,mix(.9,1.07,big),sdStrength);`;
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 sdWorld;uniform float sdStrength;' + NOISE)
-      .replace('#include <map_fragment>', '#include <map_fragment>\n{' + body + '}');
+      .replace('#include <common>', '#include <common>\n' + varying + '\nuniform float sdStrength;' + NOISE)
+      .replace('#include <map_fragment>', '#include <map_fragment>\n' + (shirtFolds ? SHIRT_FOLDS : '') + '{' + body + '}');
+    if (shirtFolds) shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      {
+        // Project the bind-pose height gradient onto the posed surface, over the material's normal map.
+        vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition);
+        vec3 r1 = cross(dy, nonPerturbedNormal), r2 = cross(nonPerturbedNormal, dx);
+        float det = dot(dx, r1);
+        vec3 gradient = dFdx(sdFoldHeight) * r1 + dFdy(sdFoldHeight) * r2;
+        normal = normalize(normal - gradient * (sdStrength * sdFoldFade * sign(det) / max(abs(det), 1e-8)));
+      }`);
     if (kind === 'pitch') shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=min(1.,roughnessFactor+.06);');
   };
-  material.customProgramCacheKey = () => 'sd-' + kind;
+  material.customProgramCacheKey = () => shirtFolds ? 'sd-batter-shirt' : 'sd-' + kind;
   material.needsUpdate = true;
 }
 
