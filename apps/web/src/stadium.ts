@@ -675,7 +675,7 @@ export class Stadium {
   private onQuality?:(q:string)=>void;
   /** Ground colour / normal maps: anisotropic filtering by tier (sharp mowing stripes at grazing broadcast angles). */
   private groundMaps:THREE.Texture[]=[];
-  private applyGroundFiltering(){const a=this.quality==='ultra'?Infinity /* Graphics V3 step 5: GPU maximum */:this.quality==='low'?1:4,cap=this.renderer.capabilities.getMaxAnisotropy();for(const t of this.groundMaps){const v=Math.min(a,cap);if(t.anisotropy!==v){t.anisotropy=v;t.needsUpdate=true;}}}
+  private applyGroundFiltering(){const a=this.quality==='ultra'?Infinity /* Graphics V3 step 5: GPU maximum */:this.quality==='low'?2:8 /* bug pass: was 1 / 4 (soft turf at the low follow cameras' grazing angles) */,cap=this.renderer.capabilities.getMaxAnisotropy();for(const t of this.groundMaps){const v=Math.min(a,cap);if(t.anisotropy!==v){t.anisotropy=v;t.needsUpdate=true;}}}
   /** Camera batting shares the GPU with pose detection: render at reduced resolution while it is on. */
   setCameraBudget(on: boolean, cameraActive = on) {
     if (on === this.budget && cameraActive === this.cameraActive) return;
@@ -1002,10 +1002,13 @@ export class Stadium {
     // socket, as for the bowler), not at the engine's fixed carry point 0.3 m in front at 1.05 / 1.7 m (37-46 cm from
     // the drawn hand through the throw wind-up). It stays in the hand as the fielder walks back after the ball.
     const heldNow=!this.debug&&(s.ballHeld??-1)>=0&&!!s.fielders?.[s.ballHeld!];
-    if(heldNow){const holder=this.actorFor(s.fielders![s.ballHeld!],s);if(holder&&holder.root.visible){holder.root.updateMatrixWorld(true);holder.rig.b('middle_01_r').getWorldPosition(this.ball.position);this.releaseOffset.set(this.ball.position.x-s.ball.x,this.ball.position.y-s.ball.y,this.ball.position.z-s.ball.z);this.releaseOffsetK=1;}}
+    if(heldNow){const holder=this.actorFor(s.fielders![s.ballHeld!],s);if(holder&&holder.root.visible){holder.root.updateMatrixWorld(true);holder.rig.b('middle_01_r').getWorldPosition(this.ball.position);this.releaseOffset.set(this.ball.position.x-s.ball.x,this.ball.position.y-s.ball.y,this.ball.position.z-s.ball.z);this.releaseOffsetK=1;this.releaseFresh=true;}}
     else if(this.releaseOffsetK>0.01&&s.phase!=='result'){
       // Just thrown: the throw starts from the engine's carry point; blend the drawn ball from the hand to it (~50 ms).
-      this.releaseOffsetK*=Math.exp(-dt/0.05);this.ball.position.addScaledVector(this.releaseOffset,this.releaseOffsetK);
+      // Bug pass: the first free frame keeps the whole offset (the ball leaves the drawn hand, not a point halfway to
+      // the carry point: measured 1.5-2 m from the hand at 25 fps), then the blend decays over ~60 ms.
+      if(this.releaseFresh)this.releaseFresh=false;else this.releaseOffsetK*=Math.exp(-dt/0.06);
+      this.ball.position.addScaledVector(this.releaseOffset,this.releaseOffsetK);
     }else this.releaseOffsetK=0;
     this.diag?.update(s);
     if(this.debug){this.camera.position.set(...this.debug.pos);this.camera.lookAt(...this.debug.look);this.updateShadowCamera('inspect');this.updateContactShadows();this.renderer.shadowMap.needsUpdate=true;this.ballVisibility.draw(this.scene,this.camera,this.ball.position,this.ballVisibilityMode,false,false);return;}
@@ -1307,6 +1310,7 @@ export class Stadium {
     const next=cur+THREE.MathUtils.clamp(target-cur,-rate,rate);this.tilts.set(actor,next);actor.root.rotation.z=next;
   }
   private releaseOffset=new THREE.Vector3();private releaseOffsetK=0;
+  private releaseFresh=false;
   private actorFor(a:FielderView,s:GameSnapshot):Actor|null{
     if(a.role==='keeper')return this.fielders[0]??null;
     if(a.role==='bowler')return this.bowler??null;
