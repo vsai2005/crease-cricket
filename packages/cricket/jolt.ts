@@ -27,6 +27,34 @@ const CONTACT_SLOP = 0.001;
 
 export type WicketEnd = 'striker' | 'bowler';
 export type BodyPose = { position: Point; rotation: Quat };
+
+/** Unit Y axis of a body rotated by q. */
+function upAxis(q: Quat): Point {
+  return { x: 2 * (q.x * q.y - q.w * q.z), y: 1 - 2 * (q.x * q.x + q.z * q.z), z: 2 * (q.y * q.z + q.w * q.x) };
+}
+/** Law 29.1 thresholds: a stump leaning more than this, or its base moved this far, is out of the ground; a bail more
+ * than BAIL_DROP below its seat or BAIL_OFF from its home is no longer on top of the stumps. */
+export const STUMP_OUT_TILT = 25 * Math.PI / 180, STUMP_OUT_SHIFT = 0.05, BAIL_DROP = 0.01, BAIL_OFF = 0.06;
+
+/**
+ * Law 29.1 (physics plan step 7): the wicket is broken when at least one bail is COMPLETELY removed from the top of the
+ * stumps, or a stump is struck out of the ground. A bail jumping in its grooves, or still in the air above the stumps,
+ * is not yet removed (it may fall back: not out); one that has dropped beside the stumps is. Stump poses are at their
+ * centres (base = centre - axis x H / 2); `endZ` is the wicket's z.
+ */
+export function wicketDownFromPoses(p: { stumps: readonly BodyPose[]; bails: readonly BodyPose[] }, endZ: number): boolean {
+  for (let i = 0; i < p.stumps.length; i++) {
+    const s = p.stumps[i], up = upAxis(s.rotation);
+    const tilt = Math.acos(Math.min(1, Math.max(-1, up.y)));
+    const bx = s.position.x - up.x * WICKET_HEIGHT / 2, bz = s.position.z - up.z * WICKET_HEIGHT / 2;
+    if (tilt > STUMP_OUT_TILT || Math.hypot(bx - (i - 1) * STUMP_SPACING, bz - endZ) > STUMP_OUT_SHIFT) return true;
+  }
+  for (let i = 0; i < p.bails.length; i++) {
+    const b = p.bails[i].position, homeX = (i === 0 ? -1 : 1) * BAIL_X;
+    if (b.y < BAIL_Y - BAIL_DROP || Math.hypot(b.x - homeX, b.z - endZ) > BAIL_OFF) return true;
+  }
+  return false;
+}
 export type WicketPoses = Record<WicketEnd, { stumps: BodyPose[]; bails: BodyPose[] }>;
 export type WorldHitKind = 'rope' | 'boards' | 'fielder' | WicketEnd;
 type WorldTarget = { body: Jolt.Body; kind: WorldHitKind; fielder?: number };
@@ -442,26 +470,10 @@ export class JoltWorld {
     return stumps.some(body => body.IsActive()) || bails.some(body => body.IsActive());
   }
 
+  /** Law 29 (physics plan step 7): see wicketDownFromPoses. */
   isWicketDown(end: WicketEnd): boolean {
-    const { stumps, bails } = this.wickets[end];
-    for (let i = 0; i < bails.length; i++) {
-      const p = bails[i].GetPosition();
-      const x = p.GetX(), y = p.GetY(), z = p.GetZ();
-      const axis = bails[i].GetRotation().RotateAxisX();
-      const ax = axis.GetX(), ay = axis.GetY(), az = axis.GetZ();
-      let seated = false;
-      for (let k = i; k <= i + 1; k++) {
-        const sp = stumps[k].GetPosition(), sq = stumps[k].GetRotation().RotateAxisY();
-        const sx = sp.GetX() + sq.GetX() * (WICKET_HEIGHT / 2);
-        const sy = sp.GetY() + sq.GetY() * (WICKET_HEIGHT / 2);
-        const sz = sp.GetZ() + sq.GetZ() * (WICKET_HEIGHT / 2);
-        const along = Math.max(-0.05475, Math.min(0.05475, (sx - x) * ax + (sy - y) * ay + (sz - z) * az));
-        const dx = x + ax * along - sx, dy = y + ay * along - sy, dz = z + az * along - sz;
-        if (dx * dx + dy * dy + dz * dz < 0.022 ** 2) { seated = true; break; }
-      }
-      if (!seated) return true;
-    }
-    return false;
+    const poses = this.getWicketPoses()[end];
+    return wicketDownFromPoses(poses, end === 'striker' ? WICKET_Z : -WICKET_Z);
   }
 
   moveBat(centre: Point, rotation: Quat): void {

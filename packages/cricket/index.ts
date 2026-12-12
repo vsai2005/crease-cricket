@@ -12,7 +12,7 @@ import {
   RESULT_DELAY, RULES, STEP, STRIKER_CREASE_Z, WAIST_HEIGHT, WICKET_HEIGHT, WICKET_WIDTH, WICKET_Z, WIDE_GUIDE_X,
   type Difficulty,
 } from './config';
-import { castAnalyticBowlerWicket, slerpQuat, SWING_CS_DEFAULT,
+import { sweptRopeTouch, castAnalyticBowlerWicket, slerpQuat, SWING_CS_DEFAULT,
   advanceBall, ballAt, castAnalyticWicket, castBox, copyBall, copyPoint, createDelivery, mixPoint, predictFirstBounce, resetBall, sanitizeBall,
   WICKET_EXTENTS, wicketInRange,
   type Ball, type Point, type Quat,
@@ -155,6 +155,24 @@ export type GameSnapshot = {
  * hitch) loses the rest. Applied by the render loop; headless callers may fast-forward with larger steps. */
 export const MAX_FRAME_DT = 0.25;
 
+/**
+ * Physics plan step 7, Law 19: the boundary call for one step of a ball not held by a fielder.
+ * - touched: the ball touched the rope or something beyond it (boards) this step; beyond: its centre is past the rope.
+ * - airborne: hit by the bat and not landed or fielded since; firstLanding: the bat's hit has just landed for the first
+ *   time; landed: it has landed at least once since the bat; overRope: it crossed the rope line in the air earlier.
+ * Six: airborne when it touches the rope, or its first landing is beyond the rope (or on it). Four: it reaches the rope
+ * after landing inside or being fielded. A hit over the rope line that comes back and lands inside is still in play.
+ */
+export function boundaryDecision(s: { touched: boolean; beyond: boolean; overRope: boolean; airborne: boolean; firstLanding: boolean; landed: boolean }): { award: 0 | 4 | 6; overRope: boolean } {
+  if (s.touched) return { award: s.airborne || (s.overRope && s.firstLanding) ? 6 : 4, overRope: false };
+  if (s.overRope) {
+    if (!s.landed) return { award: 0, overRope: true };
+    return s.beyond ? { award: 6, overRope: false } : { award: 0, overRope: false };
+  }
+  if (s.beyond) return s.airborne ? { award: 0, overRope: true } : { award: 4, overRope: false };
+  return { award: 0, overRope: false };
+}
+
 export type CricketOptions = {
   seed?: number;
   difficulty?: Difficulty;
@@ -284,6 +302,9 @@ interface World {
   prevBall: Point;
   /** Physics plan step 6: the ball's orientation at the previous tick (render interpolation slerps from it). */
   prevOrientation: Quat;
+  /** Physics plan step 7: a hit crossed the rope line in the air and has not landed yet (Law 19: the six is decided
+   * where it first lands, or when it touches the rope). */
+  overRope: boolean;
   /** Fielder holding the ball, -1 none, -2 the bowler's hand during the run-up. */
   held: number;
   fielders: Fielder[];
@@ -535,7 +556,7 @@ export class CricketGame {
     const fielders = makeField(this.presetFor(), this.handedness, this.keeperDistance(), bowlerSideX(this.bowler), this.difficulty === 'practice' ? 'club' : this.difficulty === 'pro' ? 'pro' : 'good');
     const release = this.bowlerRelease();
     return {
-      tick: 0, stage: 'between', ball: Object.assign(ballAt(release, { x: 0, y: 0, z: 0 }), { wind: { ...this.wind } }), prevBall: { ...release }, prevOrientation: { x: 0, y: 0, z: 0, w: 1 }, held: -2,
+      tick: 0, stage: 'between', ball: Object.assign(ballAt(release, { x: 0, y: 0, z: 0 }), { wind: { ...this.wind } }), prevBall: { ...release }, prevOrientation: { x: 0, y: 0, z: 0, w: 1 }, overRope: false, held: -2,
       fielders, runners: makeRunners(this.handedness, bowlerSideX(this.bowler)), rng: (this.seed ^ 0x5f3759df) | 0,
       batTouched: false, bodyTouched: false, fielderTouched: false, bouncesAtBat: 0, possessed: false, contactT: -1, passedT: -1, releasedT: -1,
       wide: false, noBall: false, calls: [], pitchPoint: null, pitchPrediction: null, lbw: null, dismissal: null, boundary: 0,
@@ -1179,7 +1200,7 @@ export class CricketGame {
     if (w.stage === 'delivery') this.recordBall(time);
     const to = w.ball.position;
 
-    let ropeTouched = false;
+    let ropeTouched = false, boardsTouched = false;
     if (this.jolt) {
       const nearWicket = Math.min(Math.abs(from.z - WICKET_Z), Math.abs(from.z + WICKET_Z)) < 1.5
         && Math.abs(from.x) < 1.2 && Math.min(from.y, to.y) < 1;
@@ -1189,6 +1210,7 @@ export class CricketGame {
       if (hit && this.jolt.respond(w.ball, from, to, hit)) {
         const { kind } = hit.target;
         ropeTouched = kind === 'rope';
+        boardsTouched = kind === 'boards'; // beyond the rope: the same as landing there
         if ((kind === 'striker' || kind === 'bowler') && !w.broken[kind]) {
           w.wicketImpacts[kind] = w.fielderTouched ? 'ball' : kind === 'striker' ? 'bowled' : 'unfielded';
         }
@@ -1212,13 +1234,26 @@ export class CricketGame {
     if (!ropeTouched && (w.stage === 'in-play' || (w.stage === 'delivery' && w.batTouched))) {
       if (!this.fielderContacts(from, to, time)) this.fielderBodyContact(from, to, time);
     }
-    // Boundary.
-    if (w.held < 0 && (ropeTouched || beyondRope(to.x, to.z)) && w.stage !== 'dead') {
-      const airborne = w.batTouched && w.ball.bounces === w.bouncesAtBat && !w.fielderTouched;
-      w.boundary = airborne ? 6 : 4;
-      w.crossedAtBoundary = this.crossed();
-      this.event({ type: 'boundary', x: to.x, y: to.y, z: to.z, value: w.boundary });
-      this.makeDead(airborne ? 'six' : 'four');
+    // Boundary (physics plan step 7, Law 19). Touching the rope counts as beyond it. A hit crossing the rope line in the
+    // air is not settled yet: it is six where it first lands beyond the rope (or if it touches the rope), and play goes
+    // on if it comes back inside (a fielder's parry). A ball that has bounced inside, or been fielded, is four.
+    if (w.held < 0 && w.stage !== 'dead') {
+      if (!this.jolt && !ropeTouched && sweptRopeTouch(from, to) !== null) ropeTouched = true;
+      const decision = boundaryDecision({
+        touched: ropeTouched || boardsTouched, beyond: beyondRope(to.x, to.z), overRope: w.overRope,
+        airborne: w.batTouched && w.ball.bounces === w.bouncesAtBat && !w.fielderTouched,
+        firstLanding: w.batTouched && !w.fielderTouched && w.ball.bounces === w.bouncesAtBat + 1,
+        landed: w.batTouched && w.ball.bounces > w.bouncesAtBat,
+      });
+      w.overRope = decision.overRope;
+      const award = decision.award;
+      if (award) {
+        w.overRope = false;
+        w.boundary = award;
+        w.crossedAtBoundary = this.crossed();
+        this.event({ type: 'boundary', x: to.x, y: to.y, z: to.z, value: w.boundary });
+        this.makeDead(award === 6 ? 'six' : 'four');
+      }
     }
   }
   private readonly scratchPoint: Point = { x: 0, y: 0, z: 0 };
