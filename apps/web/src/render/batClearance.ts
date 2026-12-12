@@ -13,10 +13,12 @@ export const THIGH_R = 0.08, SHIN_R = 0.095;
 
 export interface LegSegments { a: P3; b: P3; r: number; name: string }
 
+type ClosestPoints = { d: number; c1: THREE.Vector3; c2: THREE.Vector3 };
+const d1 = new THREE.Vector3(), d2 = new THREE.Vector3(), r = new THREE.Vector3();
+
 /** Closest points between segments p1-q1 and p2-q2 (Ericson); returns the distance and the two points. */
-export function segmentDistance(p1: P3, q1: P3, p2: P3, q2: P3): { d: number; c1: THREE.Vector3; c2: THREE.Vector3 } {
-  const P1 = new THREE.Vector3(p1.x, p1.y, p1.z), Q1 = new THREE.Vector3(q1.x, q1.y, q1.z), P2 = new THREE.Vector3(p2.x, p2.y, p2.z), Q2 = new THREE.Vector3(q2.x, q2.y, q2.z);
-  const d1 = Q1.clone().sub(P1), d2 = Q2.clone().sub(P2), r = P1.clone().sub(P2);
+export function segmentDistance(p1: P3, q1: P3, p2: P3, q2: P3, out: ClosestPoints = { d: 0, c1: new THREE.Vector3(), c2: new THREE.Vector3() }): ClosestPoints {
+  d1.subVectors(q1, p1); d2.subVectors(q2, p2); r.subVectors(p1, p2);
   const a = d1.dot(d1), e = d2.dot(d2), f = d2.dot(r);
   let s: number, t: number;
   if (a <= 1e-12 && e <= 1e-12) { s = t = 0; }
@@ -31,8 +33,10 @@ export function segmentDistance(p1: P3, q1: P3, p2: P3, q2: P3): { d: number; c1
       if (t < 0) { t = 0; s = THREE.MathUtils.clamp(-c / a, 0, 1); } else if (t > 1) { t = 1; s = THREE.MathUtils.clamp((b - c) / a, 0, 1); }
     }
   }
-  const c1 = P1.clone().addScaledVector(d1, s), c2 = P2.clone().addScaledVector(d2, t);
-  return { d: c1.distanceTo(c2), c1, c2 };
+  out.c1.copy(p1).addScaledVector(d1, s);
+  out.c2.copy(p2).addScaledVector(d2, t);
+  out.d = out.c1.distanceTo(out.c2);
+  return out;
 }
 
 /** Blade end points for a bat at `grip` (character frame) with orientation `batQuat`. */

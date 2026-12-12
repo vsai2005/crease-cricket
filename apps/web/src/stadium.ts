@@ -14,7 +14,8 @@ import { BAIL_X, BAIL_Y, STUMP_SPACING, type WicketEnd } from '../../../packages
 import { BOWL_CLIP_RELEASE, bowlerApproach, bowlingPlantTime, RELEASE_BEHIND_FOOT, type BowlerStyle } from '../../../packages/cricket/bowling';
 import { HumanRig } from './rig';
 import { BATTING_GRIP, batFrameFromTopHand, gripFrame } from './battingGrip';
-import { poseBatter, poseBowler, poseFielder, poseCelebrate, poseRun, poseCatch, poseFielderRun, poseFielderWalk, poseFielderSlide, poseLongBarrier, poseBowlerRunup, poseUmpire, poseThrow, poseDismissed, poseBatterLive, poseBatterBody, seatBottomHand, pinBowlerAnkle, type LiveBody } from './poses';
+import { poseBatter, poseBowler, poseFielder, poseCelebrate, poseRun, poseCatch, poseFielderRun, poseFielderWalk, poseFielderSlide, poseLongBarrier, poseBowlerRunup, poseUmpire, poseThrow, poseDismissed, poseBatterLive, poseBatterBody, seatBottomHand, type LiveBody } from './poses';
+import bowlingTiming from '../../../tools/cricket/bowling_timing.json';
 import type { WorldBody } from '../../../packages/body-tracking';
 import { CameraDirector, type CamState } from './cameraDirector';
 import { addPitchWear, addSurfaceDetail, setMowingDetail } from './surfaceDetail';
@@ -29,13 +30,25 @@ import { BallStreak } from './render/ballStreak';
 import { applyProportions, setKit, stripUnitScaleTracks, type KitKind } from './render/proportions';
 import { BottomHandIk } from './render/gripIk';
 import { slimPads, styleBattingPads } from './render/pads';
-import { keepBatClear, SHIN_R, THIGH_R, type LegSegments } from './render/batClearance';
+import { keepBatClear, segmentDistance, BLADE_START, BLADE_END, BLADE_HALF, SHIN_R, THIGH_R, type LegSegments } from './render/batClearance';
+import { FootLock } from './render/footLock';
+import { HeadLookAt } from './render/lookAt';
+import { PoseBlend } from './render/poseBlend';
 import { addShadowProxy, setCharacterSheen, SHADOW_LAYER, upgradeCharacterMaterials } from './render/characterMaterials';
 
 const bowlClipTime = (time: number, release: number) => time <= release
   ? Math.max(0, time / release) * BOWL_CLIP_RELEASE : Math.min(1.6, BOWL_CLIP_RELEASE + time - release);
-const BOWLER_BLEND = 0.16;
-const blendWeight = (t: number) => THREE.MathUtils.smoothstep(t, 0, BOWLER_BLEND);
+const blendWeight = (t: number) => THREE.MathUtils.smoothstep(t, 0, 0.16);
+
+function sampleClip(rig: HumanRig, mixer: THREE.AnimationMixer, action: THREE.AnimationAction, time: number, loop = false) {
+  // Mixers cache unchanged track values. Reactivate from rest so an identical sample still overwrites procedural/IK poses.
+  mixer.stopAllAction();
+  rig.reset();
+  const duration = action.getClip().duration;
+  action.time = loop && duration > 0 ? THREE.MathUtils.euclideanModulo(time, duration) : THREE.MathUtils.clamp(time, 0, duration);
+  action.play().paused = true;
+  mixer.update(0);
+}
 
 /**
  * glTF splits a character into one SkinnedMesh per primitive; Three updates the skeleton once per
@@ -66,9 +79,16 @@ function mergeSkinned(root: THREE.Object3D) {
   addShadowProxy(mesh); // Graphics V3 step 6: one shadow draw per character, not one per material group
 }
 
-/** Skinned character posed procedurally each frame by the IK rig (no free-running clips). */
+/** Skinned character posed by sampled clips or the procedural rig. */
 class Actor {
   readonly rig: HumanRig;
+  readonly look: HeadLookAt;
+  readonly blend: PoseBlend;
+  readonly legs: readonly {
+    thigh: THREE.Bone; calf: THREE.Bone; foot: THREE.Bone; lock: FootLock; groundAnkle: number;
+  }[];
+  poseSource = '';
+  lockFeet = false;
   /** Ground distance run (m) and the last root position: the run cycle advances with distance, so feet do not slide. */
   stride = 0;
   private lastX = NaN; private lastZ = NaN;
@@ -78,6 +98,16 @@ class Actor {
     this.rig = new HumanRig(root);
     // Players step 2: after the rig's skeleton.pose() (which rebuilds every bone from the bind matrices, scale too).
     applyProportions(root);
+    const rig = this.rig;
+    this.legs = (['l', 'r'] as const).map(side => {
+      const thigh = rig.b(`thigh_${side}`), calf = rig.b(`calf_${side}`), foot = rig.b(`foot_${side}`);
+      const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(rig.restRootQuat(foot.name).clone().invert());
+      const groundAnkle = root.worldToLocal(foot.getWorldPosition(new THREE.Vector3())).y;
+      return { thigh, calf, foot, lock: new FootLock(thigh, calf, foot, forward), groundAnkle };
+    });
+    this.look = new HeadLookAt(rig.b('neck_01'), rig.b('Head'), rig.restRootQuat('spine_03').clone().invert(),
+      rig.restRootQuat('neck_01'), rig.restRootQuat('Head'));
+    this.blend = new PoseBlend(rig);
     root.traverse(o => {
       if (!(o instanceof THREE.SkinnedMesh)) return;
       o.frustumCulled = false;
@@ -89,6 +119,19 @@ class Actor {
       }
       o.castShadow = !o.userData.shadowProxy; o.receiveShadow = true;
     });
+  }
+
+  restorePose() {
+    this.look.restore();
+    for (const { lock } of this.legs) lock.restore();
+  }
+
+  lockGroundedFeet(dt: number, enabled: boolean): boolean {
+    let changed = false;
+    for (const { lock, groundAnkle } of this.legs) {
+      if (lock.update(dt, groundAnkle * this.root.scale.y, enabled)) changed = true;
+    }
+    return changed;
   }
 }
 
@@ -242,35 +285,19 @@ export class Stadium {
   private umpires:Actor[]=[];
   private bowlMixer?: THREE.AnimationMixer;
   private bowlActions = new Map<string, THREE.AnimationAction>();
-  private runUpPose?: ReturnType<HumanRig['capturePose']>;
-  private walkPose?: ReturnType<HumanRig['capturePose']>;
   private walkYaw = 0;
 
   private sampleBowlerClip(name: string, t: number): boolean {
     const action = this.bowlActions.get(name);
     if (!action || !this.bowlMixer || !this.bowler) return false;
-    // Foot pinning, blending and procedural poses edit these bones outside the mixer.
-    // Reactivate from the rest pose so cached samples cannot suppress a bone write.
-    this.bowlMixer.stopAllAction();
-    this.bowler.rig.reset();
-    action.time = THREE.MathUtils.clamp(t, 0, action.getClip().duration);
-    action.play().paused = true;
-    this.bowlMixer.update(0);
+    sampleClip(this.bowler.rig, this.bowlMixer, action, t);
     return true;
   }
 
   private poseBowlerAt(t: number, style: BowlerStyle = 'pace') {
-    if (!this.sampleBowlerClip(style === 'pace' ? 'Bowl' : 'Bowl_Spin', t) && this.bowler) {
-      poseBowler(this.bowler.rig, t, style);
-    }
-  }
-
-  private blendBowlerPose(from: ReturnType<HumanRig['capturePose']> | undefined, weight: number) {
-    if (weight >= 1 || !from) return;
-    for (const { bone, position, quaternion } of from) {
-      bone.position.lerp(position, 1 - weight);
-      bone.quaternion.slerp(quaternion, 1 - weight);
-    }
+    const clip = style === 'pace' ? 'Bowl' : 'Bowl_Spin';
+    if (!this.sampleBowlerClip(clip, t) && this.bowler) poseBowler(this.bowler.rig, t, style);
+    return clip;
   }
 
   private poseBowlerRunupAt(stride: number) {
@@ -301,14 +328,13 @@ export class Stadium {
   private poseBatterClipAt(shot: Shot, progress: number): boolean {
     if (this.hand !== 'right' || !this.batter || !this.batMixer) return false;
     const inStance = progress <= 0;
-    const action = this.batActions.get(inStance ? 'Stance' : shot);
+    const key = inStance ? 'Stance' : shot;
+    const action = this.batActions.get(key);
     if (!action) return false;
     const { root, rig } = this.batter;
-    rig.reset();
-    for (const a of this.batActions.values()) a.enabled = a === action;
     const duration = action.getClip().duration;
-    action.time = inStance ? this.idleClock % duration : THREE.MathUtils.clamp(progress, 0, 1) * duration;
-    this.batMixer.update(0);
+    sampleClip(rig, this.batMixer, action, inStance ? this.idleClock : progress * duration, inStance);
+    this.batter.blend.apply(key, this.lastDt, !!this.debug);
     const modern = this.batActions.has('Stance');
     const batQuat = this.batQuatFromSockets(this.batter, 'l', modern);
     if (!batQuat) return false;
@@ -335,11 +361,7 @@ export class Stadium {
     if(!clips.length)return;
     const mixer=new THREE.AnimationMixer(actor.root);
     const actions=new Map<FieldClipName,THREE.AnimationAction>();
-    for(const [name,clip] of clips){
-      const act=mixer.clipAction(clip);
-      act.play();act.paused=true;act.enabled=false;
-      actions.set(name,act);
-    }
+    for(const [name,clip] of clips)actions.set(name,mixer.clipAction(clip));
     this.fieldMixers.set(actor,{mixer,actions});
   }
   /** Pose a fielder actor from fielder.glb's clips (?fieldclip=0 = procedural fallback). */
@@ -348,14 +370,9 @@ export class Stadium {
     if(!entry)return false;
     const action=entry.actions.get(clip);
     if(!action)return false;
-    actor.rig.reset();
-    for(const [k,a] of entry.actions)a.enabled=k===clip;
-    const dur=action.getClip().duration||1;
-    let t=time;
-    if(loop){t=t%dur;if(t<0)t+=dur;}
-    else t=Math.max(0,Math.min(dur,t));
-    action.time=t;
-    entry.mixer.update(0);
+    sampleClip(actor.rig,entry.mixer,action,time,loop);
+    actor.poseSource=clip;
+    actor.lockFeet=clip==='Field_Walk'||clip==='Field_Ready'||clip==='Keep_Crouch';
     return true;
   }
   private fieldClipDuration(actor:Actor,clip:FieldClipName,fallback:number):number{
@@ -371,11 +388,7 @@ export class Stadium {
     if(!clips.length)return;
     const mixer=new THREE.AnimationMixer(actor.root);
     const actions=new Map<UmpClipName,THREE.AnimationAction>();
-    for(const [name,clip] of clips){
-      const act=mixer.clipAction(clip);
-      act.play();act.paused=true;act.enabled=false;
-      actions.set(name,act);
-    }
+    for(const [name,clip] of clips)actions.set(name,mixer.clipAction(clip));
     this.umpMixers.set(actor,{mixer,actions});
   }
   /** Pose an umpire actor from umpire.glb's clips (?umpclip=0 = procedural fallback). */
@@ -384,14 +397,7 @@ export class Stadium {
     if(!entry)return false;
     const action=entry.actions.get(clip);
     if(!action)return false;
-    actor.rig.reset();
-    for(const [k,a] of entry.actions)a.enabled=k===clip;
-    const dur=action.getClip().duration||1;
-    let t=time;
-    if(loop){t=t%dur;if(t<0)t+=dur;}
-    else t=Math.max(0,Math.min(dur,t));
-    action.time=t;
-    entry.mixer.update(0);
+    sampleClip(actor.rig,entry.mixer,action,time,loop);
     return true;
   }
   private umpClipDuration(actor:Actor,clip:UmpClipName,fallback:number):number{
@@ -574,7 +580,6 @@ export class Stadium {
          if (!clip) continue;
          const action = this.batMixer.clipAction(clip).setLoop(THREE.LoopOnce, 1);
          action.clampWhenFinished = true;
-         action.play().paused = true;
          this.batActions.set(key, action);
        }
      }}
@@ -936,13 +941,16 @@ export class Stadium {
     hb.scale.setScalar(this.handBallScale/scale);
     root.position.copy(pos);root.rotation.copy(rot);root.updateMatrixWorld(true);
   }
-  /** Keep the ankle over the engine landing point while the torso advances and the shoe pivots. */
-  private pinBowlerFoot(t: number, style: BowlerStyle, releaseRoot = this.bowler?.root.position) {
-    const plant = bowlingPlantTime(style);
-    if (!this.bowler || !releaseRoot || t <= plant - 0.08 || t >= BOWL_CLIP_RELEASE + 0.1) return;
-    const weight = THREE.MathUtils.smoothstep(t, plant - 0.08, plant)
+  private lockBowlerDelivery(actor: Actor, t: number, style: BowlerStyle, releaseX: number, releaseZ: number) {
+    const front = bowlingPlantTime(style);
+    const back = (style === 'pace' ? bowlingTiming.fastBfc : bowlingTiming.spinBfc) / bowlingTiming.fps;
+    const [lead, rear] = actor.legs;
+    rear.lock.update(this.lastDt, rear.groundAnkle * actor.root.scale.y, true, t >= back && t < front);
+    // Keep the front ankle on the engine's crease-relative landing point through release.
+    const weight = THREE.MathUtils.smoothstep(t, front - 0.08, front)
       * (1 - THREE.MathUtils.smoothstep(t, BOWL_CLIP_RELEASE, BOWL_CLIP_RELEASE + 0.1));
-    pinBowlerAnkle(this.bowler.rig, this.plantOffset.clone().add(releaseRoot), weight);
+    lead.lock.reset();
+    lead.lock.pin(this.tmpA.set(releaseX, 0, releaseZ).add(this.plantOffset), weight);
   }
 
   setLiveBat(bat:{grip:{x:number;y:number;z:number};tip:{x:number;y:number;z:number}}|null){this.liveBat=bat;}
@@ -1055,6 +1063,7 @@ export class Stadium {
       if(this.releaseFresh)this.releaseFresh=false;else this.releaseOffsetK*=Math.exp(-dt/0.06);
       this.ball.position.addScaledVector(this.releaseOffset,this.releaseOffsetK);
     }else this.releaseOffsetK=0;
+    this.aimPlayers(s, dt);
     this.diag?.update(s);
     if(this.debug){this.camera.position.set(...this.debug.pos);this.camera.lookAt(...this.debug.look);this.updateShadowCamera('inspect');this.updateContactShadows();this.renderer.shadowMap.needsUpdate=true;this.ballVisibility.draw(this.scene,this.camera,this.ball.position,this.ballVisibilityMode,false,false);return;}
     const view=this.director.update(s,dt,{lobby,hand:this.hand,aspect:this.camera.aspect,replay:this.replaying});
@@ -1154,10 +1163,51 @@ export class Stadium {
     const speed=Math.abs(r.v);
     const t=idleStance&&speed<0.3?0:this.runClock*Math.max(0.35,speed/6.5);
     const {batQuat,topSide}=poseRun(actor.rig,t,this.hand);
+    actor.blend.apply('bat-run', this.lastDt, !!this.debug);
     this.attachBat(actor,pivot,batQuat,topSide);
   }
 
+  private readonly bladeStart = new THREE.Vector3();
+  private readonly bladeEnd = new THREE.Vector3();
+  private readonly bladeClosest = { d: 0, c1: new THREE.Vector3(), c2: new THREE.Vector3() };
+
+  private lockBatterFeet(actor: Actor, enabled: boolean) {
+    if (!actor.lockGroundedFeet(this.lastDt, enabled)) return;
+    const start = this.batPivot.localToWorld(this.bladeStart.set(0, -BLADE_START, 0));
+    const end = this.batPivot.localToWorld(this.bladeEnd.set(0, -BLADE_END, 0));
+    for (const { thigh, calf, foot } of actor.legs) {
+      const hip = thigh.getWorldPosition(this.tmpA), knee = calf.getWorldPosition(this.tmpB);
+      const thighGap = segmentDistance(start, end, hip, knee, this.bladeClosest).d - THIGH_R;
+      const shinGap = segmentDistance(start, end, knee, foot.getWorldPosition(this.tmpA), this.bladeClosest).d - SHIN_R;
+      if (Math.min(thighGap, shinGap) < BLADE_HALF) {
+        // The glove and bat pose is final. Give the pad room by yielding the foot correction.
+        for (const { lock } of actor.legs) lock.restore();
+        return;
+      }
+    }
+  }
+
+  private aimPlayers(s: GameSnapshot, dt: number) {
+    if (this.debug) return;
+    const live = s.stage === 'delivery' || s.stage === 'in-play';
+    const beforeRelease = s.stage === 'runup' || s.phase === 'ready';
+    const target = live ? this.ball.position : beforeRelease && this.bowler
+      ? this.bowler.rig.b('Head').getWorldPosition(this.tmpA) : null;
+    this.batter?.look.update(target, dt);
+    this.nonStriker?.look.update(target, dt);
+    for (const actor of this.fielders) if (actor.root.visible) actor.look.update(target, dt);
+    for (const umpire of this.umpires) umpire.look.update(target, dt);
+    // The bowler sights the batter through the release, then hands gaze back to the follow-through pose.
+    this.bowler?.look.update(beforeRelease && this.batter
+      ? this.batter.rig.b('Head').getWorldPosition(this.tmpB) : null, dt);
+  }
+
   private poseAll(shot:Shot,progress:number,s:GameSnapshot){
+    this.batter?.restorePose();
+    this.nonStriker?.restorePose();
+    this.bowler?.restorePose();
+    for (const actor of this.fielders) actor.restorePose();
+    for (const umpire of this.umpires) umpire.restorePose();
     this.scene.updateMatrixWorld(true);
     const f=this.frame;
     this.runClock+=this.lastDt;
@@ -1173,9 +1223,11 @@ export class Stadium {
       this.dismissBlend=this.debug?target:THREE.MathUtils.clamp(this.dismissBlend+Math.sign(target-this.dismissBlend)*Math.min(Math.abs(target-this.dismissBlend),(target>this.dismissBlend?2.2:3)*this.lastDt),0,1);
       if(this.dismissBlend>0.001){
         const {batQuat,batOrigin}=poseDismissed(this.batter.rig,this.dismissBlend,this.idleClock,this.hand);
+        this.batter.blend.apply('bat-dismissed', this.lastDt, true);
         this.placeBat(this.batter,this.batPivot,batQuat,batOrigin);
       }else if(runs){
         this.runClock=this.debug!.runT!;const {batQuat,topSide}=poseRun(this.batter.rig,this.runClock,this.hand);this.attachBat(this.batter,this.batPivot,batQuat,topSide);
+        this.batter.blend.apply('bat-run', this.lastDt, true);
       }else if(strikerRunning&&!this.debug){
         this.poseRunner(this.batter,this.batPivot,striker,false);this.wasLive=false;
       }else if(this.liveBat&&this.liveBody&&!this.debug){
@@ -1212,6 +1264,7 @@ export class Stadium {
            ({batQuat,batOrigin}=poseBatterBody(rig,g2,tip2.sub(g2).normalize(),this.hand,lb));
          }}
         this.placeBat(this.batter,this.batPivot,batQuat,batOrigin);
+        this.batter.blend.apply('bat-live', this.lastDt, true);
         this.wasLive=true;
       }else if(this.liveBat&&!this.debug){
         // Live batting: the bat sits exactly where the physics bat is; the batter steps so the hands stay reachable.
@@ -1227,15 +1280,19 @@ export class Stadium {
         const g=root.worldToLocal(this.tmpA.set(w.grip.x,w.grip.y,w.grip.z)).clone(),tip=root.worldToLocal(this.tmpB.set(w.tip.x,w.tip.y,w.tip.z)).clone();
         const {batQuat,batOrigin}=poseBatterLive(this.batter.rig,g,tip.sub(g).normalize(),this.hand);
         this.placeBat(this.batter,this.batPivot,batQuat,batOrigin);
+        this.batter.blend.apply('bat-live', this.lastDt, true);
         this.wasLive=true;
       }else{
         const root=this.batter.root;
         if(this.wasLive||Math.abs(root.position.z-9.5)>0.01||root.rotation.y!==Math.PI){this.wasLive=false;this.liveLift=0;root.position.set(this.hand==='left'?.65:-.65,0,9.5);root.rotation.y=Math.PI;}
         if(!this.poseBatterClipAt(shot,progress)){
           const {batQuat,batOrigin}=poseBatter(this.batter.rig,shot,progress,this.hand,this.idleClock);
+          this.batter.blend.apply('bat-procedural', this.lastDt, true);
           this.placeBat(this.batter,this.batPivot,batQuat,batOrigin);
         }
       }
+      if (this.debug) for (const { lock } of this.batter.legs) lock.reset();
+      else this.lockBatterFeet(this.batter, this.dismissBlend <= 0.001 && !strikerRunning);
     }
     if(this.nonStriker&&!this.debug)this.poseRunner(this.nonStriker,this.batPivot2,non,true);
     // Bowler: run-up/delivery clip with the hand placed at the engine's release point; then the engine's bowler agent.
@@ -1244,6 +1301,7 @@ export class Stadium {
     const wicketCelebration=out==='bowled'||out==='caught'||out==='lbw'||out==='stumped'||out==='hit-wicket'||out==='run-out';
     const bowlerAgent=fielders.find(x=>x.role==='bowler');
     if(this.bowler){
+      const actor=this.bowler;
       const tl=s.bowling?.timeline,relT=s.releaseTime??RELEASE_TIME,rel=s.delivery?.release,b=this.bowler.root;
       const style = s.bowling?.style ?? 'pace';
       if(rel&&!this.debug&&(rel.y!==this.releaseFit.target||style!==this.releaseStyle))this.calibrateBowler(rel.y,style);
@@ -1251,17 +1309,23 @@ export class Stadium {
       // Before the first delivery there is no release point yet: use the nominal release geometry (bowling.ts).
       const relX=rel?rel.x-this.bowlerOffset.x:b.position.x,relZ=(rel?rel.z:BOWLER_CREASE_Z-.025-RELEASE_BEHIND_FOOT)-this.bowlerOffset.z;
       const markZ=relZ+(tl?bowlerApproach(tl,0).offset:0);
-      const runup=s.phase==='bowling'&&s.stage==='runup',inAction=runup||(s.stage==='delivery'&&s.time<relT+0.7)||!bowlerAgent;
-      if(this.debug){this.poseBowlerAt(this.debug.bowlT??bowlClipTime(s.time,RELEASE_TIME),this.debug.bowlStyle??style);}
-      else if(s.phase==='complete'){poseBowler(this.bowler.rig,0);} // over finished: stay where the bowler is
+      const runup=s.stage==='runup',inAction=runup||((s.stage==='delivery'||s.stage==='in-play')&&s.time<relT+0.7)||!bowlerAgent;
+      if(this.debug){
+        const clip=this.poseBowlerAt(this.debug.bowlT??bowlClipTime(s.time,RELEASE_TIME),this.debug.bowlStyle??style);
+        actor.blend.apply(clip,this.lastDt,true);
+        for (const { lock } of actor.legs) lock.reset();
+      }
+      else if(s.phase==='complete'){
+        poseBowler(actor.rig,0); // over finished: stay where the bowler is
+        actor.blend.apply('bowl-mark',this.lastDt);
+        actor.lockGroundedFeet(this.lastDt,true);
+      }
       else if(s.phase==='ready'&&tl){
         // Walk back to the mark at the progress main.tsx reports (paused during replays and pauses), then stand.
         const w=this.walkCmd;
         if(w.id!==this.walkSeen){
           this.walkSeen=w.id;this.walkFrom.copy(b.position);this.walkYaw=b.rotation.y;
-          this.walkPose=this.bowler.rig.capturePose();
         }
-        this.runUpPose=undefined;
         if(w.k<1){
           const k=w.k,e=k*k*(3-2*k);
           const nx=this.walkFrom.x+(relX-this.walkFrom.x)*e,nz=this.walkFrom.z+(markZ-this.walkFrom.z)*e;
@@ -1269,10 +1333,13 @@ export class Stadium {
           poseFielderWalk(this.bowler.rig,this.bowlerStride/3.43);
           const weight=blendWeight(w.k*tl.walkBack);
           const turn=Math.atan2(Math.sin(Math.PI-this.walkYaw),Math.cos(Math.PI-this.walkYaw));
-          b.rotation.y=this.walkYaw+turn*weight;
-          this.blendBowlerPose(this.walkPose,weight);
-          if(weight===1)this.walkPose=undefined;
-        }else{b.position.set(relX,0,markZ);b.rotation.y=0;poseBowler(this.bowler.rig,0);}
+          b.rotation.y=this.walkYaw+turn*weight-Math.PI*(1-blendWeight((1-w.k)*tl.walkBack));
+          actor.blend.apply('bowl-walk',this.lastDt);
+        }else{
+          b.position.set(relX,0,markZ);b.rotation.y=0;poseBowler(actor.rig,0);
+          actor.blend.apply('bowl-mark',this.lastDt);
+        }
+        actor.lockGroundedFeet(this.lastDt,true);
       }else if(inAction&&tl){
         const a=bowlerApproach(tl,s.time);
         // Ease any small lateral difference between the mark and this delivery's release line over the first 0.5 s.
@@ -1281,20 +1348,22 @@ export class Stadium {
           const z=relZ+a.offset;this.bowlerStride+=Math.max(0,z-b.position.z);b.position.set(x,0,z);b.rotation.y=0;
           // Run-up cycle (2.6 Hz, ~1.9 m per cycle): phase from distance keeps the feet planted (no slide).
           this.poseBowlerRunupAt(this.bowlerStride);
-          this.runUpPose=this.bowler.rig.capturePose();
+          actor.blend.apply('RunUp',this.lastDt);
+          actor.lockGroundedFeet(this.lastDt,true);
         }else{
           // Follow-through: blend from the release spot to the engine's bowler agent so the hand-over to the fielding
           // agent (after release + 0.7 s) is seamless instead of a jump.
           const k=a.phase==='released'&&bowlerAgent?Math.min(1,(s.time-relT)/0.7):0,e=k*k*(3-2*k);
           b.position.set(relX+((bowlerAgent?.x??relX)-relX)*e,0,relZ+a.offset+((bowlerAgent?.z??relZ)-relZ)*e);b.rotation.y=0;
           const clipT=bowlClipTime(s.time-tl.runup,tl.action);
-          this.poseBowlerAt(clipT,style);
-          const weight=blendWeight(clipT);
-          this.blendBowlerPose(this.runUpPose,weight);
-          if(weight===1)this.runUpPose=undefined;
-          this.pinBowlerFoot(clipT,style,this.tmpA.set(relX,0,relZ));
+          actor.blend.apply(this.poseBowlerAt(clipT,style),this.lastDt);
+          this.lockBowlerDelivery(actor,clipT,style,relX,relZ);
         }
-      }else if(wicketCelebration&&s.phase==='result'){poseCelebrate(this.bowler.rig,this.idleClock);}
+      }else if(wicketCelebration&&s.phase==='result'){
+        poseCelebrate(actor.rig,this.idleClock);
+        actor.blend.apply('bowl-celebrate',this.lastDt);
+        actor.lockGroundedFeet(this.lastDt,true);
+      }
       else if(bowlerAgent){this.poseFielderActor(this.bowler,bowlerAgent,s,0,true);}
     }
     // Keeper + outfielders from the authoritative fielding state.
@@ -1319,6 +1388,8 @@ export class Stadium {
     });
     this.fielders.forEach((actor,i)=>{
       if(this.debug){
+        actor.poseSource='field-debug';
+        for (const { lock } of actor.legs) lock.reset();
         if(i===0&&this.debug.mode==='keep-crouch'){if(!this.poseFielderClipAt(actor,'Keep_Crouch',this.idleClock,true))poseFielder(actor.rig,this.idleClock,1);}
         else if(i===0&&this.debug.mode==='keep-rise'){const k=this.debug.k??0;if(!this.poseFielderClipAt(actor,'Keep_Rise',k*this.fieldClipDuration(actor,'Keep_Rise',0.6)))poseFielder(actor.rig,this.idleClock,1-k);}
         else if(i===0&&this.debug.mode==='keep-take'){const k=this.debug.k??0;if(!this.poseFielderClipAt(actor,'Keep_Take',k*this.fieldClipDuration(actor,'Keep_Take',0.6)))poseCatch(actor.rig,new THREE.Vector3(0,1.0,0.4),this.idleClock,0);}
@@ -1337,11 +1408,12 @@ export class Stadium {
         else if(i===0&&this.poseFielderClipAt(actor,'Keep_Crouch',this.idleClock,true)){/* posed from clip */}
         else if(i>0&&this.poseFielderClipAt(actor,'Field_Ready',this.idleClock+i*.19,true)){/* posed from clip */}
         else if((f+i)%4===0)poseFielder(actor.rig,this.idleClock+i*.9,i===0?1:0);
+        actor.blend.apply(actor.poseSource,this.lastDt,true);
         return;
       }
       const agent=i===0?keeper:outfield[i-1];
       actor.root.visible=!!agent;
-      if(!agent)return;
+      if(!agent){for (const { lock } of actor.legs) lock.reset();return;}
       this.poseFielderActor(actor,agent,s,i,false);
     });
   }
@@ -1364,6 +1436,14 @@ export class Stadium {
   }
 
   private poseFielderActor(actor:Actor,a:FielderView,s:GameSnapshot,i:number,isBowler:boolean){
+    actor.poseSource='field-ready';
+    actor.lockFeet=true;
+    this.sampleFielderActor(actor,a,s,i,isBowler);
+    actor.blend.apply(actor.poseSource,this.lastDt);
+    actor.lockGroundedFeet(this.lastDt,actor.lockFeet);
+  }
+
+  private sampleFielderActor(actor:Actor,a:FielderView,s:GameSnapshot,i:number,isBowler:boolean){
     const root=actor.root;
     root.position.set(a.x,0,a.z);const stride=actor.travel();
     const isKeeper=a.role==='keeper';
@@ -1396,19 +1476,25 @@ export class Stadium {
     this.tiltActor(actor,a.state==='dive'&&!hasDiveClip?1.25*(a.vx>=0?-1:1):0);
     const stateTime=a.stateTime??0;
     if(a.state==='split'){
+      actor.poseSource='field-split';
       const spread=THREE.MathUtils.smoothstep(stateTime,0,SPLIT_STEP_SECONDS*0.55);
       const land=THREE.MathUtils.smoothstep(stateTime,SPLIT_STEP_SECONDS*0.45,SPLIT_STEP_SECONDS*0.8);
       const hop=Math.min(1,stateTime/(SPLIT_STEP_SECONDS*0.55));
       root.position.y=0.07*Math.sin(Math.PI*hop);
+      actor.lockFeet=hop===1;
       poseFielder(actor.rig,0,(isKeeper?0.78:0.18)+0.62*land,spread);
       return;
     }
     if(a.state==='long-barrier'){
+      actor.poseSource='field-barrier';
+      actor.lockFeet=false;
       const k=a.hasBall?1-THREE.MathUtils.smoothstep(stateTime,0.12,0.25):THREE.MathUtils.smoothstep(stateTime,0,0.2);
       poseLongBarrier(actor.rig,k);
       return;
     }
     if(a.state==='slide'){
+      actor.poseSource='field-slide';
+      actor.lockFeet=false;
       const lower=THREE.MathUtils.smoothstep(stateTime,0,0.1);
       const rise=THREE.MathUtils.smoothstep(stateTime,0.25,0.4);
       poseFielderSlide(actor.rig,lower*(1-rise));
@@ -1443,7 +1529,10 @@ export class Stadium {
       }
       if(this.poseFielderClipAt(actor,'Keep_Crouch',this.idleClock,true))return;
     }
-    if(isKeeper&&s.phase==='result'&&out==='caught'&&a.hasBall===false&&a.action==='caught'){root.updateMatrixWorld(true);poseCatch(actor.rig,new THREE.Vector3(0,1.2,0.4),this.idleClock,Math.min(1,this.resultClock/0.5));return;}
+    if(isKeeper&&s.phase==='result'&&out==='caught'&&a.hasBall===false&&a.action==='caught'){
+      actor.poseSource='keeper-celebrate';actor.lockFeet=false;
+      root.updateMatrixWorld(true);poseCatch(actor.rig,new THREE.Vector3(0,1.2,0.4),this.idleClock,Math.min(1,this.resultClock/0.5));return;
+    }
     if(a.state==='throw'||a.state==='prepare-throw'){
       const k=a.state==='prepare-throw'?Math.min(0.48,0.3+(a.stateTime??0)*0.5):Math.min(1,0.48+(a.stateTime??0)/0.22*0.12+Math.max(0,(a.stateTime??0)-0.22)*0.7);
       if(useClip){
@@ -1452,6 +1541,7 @@ export class Stadium {
         const throwT=k<=0.6?(k/0.6)*0.45:0.45+((k-0.6)/0.4)*Math.max(0.05,dur-0.45);
         if(this.poseFielderClipAt(actor,'Field_Throw',throwT))return;
       }
+      actor.poseSource='field-throw';actor.lockFeet=false;
       poseThrow(actor.rig,k);return;
     }
     if(useClip&&a.state==='dive'&&this.poseFielderClipAt(actor,'Field_Dive',a.stateTime??0))return;
@@ -1464,6 +1554,7 @@ export class Stadium {
       else if(this.poseFielderClipAt(actor,'Field_Pickup',approach*0.30))return;
     }
     if(a.state==='catch'||a.state==='collect'||a.state==='dive'||(ballNear&&!a.hasBall&&(s.ballHeld??-1)<0&&s.phase!=='result')||(a.role==='keeper'&&(s.stage==='delivery'||s.stage==='in-play')&&s.ball.z>2&&!a.hasBall&&speed<1.5)){
+      actor.poseSource='field-catch';actor.lockFeet=false;
       root.updateMatrixWorld(true);
       const local=root.worldToLocal(this.tmpB.set(s.ball.x,s.ball.y,s.ball.z));
       poseCatch(actor.rig,local,this.idleClock,0);
@@ -1472,15 +1563,17 @@ export class Stadium {
     // Run cycle from distance (Field_Run / poseFielderRun cover ~1.8 m per cycle).
     if(speed>2.2&&a.state!=='walk-in'){
       if(useClip&&this.poseFielderClipAt(actor,'Field_Run',(stride/1.8)*this.fieldClipDuration(actor,'Field_Run',0.7667),true))return;
+      actor.poseSource='field-run';actor.lockFeet=false;
       poseFielderRun(actor.rig,stride/4.68);return;
     }
     // Walk cycle from distance (Field_Walk / poseFielderWalk: 0.66 m per step, 1.32 m per 2-step cycle).
     if(speed>0.4){
       if(useClip&&this.poseFielderClipAt(actor,'Field_Walk',(stride/1.32)*this.fieldClipDuration(actor,'Field_Walk',0.9),true))return;
+      actor.poseSource='field-walk';
       poseFielderWalk(actor.rig,stride/3.43);return;
     }
     if(useClip&&this.poseFielderClipAt(actor,'Field_Ready',this.idleClock+i*0.19,true))return;
-    if(isBowler||(this.frame+i)%3===0)poseFielder(actor.rig,this.idleClock+i*.9,s.stage==='delivery'||a.role==='keeper'?1:0);
+    if(isBowler||!actor.blend.settled(actor.poseSource)||(this.frame+i)%3===0)poseFielder(actor.rig,this.idleClock+i*.9,s.stage==='delivery'||a.role==='keeper'?1:0);
   }
 
   dispose(){this.disposed=true;this.observer.disconnect();this.bowlMixer?.stopAllAction();this.batMixer?.stopAllAction();this.fieldMixers.forEach(e=>e.mixer.stopAllAction());this.fieldMixers.clear();this.umpMixers.forEach(e=>e.mixer.stopAllAction());this.umpMixers.clear();this.scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});this.contactShadows.mesh.dispose();(this.contactShadows.mesh.material as THREE.MeshBasicMaterial).map?.dispose();this.glowSprites[0]?.material.map?.dispose();for(const sprite of this.glowSprites)sprite.material.dispose();this.turfDetail?.dispose();this.turfVariation?.dispose();this.ballStreak.dispose();this.crowdVatTexture?.dispose();this.skyTexture?.dispose();this.environment?.dispose();this.sun.shadow.dispose();this.ballVisibility.dispose();this.renderer.dispose();this.renderer.domElement.remove();}
