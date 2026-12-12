@@ -46,13 +46,16 @@ T = [0.0, 0.17, 0.30, 0.42, 0.56, 0.74, 1.0]
 
 # Shared stance (t = 0.0 s) matching poses.ts poseBatter(progress <= 0):
 # side-on (-62 deg), flexed knees (drop 0.11 m), hands together in front of thighs, bat tapped behind the back toe.
+# Players fix (2026-12-12, Sai): side-on (hips ~12 deg open, was 28), soft knees (drop 0.07, was 0.11: the knees came 16-28 cm
+# forward and the back shin crossed the bat), feet 40 cm apart (front 0.22, back -0.18), hands out in front of the front
+# thigh, blade toe resting just behind the back foot and clear of the legs (it was 12 cm inside the back pad).
 STANCE = {
-    "turn": -62, "sturn": -4, "lean": 16, "drop": 0.11, "shift": 0.0, "px": 0.0,
-    "lx": 0.0, "ly": 0.0, "lz": 0.30, "lyaw": -62,
-    "rx": 0.0, "ry": 0.0, "rz": -0.20, "ryaw": -88,
-    "gx": -0.24, "gy": 0.835, "gz": -0.036,
-    "bx": 0.0, "by": -0.964, "bz": -0.267,
-    "fx": 0.0, "fy": -0.267, "fz": 0.964,
+    "turn": -78, "sturn": -4, "lean": 14, "drop": 0.07, "shift": 0.0, "px": 0.0,
+    "lx": 0.0, "ly": 0.0, "lz": 0.22, "lyaw": -70,
+    "rx": 0.0, "ry": 0.0, "rz": -0.18, "ryaw": -90,
+    "gx": -0.30, "gy": 0.826, "gz": 0.0,  # toe taps the turf (bake check: lowest point within 5 mm)
+    "bx": 0.0, "by": -0.9533, "bz": -0.3021,
+    "fx": 0.0, "fy": -0.3021, "fz": 0.9533,
 }
 
 # Per-shot channel tables aligned with T.

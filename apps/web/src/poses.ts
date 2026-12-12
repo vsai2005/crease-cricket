@@ -23,7 +23,8 @@ type Key = {
   backFoot?: number; // back-foot z offset
 };
 
-const STANCE: Key = { p: 0, grip: [-0.24, 0.835, -0.036], bat: [15.5, 0, 0], turn: -62, lean: 16, drop: 0.11, shift: 0, stride: 0.0 };
+// Players fix: side-on, soft knees, hands out front, blade toe behind the back foot clear of the legs (anim_bat.py STANCE).
+const STANCE: Key = { p: 0, grip: [-0.30, 0.826, 0.0], bat: [17.6, 0, 0], turn: -78, lean: 14, drop: 0.07, shift: 0, stride: 0.0 };
 const BACKLIFT: Key = { p: 0.17, grip: [-0.27, 1.18, 0.14], bat: [125, 22, 0], turn: -72, lean: 8, drop: 0.05, shift: -0.02, stride: 0.02 };
 
 const SHOT_KEYS: Record<Shot, [Key, Key]> = {

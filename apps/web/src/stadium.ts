@@ -28,6 +28,8 @@ import { applyCrowdVat, CrowdReaction, crowdInstanceAttributes, loadCrowdVat, va
 import { BallStreak } from './render/ballStreak';
 import { applyProportions, setKit, stripUnitScaleTracks, type KitKind } from './render/proportions';
 import { BottomHandIk } from './render/gripIk';
+import { slimPads, styleBattingPads } from './render/pads';
+import { keepBatClear, SHIN_R, THIGH_R, type LegSegments } from './render/batClearance';
 import { addShadowProxy, setCharacterSheen, SHADOW_LAYER, upgradeCharacterMaterials } from './render/characterMaterials';
 
 const bowlClipTime = (time: number, release: number) => time <= release
@@ -280,6 +282,18 @@ export class Stadium {
   private batActions = new Map<Shot | 'Stance', THREE.AnimationAction>();
 
   private bottomIk?: BottomHandIk;
+  /** Players fix: the last frame's bat-to-leg clearance (m, >= 0 once clear) and how far the guard turned the bat. */
+  batClear = { clearance: 0, turnedDeg: 0 };
+  /** Thigh and shin (pad) capsules of an actor's legs, in its character (root-local) frame. */
+  private legSegments(actor: Actor): LegSegments[] {
+    const { root, rig } = actor;
+    root.updateMatrixWorld(true);
+    const at = (n: string) => root.worldToLocal(rig.b(n).getWorldPosition(new THREE.Vector3()));
+    return (['l', 'r'] as const).flatMap(s => [
+      { a: at(`thigh_${s}`), b: at(`calf_${s}`), r: THIGH_R, name: `thigh_${s}` },
+      { a: at(`calf_${s}`), b: at(`foot_${s}`), r: SHIN_R, name: `shin_${s}` },
+    ]);
+  }
   /** Players step 3: distance (m) of the bottom hand's grip socket from its handle point after the CCD solve. */
   bottomGripError = 0;
   private poseBatterClipAt(shot: Shot, progress: number): boolean {
@@ -300,6 +314,9 @@ export class Stadium {
     const origin = palm.sub(modern ? gripFrame(batQuat, 'l', true).offset
       : new THREE.Vector3(0, BATTING_GRIP.physicsGripY, 0).applyQuaternion(batQuat));
     seatBottomHand(rig, batQuat, origin, 'l', undefined, !inStance && shot === 'defend', null, modern);
+    // Players fix (Sai): never through the legs or pads. With the legs final (seatBottomHand may move the pelvis), turn
+    // the bat about the top-hand grip until the blade is clear; the CCD pass below then re-pins the bottom hand on it.
+    this.batClear = keepBatClear(origin, batQuat, this.legSegments(this.batter));
     // Players step 3: pin the bottom hand on the handle with CCD IK, after the mixer and the posture / reach solve.
     if (modern) {
       this.bottomIk ??= new BottomHandIk(root, n => rig.b(n), 'r');
@@ -526,6 +543,7 @@ export class Stadium {
     this.applyGroundFiltering();
     this.bigScreen=new BigScreen(this.scene);
     [batterGltf,bowlerGltf,fielderGltf,fielderLod].forEach(g=>{mergeSkinned(g.scene);stripUnitScaleTracks(g.animations);}); // players step 2: scale tracks off (proportions in Actor)
+    const padCentres=slimPads(batterGltf.scene); // players fix: slimmer pads (bind pose)
     const spawn=(gltf:typeof batterGltf)=>new Actor(clone(gltf.scene));
     batterGltf.scene.traverse(o=>{if(o instanceof THREE.Mesh){(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{const mm=m as THREE.MeshStandardMaterial;if(mm.name==='Batter_Pads')mm.color.set('#f7f7f4');else if(mm.name==='Batter_Gloves')mm.color.set('#f1f1ec');else if(mm.name==='Batter_Shoes'&&!mm.map)mm.color.set('#b9c0c8');});}});
     // The MakeHuman batter (tools/cricket/human_batter.py) brings its own helmet grille and textured cream kit.
@@ -543,6 +561,8 @@ export class Stadium {
       else if(/Pads|PadWhite/.test(mm.name)){mm.roughness=.55;addSurfaceDetail(mm,'cloth',.6);}
       else if(/Helmet$|HelmetShell|Cap$/.test(mm.name)){mm.color.set(mm.name.includes('Cap')?'#121a2b':'#14213d');mm.roughness=mm.name.includes('Cap')?.85:.28;mm.metalness=mm.name.includes('Cap')?0:.15;}
     });});
+    // Players fix: cane ribs and rolled edges on the batting pads (after the kit pass, which sets the pad shader).
+    batterGltf.scene.traverse(o=>{if(!(o instanceof THREE.Mesh))return;for(const m of Array.isArray(o.material)?o.material:[o.material])if(m instanceof THREE.MeshStandardMaterial&&/(^|_)Pads$/.test(m.name)&&!m.userData.padStyled){m.userData.padStyled=true;styleBattingPads(m,padCentres);}});
     this.batter=spawn(batterGltf);if(!ownGrille)this.addGrille(this.batter);this.batter.root.position.set(-.65,0,9.5);this.batter.root.rotation.y=Math.PI;this.scene.add(this.batter.root);
     {const useBatClip=new URLSearchParams(location.search).get('batclip')!=='0';
      if(useBatClip){

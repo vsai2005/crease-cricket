@@ -86,7 +86,8 @@ export function makeField(preset: FieldPreset, hand: 'left' | 'right', keeperDis
       const dx = x, dz = z - WICKET_Z, r = Math.hypot(dx, dz), want = Math.max(r, keeperDistance + cordon);
       if (r > 1e-6) { x = dx * want / r; z = WICKET_Z + dz * want / r; }
     }
-    if (p.name === 'wicketkeeper') { x = hand === 'left' ? 0.35 : -0.35; z = WICKET_Z + keeperDistance; }
+    // Players fix (Sai): squatting right behind the stumps (12 cm toward off, was 35 cm), a few steps back.
+    if (p.name === 'wicketkeeper') { x = hand === 'left' ? 0.12 : -0.12; z = WICKET_Z + keeperDistance; }
     if (p.name === 'bowler') { x = 0.6 * bowlerSide; z = -8; }
     const role = p.name === 'wicketkeeper' ? 'keeper' : p.name === 'bowler' ? 'bowler' : 'fielder';
     const f: Fielder = {
