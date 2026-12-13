@@ -73,6 +73,7 @@ describe('versioned precache', () => {
       delete: vi.fn(async (_name: string) => true),
     };
     const claim = vi.fn(async () => undefined);
+    const skipWaiting = vi.fn(async () => undefined);
     const fetch = vi.fn(async () => { throw new TypeError('offline'); });
     interface WorkerEvent {
       request?: { url: string; mode: string; method: string; headers: Headers };
@@ -85,7 +86,7 @@ describe('versioned precache', () => {
     }
     runInNewContext(await readFile(join(directory, 'sw.js'), 'utf8'), {
       caches, fetch, URL, Request: LocalRequest, Response,
-      self: { location: { origin: prefix }, clients: { claim }, addEventListener: listeners.set.bind(listeners) },
+      self: { location: { origin: prefix }, clients: { claim }, skipWaiting, addEventListener: listeners.set.bind(listeners) },
     });
     for (const name of ['install', 'activate']) {
       let operation: Promise<void> | undefined;
@@ -98,6 +99,7 @@ describe('versioned precache', () => {
     expect(requests.every(({ cache, redirect }) => cache === 'reload' && redirect === 'error')).toBe(true);
     expect(caches.delete.mock.calls).toEqual([['crease-precache-old']]);
     expect(claim).toHaveBeenCalledOnce();
+    expect(skipWaiting).toHaveBeenCalledOnce(); // a new deploy takes over without waiting for every tab to close
 
     const request = async (url: string, mode = 'navigate', method = 'GET') => {
       let operation: Promise<Response> | undefined;
@@ -110,12 +112,14 @@ describe('versioned precache', () => {
     expect(await request(`${prefix}/`)).toBe('Game');
     expect(await request(`${prefix}/apps/motion-lab`)).toBe('Lab');
     expect(await request(`${prefix}/apps/motion-lab/`)).toBe('Lab');
+    // Pages try the network first (a new deploy shows on the next load) and fall back to the saved page offline.
+    expect(fetch).toHaveBeenCalledTimes(3);
     expect(await request(`${prefix}/assets/v.js?build=1`, 'cors')).toBe('Chunk');
-    expect(fetch).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledTimes(3); // hashed files stay cache-first
     expect(await request(`${prefix}/match/replay`)).toBe('Game');
     expect(await request(`${prefix}/`, 'cors', 'POST')).toBeUndefined();
     expect(await request('https://other.example/foreign.js')).toBeUndefined();
-    expect(fetch).toHaveBeenCalledOnce();
+    expect(fetch).toHaveBeenCalledTimes(4);
   });
 });
 
