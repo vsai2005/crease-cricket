@@ -8,6 +8,32 @@ Rebuild characters: `blender --background --python-expr ...build_all.run_all(['a
 
 Zero additional spending; no Colab sessions used. OS autostart stays disabled.
 
+## Realistic players (2026-12-12, branch feature/players-v1) - LATEST
+Sai's plan: docs/PLAYERS_PLAN_QUEUED.md. Done: step 1 checks (10ca7e2: tools/playershots.mjs, glbsizes.mjs,
+render/boneAngles.ts), step 2 proportions + kit (d5b5cd1: render/proportions.ts, ~7.5 heads, wrists 6.3-7.2 cm,
+Settings > Kit), step 3 grip (9cf0cdc: render/gripIk.ts CCDIKSolver bottom hand, tests/e2e/grip.spec.ts, 0.13 cm).
+Step 4 decision: no free cricket mocap is licensed for a shipped game (CMU/cgspeed BVH is free incl. commercial but has
+no cricket; Bandai Namco is NC-ND; AMASS research-only), so cricket strokes stay hand-keyed in tools/cricket/anim_bat.py
+(baked on Colab by tools/colab/job_batclips.py); CMU only where a generic motion fits. Step 4 to do: stance feet 50 ->
+40 cm (STANCE lz 0.30 / rz -0.20), trigger step, new Shot_cut and Shot_backdefend clips (engine shot types come with the
+batting controls, docs/BAT_CONTROLS_QUEUED.md). Backlift already turns the blade toward second slip.
+Then steps 5-8, then the batting controls (read Sai's Doc first: https://claude.ai/artifact/HwtGS6t77ZXxbkW21WFLzT).
+Known probe flaw: playershots' backlift search reused one pose (strokes do animate: gripframes shows 59-66 cm toe travel).
+
+## Physics V4 (2026-12-12, branch feature/physics-v4)
+Sai's 8-step physics plan done (b6ba021 baseline .. c234237 step 8); docs/PHYSICS_V4_REPORT.md has the per-step numbers
+and decisions. Measure: `node --experimental-transform-types --import ./tools/ts-resolve.mjs tools/physbaseline.ts 300`.
+Next: Sai's realistic players plan (docs/PLAYERS_PLAN_QUEUED.md). Branches are local only (not pushed).
+
+## Graphics V3 + sound + menu (2026-12-12, branch feature/graphics-v3)
+Sai's graphics plan is done, one commit per step: 1 IBL (a3f8e40), 2 post chain (ccee8be), 3 shadows (1c1c82c), 4 baked
+stadium light (20faced), 5 turf/pitch (73cdfcb), 6 characters (fc12276), 7 crowd VAT (1fdd745), 8 ball streak +
+replay blur/DoF (fad478a), 9 sky (422addd), 10 adaptive scale + draw-call check (184600f). Then sound (0bc5e98) and menu /
+scoreboard polish (3ae5cfb). Measure: `node tools/gfxbaseline.mjs <tag>` (dev server :45173, `?dscale=0` built in),
+`npx playwright test tests/e2e/graphics-budget.spec.ts` (ultra < 300 calls). Colab: tools/colab/gfx.sh (GFX_SESSION=bake
+GFX_GPU=L4 for Cycles); if its poller loses the connection, read /content/job.log and `colab download` /content/out by hand.
+Next: bug + performance pass, then the physics plan (docs/PHYSICS_PLAN_QUEUED.md; Jolt is already in packages/cricket/jolt.ts).
+
 ## Session 2 state (2026-12-03)
 All independently executable prototype items are done (see docs/CHECKLIST.md): perf merge, celebration/run/ball-in-hand, kit details, sky/floodlights, a11y roles, Quick match/Practice naming. Only human webcam acceptance (docs/HUMAN_TEST.md) remains, plus optional premium Blender/Colab work, crowd detail, catch/throw animations and a real-GPU p95 frame-time measurement.
 Run e2e against a running dev server: `CRICKET_E2E_URL=http://127.0.0.1:45173 npx playwright test`. Debug views: tools/shoot6.mjs (window.__arena.debug incl. outcome/runT), tools/shoot7.mjs (desktop + landscape mobile).

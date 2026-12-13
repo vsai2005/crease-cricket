@@ -190,7 +190,7 @@ describe('Stage 5.1 bowling timeline', () => {
 
   it('releases exactly once per ball and leaves the run-up at the scheduled time over six balls', () => {
     const stages: { ball: number; releaseTime: number; time: number; stage: GameSnapshot['stage'] }[] = [];
-    const { deliveries } = playOver(() => 1 / 60, (game, ball) => {
+    const { deliveries, end } = playOver(() => 1 / 60, (game, ball) => {
       const releaseTime = present(game.getSnapshot().releaseTime, 'scheduled release time');
       const before = advanceTo(game, releaseTime - STEP / 10);
       expect.soft(before.stage, `ball ${ball} at ${before.time} s, before ${releaseTime} s`).toBe('runup');
@@ -201,7 +201,8 @@ describe('Stage 5.1 bowling timeline', () => {
       const after = advanceTo(game, releaseTime + STEP + STEP / 10);
       stages.push({ ball, releaseTime, time: after.time, stage: after.stage });
     });
-    expect(deliveries).toHaveLength(BALLS_PER_OVER);
+    // Six legal balls; a wide or no-ball (seeded execution error) adds a delivery, each released exactly once.
+    expect(end.history.filter(result => result.legal !== false)).toHaveLength(BALLS_PER_OVER);
     deliveries.forEach((snapshot, index) => expectOneRelease(snapshot, `ball ${index + 1}`));
     expect.soft(stages.filter(({ stage }) => stage === 'runup'), 'snapshots still in run-up after releaseTime').toEqual([]);
   }, TEST_TIMEOUT_MS);

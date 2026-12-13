@@ -46,6 +46,9 @@ it('uses one cached WASM module, with independently owned, initially sleeping wo
     expect(world.getWicketPoses()).toEqual(other.getWicketPoses());
     world.removeBail('striker');
     world.step();
+    // Law 29 (physics plan step 7): a bail still in the air over the stumps is not yet "completely removed".
+    expect(world.isWicketDown('striker')).toBe(false);
+    for (let i = 0; i < 120 && !world.isWicketDown('striker'); i++) world.step();
     expect(world.isWicketDown('striker')).toBe(true);
     const checkpoint = world.save();
     world.step();

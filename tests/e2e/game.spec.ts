@@ -33,7 +33,7 @@ test('stadium loads; a manual six-ball over completes and resets',async({page})=
  expect(deliveries>=6||score>=18).toBe(true);
  await page.screenshot({path:'docs/evidence/results-desktop.png'});
  await page.getByRole('button',{name:'Play another over'}).click();
- await expect(page.locator('.score')).toHaveText('0 / 0');
+ await expect(page.locator('.score')).toHaveText(/^0\s*\/\s*0$/);
  expect(errors).toEqual([]);
 });
 

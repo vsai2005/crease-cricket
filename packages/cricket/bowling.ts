@@ -9,7 +9,7 @@
  * Coordinates: see physics.ts. "Line" values are world x of the pitching point; +x is the right-hander's off side.
  */
 import { BALL_RADIUS, BOWLER_CREASE_Z, RELEASE_TIME, STEP, STRIKER_CREASE_Z, WICKET_Z, type Difficulty } from './config';
-import { advanceBall, ballAt, copyBall, resetBall, type Ball, type Point } from './physics';
+import { advanceBall, ballAt, copyBall, resetBall, swingDraw, SWING_CS_DEFAULT, type Ball, type Point } from './physics';
 import type { SurfaceProfile } from './surfaces';
 import actionFrames from '../../tools/cricket/bowling_timing.json';
 
@@ -181,6 +181,8 @@ export interface DeliveryPlan {
   speed: number;
   seamAngle: number;
   wear: number;
+  /** Physics plan step 2: this ball's conventional swing coefficient (seeded draw, physics.swingDraw). */
+  swingCs?: number;
   spin: Point;
   seamKick: number;
   release: Point;
@@ -238,7 +240,20 @@ export function releasePoint(b: BowlerProfile, crease: 'close' | 'normal' | 'wid
 }
 
 /** Seam angle, wear and spin vector for a variation. Signs are for the RIGHT-handed batter frame (+x = off side). */
+/** Physics plan step 4: spinners impart 20-25 rev/s (skilled bowlers toward 25); the variation sets the spin axis. */
+const SPIN_VARIATIONS: ReadonlySet<Variation> = new Set<Variation>(['off-break', 'leg-break', 'googly', 'top-spinner', 'back-spinner']);
+export function spinnerRevs(skill: number): number { return 20 + 5 * Math.min(1, Math.max(0, skill)); }
+
 function movement(v: Variation, b: BowlerProfile, speed: number, random: () => number, wear: number): { seamAngle: number; spin: Point; seamKick: number; speedScale: number } {
+  const m = movementAxis(v, b, speed, random, wear);
+  if (SPIN_VARIATIONS.has(v)) {
+    const w = m.spin, n = Math.hypot(w.x, w.y, w.z), k = n > 1e-9 ? spinnerRevs(b.skill) * 2 * Math.PI / n : 0;
+    m.spin = { x: w.x * k, y: w.y * k, z: w.z * k };
+  }
+  return m;
+}
+
+function movementAxis(v: Variation, b: BowlerProfile, speed: number, random: () => number, wear: number): { seamAngle: number; spin: Point; seamKick: number; speedScale: number } {
   const skill = b.skill;
   const jitter = () => (random() - 0.5) * 2;
   const deg = (d: number) => d * Math.PI / 180;
@@ -276,7 +291,7 @@ export function solveDelivery(plan: DeliveryPlan, pitch: SurfaceProfile, outfiel
   const prepare = (yaw: number, pitchAngle: number) => {
     const ch = Math.cos(pitchAngle);
     resetBall(sim, plan.release, { x: plan.speed * ch * Math.sin(yaw), y: plan.speed * Math.sin(pitchAngle), z: plan.speed * ch * Math.cos(yaw) }, 0, 0, plan.spin);
-    sim.seamAngle = plan.seamAngle; sim.wear = plan.wear; sim.seamKick = plan.seamKick; sim.pitch = pitch; sim.outfield = outfield; sim.roughSeed = roughSeed;
+    sim.seamAngle = plan.seamAngle; sim.wear = plan.wear; sim.swingCs = plan.swingCs ?? SWING_CS_DEFAULT; sim.seamKick = plan.seamKick; sim.pitch = pitch; sim.outfield = outfield; sim.roughSeed = roughSeed;
     sim.orientation.x = 0; sim.orientation.y = 0; sim.orientation.z = 0; sim.orientation.w = 1;
   };
   // Error function: (x, z) of the first bounce, or (x, height) at the crease for a full toss.
@@ -475,9 +490,11 @@ export function chooseDelivery(ctx: BowlingContext, random: () => number): Deliv
   const over = random() < b.overstep ? 0.32 : 0;
   const frontFootZ = BOWLER_CREASE_Z - 0.025 + 0.125 * jitterZ + over;
   release.z += over;
+  // Physics plan step 2: how much this ball swings (one seeded draw, last so the earlier draws keep their order).
+  const swingCs = swingDraw(random, ctx.wear);
   return {
     bowler: b, variation, length, targetX: lineX, targetDistance: distance, targetHeight, speed, seamAngle,
-    wear: ctx.wear, spin: spinVec, seamKick: mv.seamKick, release, crease, frontFootZ,
+    wear: ctx.wear, swingCs, spin: spinVec, seamKick: mv.seamKick, release, crease, frontFootZ,
   };
 }
 

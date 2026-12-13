@@ -35,6 +35,9 @@ export class AdaptiveRender {
   ceiling = 0;
   private badSince = -Infinity;
   private goodSince = -Infinity;
+  /** Graphics V3 step 10: called when a step DOWN is due. Return true if it freed GPU time another way (the dynamic
+   * render scale went down): the tier then stays and the bad window starts again. */
+  beforeDrop?: () => boolean;
   get tier(): RenderTier { return TIERS[this.index]; }
   reset() { this.index = Math.max(1, this.ceiling); this.badSince = this.goodSince = -Infinity; }
   /** Set the ceiling from the graphics setting; returns the tier when that changed the current one. */
@@ -52,11 +55,68 @@ export class AdaptiveRender {
     if (bad) { if (this.badSince === -Infinity) this.badSince = nowMs; } else this.badSince = -Infinity;
     if (good) { if (this.goodSince === -Infinity) this.goodSince = nowMs; } else this.goodSince = -Infinity;
     if (bad && nowMs - this.badSince >= ADAPT.downAfterMs && this.index < TIERS.length - 1) {
+      if (this.beforeDrop?.()) { this.badSince = nowMs; return null; }
       this.index++; this.badSince = -Infinity; return this.tier;
     }
     if (good && nowMs - this.goodSince >= ADAPT.upAfterMs && this.index > this.ceiling) {
       this.index--; this.goodSince = -Infinity; return this.tier;
     }
     return null;
+  }
+}
+
+/**
+ * Graphics V3 step 10: dynamic render scale. Moves the render scale between SCALE_MIN and 1.0 (a multiplier on the
+ * tier's pixel ratio) from the measured frame time, before any tier is dropped. Hysteresis: the smoothed frame time
+ * must stay over budget for DOWN_AFTER_MS to step down, and well under it (headroom) for UP_AFTER_MS to step up, in
+ * 0.05 steps, so the canvas (and the post chain's targets) are resized rarely. Pure: feed frame times, apply the scale.
+ */
+/** `onBudget`: a vsync-locked display never shows frames shorter than its interval, so "within 4 % of the budget" is
+ * the headroom signal; a step up that overshoots (a step down within `bounceMs`) doubles the wait before the next one. */
+export const DYNAMIC_SCALE = { min: 0.7, max: 1, step: 0.05, over: 1.12, onBudget: 1.04, downAfterMs: 1000, upAfterMs: 4000, maxUpAfterMs: 64000, bounceMs: 3000, smoothing: 0.1 } as const;
+
+export class FrameScaler {
+  scale: number = DYNAMIC_SCALE.max;
+  /** Smoothed frame time (ms), as fed. */
+  frameMs = 0;
+  private overSince = -Infinity;
+  private underSince = -Infinity;
+  private upAfterMs: number = DYNAMIC_SCALE.upAfterMs;
+  private lastUpAt = -Infinity;
+  /** budgetMs: the frame time to hold (1000 / target fps). */
+  constructor(public budgetMs = 1000 / 60) {}
+  get atFloor() { return this.scale <= DYNAMIC_SCALE.min + 1e-6; }
+  reset() { this.scale = DYNAMIC_SCALE.max; this.frameMs = 0; this.overSince = this.underSince = this.lastUpAt = -Infinity; this.upAfterMs = DYNAMIC_SCALE.upAfterMs; }
+
+  /** One frame's duration (ms). Returns the new scale when it changed, else null. Frames over 250 ms (tab switch,
+   * load hitch) are ignored. */
+  update(frameMs: number, nowMs: number): number | null {
+    if (!(frameMs > 0) || frameMs > 250) return null;
+    this.frameMs = this.frameMs ? this.frameMs + (frameMs - this.frameMs) * DYNAMIC_SCALE.smoothing : frameMs;
+    const over = this.frameMs > this.budgetMs * DYNAMIC_SCALE.over;
+    const under = this.frameMs <= this.budgetMs * DYNAMIC_SCALE.onBudget;
+    if (over) { if (this.overSince === -Infinity) this.overSince = nowMs; } else this.overSince = -Infinity;
+    if (under) { if (this.underSince === -Infinity) this.underSince = nowMs; } else this.underSince = -Infinity;
+    if (over && nowMs - this.overSince >= DYNAMIC_SCALE.downAfterMs && !this.atFloor) {
+      // The last step up did not fit: wait longer before trying again (no up / down oscillation).
+      if (nowMs - this.lastUpAt < DYNAMIC_SCALE.bounceMs + DYNAMIC_SCALE.downAfterMs) this.upAfterMs = Math.min(DYNAMIC_SCALE.maxUpAfterMs, this.upAfterMs * 2);
+      this.overSince = nowMs; return this.set(this.scale - DYNAMIC_SCALE.step);
+    }
+    if (under && nowMs - this.underSince >= this.upAfterMs && this.scale < DYNAMIC_SCALE.max) {
+      this.underSince = nowMs; this.lastUpAt = nowMs; return this.set(this.scale + DYNAMIC_SCALE.step);
+    }
+    return null;
+  }
+
+  /** Step down now (a tier drop is pending). Returns true when the scale went down. */
+  stepDown(): boolean {
+    if (this.atFloor) return false;
+    this.set(this.scale - DYNAMIC_SCALE.step);
+    return true;
+  }
+
+  private set(v: number): number {
+    this.scale = Math.round(Math.min(DYNAMIC_SCALE.max, Math.max(DYNAMIC_SCALE.min, v)) * 100) / 100;
+    return this.scale;
   }
 }

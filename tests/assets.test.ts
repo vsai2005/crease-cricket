@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { describe, expect, it } from 'vitest';
 
 const TEST_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -17,12 +18,14 @@ const GLB_MAGIC_ASCII = 'glTF';
 const GLB_MAGIC_UINT32 = 0x46546c67;
 const GLB_CHUNK_JSON = 0x4e4f534a;
 const GLB_CHUNK_BIN = 0x004e4942;
-const MAX_STADIUM_BYTES = 12 * 1024 * 1024;
-const MAX_STADIUM_TRIANGLES = 120_000;
-const MAX_STADIUM_MATERIALS = 24;
+// Graphics V3 (2026-12-11): quality-first budgets at the player's request ("best quality, no need to optimize").
+// The device tiers (Performance / Balanced / Ultra) still thin crowd, shadows and render scale at runtime.
+const MAX_STADIUM_BYTES = 40 * 1024 * 1024;
+const MAX_STADIUM_TRIANGLES = 600_000;
+const MAX_STADIUM_MATERIALS = 48;
 const MIN_TEXTURE_COUNT = 6;
-const MAX_TEXTURE_EDGE = 2048;
-const MAX_TOTAL_TEXTURE_BYTES = 16 * 1024 * 1024;
+const MAX_TEXTURE_EDGE = 4096;
+const MAX_TOTAL_TEXTURE_BYTES = 96 * 1024 * 1024;
 const MIN_GRASS_STRIPES = 8;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const REQUIRED_SURFACE_TEXTURES = [
@@ -38,13 +41,13 @@ const CHARACTER_ASSETS = [
   { id: 'bowler', file: 'bowler.glb', expectedMaterials: ['Bowler_KitWhite', 'Bowler_Trousers', 'Bowler_Shoes'] },
   { id: 'fielder', file: 'fielder.glb', expectedMaterials: ['Fielder_TeamKit', 'Fielder_Trousers', 'Fielder_Shoes', 'Fielder_Cap'] },
 ] as const;
-const MAX_CHARACTER_TRIANGLES = 25_000;
+const MAX_CHARACTER_TRIANGLES = 80_000;
 /** The batter is the single hero character, seen close up in the batting camera: a MakeHuman face, hands and clothing
  * at full resolution (tools/cricket/human_batter.py); decimating to 25k tore the face and shirt into shards. The
  * fielders keep 25k and use LOD meshes. */
-const BATTER_MAX_TRIANGLES = 45_000;
+const BATTER_MAX_TRIANGLES = 120_000;
 const triangleBudget = (file: string) => (file === 'batter.glb' ? BATTER_MAX_TRIANGLES : MAX_CHARACTER_TRIANGLES);
-const MAX_CHARACTER_MATERIALS = 12;
+const MAX_CHARACTER_MATERIALS = 20;
 const MIN_CHARACTER_JOINTS = 50;
 const ORIGINAL_CHARACTER_JOINTS = 65;
 const REQUIRED_CHARACTER_RIG_NODES = [
@@ -75,6 +78,8 @@ const EXPECTED_CHARACTER_CLIPS = {
     'Shot_sweep',
     'Shot_defend',
     'Shot_loft',
+    'Shot_cut',
+    'Shot_backdefend',
   ], // hand-keyed (tools/cricket/anim_bat.py); old Idle_Stance / Shot_* / Celebrate dropped
   'bowler.glb': ['Bowl', 'Bowl_Spin', 'RunUp'], // hand-keyed (tools/cricket/anim_bowl.py); old Run_Up / Deliver dropped
   'fielder.glb': [
@@ -105,7 +110,7 @@ const MIN_CLIP_DURATION_S = 0.3;
 const MAX_CLIP_DURATION_S = 3.0;
 const ANIMATION_REPORT_PATH = path.join(REPO_ROOT, 'assets', 'processing', 'animation-report.json');
 const REQUIRED_EQUIPMENT_NODES = ['Bat', 'Ball', 'Stumps', 'Bails', 'Pads', 'Helmet'] as const;
-const MAX_EQUIPMENT_TRIANGLES = 30_000;
+const MAX_EQUIPMENT_TRIANGLES = 80_000;
 const TARGET_BAT_LENGTH_M = 0.96;
 const BAT_LENGTH_TOLERANCE_M = 0.01;
 const TARGET_BAT_BLADE_WIDTH_M = 0.108;
@@ -150,6 +155,17 @@ interface GltfBufferView {
   byteOffset?: number;
   byteLength: number;
   byteStride?: number;
+  extensions?: {
+    EXT_meshopt_compression?: {
+      buffer: number;
+      byteOffset?: number;
+      byteLength: number;
+      byteStride: number;
+      count: number;
+      mode: string;
+      filter?: string;
+    };
+  };
 }
 
 interface GltfPrimitive {
@@ -261,6 +277,32 @@ function parseGlb(filePath: string): { buffer: Buffer; json: GltfDocument; bin: 
 
   expect(json).not.toBeNull();
   return { buffer, json: json as GltfDocument, bin };
+}
+
+// The raw geometry and animation checks read decoded view bytes at BIN offsets.
+async function decodeMeshoptViews(json: GltfDocument, bin: Buffer): Promise<Buffer> {
+  await MeshoptDecoder.ready;
+  const chunks = [bin];
+  let offset = bin.length;
+  for (const view of json.bufferViews ?? []) {
+    const compressed = view.extensions?.EXT_meshopt_compression;
+    if (!compressed) continue;
+    expect(compressed.buffer).toBe(0);
+    const start = compressed.byteOffset ?? 0;
+    expect(start + compressed.byteLength).toBeLessThanOrEqual(bin.length);
+    expect(view.byteLength).toBe(compressed.count * compressed.byteStride);
+    const decoded = Buffer.alloc(view.byteLength);
+    MeshoptDecoder.decodeGltfBuffer(
+      decoded, compressed.count, compressed.byteStride,
+      bin.subarray(start, start + compressed.byteLength), compressed.mode, compressed.filter,
+    );
+    view.buffer = 0;
+    view.byteOffset = offset;
+    chunks.push(decoded);
+    offset += Math.ceil(decoded.length / 4) * 4;
+    chunks.push(Buffer.alloc(offset - view.byteOffset - decoded.length));
+  }
+  return Buffer.concat(chunks, offset);
 }
 
 function countPrimitiveTriangles(primitive: GltfPrimitive, accessors: GltfAccessor[]): number {
@@ -1253,6 +1295,13 @@ describe('stadium procedural surface textures acceptance criteria', () => {
 });
 
 describe('Quaternius cricket character GLB acceptance criteria', () => {
+  it('keeps every shipped character GLB within the 12 MB quality-first budget (Sai, 2026-12-12)', () => {
+    for (const file of ['batter.glb', 'bowler.glb', 'fielder.glb', 'fielder_lod.glb', 'umpire.glb']) {
+      const { buffer } = parseGlb(path.join(PUBLIC_ASSETS_DIR, file));
+      expect(buffer.length, `${file} exceeds 12 MB`).toBeLessThanOrEqual(12 * 1024 * 1024);
+    }
+  });
+
   it('checks triangle and material budgets for batter.glb, bowler.glb, and fielder.glb', () => {
     for (const asset of CHARACTER_ASSETS) {
       const filePath = path.join(PUBLIC_ASSETS_DIR, asset.file);
@@ -1326,11 +1375,11 @@ describe('Quaternius cricket character GLB acceptance criteria', () => {
     }
   });
 
-  it('checks each character GLB has height 1.80 m within 0.05 m and feet at zero', () => {
+  it('checks each character GLB has height 1.80 m within 0.05 m and feet at zero', async () => {
     for (const asset of CHARACTER_ASSETS) {
       const filePath = path.join(PUBLIC_ASSETS_DIR, asset.file);
       const { json, bin } = parseGlb(filePath);
-      const bounds = measureGlbHeightBounds(json, bin);
+      const bounds = measureGlbHeightBounds(json, await decodeMeshoptViews(json, bin));
 
       expect(
         Math.abs(bounds.height - TARGET_CHARACTER_HEIGHT_M),
@@ -1419,7 +1468,7 @@ interface AnimationReport {
 describe('cricket animation clips acceptance criteria', () => {
   it('ships the textured MakeHuman bowler with embedded KTX2 and clips bound to its rendered skin', () => {
     const { buffer, json, bin } = parseGlb(path.join(PUBLIC_ASSETS_DIR, 'bowler.glb'));
-    expect(buffer.length).toBeLessThanOrEqual(2.5 * 1024 * 1024);
+    expect(buffer.length).toBeLessThanOrEqual(12 * 1024 * 1024);
     expect(json.extensionsRequired).toContain('KHR_texture_basisu');
     const images = json.images ?? [];
     const textures = json.textures ?? [];
@@ -1476,12 +1525,13 @@ describe('cricket animation clips acceptance criteria', () => {
     }
   });
 
-  it('checks all named animation clips exist in the right GLBs with durations in (0.3s, 3.0s]', () => {
+  it('checks all named animation clips exist in the right GLBs with durations in (0.3s, 3.0s]', async () => {
     const entries = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf-8')) as ManifestEntry[];
 
     for (const asset of CHARACTER_ASSETS) {
       const filePath = path.join(PUBLIC_ASSETS_DIR, asset.file);
       const { json, bin } = parseGlb(filePath);
+      const decoded = await decodeMeshoptViews(json, bin);
       const animations = json.animations ?? [];
       const accessors = json.accessors ?? [];
       const bufferViews = json.bufferViews ?? [];
@@ -1500,7 +1550,7 @@ describe('cricket animation clips acceptance criteria', () => {
         const anim = byName.get(expectedName);
         expect(anim, `${asset.file} missing clip ${expectedName}`).toBeDefined();
 
-        const timing = measureAnimationDuration(anim as GltfAnimation, accessors, bufferViews, bin);
+        const timing = measureAnimationDuration(anim as GltfAnimation, accessors, bufferViews, decoded);
         expect(timing.minTime, `${asset.file}:${expectedName} minTime`).toBeGreaterThanOrEqual(-1e-4);
         expect(timing.duration, `${asset.file}:${expectedName} duration > 0.3s`).toBeGreaterThan(
           MIN_CLIP_DURATION_S,
@@ -1517,7 +1567,7 @@ describe('cricket animation clips acceptance criteria', () => {
     }
   });
 
-  it('checks assets/processing/animation-report.json lists valid contact times for all six shot clips', () => {
+  it('checks assets/processing/animation-report.json lists valid contact times for all six shot clips', async () => {
     if (!fs.existsSync(ANIMATION_REPORT_PATH)) {
       return;
     }
@@ -1529,6 +1579,7 @@ describe('cricket animation clips acceptance criteria', () => {
 
     const batterPath = path.join(PUBLIC_ASSETS_DIR, 'batter.glb');
     const { json, bin } = parseGlb(batterPath);
+    const decoded = await decodeMeshoptViews(json, bin);
     const accessors = json.accessors ?? [];
     const bufferViews = json.bufferViews ?? [];
     const batterClips = new Map((json.animations ?? []).map(anim => [anim.name ?? '', anim]));
@@ -1542,7 +1593,7 @@ describe('cricket animation clips acceptance criteria', () => {
 
       const glbClip = batterClips.get(clipName);
       expect(glbClip, `batter.glb missing ${clipName}`).toBeDefined();
-      const timing = measureAnimationDuration(glbClip as GltfAnimation, accessors, bufferViews, bin);
+      const timing = measureAnimationDuration(glbClip as GltfAnimation, accessors, bufferViews, decoded);
 
       expect(contactTime, `${clipName} contact_time > 0`).toBeGreaterThan(0);
       expect(contactTime, `${clipName} contact_time < clip duration`).toBeLessThan(timing.duration);

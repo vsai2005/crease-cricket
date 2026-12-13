@@ -3,12 +3,28 @@ import {
   countOutsideCircle, DEEP_INSIDE_ROPE, FIELD_POSITIONS, FIELD_PRESETS, mirrorX, positionToWorld,
   presetPositions, satisfiesRestriction, type FieldPositionName, type FieldPreset,
 } from '../packages/cricket/fieldPositions';
-import { ropeDistance } from '../packages/cricket/config';
+import { INNER_CIRCLE, ropeDistance, WICKET_Z } from '../packages/cricket/config';
+import { makeField } from '../packages/cricket/fielding';
 
-const STRIKER_Z = 10.06;
+const STRIKER_Z = WICKET_Z;
 const presets = Object.keys(FIELD_PRESETS) as FieldPreset[];
 const positionNames = Object.keys(FIELD_POSITIONS) as FieldPositionName[];
 const hands = ['right', 'left'] as const;
+
+function expectDistanceBand(name: FieldPositionName, x: number, z: number) {
+  const ring = FIELD_POSITIONS[name].ring;
+  if (ring === 'outer') {
+    const inside = ropeDistance(x, z) - Math.hypot(x, z);
+    expect(inside, name).toBeGreaterThanOrEqual(1);
+    expect(inside, name).toBeLessThanOrEqual(2);
+    expect(inside, name).toBeCloseTo(DEEP_INSIDE_ROPE, 1);
+  } else {
+    const distance = Math.hypot(x, z - STRIKER_Z);
+    const [min, max] = ring === 'close' ? [0.7, 13] : [18, 37];
+    expect(distance, name).toBeGreaterThanOrEqual(min);
+    expect(distance, name).toBeLessThanOrEqual(max);
+  }
+}
 
 describe('field presets', () => {
   it.each(presets)('%s has eleven distinct players including the bowler and keeper', preset => {
@@ -18,12 +34,13 @@ describe('field presets', () => {
     expect(names).toEqual(expect.arrayContaining(['bowler', 'wicketkeeper']));
   });
 
-  it.each(presets)('%s keeps outfielders within the rope and clear of the striker', preset => {
+  it.each(presets)('%s places all players in their distance bands for both hands', preset => {
     for (const hand of hands) {
       for (const { name, x, z } of presetPositions(preset, hand)) {
-        if (name === 'bowler' || name === 'wicketkeeper') continue;
-        expect(Math.hypot(x, z), name).toBeLessThan(ropeDistance(x, z) - 2); // inside the boundary rope
-        expect(Math.hypot(x, z - STRIKER_Z), name).toBeGreaterThanOrEqual(2);
+        expectDistanceBand(name, x, z);
+      }
+      for (const f of makeField(preset, hand, preset.startsWith('spin') ? 0.75 : 10)) {
+        expectDistanceBand(f.position, f.homeX, f.homeZ);
       }
     }
   });
@@ -36,8 +53,24 @@ describe('field presets', () => {
     expect(FIELD_PRESETS[preset].some(name => name === 'short-leg' || name === 'silly-point')).toBe(true);
     for (const hand of hands) {
       const keeper = presetPositions(preset, hand).find(({ name }) => name === 'wicketkeeper');
-      expect(keeper).toMatchObject({ x: 0 });
+      expect(keeper?.x).toBeCloseTo(hand === 'left' ? 0.12 : -0.12);
       expect(keeper?.z).toBeCloseTo(STRIKER_Z + 0.7);
+    }
+  });
+
+  it.each(hands)('sets %s-handed slips level with the keeper at pace and spin depths', hand => {
+    for (const [preset, depth] of [['pace-attack', 8], ['spin-attack', 0.75]] as const) {
+      const fielders = makeField(preset, hand, depth);
+      const keeper = fielders.find(f => f.position === 'wicketkeeper')!;
+      const first = fielders.find(f => f.position === 'first-slip')!;
+      const offSide = hand === 'right' ? 1 : -1;
+      expect(first.homeZ).toBe(keeper.homeZ);
+      expect((first.homeX - keeper.homeX) * offSide).toBeCloseTo(1.75);
+      const second = fielders.find(f => f.position === 'second-slip');
+      if (preset === 'pace-attack') {
+        expect(second!.homeZ).toBe(keeper.homeZ);
+        expect((second!.homeX - first.homeX) * offSide).toBeCloseTo(1.5);
+      }
     }
   });
 });
@@ -70,30 +103,24 @@ describe('field position geometry', () => {
     expect(positionToWorld(name, 'right').z).toBeGreaterThan(STRIKER_Z);
   });
 
-  it('places the bowler and pace keeper on the pitch centreline', () => {
+  it('places the bowler on the pitch centreline and the keeper 12 cm off middle', () => {
     const bowler = positionToWorld('bowler', 'right');
     expect(bowler.x).toBe(0);
     expect(bowler.z).toBeCloseTo(-8);
     const keeper = positionToWorld('wicketkeeper', 'right');
-    expect(keeper.x).toBe(0);
+    expect(keeper.x).toBe(-0.12);
     expect(keeper.z - STRIKER_Z).toBeGreaterThanOrEqual(2.5);
     expect(keeper.z - STRIKER_Z).toBeLessThanOrEqual(3.5);
   });
 
   it.each(positionNames)('%s sits in its declared ring', name => {
     const { x, z } = positionToWorld(name, 'right');
-    const ring = FIELD_POSITIONS[name].ring;
-    if (ring === 'outer') {
-      // Deep fielders stand a few metres inside the boundary rope along their bearing (the rope is the stadium's oval).
-      const inside = ropeDistance(x, z) - Math.hypot(x, z);
-      expect(inside).toBeGreaterThanOrEqual(3);
-      expect(inside).toBeLessThanOrEqual(DEEP_INSIDE_ROPE + 0.5);
-      return;
-    }
-    const distance = Math.hypot(x, z - STRIKER_Z);
-    const [min, max] = { close: [2, 12], inner: [15, 26] }[ring];
-    expect(distance).toBeGreaterThanOrEqual(min);
-    expect(distance).toBeLessThanOrEqual(max);
+    expectDistanceBand(name, x, z);
+  });
+
+  it('places square leg on the 30-yard circle', () => {
+    const { x, z } = positionToWorld('square-leg', 'right');
+    expect(Math.hypot(x, z - STRIKER_Z)).toBeCloseTo(27.43);
   });
 
   it.each(positionNames)('%s mirrors across the pitch centreline', name => {
@@ -105,8 +132,14 @@ describe('field position geometry', () => {
 
 describe('fielding restrictions', () => {
   it('counts every supplied position strictly beyond the circle', () => {
-    expect(countOutsideCircle([{ x: 27.43, z: 0 }, { x: 0, z: -28 }, { x: 12, z: 13 }])).toBe(1);
-    expect(countOutsideCircle([{ x: 3, z: 4 }, { x: -4, z: -4 }], 5)).toBe(1);
+    expect(countOutsideCircle([
+      { x: INNER_CIRCLE, z: 0 },
+      { x: INNER_CIRCLE + 0.01, z: 0 },
+      { x: 0, z: -28 },
+      { x: 0, z: WICKET_Z + INNER_CIRCLE },
+      { x: 0, z: -WICKET_Z - INNER_CIRCLE - 0.01 },
+    ])).toBe(2);
+    expect(countOutsideCircle([{ x: 3, z: WICKET_Z + 4 }, { x: -4, z: -WICKET_Z - 4 }], 5)).toBe(1);
   });
 
   it('allows the attacking pace field with five outside and rejects the death field with two', () => {
@@ -115,7 +148,7 @@ describe('fielding restrictions', () => {
   });
 
   it('accepts a custom radius and excludes the bowler and keeper', () => {
-    expect(countOutsideCircle(presetPositions('pace-attack', 'left'), 0)).toBe(11);
+    expect(countOutsideCircle(presetPositions('pace-attack', 'left'), 0)).toBe(10);
     expect(satisfiesRestriction('pace-attack', 'left', 9, 0)).toBe(true);
     expect(satisfiesRestriction('pace-attack', 'left', 8, 0)).toBe(false);
   });

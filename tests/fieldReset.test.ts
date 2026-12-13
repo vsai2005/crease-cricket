@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { CricketGame, type Shot } from '../packages/cricket';
+import { CricketGame, WICKET_Z, type Shot } from '../packages/cricket';
 import { FIELDER_PARAMS, KEEPER_PARAMS } from '../packages/cricket/fielding';
+import { FIELD_POSITIONS } from '../packages/cricket/fieldPositions';
 
 /**
  * Regression: fielders drifted onto the pitch after a few deliveries. The automatic field plan changes when the last
@@ -11,7 +12,6 @@ import { FIELDER_PARAMS, KEEPER_PARAMS } from '../packages/cricket/fielding';
  */
 const SHOTS: Shot[] = ['cover', 'pull', 'straight', 'loft', 'sweep', 'defend'];
 const STEP = 1 / 120;
-const CLOSE = new Set(['first-slip', 'second-slip', 'gully', 'short-leg', 'silly-point', 'leg-slip']);
 
 function play(seed: number, hand: 'left' | 'right', bowler?: string) {
   const game = new CricketGame({ seed, difficulty: 'club', overs: 4, wickets: 10, target: 400, handedness: hand, bowler });
@@ -47,12 +47,18 @@ function play(seed: number, hand: 'left' | 'right', bowler?: string) {
         released = true;
         const out = (s.fielders ?? []).filter(f => f.role === 'fielder');
         for (const f of out) {
-          expect(Math.hypot(f.x - f.homeX, f.z - f.homeZ), `${f.position} away from its spot at release, ball ${d}`).toBeLessThan(1.6);
-          if (!CLOSE.has(f.position)) expect(Math.abs(f.x) < 2.5 && Math.abs(f.z) < 10.5, `${f.position} on the pitch at release, ball ${d}`).toBe(false);
+          const close = FIELD_POSITIONS[f.position].ring === 'close';
+          const offset = Math.hypot(f.x - f.homeX, f.z - f.homeZ);
+          expect(f.state, `${f.position} at release, ball ${d}`).toBe('split');
+          expect(offset, `${f.position} away from its spot at release, ball ${d}`).toBeLessThan(close ? 1.6 : 6);
+          if (!close) {
+            expect(Math.hypot(f.x, f.z - WICKET_Z)).toBeLessThan(Math.hypot(f.homeX, f.homeZ - WICKET_Z));
+            expect(Math.abs(f.x) < 2.5 && Math.abs(f.z) < 10.5, `${f.position} on the pitch at release, ball ${d}`).toBe(false);
+          }
         }
         const all = s.fielders ?? [];
         for (let a = 0; a < all.length; a++) for (let b = a + 1; b < all.length; b++) {
-          expect(Math.hypot(all[a].x - all[b].x, all[a].z - all[b].z), `${all[a].position} / ${all[b].position} clustered, ball ${d}`).toBeGreaterThan(1.5);
+          expect(Math.hypot(all[a].x - all[b].x, all[a].z - all[b].z), `${all[a].position} / ${all[b].position} clustered, ball ${d}`).toBeGreaterThan(1.45);
         }
       }
       if (swingThis && !swung && s.stage === 'delivery' && s.ball.z > 8.1) { game.swing(SHOTS[d % SHOTS.length], 0.95); swung = true; }

@@ -113,3 +113,38 @@ kbd{font-family:inherit;font-size:9px;opacity:.7;border:1px solid currentColor;p
 .ball-tracking{position:absolute;right:4.5%;bottom:190px;width:230px;z-index:7;background:#0b1426e8;border:1px solid var(--line);padding:12px}
 .ball-tracking svg{width:100%;height:150px;display:block;margin:8px 0}.bt-row{display:flex;justify-content:space-between;font-size:11px;padding:4px 8px;margin:2px 0}
 .bt-row.against{background:#b3261e}.bt-row.saves{background:#1e7a3c}.bt-out,.bt-notout{display:block;text-align:center;font-family:'Barlow Condensed',sans-serif;font-size:26px;margin-top:6px}.bt-out{color:#ff6b5b}.bt-notout{color:#9bdfba}
+/* Commentary caption (sound pass 2026-12-12): the spoken line, lower third, fades in and out. */
+.commentary-caption{position:absolute;left:50%;bottom:236px;transform:translateX(-50%);z-index:6;max-width:min(640px,86vw);padding:10px 18px 11px;background:linear-gradient(90deg,#08111fe6,#0b1832e6);border-left:3px solid var(--gold);border-radius:4px;color:var(--text);font-size:17px;line-height:1.35;box-shadow:0 8px 30px #0006;animation:caption-in 5s ease both;pointer-events:none}
+.commentary-caption .tiny{display:block;color:var(--gold);letter-spacing:2px;font-size:10px;margin-bottom:3px}
+@keyframes caption-in{0%{opacity:0;transform:translate(-50%,8px)}6%{opacity:1;transform:translate(-50%,0)}88%{opacity:1}100%{opacity:0}}
+/* Menu & scoreboard polish (2026-12-12). Score bar: one compact broadcast row (was a 115 px block over the big screen). */
+.score-hud{top:104px;padding:10px 14px 10px 10px;gap:0;align-items:stretch;border-radius:4px;background:linear-gradient(100deg,#0a1426f7,#13233bf0);box-shadow:0 6px 28px #0005}
+.score-hud .team-mark{width:36px;height:40px;font-size:24px;align-self:center;margin-right:12px}
+.score-hud>div{display:flex;flex-direction:column;justify-content:center;padding:0 16px;border-left:1px solid var(--line)}
+.score-hud>.team-mark{border-left:0;padding:0}
+.score-hud .sb-team{border-left:0;padding-left:0;min-width:96px}
+.score-hud .score{font-size:40px;line-height:1;display:flex;align-items:baseline}
+.score-hud .score b{font-weight:600}
+.score-hud .score .wkts{font-size:28px;color:var(--muted);margin-left:2px}
+.score-hud .score .wkts.pop{color:#ff8a7a}
+.score-hud strong{font-size:26px;margin-top:3px;line-height:1.05}
+.score-hud strong small{font-size:12px;color:var(--muted);font-family:Inter,sans-serif;margin-left:3px}
+.score-hud .sb-chase>small{margin-top:3px;font-size:10px;letter-spacing:.6px;color:var(--gold)}
+.score-hud .target strong{color:var(--gold)}
+.score-hud>.icon-button{align-self:center;margin-left:14px}
+.pop{animation:sb-pop .55s cubic-bezier(.2,1.6,.4,1) both;display:inline-block}
+@keyframes sb-pop{0%{transform:scale(1.35);color:var(--gold)}100%{transform:scale(1)}}
+@media(max-width:900px){.score-hud .score{font-size:32px}.score-hud strong{font-size:21px}.score-hud>div{padding:0 10px}}
+/* Setup card: fits a 720 p window; the start button stays visible (sticky at the card's foot). */
+@media(max-height:820px){.menu-card{top:15%;padding:26px 30px;max-height:calc(100svh - 150px)}.menu-card h2{font-size:38px;margin:10px 0}.form-grid{gap:14px;margin:16px 0}.notice{margin:14px 0}}
+.menu-card>.primary{position:sticky;bottom:0;z-index:1;box-shadow:0 -14px 24px #0a1426d9,0 4px 18px #0003}
+/* Results card: score and stats side by side, the over's balls, then the wagon wheel (fits 720 p above the button). */
+.results .result-head{display:flex;align-items:center;gap:26px;margin:8px 0 4px}
+.results .result-score{font-size:92px;margin:0;line-height:1}
+.results .result-score span{font-size:44px}
+.results .result-stats{flex:1;flex-direction:column;gap:10px;padding:0 0 0 22px;border-top:0;border-bottom:0;border-left:1px solid var(--line)}
+.results .result-stats>div{display:flex;justify-content:space-between;align-items:baseline}
+.results .result-stats strong{font-size:26px;margin-top:0}
+.results .result-balls{margin:12px 0 16px}
+.results .result-balls>span.b{background:var(--gold);border-color:var(--gold);color:#0b1426;font-weight:700}
+.results .result-balls>span.w{background:#c8402f;border-color:#c8402f;color:#fff;font-weight:700}

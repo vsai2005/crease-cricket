@@ -5,7 +5,7 @@ import { chromium } from '@playwright/test';
 const balls = +(process.argv[2] ?? 6), diff = process.argv[3] ?? 'club';
 const b = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] });
 const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
-const errs = []; p.on('pageerror', e => errs.push(e.message));
+const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') errs.push(m.type() + ': ' + m.text().slice(0, 160)); });
 // Record what the commentary actually asks the browser to say (the real speechSynthesis path), with the game clock.
 await p.addInitScript(() => {
   window.__spoken = [];
@@ -41,7 +41,7 @@ await p.evaluate(plan => {
       const actors = [...a.fielders, a.bowler].filter(x => x?.root?.visible);
       const act = actors.reduce((m, x) => { const d = Math.hypot(x.root.position.x - ag.x, x.root.position.z - ag.z); return !m || d < m.d ? { x, d } : m; }, null);
       if (act && act.d < 0.5) { const hd = Math.min(...['hand_l', 'hand_r'].map(n => act.x.rig.b(n).getWorldPosition(new V()).distanceTo(a.ball.position)));
-        (out.held ??= []).push({ hd, state: ag.state, role: ag.role }); }
+        (out.held ??= []).push({ hd, state: ag.state, role: ag.role, vis: a.ball.visible && !(a.handBall?.visible) }); }
     }
     // Throw release: on the first frame the ball has left the holder, distance from the ball to the thrower's hand.
     if (sn && window.__lastHolder && sn.ballHeld < 0) { const V = a.ball.position.constructor, x = window.__lastHolder; (out.release ??= []).push(Math.min(...['hand_l', 'hand_r'].map(n => x.rig.b(n).getWorldPosition(new V()).distanceTo(a.ball.position)))); window.__lastHolder = null; }
@@ -67,6 +67,8 @@ const onPitch = fb.fieldAtRelease.flatMap((fs, i) => (fs ?? []).filter(([x, z]) 
 console.log('fielders drawn on the pitch at release:', onPitch.length ? onPitch : 'none', `(${fb.fieldAtRelease.length} releases checked)`);
 { const h = fb.held ?? [], q = (x, f) => { const v = [...x].sort((m, n) => m - n); return v.length ? v[Math.floor(v.length * f)] : NaN; };
   const by = {}; for (const r of h) (by[r.state] ??= []).push(r.hd);
+  const shown = {}; for (const r of h) if (r.vis) (shown[r.state] ??= []).push(r.hd);
+  console.log('held, ball visible (not in the bowler hand):', Object.entries(shown).map(([k, v]) => k + ' n=' + v.length + ' median ' + (q(v, .5) * 100).toFixed(1) + ' cm').join('; ') || 'none');
   console.log(`ball held by a fielder: ${h.length} frames, rendered ball to nearest hand median ${(q(h.map(r => r.hd), .5) * 100).toFixed(1)} cm p95 ${(q(h.map(r => r.hd), .95) * 100).toFixed(1)} cm`);
   const rl = fb.release ?? []; console.log(`throw release: ${rl.length} throws, ball to thrower's nearest hand on the first free frame median ${(q(rl, .5) * 100).toFixed(1)} cm max ${(Math.max(...rl, 0) * 100).toFixed(1)} cm`);
   for (const [k, v] of Object.entries(by)) console.log(`  state ${k}: n=${v.length} median ${(q(v, .5) * 100).toFixed(1)} cm p95 ${(q(v, .95) * 100).toFixed(1)} cm`); }

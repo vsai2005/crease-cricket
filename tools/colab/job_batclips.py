@@ -1,4 +1,4 @@
-# Graphics V2 (runs ON the VM): bake the six hand-keyed batting shot clips ("Shot_straight".."Shot_loft") into
+# Graphics V2 (runs ON the VM): bake the stance and eight hand-keyed batting shot clips into
 # batter.glb (tools/cricket/anim_bat.py, with side-view preview frames), then compress textures to KTX2.
 # Needs the MakeHuman batter.glb on the VM.
 import os

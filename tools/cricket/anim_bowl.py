@@ -7,20 +7,23 @@ import os
 from pathlib import Path
 import sys
 
+try:
+    from tools.cricket.common import PUBLIC_ASSETS_DIR, export_scene_glb
+except ModuleNotFoundError:
+    from common import PUBLIC_ASSETS_DIR, export_scene_glb
+
 if "--selftest" not in sys.argv:
     import bpy
     from mathutils import Matrix, Quaternion, Vector
-
-    try:
-        from tools.cricket.common import PUBLIC_ASSETS_DIR, export_scene_glb
-    except ModuleNotFoundError:
-        from common import PUBLIC_ASSETS_DIR, export_scene_glb
 
 FRAMES = json.loads(Path(__file__).with_name("bowling_timing.json").read_text(encoding="utf-8"))
 FPS = FRAMES["fps"]
 RELEASE = FRAMES["release"] / FPS
 RELEASE_BEHIND_FOOT = 0.31  # packages/cricket/bowling.ts, measured from the middle knuckle to the ankle
 D2R = math.pi / 180
+MAX_ELBOW_EXTENSION = 15
+MIN_FRONT_KNEE = 150
+ARM_SUBSTEPS = 8
 
 # Phase times and angles. Hip and thorax yaw are absolute in the character frame.
 # Positive side flexion is toward the left. Knee is the included hip-knee-ankle angle.
@@ -44,14 +47,22 @@ SPIN = (
     (0.00,        -18,  -20,    0,   6,   4,    155,    410,  55,  .00,  .08,    -7,  0,    4),
     (0.18,        -58,  -64,   -2,   4,   0,    135,    365, 105,  .06, -.02,   -16,  0,    2),
     (FRAMES["spinBfc"] / FPS,    -84,  -88,   -6,   0,  -2,    140,    315, 138,  .13,  .08,   -20,  3,    2),
-    (FRAMES["spinFfc"] / FPS,    -35,  -68,    8,   6,   6,    150,    247,  75,  .23,  .11,   -24,  7,    2),
-    (20 / FPS,     -8,  -32,   16,   8,  12,    154,    207,  38,  .28,  .10,   -13, 12,    2),
-    (RELEASE,      18,   10,   18,  10,  14,    156,    168,  20,  .32,  .09,     0, 20,    4),
+    (FRAMES["spinFfc"] / FPS,    -35,  -68,    8,   6,   6,    155,    247,  75,  .23,  .11,   -24,  7,    2),
+    (20 / FPS,     -8,  -32,   16,   8,  12,    158,    207,  38,  .28,  .10,   -18, 12,    2),
+    (RELEASE,      18,   10,   18,  10,  14,    160,    175,  20,  .32,  .09,    -6, 20,    4),
     (0.82,         37,   45,   14,  12,  14,    150,    115,  -4,  .37,  .10,    38, 40,    5),
     (0.95,         52,   62,    8,  14,  14,    148,     68, -28,  .44,  .10,    20, 32,    6),
     (1.30,         24,   26,    2,   8,   6,    160,     20,  -8,  .55,  .07,     5,  8,    4),
     (1.60,          0,    0,    0,   6,   4,    165,     10,  12,  .62,  .06,     0,  0,    4),
 )
+
+# Curl at grip and after the flick, in index-to-pinky order. Off-break uses the two seam
+# fingers. Leg-break hooks the ring finger and lets it uncurl while the index guides the ball.
+SPIN_FINGERS = {
+    "off-break": ((45, 49, 68, 72), (7, 10, 60, 64)),
+    "leg-break": ((35, 40, 76, 69), (29, 35, 8, 61)),
+}
+DIGITS = ("index", "middle", "ring", "pinky")
 
 
 def sample(keys, t):
@@ -82,23 +93,115 @@ def sample(keys, t):
     return {name: channel(j) for j, name in enumerate(COLUMNS)}
 
 
+def unit_blend(t, a, b):
+    k = max(0, min(1, (t - a) / (b - a)))
+    return k * k * (3 - 2 * k)
+
+
+def pulse(t, start, peak, end):
+    return unit_blend(t, start, peak) * (1 - unit_blend(t, peak, end))
+
+
+def limb_span_squared(a, b, angle):
+    return a * a + b * b - 2 * a * b * math.cos(angle * D2R)
+
+
+def angle_from_span(a, b, span_squared):
+    cosine = (a * a + b * b - span_squared) / (2 * a * b)
+    return math.degrees(math.acos(max(-1, min(1, cosine))))
+
+
+def brace_height(a, b, angle, horizontal_squared):
+    return math.sqrt(limb_span_squared(a, b, angle) - horizontal_squared)
+
+
+def bowling_arm(t, v, spin, bfc, ffc, upper, lower, trim=0):
+    """Return the shoulder-to-wrist unit direction in game coordinates and the IK reach."""
+    trim_weight = pulse(t, ffc, RELEASE, RELEASE + .10)
+    a = (v["bowl"] + trim * trim_weight) * D2R
+    across = pulse(t, RELEASE, RELEASE + .30, 1.6)
+    extend = unit_blend(t, .12, bfc + .05) * (1 - .18 * unit_blend(t, .85, 1.2))
+    reach = (upper + lower) * (.64 + .36 * extend) - .0003
+    axis = ((-.15 if spin else -.065) + .77 * across, -math.cos(a), math.sin(a))
+    norm = math.hypot(*axis)
+    return tuple(component / norm for component in axis), reach
+
+
+def analytic_elbow(direction, reach, upper, lower):
+    """Measure the two-link IK triangle; the elbow pole points toward -X."""
+    along = (upper * upper - lower * lower + reach * reach) / (2 * reach)
+    bend = math.sqrt(max(0, upper * upper - along * along))
+    x, y, _ = direction
+    pole_y = x * y / math.sqrt(1 - x * x)
+    rise = along * y + bend * pole_y
+    return rise, angle_from_span(upper, lower, reach * reach)
+
+
+def elbow_extension(samples):
+    """Use the first upward horizontal crossing of the delivery swing and every sample through release."""
+    angles = []
+    previous = None
+    for rise, elbow in samples:
+        if not angles and previous is not None and previous[0] <= 0 <= rise and previous[0] < rise:
+            last_rise, last_elbow = previous
+            fraction = -last_rise / (rise - last_rise)
+            angles.append(last_elbow + fraction * (elbow - last_elbow))
+        if angles:
+            angles.append(elbow)
+        previous = rise, elbow
+    if len(angles) < 3:
+        raise RuntimeError("Bowling upper arm did not rise through horizontal before release")
+    minimum, extension = angles[0], 0
+    for elbow in angles:
+        minimum = min(minimum, elbow)
+        extension = max(extension, elbow - minimum)
+    return extension
+
+
+def delivery_times(style):
+    start = FRAMES[style + "Bfc"] * ARM_SUBSTEPS
+    stop = FRAMES["release"] * ARM_SUBSTEPS
+    return (step / (FPS * ARM_SUBSTEPS) for step in range(start, stop + 1))
+
+
 def selftest():
+    from validate_assets import read_document
+
+    document, _ = read_document(PUBLIC_ASSETS_DIR / "bowler.glb")
+    nodes = {node["name"]: node for node in document["nodes"] if "name" in node}
+    # These unscaled child offsets are the segment lengths of the delivered rig.
+    upper, lower, thigh, calf = (math.hypot(*nodes[name]["translation"])
+                                 for name in ("lowerarm_r", "hand_r", "calf_l", "foot_l"))
     assert FPS == 30 and RELEASE == 22 / 30
     for keys, style in ((FAST, "fast"), (SPIN, "spin")):
         assert all(len(row) == len(COLUMNS) for row in keys)
         assert all(a[0] < b[0] for a, b in zip(keys, keys[1:]))
         assert all(a[9] <= b[9] for a, b in zip(keys, keys[1:]))
         assert all(a[7] > b[7] for a, b in zip(keys, keys[1:]))
-        t = FRAMES[style + "Ffc"] / FPS
-        plant, release = sample(keys, t), sample(keys, RELEASE)
+        bfc, ffc = (FRAMES[style + phase] / FPS for phase in ("Bfc", "Ffc"))
+        back, plant, release = (sample(keys, t) for t in (bfc, ffc, RELEASE))
+        assert -105 <= back["hip"] <= -45 and -105 <= back["thorax"] <= -45
+        assert abs(back["hip"] - back["thorax"]) < 30
         assert plant["hip"] - plant["thorax"] in range(30, 41)
         assert abs(plant["knee"] - release["knee"]) <= 15
+        # Exercise the same brace solve across the horizontal hip-to-ankle distances at the plant.
+        for span in (.40, .50, .60):
+            height = brace_height(thigh, calf, plant["knee"], span * span)
+            knee = angle_from_span(thigh, calf, span * span + height * height)
+            assert knee >= MIN_FRONT_KNEE, f"{style}: front knee {knee:.2f}° at landing"
+        for trim in (0, 3, -3, 6, -6, 9, -9):
+            extension = elbow_extension(
+                analytic_elbow(*bowling_arm(t, sample(keys, t), style == "spin", bfc, ffc, upper, lower, trim),
+                               upper, lower)
+                for t in delivery_times(style)
+            )
+            assert extension <= MAX_ELBOW_EXTENSION, f"{style}: elbow extended {extension:.2f}°"
         speeds = [(sample(keys, f / 300)["bowl"] - sample(keys, (f + 1) / 300)["bowl"]) * 300
                   for f in range(479)]
         assert min(speeds) >= 0 and max(speeds[195:250]) > 1.6 * max(speeds[115:160])
         assert speeds[-1] < 10
     assert all(values[0] == values[-1] for values in RUN_K.values())
-    print("anim_bowl selftest passed (frame 22, plant timing, brace, acceleration and run-up loop)")
+    print("anim_bowl selftest passed (frame 22, back-foot alignment, front knee, elbow extension, acceleration and run-up loop)")
 
 # Seamless 2-stride looping run-up cycle (2.6 Hz, 0.769 s -> 23 frames at 30 fps, ~1.9 m/cycle in game), in place.
 # 8 evenly spaced phases around the loop (last key = first key for exact loop closure):
@@ -157,6 +260,10 @@ def empty(name):
 
 
 def build(preview_dir: str | None = None):
+    # Both spin profiles bake under Bowl_Spin, the single spin clip used by the game.
+    spin_grip = os.environ.get("CREASE_SPIN_GRIP", "off-break")
+    if spin_grip not in SPIN_FINGERS:
+        raise ValueError(f"Unknown spin grip {spin_grip!r}. Use off-break or leg-break.")
     src = PUBLIC_ASSETS_DIR / "bowler.glb"
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(src))
@@ -235,10 +342,6 @@ def build(preview_dir: str | None = None):
         want = delta @ rest[name].to_quaternion().to_matrix()
         rot_about(name, want @ current.transposed())
 
-    def unit_blend(t, a, b):
-        k = max(0, min(1, (t - a) / (b - a)))
-        return k * k * (3 - 2 * k)
-
     def pos(name):
         return (W @ bone(name).matrix).translation
 
@@ -248,20 +351,30 @@ def build(preview_dir: str | None = None):
     upper, lower = lengths("upperarm_r", "lowerarm_r", "hand_r")
     thigh, calf = lengths("thigh_l", "calf_l", "foot_l")
     foot_y = rest["foot_l"].translation.z
+    fingers = (rest["middle_01_r"].translation - rest["hand_r"].translation).normalized()
+    across_palm = rest["index_01_r"].translation - rest["pinky_01_r"].translation
+    palm = -fingers.cross(across_palm).normalized()
+    curl_axis = fingers.cross(palm)
+    digits = tuple(f"{digit}_{joint:02d}_r" for digit in DIGITS for joint in range(1, 4))
+    curl_axes = {name: rest[name].to_quaternion().inverted() @ curl_axis for name in digits}
+    index_spread = rest["index_01_r"].to_quaternion().inverted() @ -palm
 
     def build_delivery(name, keys, spin):
         style = "spin" if spin else "fast"
         ffc = FRAMES[style + "Ffc"] / FPS
         bfc = FRAMES[style + "Bfc"] / FPS
         end = round(keys[-1][0] * FPS)
+        follow_width = .28 if spin else .36
         tg = setup_ik(rotate_feet=True)
 
         def pose(t, plant_z, brace, trim=0):
             v = sample(keys, t)
             reset_pose()
+            # Transfer weight onto the off side (+X) only after the ball leaves the hand.
+            recovery = unit_blend(t, RELEASE + .07, 1.55)
             hip = v["hip"]
             hips = rotation(hip, "Z") @ rotation(v["pelvis_pitch"], "X")
-            rot_about("pelvis", hips, G(0, -v["drop"], v["shift"]))
+            rot_about("pelvis", hips, G(follow_width * recovery, -v["drop"], v["shift"]))
             for n, share in (("spine_01", .3), ("spine_02", .65), ("spine_03", 1)):
                 yaw = hip + share * (v["thorax"] - hip)
                 pitch = v["pelvis_pitch"] + share * (v["thorax_pitch"] - v["pelvis_pitch"])
@@ -275,33 +388,36 @@ def build(preview_dir: str | None = None):
 
             approach = unit_blend(t, 0, ffc)
             arrive = unit_blend(t, bfc - .06, ffc)
-            step = unit_blend(t, RELEASE + .08, end / FPS)
-            high_knee = unit_blend(t, 0, bfc - .05) * (1 - arrive)
-            lift = (.15 if spin else .36) * high_knee
-            front_x = .04 - .10 * step
-            front_z = .23 + (plant_z - .23) * approach + .10 * step
-            rear_lift = (.06 if spin else .21) * unit_blend(t, 0, .15) * (1 - unit_blend(t, .15, bfc))
-            push = unit_blend(t, ffc - .12, RELEASE + .16) * (1 - unit_blend(t, RELEASE + .16, 1.22))
-            rear_z = -.24 + (1.02 if spin else 1.11) * unit_blend(t, ffc, 1.30)
+            # The left foot drives up during the bound. The right foot lands first at BFC.
+            high_knee = unit_blend(t, .045, bfc - .05) * (1 - arrive)
+            rear_lift = (.12 if spin else .23) * pulse(t, .07, bfc - 4 / FPS, bfc)
+            # Keep the front foot planted through release, then pick it up for the recovery step.
+            front_step = unit_blend(t, 1.05, 1.55)
+            rear_step = unit_blend(t, RELEASE + .025, 1.22)
+            lift = (.17 if spin else .36) * high_knee + .14 * pulse(t, 1.05, 1.29, 1.55)
+            front_x = .04 + (follow_width + .05) * front_step
+            front_z = .23 + (plant_z - .23) * approach + (.10 if spin else .19) * front_step
+            push = pulse(t, ffc - .12, RELEASE + .16, 1.22)
+            rear_z = -.24 + (1.02 if spin else 1.11) * unit_blend(t, ffc, 1.22)
             tg["foot_l"].location = G(front_x, foot_y + lift, front_z)
-            tg["foot_r"].location = G(-.07 - .14 * step, foot_y + rear_lift + (.14 if spin else .27) * push, rear_z)
+            tg["foot_r"].location = G(-.07 + follow_width * rear_step,
+                                      foot_y + rear_lift + (.14 if spin else .27) * push, rear_z)
 
-            if brace:
+            weight = unit_blend(t, ffc - .09, ffc) * (1 - unit_blend(t, RELEASE, RELEASE + .1))
+            if brace and weight > 0:
                 # Preserve ankle position and solve for the requested knee angle by adjusting hip height.
                 hip_point = pos("thigh_l")
                 foot_point = tg["foot_l"].location
-                d2 = thigh * thigh + calf * calf - 2 * thigh * calf * math.cos(v["knee"] * D2R)
                 horizontal2 = (hip_point.x - foot_point.x) ** 2 + (hip_point.y - foot_point.y) ** 2
-                height = math.sqrt(max(.04, d2 - horizontal2)) + foot_point.z
-                weight = unit_blend(t, ffc - .09, ffc) * (1 - unit_blend(t, RELEASE, RELEASE + .1))
+                height = brace_height(thigh, calf, v["knee"], horizontal2) + foot_point.z
                 rot_about("pelvis", Matrix.Identity(3), G(0, (height - hip_point.z) * weight, 0))
 
             yaw_r = -24 - (60 if spin else 58) * unit_blend(t, 0, bfc) + 78 * unit_blend(t, ffc, 1.4)
-            yaw_l = (-28 if spin else -12) * (1 - step)
+            yaw_l = (-28 if spin else -12) * (1 - front_step)
             if spin:
                 yaw_l += 80 * unit_blend(t, ffc, .97) * (1 - unit_blend(t, .97, 1.6))
-            launch = unit_blend(t, 0, .09) * (1 - unit_blend(t, .09, .20))
-            pivot = unit_blend(t, ffc, .9) * (1 - step) if spin else 0
+            launch = pulse(t, 0, .09, .20)
+            pivot = pulse(t, ffc, .9, 1.05) if spin else 0
             for side, yaw, heel in (("l", yaw_l, 12 * (launch + pivot)), ("r", yaw_r, 24 * push)):
                 target = tg[f"foot_{side}"]
                 target.rotation_euler = (rotation(yaw, "Z") @ rotation(heel, "X")
@@ -313,28 +429,35 @@ def build(preview_dir: str | None = None):
                 rot_about(f"ball_{side}", rotation(-amount, "X"))
 
             shr, shl = pos("upperarm_r"), pos("upperarm_l")
-            release_weight = unit_blend(t, ffc, RELEASE) * (1 - unit_blend(t, RELEASE, RELEASE + .10))
-            a, b = (v["bowl"] + trim * release_weight) * D2R, v["front"] * D2R
-            across = unit_blend(t, RELEASE, RELEASE + .30) * (1 - unit_blend(t, RELEASE + .30, 1.6))
-            extend = unit_blend(t, .12, bfc + .05) * (1 - .18 * unit_blend(t, .85, 1.2))
-            radius = (upper + lower) * (.64 + .36 * extend) - .0003
-            arm = G((-.19 if spin else -.065) + .77 * across, -math.cos(a), math.sin(a)).normalized()
-            tg["hand_r"].location = shr + arm * radius
+            direction, reach = bowling_arm(t, v, spin, bfc, ffc, upper, lower, trim)
+            b = v["front"] * D2R
+            tg["hand_r"].location = shr + G(*direction) * reach
             tg["hand_l"].location = shl + G(.12, -.35 * math.cos(b), .35 * math.sin(b))
             tg["pole_arm_r"].location = shr + G(-1, 0, 0)
             tg["pole_arm_l"].location = shl + G(.8, 0, .35)
-            bone("hand_r").rotation_quaternion = rotation(v["pronation"], "Y").to_quaternion() @ rotation(v["wrist"], "Z").to_quaternion()
+            roll, cock = v["pronation"], v["wrist"]
+            if spin and spin_grip == "leg-break":
+                turn = pulse(t, bfc, RELEASE - 1 / FPS, .89)
+                roll -= 62 * turn
+                cock -= 16 * turn
+            bone("hand_r").rotation_quaternion = rotation(roll, "Y").to_quaternion() @ rotation(cock, "Z").to_quaternion()
+            closed, opened = SPIN_FINGERS[spin_grip] if spin else ((38, 38, 56, 56), (13, 13, 19, 19))
             flick = unit_blend(t, RELEASE - .065, RELEASE + .045)
-            for index, digit in enumerate(("index", "middle", "ring", "pinky")):
-                curl = (.67 if index < 2 else .98) * (1 - flick * (.92 if spin and index < 2 else .66))
+            for digit, grip, finish in zip(DIGITS, closed, opened):
+                curl = grip + flick * (finish - grip)
                 for joint in range(1, 4):
-                    bone(f"{digit}_{joint:02d}_r").rotation_quaternion = rotation(-curl * (1 if joint == 1 else .8) / D2R, "Z").to_quaternion()
+                    joint_name = f"{digit}_{joint:02d}_r"
+                    q = Quaternion(curl_axes[joint_name], curl * (1 if joint == 1 else .8) * D2R)
+                    if spin and joint_name == "index_01_r":
+                        spread = (8 if spin_grip == "off-break" else 4) * (1 - .4 * flick)
+                        q = Quaternion(index_spread, spread * D2R) @ q
+                    bone(joint_name).rotation_quaternion = q
             bpy.context.view_layer.update()
 
         # Only the hip's vertical correction depends on the plant. The release knuckle's longitudinal coordinate
         # does not, so we can measure it once before setting the baked plant for the whole release interval.
         scene.frame_set(FRAMES["release"])
-        # Keep both release-height profiles within the renderer's 0.95?1.12 scale interval.
+        # Keep both release-height profiles within the renderer's 0.95 to 1.12 scale interval.
         low, high = (1.95 / 1.12, 1.88 / .95) if spin else (2.22 / 1.12, 2.08 / .95)
         candidates = []
         for trim in (0, 3, -3, 6, -6, 9, -9):
@@ -349,7 +472,6 @@ def build(preview_dir: str | None = None):
         print(f"[anim_bowl] {name} release arm trim {trim:+d} degrees", flush=True)
         rotating = ("pelvis", "spine_01", "spine_02", "spine_03", "neck_01", "Head",
                     "clavicle_l", "clavicle_r", "ball_l", "ball_r", "hand_r")
-        digits = tuple(f"{digit}_{joint:02d}_r" for digit in ("index", "middle", "ring", "pinky") for joint in range(1, 4))
         for f in range(end + 1):
             scene.frame_set(f)
             pose(f / FPS, plant_z, True, trim)
@@ -368,46 +490,64 @@ def build(preview_dir: str | None = None):
 
     def verify_delivery(action, style):
         arm.animation_data.action = action
-        foot_start = elbow_start = knee_start = None
-        drift = extension = head_drift = separation = 0
-        knee_change = 0
-        previous = None
-        for frame in range(FRAMES[style + "Bfc"], FRAMES["release"] + 1):
-            scene.frame_set(frame)
+        bfc, ffc, release = FRAMES[style + "Bfc"], FRAMES[style + "Ffc"], FRAMES["release"]
+
+        def set_frame(frame, subframe=0):
+            scene.frame_set(frame, subframe=subframe)
             bpy.context.view_layer.update()
 
-            def angle(a, b, c):
-                return math.degrees((pos(a) - pos(b)).angle(pos(c) - pos(b)))
+        def angle(a, b, c):
+            return math.degrees((pos(a) - pos(b)).angle(pos(c) - pos(b)))
 
-            elbow = angle("upperarm_r", "lowerarm_r", "hand_r")
-            above = pos("lowerarm_r").z - pos("upperarm_r").z
-            if elbow_start is None and above >= 0:
-                elbow_start = elbow if previous is None else previous[1] + (elbow - previous[1]) * (-previous[0] / (above - previous[0]))
-            previous = (above, elbow)
-            if elbow_start is not None:
-                extension = max(extension, elbow - elbow_start)
+        def yaw(n):
+            q = (W @ bone(n).matrix).to_quaternion() @ rest[n].to_quaternion().inverted()
+            v = q @ G(0, 0, 1)
+            return math.degrees(math.atan2(v.x, -v.y))
+
+        samples = []
+        for step in range(bfc * ARM_SUBSTEPS, release * ARM_SUBSTEPS + 1):
+            frame, substep = divmod(step, ARM_SUBSTEPS)
+            set_frame(frame, substep / ARM_SUBSTEPS)
+            samples.append((pos("lowerarm_r").z - pos("upperarm_r").z, angle("upperarm_r", "lowerarm_r", "hand_r")))
+        extension = elbow_extension(samples)
+
+        set_frame(bfc - 4)
+        bound_clearance = min(pos(n).z - rest[n].translation.z for n in ("foot_l", "foot_r", "ball_l", "ball_r"))
+        set_frame(bfc)
+        rear_landing_error = abs(pos("foot_r").z - foot_y)
+        back_hip, back_thorax = yaw("pelvis"), yaw("spine_03")
+        set_frame(ffc)
+        foot_start = pos("foot_l")
+        front_landing_error = abs(foot_start.z - foot_y)
+        knee_start = angle("thigh_l", "calf_l", "foot_l")
+        separation = yaw("pelvis") - yaw("spine_03")
+        drift = head_drift = knee_change = 0
+        for frame in range(bfc, release + 1):
+            set_frame(frame)
             delta = (W @ bone("Head").matrix).to_quaternion() @ rest["Head"].to_quaternion().inverted()
             head_drift = max(head_drift, math.degrees(min(delta.angle, math.tau - delta.angle)))
-            if frame < FRAMES[style + "Ffc"]:
+            if frame < ffc:
                 continue
             f = pos("foot_l")
             knee = angle("thigh_l", "calf_l", "foot_l")
-            if foot_start is None:
-                foot_start, knee_start = f, knee
-
-                def yaw(n):
-                    q = (W @ bone(n).matrix).to_quaternion() @ rest[n].to_quaternion().inverted()
-                    v = q @ G(0, 0, 1)
-                    return math.degrees(math.atan2(v.x, -v.y))
-
-                separation = yaw("pelvis") - yaw("spine_03")
             drift = max(drift, math.hypot(f.x - foot_start.x, f.y - foot_start.y))
             knee_change = max(knee_change, abs(knee - knee_start))
         release_gap = pos("middle_01_r").y - pos("foot_l").y
         release_height = pos("middle_01_r").z
+        wrist_above_head = pos("hand_r").z - pos("Head").z
+        arm_from_vertical = math.degrees((pos("hand_r") - pos("upperarm_r")).angle(G(0, 1, 0)))
         knee_release = angle("thigh_l", "calf_l", "foot_l")
+        recovery_bones = ("pelvis", "foot_l", "foot_r")
+        release_x = {n: pos(n).x for n in recovery_bones}
+        set_frame(end)
+        off_side_step = min(pos(n).x - release_x[n] for n in recovery_bones)
         metrics = {
+            "bound_clearance_m": bound_clearance, "bfc_rear_landing_error_m": rear_landing_error,
+            "ffc_front_landing_error_m": front_landing_error,
+            "bfc_hip_yaw_deg": back_hip, "bfc_thorax_yaw_deg": back_thorax, "off_side_step_m": off_side_step,
             "elbow_extension_deg": extension, "head_drift_deg": head_drift, "ffc_separation_deg": separation,
+            "ffc_knee_deg": knee_start, "wrist_above_head_joint_m": wrist_above_head,
+            "release_arm_from_vertical_deg": arm_from_vertical,
             "knee_change_deg": knee_change, "release_knee_deg": knee_release, "plant_slip_m": drift,
             "release_height_m": release_height, "release_foot_ahead_m": release_gap,
         }
@@ -416,7 +556,10 @@ def build(preview_dir: str | None = None):
         lo, hi = (25, 45) if style == "fast" else (20, 40)
         release_targets = (2.08, 2.22) if style == "fast" else (1.88, 1.95)
         height_error = max(abs(release_height * max(.95, min(1.12, h / release_height)) - h) for h in release_targets)
-        if (elbow_start is None or extension > 15 or head_drift >= 8 or drift >= .01 or knee_change > 15
+        if (extension > MAX_ELBOW_EXTENSION or knee_start < MIN_FRONT_KNEE or head_drift >= 8
+                or bound_clearance < .04 or max(rear_landing_error, front_landing_error) > .01 or off_side_step < .20
+                or not (-105 <= back_hip <= -45 and -105 <= back_thorax <= -45) or abs(back_hip - back_thorax) >= 30
+                or arm_from_vertical > 25 or wrist_above_head < .20 or drift >= .01 or knee_change > 15
                 or not lo <= separation <= hi or abs(release_gap - RELEASE_BEHIND_FOOT) >= .01 or height_error > .03):
             raise RuntimeError(f"{action.name}: baked bowling geometry failed verification")
         return metrics
@@ -426,7 +569,7 @@ def build(preview_dir: str | None = None):
     if preview_dir:
         Path(preview_dir).mkdir(parents=True, exist_ok=True)
         Path(preview_dir, "bowling_metrics.json").write_text(json.dumps({
-            "Bowl": fast_metrics, "Bowl_Spin": spin_metrics,
+            "Bowl": fast_metrics, "Bowl_Spin": {"grip": spin_grip, **spin_metrics},
         }, indent=2) + "\n", encoding="utf-8")
 
     reset_pose()
@@ -474,9 +617,9 @@ def build(preview_dir: str | None = None):
     arm.animation_data.action = None
     bpy.ops.object.mode_set(mode="OBJECT")
     if preview_dir:
-        _preview(arm, bowl_action, preview_dir, (0, 5, 10, 14, 19, 21, 22, 25, 31, 38, 48), "bowl", end,
+        _preview(arm, bowl_action, preview_dir, (0, 6, 10, 14, 19, 21, 22, 25, 31, 38, 48), "bowl", end,
                  cam_loc=(5.0, -0.5, 1.1), look_at=(0, -0.5, 0.95))
-        _preview(arm, spin_action, preview_dir, (0, 5, 11, 17, 20, 22, 25, 29, 39, 48), "spin", end)
+        _preview(arm, spin_action, preview_dir, (0, 7, 11, 17, 20, 22, 25, 29, 39, 48), "spin", end)
         _preview(arm, runup_action, preview_dir, (0, 6, 12, 17, RUN_END), "runup", RUN_END,
                  cam_loc=(5.0, 0.0, 1.1), look_at=(0, 0.0, 0.95))
     out = export_scene_glb(PUBLIC_ASSETS_DIR / "bowler.glb", export_animations=True, export_apply=False,

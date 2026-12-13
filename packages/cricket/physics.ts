@@ -18,10 +18,12 @@
  */
 import {
   BALL_PHYSICS, BALL_RADIUS, CONTACT_Z, LAST_CONTACT_Z, RELEASE_HEIGHT, RELEASE_TIME,
-  RELEASE_Z, RULES, STEP, WICKET_HEIGHT, WICKET_WIDTH, WICKET_Z,
+  RELEASE_Z, RULES, STEP, WICKET_HEIGHT, WICKET_WIDTH, WICKET_Z, BAIL_HALF, BAIL_RADIUS, BAIL_X, BAIL_Y, STUMP_RADIUS,
+  STUMP_SPACING, ROPE_HEIGHT, ROPE_TUBE_RADIUS, ropeDistance,
   type Difficulty,
 } from './config';
 import { OUTFIELDS, PITCHES, onPitchStrip, type SurfaceProfile } from './surfaces';
+import { footmarkDepthAt } from './footmarks';
 
 export const DELIVERY_TYPES = ['inswing', 'outswing', 'seam', 'straight'] as const;
 export type DeliveryType = typeof DELIVERY_TYPES[number];
@@ -46,8 +48,14 @@ export type Ball = {
   seamAngle: number;
   /** Ball wear 0 (new) .. 1 (old, rough): lowers the reverse-swing critical speed. */
   wear: number;
-  /** Seam kick for the first pitch bounce (-1..1), chosen at release (seeded). */
+  /** Physics plan step 2: this delivery's conventional swing coefficient at the ideal seam angle (drawn per ball from
+   * the seeded RNG, swingDraw). Default SWING_CS_DEFAULT. */
+  swingCs: number;
+  /** Seam kick for the first pitch bounce (-1..1), chosen at release (seeded): which way and how far (of
+   * SEAM_ROTATION_MAX) the seam turns the bounce friction. */
   seamKick: number;
+  /** Physics plan step 3: pitch wear 0 (fresh) .. 1 (worn) at this delivery: more grip, more variable bounce. */
+  pitchWear: number;
   /** Seeded per-bounce roughness source; advanced at each bounce. */
   roughSeed: number;
   pitch: SurfaceProfile;
@@ -85,7 +93,13 @@ const BALL_AREA = Math.PI * BALL_RADIUS * BALL_RADIUS;
 /** rho * A / (2 m): multiply by a coefficient and |v|^2 to get an acceleration. */
 export const AERO_FACTOR = (BALL_PHYSICS.airDensity * BALL_AREA) / (2 * BALL_PHYSICS.mass);
 const DRAG_FACTOR = AERO_FACTOR * BALL_PHYSICS.dragCoefficient;
-const BALL_INERTIA_FACTOR = 0.4; // I = 0.4 m R^2 (solid-sphere approximation; a cricket ball's core is close)
+/** I = k m R^2. Physics plan step 3 suggested k = 0.35 (est.); kept at 0.4 (solid sphere): with 0.35, even the plan's
+ * lowest bounce friction (0.25) left a 130 km/h good-length ball spinning ~20 % above its calibrated post-bounce spin.
+ * Sets the rolling limit of a bounce, v' = (v + k R w) / (1 + k), and the spin-up while skidding. */
+export const BALL_INERTIA_FACTOR = 0.4;
+/** Seam deviation off the pitch: the friction direction turns by up to this, scaled by moisture. The plan's 3 deg (est.)
+ * moved a seaming good-length ball 0.6 m instead of the calibrated ~0.96 m at the crease; tuned to 8 deg. */
+export const SEAM_ROTATION_MAX = 12 * Math.PI / 180;
 const STOP_SPEED = 0.06;
 
 export type LaunchAngles = {
@@ -96,6 +110,17 @@ export type LaunchAngles = {
   /** Launch speed in m/s. */
   speed: number;
 };
+
+/** Spherical interpolation between unit quaternions (shortest arc). */
+export function slerpQuat(a: Quat, b: Quat, t: number): Quat {
+  let bx = b.x, by = b.y, bz = b.z, bw = b.w;
+  let c = a.x * bx + a.y * by + a.z * bz + a.w * bw;
+  if (c < 0) { c = -c; bx = -bx; by = -by; bz = -bz; bw = -bw; }
+  let ka: number, kb: number;
+  if (c > 0.9995) { ka = 1 - t; kb = t; } else { const th = Math.acos(c), s = Math.sin(th); ka = Math.sin((1 - t) * th) / s; kb = Math.sin(t * th) / s; }
+  const x = a.x * ka + bx * kb, y = a.y * ka + by * kb, z = a.z * ka + bz * kb, w = a.w * ka + bw * kb, n = Math.hypot(x, y, z, w) || 1;
+  return { x: x / n, y: y / n, z: z / n, w: w / n };
+}
 
 export function copyPoint(out: Point, source: Point): Point {
   out.x = source.x;
@@ -122,6 +147,7 @@ export function resetBall(
   ball.swing = swing;
   ball.pitchDeviation = pitchDeviation;
   ball.seamAngle = 0;
+  ball.swingCs = SWING_CS_DEFAULT;
   ball.seamKick = 0;
   ball.stopped = false;
   return ball;
@@ -144,7 +170,9 @@ export function ballAt(
     pitchDeviation,
     seamAngle: 0,
     wear: 0,
+    swingCs: SWING_CS_DEFAULT,
     seamKick: 0,
+    pitchWear: 0,
     roughSeed: 0x2545f491,
     pitch: PITCHES.flat,
     outfield: OUTFIELDS.standard,
@@ -160,7 +188,7 @@ export function copyBall(out: Ball, src: Ball): Ball {
   out.orientation.x = src.orientation.x; out.orientation.y = src.orientation.y;
   out.orientation.z = src.orientation.z; out.orientation.w = src.orientation.w;
   out.grounded = src.grounded; out.bounces = src.bounces; out.swing = src.swing; out.pitchDeviation = src.pitchDeviation;
-  out.seamAngle = src.seamAngle; out.wear = src.wear; out.seamKick = src.seamKick; out.roughSeed = src.roughSeed;
+  out.seamAngle = src.seamAngle; out.wear = src.wear; out.swingCs = src.swingCs; out.seamKick = src.seamKick; out.pitchWear = src.pitchWear; out.roughSeed = src.roughSeed;
   out.pitch = src.pitch; out.outfield = src.outfield; out.stopped = src.stopped;
   copyPoint(out.wind, src.wind);
   return out;
@@ -217,17 +245,61 @@ export function measureLaunch(velocity: Point, lateralSign: 1 | -1 = 1): LaunchA
 
 const smoothstep = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-/** Swing side-force coefficient for a seam angle, speed and wear (signed: + pushes toward +x for a +x seam). */
-export function swingCoefficient(seamAngle: number, speed: number, wear: number): number {
-  if (seamAngle === 0) return 0;
-  // Reverse-swing crossover: ~40.5 m/s (146 km/h) for a new ball, falling to ~31 m/s (112 km/h) for an old, scuffed one
-  // (wind-tunnel data, Mehta). It was 36 m/s new, so an express bowler's first-over outswinger reversed into the batter
-  // (measured: -6.6 cm instead of an outswing).
-  const critical = 40.5 - 9.5 * Math.min(1, Math.max(0, wear));
-  const conventional = smoothstep(12, 22, speed) * (1 - smoothstep(critical - 3, critical + 1, speed)) * (1 - 0.5 * wear);
-  const reverse = smoothstep(critical, critical + 4, speed) * (0.5 + 0.5 * wear);
-  return 0.25 * Math.sin(2 * seamAngle) * (conventional - reverse);
+/**
+ * Physics plan step 2: swing. Side-force coefficient Cs (signed: + pushes toward +x for a +x seam angle), from the
+ * Reynolds number Re = rho v D / 1.8e-5 (4800 per m/s for a 72 mm ball in air at 1.2 kg/m^3):
+ * - conventional swing: this ball's Cs (drawn per delivery, swingDraw) times a seam-angle factor (0 at 0 deg, peak at
+ *   15-20 deg, gone by ~44 deg) and a backspin factor (a wobbling seam, under 5 rev/s backspin, swings less);
+ * - reverse swing above the critical Re: new ball 1.8-2.15e5 (37.5-44.8 m/s), sliding with wear to 1.3-1.5e5 for an
+ *   old ball; magnitude -0.05..-0.12 (new) to -0.10..-0.30 (old), scaled by the same draw.
+ * Below ~1e5 (laminar on both sides, < ~20 m/s) there is little swing.
+ */
+export const SWING_CS_DEFAULT = 0.3;
+export const RE_PER_MS = (BALL_PHYSICS.airDensity * 2 * BALL_RADIUS) / 1.8e-5;
+const SEAM_PEAK = 17.5 * Math.PI / 180;
+const BACKSPIN_FULL = 5 * 2 * Math.PI; // rad/s
+
+/** Seam-angle factor: 0 at 0, 1 at 17.5 deg, back to 0 at 2.5x that (~44 deg). */
+export function seamAngleFactor(seamAngle: number): number {
+  const t = Math.abs(seamAngle) / SEAM_PEAK;
+  if (t <= 1) return Math.sin(t * Math.PI / 2);
+  return Math.max(0, Math.cos((t - 1) / 1.5 * Math.PI / 2));
 }
+
+/** Reynolds-number band (start, end) of the switch to reverse swing for a ball's wear. */
+export function reverseBand(wear: number): [number, number] {
+  const w = Math.min(1, Math.max(0, wear));
+  return [1.8e5 + (1.3e5 - 1.8e5) * w, 2.15e5 + (1.5e5 - 2.15e5) * w];
+}
+
+/** Draw one delivery's conventional swing Cs (seeded): 44 % under 0.1, 41 % 0.1-0.3, 15 % above 0.3 (to 0.35 for a
+ * new ball, 0.45 for an old one). One random() call. */
+export function swingDraw(random: () => number, wear = 0): number {
+  const u = random(), top = 0.35 + 0.1 * Math.min(1, Math.max(0, wear));
+  if (u < 0.44) return 0.1 * (u / 0.44);
+  if (u < 0.85) return 0.1 + 0.2 * ((u - 0.44) / 0.41);
+  return 0.3 + (top - 0.3) * ((u - 0.85) / 0.15);
+}
+
+export function swingCoefficient(seamAngle: number, speed: number, wear: number, cs = SWING_CS_DEFAULT, backspin = Infinity): number {
+  if (seamAngle === 0 || cs <= 0) return 0;
+  const re = speed * RE_PER_MS;
+  const w = Math.min(1, Math.max(0, wear));
+  const [reA, reB] = reverseBand(w);
+  const toReverse = smoothstep(reA, reB, re);
+  const laminar = smoothstep(0.55e5, 1.05e5, re); // too slow: both boundary layers laminar
+  const angle = seamAngleFactor(seamAngle), spin = Math.min(1, Math.max(0, backspin) / BACKSPIN_FULL);
+  // Reverse magnitude: new 0.05-0.12, old 0.10-0.30, rising with this ball's draw (a well-kept ball reverses harder).
+  const q = Math.min(1, cs / 0.35);
+  const reverse = (0.05 + 0.07 * q) * (1 - w) + (0.1 + 0.2 * q) * w;
+  const conventional = cs * (1 - 0.3 * w); // a scuffed ball swings conventionally a little less
+  return Math.sign(seamAngle) * angle * laminar * ((1 - toReverse) * conventional * spin - toReverse * reverse);
+}
+
+/** Physics plan step 4: Magnus lift coefficient C_L = slope x S (S = r w_perp / v), capped; spin decay per second. */
+export const MAGNUS_CL_SLOPE = 0.8;
+export const MAGNUS_CL_MAX = 0.32;
+export const SPIN_DECAY_PER_S = 0.015;
 
 const acc = { x: 0, y: 0, z: 0 };
 /** Aerodynamic + gravity acceleration for a ball state (written into `acc`). */
@@ -245,14 +317,17 @@ function airAcceleration(ball: Ball, gvx: number, gvy: number, gvz: number): Poi
   if (cn > 1e-9) {
     const speedSquared = speed * speed;
     const spinParameter = BALL_RADIUS * cn / speedSquared; // |w x v| / |v| is perpendicular spin.
-    const cl = Math.min(0.2, 0.6 * spinParameter);
+    // Physics plan step 4: C_L ~0.2 at S = r w / v = 0.25 (est.), rising linearly, saturating at 0.32.
+    const cl = Math.min(MAGNUS_CL_MAX, MAGNUS_CL_SLOPE * spinParameter);
     const k = AERO_FACTOR * cl * speedSquared / cn;
     acc.x += cx * k; acc.y += cy * k; acc.z += cz * k;
   }
   // Swing (before the first bounce only): horizontal side force perpendicular to the path.
   if (ball.bounces === 0) {
     const hs = Math.hypot(vx, vz);
-    let cs = swingCoefficient(ball.seamAngle, speed, ball.wear);
+    // Backspin about the seam's horizontal axis: -(w . (up x v_hat)) (topspin is +).
+    const backspin = hs > 1e-6 ? -(ball.spin.x * vz - ball.spin.z * vx) / hs : 0;
+    let cs = swingCoefficient(ball.seamAngle, speed, ball.wear, ball.swingCs, backspin);
     if (ball.seamAngle === 0 && ball.swing !== 0) cs = ball.swing; // legacy scalar swing
     if (cs !== 0 && hs > 1e-6) {
       // Lateral unit vector: up x v_h / |v_h| -> (vz, 0, -vx)/hs.
@@ -276,8 +351,8 @@ function moveAirborne(ball: Ball, seconds: number): void {
   velocity.x = vx0 + a1.x * seconds;
   velocity.y = vy0 + a1.y * seconds;
   velocity.z = vz0 + a1.z * seconds;
-  // Spin decays slowly in the air (~3 %/s).
-  const decay = 1 - 0.03 * seconds;
+  // Spin decays slowly in the air (physics plan step 4: 1.5 %/s, est. 1-2 %/s).
+  const decay = 1 - SPIN_DECAY_PER_S * seconds;
   ball.spin.x *= decay; ball.spin.y *= decay; ball.spin.z *= decay;
 }
 
@@ -301,13 +376,13 @@ function roll(ball: Ball, seconds: number): void {
   const sx = velocity.x + w.z * R, sz = velocity.z - w.x * R, slip = Math.hypot(sx, sz);
   if (slip > 0.05) {
     const mu = surface.friction, g = BALL_PHYSICS.gravity;
-    // Do not overshoot: the friction step removes at most the slip that remains (3.5 mu g dt reaches rolling).
-    const dtSlide = Math.min(seconds, slip / (3.5 * mu * g));
+    // Do not overshoot: the friction step removes at most the slip that remains ((1 + 1/k) mu g dt reaches rolling).
+    const dtSlide = Math.min(seconds, slip / ((1 + 1 / BALL_INERTIA_FACTOR) * mu * g));
     const ax = -mu * g * sx / slip, az = -mu * g * sz / slip;
     const drag = DRAG_FACTOR * speed + (surface.grassDrag ?? 0);
     velocity.x += (ax - drag * velocity.x) * dtSlide; velocity.z += (az - drag * velocity.z) * dtSlide;
-    // Angular acceleration from the friction torque: alpha = (5 / 2R) (-a_z, 0, a_x).
-    w.x += 2.5 / R * -az * dtSlide; w.z += 2.5 / R * ax * dtSlide;
+    // Angular acceleration from the friction torque: alpha = (1 / kR) (-a_z, 0, a_x).
+    w.x += -az / (BALL_INERTIA_FACTOR * R) * dtSlide; w.z += ax / (BALL_INERTIA_FACTOR * R) * dtSlide;
     position.x += velocity.x * dtSlide; position.z += velocity.z * dtSlide;
     if (dtSlide >= seconds - 1e-12) return;
     return roll(ball, seconds - dtSlide);
@@ -332,54 +407,54 @@ function nextRough(ball: Ball): number {
   return ((s >>> 0) / 4294967295) * 2 - 1;
 }
 
-/** Bounce impulse at the ground contact. Mutates velocity and spin. */
+/**
+ * Physics plan step 3: bounce impulse at the ground contact. Mutates velocity and spin.
+ * - Normal: v_n' = e_n v_n (per pitch kind, 0.30-0.45 on the strip).
+ * - Friction: an impulse against the contact-point slip u = v_t + w x r, of size mu (1 + e_n) |v_n| per unit mass,
+ *   capped at the impulse that stops the slip (|u| k / (1 + k)): then the ball leaves rolling,
+ *   v' = (v + k R w) / (1 + k). The same impulse changes the spin (dw = r x dv / (k R^2)), so sidespin turns the ball
+ *   and topspin (less slip) kicks on.
+ * - Seam (first bounce on the strip): the friction direction turns by seamKick x SEAM_ROTATION_MAX x moisture.
+ * - Pitch wear (over the innings) raises mu and widens the e_n spread; footmarks (footmarks.ts, the same patches the
+ *   pitch shader draws) grip harder and bounce more variably.
+ */
 function bounce(ball: Ball, surface: SurfaceProfile): void {
   const { velocity, spin } = ball;
-  const rough = nextRough(ball) * surface.roughness;
+  const R = BALL_RADIUS, k = BALL_INERTIA_FACTOR;
+  const strip = onPitchStrip(ball.position.x, ball.position.z);
+  const wear = strip ? Math.min(1, Math.max(0, ball.pitchWear)) : 0;
+  const foot = strip ? footmarkDepthAt(ball.position.x, ball.position.z) : 0;
+  const rough = nextRough(ball) * surface.roughness * (1 + 1.5 * wear + 1.5 * foot);
   const impact = Math.max(0, -velocity.y);
-  // Contact point velocity (horizontal): v + w x r, r = (0, -R, 0) -> (w.z * -R... ) computed explicitly.
-  const R = BALL_RADIUS;
   // Contact point velocity u = v + w x r with r = (0, -R, 0): w x r = (R w.z, 0, -R w.x).
   const ux = velocity.x + R * spin.z, uz = velocity.z - R * spin.x;
   const ul = Math.hypot(ux, uz);
-  let restitution = surface.restitution;
-  let friction = surface.friction;
-  if (onPitchStrip(ball.position.x, ball.position.z)) {
-    const speed = Math.hypot(velocity.x, impact, velocity.z);
-    const steepness = impact / Math.max(speed, 1e-6);
-    // Keep the good-length calibration near its reference speed and angle.
-    const angleFactor = 1 - 0.20 * (steepness - 0.22) * Math.min(1, Math.max(0, (speed - 8) / 24));
-    const speedFactor = 1 - 0.07 * Math.max(0, Math.min(1, (speed - 32) / 24));
-    restitution *= angleFactor * speedFactor;
-    // The surface coefficient is calibrated at delivery speeds, not at zero slip.
-    // The 130 km/h good-length reference reaches the strip at about 33.4 m/s of patch slip.
-    const referenceSlip = 33.4;
-    const slipScale = 28;
-    friction *= 1 + 0.08 * (referenceSlip / (referenceSlip + slipScale) - ul / (ul + slipScale));
+  let en = surface.restitution, mu0 = surface.friction;
+  if (strip) {
+    // Physics V3 refinements of e_n and mu (kept): steeper and faster impacts rebound less (the ball deforms more),
+    // and the friction coefficient falls a little at high slip speeds (calibrated at the 130 km/h good length).
+    const speed = Math.hypot(velocity.x, impact, velocity.z), steepness = impact / Math.max(speed, 1e-6);
+    en *= (1 - 0.20 * (steepness - 0.22) * Math.min(1, Math.max(0, (speed - 8) / 24))) * (1 - 0.07 * Math.max(0, Math.min(1, (speed - 32) / 24)));
+    mu0 *= 1 + 0.08 * (33.4 / (33.4 + 28) - ul / (ul + 28));
   }
-  const e = Math.max(0.05, restitution * (1 + rough * 0.5));
-  const mu = friction * (1 + rough * 0.3);
+  const e = Math.min(0.9, Math.max(0.05, en * (1 + rough * 0.5)));
+  const mu = mu0 * (1 + 0.4 * wear) * (1 + 0.6 * foot) * (1 + rough * 0.3);
   if (ul > 1e-6) {
-    // Friction impulse per unit mass, limited so the contact point stops sliding (2/7 rule for a solid sphere);
-    // spinTransfer scales how much of it the surface can deliver (grip for turn).
-    const jt = Math.min(mu * (1 + e) * impact, (2 / 7) * ul) * (0.4 + 0.6 * surface.spinTransfer);
-    const tx = ux / ul, tz = uz / ul;
-    velocity.x -= tx * jt; velocity.z -= tz * jt;
-    // dw = (r x dJ) / (0.4 R^2) with dJ = (-tx jt, 0, -tz jt): r x dJ = (R tz jt, 0, -R tx jt).
-    const k = jt / (BALL_INERTIA_FACTOR * R);
-    spin.x += tz * k;
-    spin.z += -tx * k;
-  }
-  if (ball.bounces === 1 && onPitchStrip(ball.position.x, ball.position.z)) {
-    // Seam deviation off the pitch: sideways kick perpendicular to the path, scaled by the surface's seam response.
-    const hs = Math.hypot(velocity.x, velocity.z);
-    if (hs > 1e-3 && ball.seamKick !== 0) {
-      const kick = ball.seamKick * surface.seamResponse * hs / 35;
-      const lx = velocity.z / hs, lz = -velocity.x / hs;
-      velocity.x += lx * kick; velocity.z += lz * kick;
+    let tx = ux / ul, tz = uz / ul;
+    if (ball.bounces === 1 && strip && ball.seamKick !== 0) {
+      // Seam deviation: the seam meets the turf at an angle and turns the friction a little (moisture: green / damp
+      // pitches have the highest seamResponse).
+      const a = ball.seamKick * SEAM_ROTATION_MAX * (0.5 + surface.seamResponse), c = Math.cos(a), sn = Math.sin(a);
+      const rx = tx * c - tz * sn, rz = tx * sn + tz * c; tx = rx; tz = rz;
     }
-    if (ball.pitchDeviation) velocity.x += ball.pitchDeviation; // legacy classic deliveries
+    const jt = Math.min(mu * (1 + e) * impact, ul * k / (1 + k));
+    const dvx = -tx * jt, dvz = -tz * jt;
+    velocity.x += dvx; velocity.z += dvz;
+    // dw = (r x dv) / (k R^2), r x dv = (-R dv_z, 0, R dv_x).
+    spin.x += -dvz / (k * R);
+    spin.z += dvx / (k * R);
   }
+  if (ball.bounces === 1 && strip && ball.pitchDeviation) velocity.x += ball.pitchDeviation; // legacy classic deliveries
   velocity.y = impact * e;
 }
 
@@ -486,7 +561,78 @@ export function sanitizeBall(ball: Ball, fallback: Point): boolean {
 }
 
 /** Sweep a point through the radius-expanded wicket using segment slabs. */
-export const castAnalyticWicket: WicketCast = (from, to) => castBox(from, to, WICKET_CENTER, WICKET_EXTENTS);
+/** Distance from point p to segment ab. */
+export function pointSegmentDistance(p: Point, a: Point, b: Point): number {
+  const abx = b.x - a.x, aby = b.y - a.y, abz = b.z - a.z, l2 = abx * abx + aby * aby + abz * abz;
+  const t = l2 > 0 ? Math.min(1, Math.max(0, ((p.x - a.x) * abx + (p.y - a.y) * aby + (p.z - a.z) * abz) / l2)) : 0;
+  return Math.hypot(p.x - a.x - abx * t, p.y - a.y - aby * t, p.z - a.z - abz * t);
+}
+
+/**
+ * Physics plan step 6: earliest fraction (0..1) of a sphere moving from `from` to `to` at which it touches any of the
+ * capsules (segment a-b, radius), or null. Swept by sub-sampling the step finely enough that a ball cannot pass a
+ * capsule between samples (spacing under half the smallest contact distance), then bisecting the first entry.
+ */
+export function sweptSphereCapsules(from: Point, to: Point, radius: number, capsules: readonly { a: Point; b: Point; r: number }[]): number | null {
+  const gap = (t: number) => {
+    const p = { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t, z: from.z + (to.z - from.z) * t };
+    let g = Infinity;
+    for (const c of capsules) g = Math.min(g, pointSegmentDistance(p, c.a, c.b) - c.r - radius);
+    return g;
+  };
+  if (gap(0) <= 0) return 0;
+  const travel = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z);
+  const minR = Math.min(...capsules.map(c => c.r)) + radius;
+  const n = Math.max(1, Math.ceil(travel / (0.5 * minR)));
+  let prev = 0;
+  for (let i = 1; i <= n; i++) {
+    const t = i / n;
+    if (gap(t) <= 0) {
+      let lo = prev, hi = t;
+      for (let k = 0; k < 24; k++) { const m = (lo + hi) / 2; if (gap(m) <= 0) hi = m; else lo = m; }
+      return hi;
+    }
+    prev = t;
+  }
+  return null;
+}
+
+/** The three stumps and two bails of a wicket centred at z = `wicketZ`, as capsules (physics plan step 6). */
+export function wicketCapsules(wicketZ: number): { a: Point; b: Point; r: number }[] {
+  const top = WICKET_HEIGHT - STUMP_RADIUS;
+  const stumps = [-STUMP_SPACING, 0, STUMP_SPACING].map(x => ({ a: { x, y: 0, z: wicketZ }, b: { x, y: top, z: wicketZ }, r: STUMP_RADIUS }));
+  const bails = [-BAIL_X, BAIL_X].map(x => ({ a: { x: x - BAIL_HALF + BAIL_RADIUS, y: BAIL_Y, z: wicketZ }, b: { x: x + BAIL_HALF - BAIL_RADIUS, y: BAIL_Y, z: wicketZ }, r: BAIL_RADIUS }));
+  return [...stumps, ...bails];
+}
+const STRIKER_CAPSULES = wicketCapsules(WICKET_Z), BOWLER_CAPSULES = wicketCapsules(-WICKET_Z);
+
+/** Analytic wicket (no Jolt): swept sphere against the stump and bail capsules. Was a box around the wicket, which
+ * also "hit" a ball passing between the bail tops and the box's top corners. */
+export const castAnalyticWicket: WicketCast = (from, to) => sweptSphereCapsules(from, to, BALL_RADIUS, STRIKER_CAPSULES);
+export const castAnalyticBowlerWicket: WicketCast = (from, to) => sweptSphereCapsules(from, to, BALL_RADIUS, BOWLER_CAPSULES);
+
+/**
+ * Earliest fraction (0..1) of a ball moving from `from` to `to` at which it touches the boundary rope (an oval tube of
+ * radius ROPE_TUBE_RADIUS at height ROPE_HEIGHT on the rope line), or null. Touching the rope counts as beyond it
+ * (Law 19.3). Distance to the tube is taken in the vertical plane through the bearing (the oval's curvature over a few
+ * centimetres is negligible).
+ */
+export function sweptRopeTouch(from: Point, to: Point): number | null {
+  const gap = (t: number) => {
+    const x = from.x + (to.x - from.x) * t, y = from.y + (to.y - from.y) * t, z = from.z + (to.z - from.z) * t;
+    const radial = Math.hypot(x, z) - ropeDistance(x, z);
+    return Math.hypot(radial, y - ROPE_HEIGHT) - ROPE_TUBE_RADIUS - BALL_RADIUS;
+  };
+  if (gap(0) <= 0) return 0;
+  const travel = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z), n = Math.max(1, Math.ceil(travel / 0.04));
+  let prev = 0;
+  for (let i = 1; i <= n; i++) {
+    const t = i / n;
+    if (gap(t) <= 0) { let lo = prev, hi = t; for (let k = 0; k < 24; k++) { const m = (lo + hi) / 2; if (gap(m) <= 0) hi = m; else lo = m; } return hi; }
+    prev = t;
+  }
+  return null;
+}
 
 /** Segment-vs-axis-aligned-box slab test: entry fraction 0..1 or null. */
 export function castBox(from: Point, to: Point, center: Readonly<Point>, extents: Readonly<Point>): number | null {
