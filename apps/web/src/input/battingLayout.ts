@@ -9,7 +9,7 @@ export const CONTROL_LABELS: Record<LayoutControl, string> = {
   leave: 'Leave', loft: 'Loft', run: 'Run', stop: 'Stop',
 };
 export const CONTROL_SIZES: Record<LayoutControl, number> = {
-  aim: 102, front: 78, back: 78, advance: 72, leave: 56, loft: 60, run: 58, stop: 58,
+  aim: 128, front: 98, back: 98, advance: 90, leave: 70, loft: 76, run: 72, stop: 72, // Sai: a little bigger (x1.25)
 };
 
 export interface ControlPlacement {
