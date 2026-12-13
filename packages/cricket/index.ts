@@ -18,7 +18,10 @@ import { sweptRopeTouch, castAnalyticBowlerWicket, slerpQuat, SWING_CS_DEFAULT,
   type Ball, type Point, type Quat,
 } from './physics';
 import { contactVerdict, missVerdict, type VerdictInfo } from './verdict';
-import { classicImpact, type SwingShape } from './stroke';
+import { classicImpact, type ManualImpact, type SwingShape } from './stroke';
+import { BatterConfidence } from './confidence';
+import { canLeave, type BattingClip, type BattingFormat } from './manualStroke';
+import { judgeTiming, MANUAL_WIND_UP_MS, predictArrival, timingError, type Arrival, type ManualTiming } from './timing';
 import { aiBat, AI_BATTERS, type AiBatterLevel, type AiDecision } from './aiBatter';
 import { BAT_GEOMETRY, batAt, batBodyPose, closestOnBat, crossCheckContact, estimateFace, respond, sampleDir, sweepContact, type BatCcdDisagreement, type BallSample, type BatSample, type ContactRegion, type LiveHit, type LiveQuality } from './livebat';
 import { BAT_BOX_LENGTH, initJolt, JoltWorld, type WicketEnd, type WicketPoses } from './jolt';
@@ -116,6 +119,17 @@ export type GameSnapshot = {
   lastResult: DeliveryResult | null;
   shot: Shot;
   swingProgress: number;
+  manualBatting?: {
+    arrival: Arrival | null;
+    difficulty: Difficulty;
+    offsetMs: number;
+    clip?: BattingClip;
+    timing?: ManualTiming;
+    feedback?: 'green' | 'yellow' | 'red';
+    confidence: number;
+    canRun: boolean;
+    advance: number;
+  };
   deliverySpeed: number;
   /** This delivery's length and variation (commentary, bowling HUD). */
   deliveryInfo: { length: LengthKind; variation: Variation } | null;
@@ -188,6 +202,7 @@ export type CricketOptions = {
    * collider fed through batSample(); only real bat-ball contact strikes the ball.
    */
   batControl?: 'classic' | 'live';
+  manualBatting?: { format?: BattingFormat; inputOffsetMs?: number };
   /** Live mode: widen the effective bat by this many metres (Easy-mode contact assistance, bounded). */
   assist?: number;
   /** Live mode: allow swing() as a fallback when the bat narrowly missed (Easy-mode shot assistance). Playability V4
@@ -230,7 +245,8 @@ export const PITCH_MARKER_MAX_Z = WICKET_Z - 0.25;
 
 export type LiveContact = { time: number; point: Point; batSpeed: number; quality: LiveQuality; exitSpeed: number; region?: ContactRegion };
 
-type Swing = { shot: Shot; power: number; /** Physics V2: the measured swing (overrides the shot template). */ shape?: SwingShape; inputTime: number; timingError: number; impactTime: number; quality: ContactQuality; /** Timed but the ball was out of the stroke's reach (wide / too high): not a timing miss. */ outOfReach?: boolean };
+type Swing = { shot: Shot; power: number; /** Physics V2: the measured swing (overrides the shot template). */ shape?: SwingShape; inputTime: number; timingError: number; impactTime: number; quality: ContactQuality; /** Timed but the ball was out of the stroke's reach (wide / too high): not a timing miss. */ outOfReach?: boolean;
+  manual?: ManualImpact & { clip: BattingClip }; topEdge?: boolean };
 
 const DEFAULT_SEED = 0x43524541;
 const FOLLOW_THROUGH = 0.43;
@@ -365,6 +381,8 @@ interface World {
   events: GameEvent[];
   strikerBody: { x: number; z: number };
   stroke: Swing | null;
+  manualArrival: Arrival | null;
+  manualLeave: boolean;
   contactQuality: ContactQuality | null;
   shot: Shot;
   launchVelocity: Point | null;
@@ -435,6 +453,7 @@ export class CricketGame {
   private padT = -1;
   /** The striker charged down the pitch this delivery (round 3 footwork). */
   private charged = false;
+  private readonly battingConfidence = new BatterConfidence();
   /** The last swing() refused this delivery and how far from the ball's arrival it was (s); reset each delivery. */
   swingReject: { reason: SwingReject; timing: number | null } | null = null;
   private get earlyWin() { return RULES[this.difficulty].early * this.timingScale; }
@@ -574,7 +593,7 @@ export class CricketGame {
       runsCompleted: 0, runActive: false, runDecisionT: 0, runCheckT: 0, crossedAtBoundary: false, throwRuns: null, runsDeclined: false, throwInfo: null, runReturned: false,
       broken: { striker: false, bowler: false }, wicketImpacts: {}, deadT: -1, deadReason: '', primary: -1, primaryT: Infinity, secondary: -1,
       nextPlanT: 0, heldSinceT: -1, events: [], strikerBody: { x: -0.65 * this.hand, z: 9.5 },
-      stroke: null, contactQuality: null, shot: 'straight', launchVelocity: null, liveContact: null, contact: null,
+      stroke: null, manualArrival: null, manualLeave: false, contactQuality: null, shot: 'straight', launchVelocity: null, liveContact: null, contact: null,
       hitOrigin: { ...release }, strokeAttempted: false, creaseChecked: false, keeperCollectedT: -1,
       verdict: null, lateSwing: null,
     };
@@ -805,6 +824,63 @@ export class CricketGame {
   setAutoRun(on: boolean): void { this.autoRun = on; }
   get autoRunning(): boolean { return this.autoRun; }
 
+  private manualCanRun(): boolean {
+    const w = this.world;
+    return this.phase === 'flight' && w.batTouched && !w.boundary && !w.dismissal;
+  }
+
+  callManualRun(call: 'run' | 'stop'): boolean {
+    if (!this.options.manualBatting || !this.manualCanRun()) return false;
+    this.callRun(call);
+    return true;
+  }
+
+  leaveBall(): boolean {
+    const w = this.world, manual = this.options.manualBatting;
+    if (!manual || !canLeave(manual.format ?? 'open') || this.phase !== 'bowling'
+      || w.stage !== 'delivery' || w.stroke || w.manualLeave) return false;
+    w.manualLeave = true;
+    return true;
+  }
+
+  private get manualOffsetMs(): number {
+    const offset = this.options.manualBatting?.inputOffsetMs;
+    return Number.isFinite(offset) ? offset! : 0;
+  }
+
+  /** Commit a button stroke using the original event time, converted to seconds on this delivery's clock. */
+  swingManual(shot: Shot, clip: BattingClip, angle: number, press: number): boolean {
+    const w = this.world, arrival = w.manualArrival;
+    if (!this.options.manualBatting || this.batControl !== 'classic' || !arrival || !SHOTS.includes(shot)
+      || !Number.isFinite(angle) || !Number.isFinite(press) || press < this.releaseT
+      || (this.phase !== 'bowling' && this.phase !== 'flight') || w.stroke || w.manualLeave
+      || w.batTouched || w.bodyTouched || w.verdict || press > arrival.last + 0.25) return false;
+    const error = timingError(press * 1000, MANUAL_WIND_UP_MS, this.manualOffsetMs, arrival.contact * 1000);
+    const timing = judgeTiming(error, this.difficulty);
+    const requestedImpact = arrival.contact + error / 1000;
+    const lastImpact = arrival.last - 1e-6;
+    const time = w.tick * STEP;
+    const impact = Math.min(Math.max(arrival.contact, requestedImpact), lastImpact);
+    // Within the timing window the bat can meet the ball as it approaches or passes the ideal plane.
+    // A press after the reachable plane still animates and gets feedback, but cannot strike the ball.
+    const quality = press > lastImpact ? 'miss' : timing.quality;
+    const stroke: Swing = {
+      shot, power: 1, inputTime: press, timingError: error / 1000, quality,
+      impactTime: quality === 'miss' ? press + MANUAL_WIND_UP_MS / 1000 : impact,
+      manual: { angle, timing, clip, confidence: this.battingConfidence.get(this.innings.striker) },
+    };
+    const commit = () => {
+      this.world.stroke = stroke;
+      this.world.shot = shot;
+      if (press <= lastImpact) this.world.strokeAttempted = true;
+      else this.world.lateSwing = stroke.timingError;
+      if (quality === 'miss') this.world.contactQuality = 'miss';
+    };
+    if (quality !== 'miss' && impact < time && !this.replayFrom(impact, commit)) return false;
+    if (quality === 'miss' || impact >= time) commit();
+    return true;
+  }
+
   /**
    * Classic (keyboard) stroke, or Easy-mode assistance in live mode.
    * @param lagSeconds how long ago the swing actually happened (camera capture-to-detection delay).
@@ -872,6 +948,7 @@ export class CricketGame {
     this.resultClock = 0;
     this.delivery = null;
     this.innings = this.newInnings();
+    this.battingConfidence.reset();
     this.history = [];
     this.memory = [];
     this.deliveryCount = 0;
@@ -908,6 +985,19 @@ export class CricketGame {
       history: this.history.map(result => ({ ...result })),
       lastResult: lastResult ? { ...lastResult } : null,
       shot: w.shot,
+      manualBatting: this.options.manualBatting ? {
+        arrival: w.manualArrival,
+        difficulty: this.difficulty,
+        offsetMs: this.manualOffsetMs,
+        clip: w.stroke?.manual?.clip,
+        timing: w.stroke?.manual?.timing,
+        feedback: w.stroke?.manual && w.verdict ? w.stroke.topEdge || w.contactQuality === 'miss' ? 'red'
+          : w.contactQuality === 'edge' ? 'yellow' : 'green' : undefined,
+        // Show the confirmed contact now and commit it once when the delivery is scored.
+        confidence: this.battingConfidence.get(strikerId, w.stroke?.manual && w.batTouched && runningPhase === 'flight' ? w.contactQuality : null),
+        canRun: this.manualCanRun(),
+        advance: this.charged ? Math.max(0, restZ('striker') - w.runners[0].z) : 0,
+      } : undefined,
       verdict: w.verdict ? { ...w.verdict } : null,
       swingProgress: this.getSwingProgress(time),
       deliverySpeed: d ? Math.hypot(d.velocity.x, d.velocity.y, d.velocity.z) : 0,
@@ -963,7 +1053,7 @@ export class CricketGame {
   private getSwingProgress(time: number): number {
     const stroke = this.world.stroke;
     if (!stroke) return 0;
-    if (time < stroke.impactTime) return BATTING_CONTACT_PROGRESS * (time - stroke.inputTime) / Math.max(1e-6, stroke.impactTime - stroke.inputTime);
+    if (time < stroke.impactTime) return BATTING_CONTACT_PROGRESS * Math.max(0, time - stroke.inputTime) / Math.max(1e-6, stroke.impactTime - stroke.inputTime);
     const followThrough = (time - stroke.impactTime) / FOLLOW_THROUGH;
     return followThrough >= 1 ? 0 : BATTING_CONTACT_PROGRESS + (1 - BATTING_CONTACT_PROGRESS) * followThrough;
   }
@@ -1089,6 +1179,7 @@ export class CricketGame {
     const after = time - this.releaseT;
     if (after > 1e-9) { advanceBall(w.ball, after, true); this.recordBall(time); }
     else this.recordBall(time);
+    if (this.options.manualBatting) w.manualArrival = predictArrival(w.ball, time);
     // Pitch indicator: step an independent copy on the engine's own schedule (next update advances one full STEP).
     // Always computed (diagnostics: predicted vs actual); the indicator setting only controls the visible marker.
     w.pitchPrediction = predictFirstBounce(w.ball, STEP, STEP, PITCH_MARKER_MAX_Z, 400, this.predictBall);
@@ -1214,7 +1305,10 @@ export class CricketGame {
         const lateWindow = Math.min(this.lateWin, d.lastContactTime - d.contactTime);
         const timingWindow = w.stroke.timingError <= 0 ? this.earlyWin : lateWindow;
         // Template swing through the bat-ball impulse model: exit speed and direction come from the contact (stroke.ts).
-        const imp = classicImpact(w.stroke.shot, w.stroke.quality, w.stroke.power, w.stroke.timingError / timingWindow * (this.autoHit ? 0.6 : this.batControl === 'live' && this.swingAssist ? 0.8 : 1), this.handedness, w.ball, w.stroke.impactTime, w.stroke.shape); // Beginner: mistiming costs less
+        const fraction = w.stroke.timingError / timingWindow * (this.autoHit ? 0.6 : this.batControl === 'live' && this.swingAssist ? 0.8 : 1);
+        const imp = classicImpact(w.stroke.shot, w.stroke.quality, w.stroke.power, fraction, this.handedness,
+          w.ball, w.stroke.impactTime, w.stroke.shape, w.stroke.manual);
+        if (w.stroke.manual) w.stroke.topEdge = imp.topEdge;
         this.strike(w.stroke.impactTime, { ...w.ball.position }, imp.velocity, imp.spin, imp.quality);
         this.setVerdict(contactVerdict({ quality: imp.quality, timing: w.stroke.timingError, early: this.earlyWin, late: lateWindow, classicShot: w.stroke.shot, region: imp.region }), w.stroke.impactTime);
         const remaining = time - Math.max(w.stroke.impactTime, time - STEP) - (before > 0 ? 0 : 0);
@@ -1226,7 +1320,10 @@ export class CricketGame {
     } else {
       const b = advanceBall(w.ball, STEP, true, this.scratchPoint);
       if (b) {
-        if (!w.pitchPoint && !w.batTouched && w.stage === 'delivery') w.pitchPoint = { ...b };
+        if (!w.pitchPoint && !w.batTouched && w.stage === 'delivery') {
+          w.pitchPoint = { ...b };
+          if (this.options.manualBatting) w.manualArrival = predictArrival(w.ball, time, this.charged ? CHARGE_M : 0) ?? w.manualArrival;
+        }
         if (w.ball.bounces <= 3) this.event({ type: 'bounce', x: b.x, y: b.y, z: b.z });
       }
     }
@@ -1874,13 +1971,14 @@ export class CricketGame {
    */
   charge(): boolean {
     const w = this.world, d = this.delivery;
-    if (!d || this.phase !== 'bowling' || this.charged || w.stroke || w.batTouched || w.ball.bounces > 0 || w.stage !== 'delivery') return false;
+    if (!d || this.phase !== 'bowling' || this.charged || w.stroke || w.manualLeave || w.batTouched || w.ball.bounces > 0 || w.stage !== 'delivery') return false;
     const v = Math.max(8, Math.hypot(d.velocity.x, d.velocity.y, d.velocity.z));
     const shift = CHARGE_M / v;
     d.contactTime -= shift; d.lastContactTime -= shift;
     w.strikerBody.z -= CHARGE_M;
     w.runners[0].z -= CHARGE_M;
     this.charged = true;
+    if (this.options.manualBatting) w.manualArrival = predictArrival(w.ball, w.tick * STEP, CHARGE_M);
     return true;
   }
   get hasCharged(): boolean { return this.charged; }
@@ -2340,6 +2438,7 @@ export class CricketGame {
       dismissal: dismissal ? { kind: dismissal.kind, batter: dismissal.runner === 0 ? 'striker' : 'non-striker', brokenEnd: dismissal.kind === 'run-out' ? this.brokenEndForReducer(dismissal.runner) : undefined } : undefined,
     };
     const { state, summary } = applyDelivery(this.innings, event);
+    if (w.stroke?.manual && w.batTouched && w.contactQuality) this.battingConfidence.record(this.innings.striker, w.contactQuality);
     this.innings = state;
     w.contactQuality ??= 'miss';
     let outcome: Outcome = 'dot';

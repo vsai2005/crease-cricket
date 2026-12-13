@@ -16,6 +16,13 @@ export class EngineClock {
     if (this.pts.length > 120) this.pts.shift();
   }
   reset(): void { this.pts = []; }
+  /** Manual play runs in real time between rendered frames, up to the frame cap. */
+  pressAt(captureMs: number, maxFrameSeconds: number): number | null {
+    const last = this.pts.at(-1);
+    if (!last) return null;
+    if (captureMs > last.w) return last.e + Math.min(maxFrameSeconds, (captureMs - last.w) / 1000);
+    return last.e - (this.lagOf(captureMs) ?? 0);
+  }
   /**
    * Lag (s, on the engine timeline) of an event captured at wall time `captureMs`, relative to the engine's present time.
    * Null without history (callers fall back to the wall-clock age).
