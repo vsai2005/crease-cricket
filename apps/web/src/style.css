@@ -154,3 +154,21 @@ kbd{font-family:inherit;font-size:9px;opacity:.7;border:1px solid currentColor;p
 .results .result-balls{margin:12px 0 16px}
 .results .result-balls>span.b{background:var(--gold);border-color:var(--gold);color:#0b1426;font-weight:700}
 .results .result-balls>span.w{background:#c8402f;border-color:#c8402f;color:#fff;font-weight:700}
+
+/* Phones play in portrait only (Sai). Landscape on a touch phone shows this notice over the game; desktops and
+   tablets (taller than 600 px in landscape) are unaffected. The installed app is locked by the manifest. */
+.rotate-notice { display: none; }
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 600px) {
+  .rotate-notice {
+    position: fixed; inset: 0; z-index: 10000; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 10px; padding: 24px; text-align: center; color: #eff6ff; background: #0b1426;
+    font: 600 16px/1.4 system-ui, sans-serif;
+  }
+  .rotate-notice span { font-weight: 400; font-size: 14px; color: #b8c9df; }
+  .rotate-phone {
+    width: 34px; height: 58px; border: 3px solid #eff6ff; border-radius: 7px; margin-bottom: 8px;
+    animation: rotate-hint 1.6s ease-in-out infinite;
+  }
+}
+@keyframes rotate-hint { 0%, 20% { transform: rotate(-90deg); } 60%, 100% { transform: rotate(0deg); } }
+@media (prefers-reduced-motion: reduce) { .rotate-phone { animation: none; } }
