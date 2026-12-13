@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { describe, expect, it } from 'vitest';
 
 const TEST_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -154,6 +155,17 @@ interface GltfBufferView {
   byteOffset?: number;
   byteLength: number;
   byteStride?: number;
+  extensions?: {
+    EXT_meshopt_compression?: {
+      buffer: number;
+      byteOffset?: number;
+      byteLength: number;
+      byteStride: number;
+      count: number;
+      mode: string;
+      filter?: string;
+    };
+  };
 }
 
 interface GltfPrimitive {
@@ -265,6 +277,32 @@ function parseGlb(filePath: string): { buffer: Buffer; json: GltfDocument; bin: 
 
   expect(json).not.toBeNull();
   return { buffer, json: json as GltfDocument, bin };
+}
+
+// The raw geometry and animation checks read decoded view bytes at BIN offsets.
+async function decodeMeshoptViews(json: GltfDocument, bin: Buffer): Promise<Buffer> {
+  await MeshoptDecoder.ready;
+  const chunks = [bin];
+  let offset = bin.length;
+  for (const view of json.bufferViews ?? []) {
+    const compressed = view.extensions?.EXT_meshopt_compression;
+    if (!compressed) continue;
+    expect(compressed.buffer).toBe(0);
+    const start = compressed.byteOffset ?? 0;
+    expect(start + compressed.byteLength).toBeLessThanOrEqual(bin.length);
+    expect(view.byteLength).toBe(compressed.count * compressed.byteStride);
+    const decoded = Buffer.alloc(view.byteLength);
+    MeshoptDecoder.decodeGltfBuffer(
+      decoded, compressed.count, compressed.byteStride,
+      bin.subarray(start, start + compressed.byteLength), compressed.mode, compressed.filter,
+    );
+    view.buffer = 0;
+    view.byteOffset = offset;
+    chunks.push(decoded);
+    offset += Math.ceil(decoded.length / 4) * 4;
+    chunks.push(Buffer.alloc(offset - view.byteOffset - decoded.length));
+  }
+  return Buffer.concat(chunks, offset);
 }
 
 function countPrimitiveTriangles(primitive: GltfPrimitive, accessors: GltfAccessor[]): number {
@@ -1337,11 +1375,11 @@ describe('Quaternius cricket character GLB acceptance criteria', () => {
     }
   });
 
-  it('checks each character GLB has height 1.80 m within 0.05 m and feet at zero', () => {
+  it('checks each character GLB has height 1.80 m within 0.05 m and feet at zero', async () => {
     for (const asset of CHARACTER_ASSETS) {
       const filePath = path.join(PUBLIC_ASSETS_DIR, asset.file);
       const { json, bin } = parseGlb(filePath);
-      const bounds = measureGlbHeightBounds(json, bin);
+      const bounds = measureGlbHeightBounds(json, await decodeMeshoptViews(json, bin));
 
       expect(
         Math.abs(bounds.height - TARGET_CHARACTER_HEIGHT_M),
@@ -1487,12 +1525,13 @@ describe('cricket animation clips acceptance criteria', () => {
     }
   });
 
-  it('checks all named animation clips exist in the right GLBs with durations in (0.3s, 3.0s]', () => {
+  it('checks all named animation clips exist in the right GLBs with durations in (0.3s, 3.0s]', async () => {
     const entries = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf-8')) as ManifestEntry[];
 
     for (const asset of CHARACTER_ASSETS) {
       const filePath = path.join(PUBLIC_ASSETS_DIR, asset.file);
       const { json, bin } = parseGlb(filePath);
+      const decoded = await decodeMeshoptViews(json, bin);
       const animations = json.animations ?? [];
       const accessors = json.accessors ?? [];
       const bufferViews = json.bufferViews ?? [];
@@ -1511,7 +1550,7 @@ describe('cricket animation clips acceptance criteria', () => {
         const anim = byName.get(expectedName);
         expect(anim, `${asset.file} missing clip ${expectedName}`).toBeDefined();
 
-        const timing = measureAnimationDuration(anim as GltfAnimation, accessors, bufferViews, bin);
+        const timing = measureAnimationDuration(anim as GltfAnimation, accessors, bufferViews, decoded);
         expect(timing.minTime, `${asset.file}:${expectedName} minTime`).toBeGreaterThanOrEqual(-1e-4);
         expect(timing.duration, `${asset.file}:${expectedName} duration > 0.3s`).toBeGreaterThan(
           MIN_CLIP_DURATION_S,
@@ -1528,7 +1567,7 @@ describe('cricket animation clips acceptance criteria', () => {
     }
   });
 
-  it('checks assets/processing/animation-report.json lists valid contact times for all six shot clips', () => {
+  it('checks assets/processing/animation-report.json lists valid contact times for all six shot clips', async () => {
     if (!fs.existsSync(ANIMATION_REPORT_PATH)) {
       return;
     }
@@ -1540,6 +1579,7 @@ describe('cricket animation clips acceptance criteria', () => {
 
     const batterPath = path.join(PUBLIC_ASSETS_DIR, 'batter.glb');
     const { json, bin } = parseGlb(batterPath);
+    const decoded = await decodeMeshoptViews(json, bin);
     const accessors = json.accessors ?? [];
     const bufferViews = json.bufferViews ?? [];
     const batterClips = new Map((json.animations ?? []).map(anim => [anim.name ?? '', anim]));
@@ -1553,7 +1593,7 @@ describe('cricket animation clips acceptance criteria', () => {
 
       const glbClip = batterClips.get(clipName);
       expect(glbClip, `batter.glb missing ${clipName}`).toBeDefined();
-      const timing = measureAnimationDuration(glbClip as GltfAnimation, accessors, bufferViews, bin);
+      const timing = measureAnimationDuration(glbClip as GltfAnimation, accessors, bufferViews, decoded);
 
       expect(contactTime, `${clipName} contact_time > 0`).toBeGreaterThan(0);
       expect(contactTime, `${clipName} contact_time < clip duration`).toBeLessThan(timing.duration);

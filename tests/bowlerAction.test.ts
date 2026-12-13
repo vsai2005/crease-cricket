@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { AnimationMixer, Bone, LoopOnce, Texture, Vector3 } from 'three';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { describe, expect, it } from 'vitest';
 import { elbowExtensionDeg, jointAngleDeg } from '../apps/web/src/render/boneAngles';
@@ -8,7 +9,7 @@ import timing from '../tools/cricket/bowling_timing.json';
 async function loadBowler() {
   const bytes = readFileSync(new URL('../public/assets/bowler.glb', import.meta.url));
   const buffer = new Uint8Array(bytes).buffer;
-  const loader = new GLTFLoader();
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   // Animation sampling needs the skeleton and tracks only. Skip all image decoding in Node.
   loader.register(() => ({
     name: 'KHR_texture_basisu',
