@@ -58,7 +58,14 @@ export function swipeDirection(dx: number, dy: number): Vector | null {
   return Math.hypot(dx, dy) >= SWIPE_MIN_PX ? { x: dx, y: -dy } : null;
 }
 
-const padButtons = { loft: 5, front: 0, back: 1, advance: 2, leave: 3, run: 7, stop: 6 } as const;
+// Labels use the standard gamepad mapping with Xbox-style glyphs.
+const padButtons = {
+  // Apply loft before a shot when the same poll sees both presses.
+  loft: [5, 'RB'],
+  front: [0, 'Ⓐ'], back: [1, 'Ⓑ'], advance: [2, 'Ⓧ'], leave: [3, 'Ⓨ'],
+  run: [7, 'RT'], stop: [6, 'LT'],
+} as const satisfies Record<BattingButton, readonly [number, string]>;
+export const gamepadHint = (button: BattingButton): string => padButtons[button][1];
 type Pad = Pick<Gamepad, 'mapping' | 'axes' | 'buttons' | 'index'>;
 
 /** Input state independent of event listeners. Pointer surfaces and touch buttons use the same methods as keyboard/pad. */
@@ -72,6 +79,7 @@ export class BattingInput {
   loft = false;
   hand: Handedness = 'right';
   format: BattingFormat = 'open';
+  lastDevice: 'keyboard' | 'pointer' | 'gamepad' = 'keyboard';
 
   constructor(private readonly emit: (action: BattingAction) => void, private readonly storage?: BindingStorage) {
     this.bindings = loadBattingBindings(storage);
@@ -90,15 +98,19 @@ export class BattingInput {
     return true;
   }
 
-  get direction(): BattingDirection {
+  get aim(): Vector {
     const down = (key: Binding) => Number(this.keys.has(this.bindings[key]));
     const keys = { x: down('right') - down('left'), y: down('up') - down('down') };
-    const aim = directionKeys.some(key => down(key)) ? keys : isCentred(this.stick) ? this.pointer : this.stick;
-    return battingDirection(aim.x, aim.y, this.hand);
+    return directionKeys.some(key => down(key)) ? keys : isCentred(this.stick) ? this.pointer : this.stick;
+  }
+
+  get direction(): BattingDirection {
+    const { x, y } = this.aim;
+    return battingDirection(x, y, this.hand);
   }
 
   /** Joystick gives a vector from its centre. Call with (0, 0) to recenter. */
-  setJoystick(x: number, y: number): void { this.pointer = { x, y }; }
+  setJoystick(x: number, y: number): void { this.lastDevice = 'pointer'; this.pointer = { x, y }; }
 
   /** Mouse drags and left-side touch swipes latch a direction between shots. */
   aimSwipe(dx: number, dy: number): boolean {
@@ -108,7 +120,8 @@ export class BattingInput {
     return true;
   }
 
-  press(button: BattingButton, pressTime: number): void {
+  press(button: BattingButton, pressTime: number, device: BattingInput['lastDevice'] = 'pointer'): void {
+    this.lastDevice = device;
     if (button === 'loft') { this.loft = !this.loft; return; }
     if (button === 'run' || button === 'stop') { this.emit({ type: button, pressTime }); return; }
     if (button === 'leave' && !canLeave(this.format)) return;
@@ -121,15 +134,16 @@ export class BattingInput {
   keyDown(code: string, pressTime: number, repeat = false): boolean {
     const binding = bindingNames.find(key => this.bindings[key] === normalizedCode(code));
     if (!binding) return false;
+    this.lastDevice = 'keyboard';
     if (directionKeys.some(key => key === binding)) this.keys.add(normalizedCode(code));
-    else if (!repeat) this.press(binding as BattingButton, pressTime);
+    else if (!repeat) this.press(binding as BattingButton, pressTime, 'keyboard');
     return true;
   }
 
   keyUp(code: string): void { this.keys.delete(normalizedCode(code)); }
   clearKeys(): void { this.keys.clear(); }
   endBall(): void { this.loft = false; }
-  reset(): void { this.clearKeys(); this.pointer = this.stick = CENTRE; this.endBall(); }
+  reset(): void { this.clearKeys(); this.pointer = this.stick = CENTRE; this.lastDevice = 'keyboard'; this.endBall(); }
 
   pollGamepad(pad: Pad | null, now: number, enabled = true): void {
     if (!pad || pad.mapping !== 'standard') {
@@ -140,15 +154,17 @@ export class BattingInput {
     }
     const pressed = (i: number) => Number(!!pad.buttons[i]?.pressed);
     const dpad = { x: pressed(15) - pressed(14), y: pressed(12) - pressed(13) };
-    this.stick = !enabled ? CENTRE : !isCentred(dpad) ? dpad : stickDirection(pad.axes[0], pad.axes[1]);
+    const nextStick = !enabled ? CENTRE : !isCentred(dpad) ? dpad : stickDirection(pad.axes[0], pad.axes[1]);
+    if (!isCentred(nextStick) && (nextStick.x !== this.stick.x || nextStick.y !== this.stick.y)) this.lastDevice = 'gamepad';
+    this.stick = nextStick;
     const samePad = this.padIndex === pad.index;
     this.padIndex = pad.index;
     const held = new Set<number>();
-    for (const button of Object.keys(padButtons) as (keyof typeof padButtons)[]) {
-      const index = padButtons[button];
+    for (const button of Object.keys(padButtons) as BattingButton[]) {
+      const [index] = padButtons[button];
       if (pressed(index)) {
         held.add(index);
-        if (enabled && samePad && !this.heldPad.has(index)) this.press(button, now);
+        if (enabled && samePad && !this.heldPad.has(index)) this.press(button, now, 'gamepad');
       }
     }
     this.heldPad = held;

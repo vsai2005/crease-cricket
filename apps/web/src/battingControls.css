@@ -1,0 +1,239 @@
+.manual-batting, .bat-layout-editor {
+  --bat-panel: #0a1529d9;
+  --bat-rim: #b8c9df75;
+  --bat-green: #79e9a8;
+  --bat-yellow: #f5be55;
+  --bat-red: #b64750;
+  --bat-side: max(16px, env(safe-area-inset-right));
+  --bat-left: max(16px, env(safe-area-inset-left));
+  --bat-bottom: max(16px, env(safe-area-inset-bottom));
+}
+
+main.manual-batting { min-height: 0; }
+.bat-control-layer { position: absolute; inset: 0; z-index: 8; pointer-events: none; }
+.bat-control {
+  position: absolute;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 3px;
+  width: var(--control-size);
+  height: var(--control-size);
+  min-width: 56px;
+  min-height: 56px;
+  border: 1px solid var(--bat-rim);
+  border-radius: 50%;
+  background: linear-gradient(155deg, #233b56cf, var(--bat-panel));
+  box-shadow: inset 0 1px #ecf7ff24, 0 3px 12px #03081275;
+  color: #f4f8ff;
+  font-size: clamp(11px, 1.1vw, 13px);
+  font-weight: 650;
+  line-height: 1.04;
+  padding: 4px;
+  text-align: center;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.bat-control span { max-width: 6ch; }
+.bat-control kbd {
+  border: 1px solid #a7bdd36b;
+  border-radius: 3px;
+  padding: 2px 4px;
+  max-width: calc(var(--control-size) - 14px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 10px;
+  line-height: 1;
+  white-space: nowrap;
+}
+.bat-control kbd.pad-hint { font-size: 12px; }
+.bat-control small { display: block; margin-top: 2px; font-size: 9px; text-transform: uppercase; }
+.bat-control:hover { border-color: #e8f5ff; }
+.bat-control:focus-visible, .bat-layout-toolbar button:focus-visible, .bat-settings button:focus-visible,
+.bat-settings summary:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 3px;
+}
+.bat-control:active, .bat-control[aria-pressed="true"] {
+  border-color: var(--bat-green);
+  background: linear-gradient(155deg, #275548f2, #112c2ce6);
+}
+.bat-control[data-control="front"] { right: var(--bat-side); bottom: calc(var(--bat-bottom) + 86px); }
+.bat-control[data-control="back"] { right: var(--bat-side); bottom: var(--bat-bottom); }
+.bat-control[data-control="advance"] { right: calc(var(--bat-side) + 86px); bottom: calc(var(--bat-bottom) + 47px); }
+.bat-control[data-control="leave"] { right: calc(var(--bat-side) + 164px); bottom: var(--bat-bottom); }
+.bat-control[data-control="loft"] { right: calc(var(--bat-side) + 9px); bottom: calc(var(--bat-bottom) + 172px); }
+.bat-control[data-control="aim"] { left: var(--bat-left); bottom: var(--bat-bottom); }
+.bat-control[data-control="run"] { left: var(--bat-left); bottom: calc(var(--bat-bottom) + 111px); }
+.bat-control[data-control="stop"] { left: calc(var(--bat-left) + 65px); bottom: calc(var(--bat-bottom) + 111px); }
+.bat-control[data-control="run"] { border-color: var(--bat-green); }
+.bat-control-layer > .run-risk {
+  position: absolute;
+  left: var(--bat-left);
+  bottom: calc(var(--bat-bottom) + 176px);
+  margin-left: 0;
+  box-shadow: 0 0 0 1px #0a1529a0, inset 0 0 15px 20px #0a15294f;
+}
+
+.bat-joystick { cursor: grab; }
+.bat-joystick:active { cursor: grabbing; }
+.bat-joystick::before { content: ""; position: absolute; inset: 18%; border: 1px dashed #a5c5e16e; border-radius: 50%; }
+.bat-joystick .bat-joystick-axis { position: absolute; top: 5%; left: 50%; transform: translateX(-50%); color: #a9d8fe; font-size: 10px; }
+.bat-joystick span { pointer-events: none; }
+.bat-joystick-knob {
+  position: absolute;
+  width: 33%;
+  aspect-ratio: 1;
+  border: 1px solid #d4ebfcaf;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle at 36% 25%, #a1c3dc, #456682 82%);
+  box-shadow: 0 2px 6px #020811a8;
+}
+.bat-joystick .bat-joystick-caption {
+  position: absolute;
+  bottom: 6%;
+  left: 50%;
+  max-width: none;
+  transform: translateX(-50%);
+  font-size: 9px;
+  text-transform: capitalize;
+  white-space: nowrap;
+  background: #0b172b;
+  padding: 2px 3px;
+  border-radius: 3px;
+}
+
+.bat-meters {
+  position: absolute;
+  z-index: 6;
+  left: 50%;
+  bottom: var(--bat-bottom);
+  transform: translateX(-50%);
+  width: min(34%, 380px);
+  padding: 10px 13px;
+  border: 1px solid #bccde456;
+  border-radius: 8px;
+  background: var(--bat-panel);
+  box-shadow: 0 4px 16px #0005;
+  pointer-events: none;
+}
+.bat-meter-label { display: flex; justify-content: space-between; color: #eff6ff; font-size: 11px; line-height: 1.3; }
+.bat-timing-track {
+  position: relative;
+  height: 8px;
+  margin: 7px 0 10px;
+  border-radius: 3px;
+  background: var(--bat-red);
+}
+.bat-timing-track span { position: absolute; inset-block: 0; }
+.bat-timing-edge { background: var(--bat-yellow); }
+.bat-timing-good { background: #459d74; }
+.bat-timing-perfect { background: var(--bat-green); }
+.bat-timing-track i {
+  position: absolute;
+  inset-block: -3px;
+  width: 2px;
+  transform: translateX(-50%);
+  background: #fff;
+  box-shadow: 0 0 0 1px #122033;
+}
+.bat-timing-track .bat-timing-cursor { opacity: 0; }
+.bat-timing-track .bat-timing-cursor.in-window { box-shadow: 0 0 5px 1px #b5f7cf; }
+.bat-timing-track .bat-timing-press { width: 3px; background: #0d192c; box-shadow: 0 0 0 1px #fff; }
+.bat-confidence-track { position: relative; height: 5px; margin-top: 5px; border-radius: 3px; background: #9cb9d450; }
+.bat-confidence-track span { display: block; height: 100%; border-radius: inherit; background: var(--bat-green); transition: width 180ms ease-out; }
+.bat-confidence-track i { position: absolute; inset-block: -2px; width: 1px; background: #fff; }
+
+.manual-batting .bottom-hud { top: 192px; bottom: auto; right: auto; border: 0; padding: 0; }
+.manual-batting .over-history > div { margin-top: 6px; }
+.manual-batting .interaction-bar { top: 150px; bottom: auto; }
+.manual-batting .delivery-label { bottom: 260px; }
+.manual-batting .commentary-caption { bottom: 110px; }
+.manual-batting .ball-tracking { bottom: 270px; }
+
+.bat-layout-editor {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  background: #0713288c;
+}
+.bat-layout-editor .bat-control { cursor: grab; }
+.bat-layout-editor .bat-control:active { cursor: grabbing; }
+.bat-layout-toolbar {
+  position: absolute;
+  z-index: 9;
+  top: max(12px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(390px, calc(100% - 28px));
+  padding: 14px;
+  border: 1px solid var(--bat-rim);
+  border-radius: 8px;
+  background: #101f34;
+  box-shadow: 0 6px 18px #02081280;
+}
+.bat-layout-toolbar h2 { margin: 0; font-size: 17px; }
+.bat-layout-toolbar p { margin: 7px 0 9px; color: var(--muted); font-size: 12px; }
+.bat-layout-toolbar label, .bat-offset { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px; }
+.bat-layout-toolbar input, .bat-offset input { grid-column: 1 / -1; width: 100%; margin: 0; accent-color: var(--accent); }
+.bat-layout-toolbar > div { display: flex; justify-content: space-between; margin-top: 10px; }
+.bat-layout-toolbar button, .bat-settings button {
+  min-height: 38px;
+  padding: 7px 11px;
+  border: 1px solid #b8c9df75;
+  border-radius: 5px;
+  background: #172d47;
+  color: #f4f8ff;
+  font-size: 12px;
+}
+.bat-settings { display: grid; gap: 12px; padding-block: 4px 16px; border-bottom: 1px solid var(--line); }
+.bat-settings h3 { margin: 0; font-size: 17px; }
+.bat-settings details p { margin: 5px 0 0; }
+.bat-settings summary { cursor: pointer; font-size: 13px; }
+.bat-bindings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; margin-top: 8px; }
+.bat-bindings button { display: flex; justify-content: space-between; align-items: center; gap: 4px; text-align: left; }
+.bat-bindings button[aria-pressed="true"] { border-color: var(--gold); }
+.bat-bindings kbd { font-size: 10px; overflow-wrap: anywhere; }
+.bat-tap-calibration { display: grid; gap: 5px; }
+.bat-tap-calibration p { margin: 0; }
+.bat-tap-calibration .bat-tap-target { min-height: 56px; }
+.bat-tap-cue { display: inline-block; padding: 4px 8px; color: var(--gold); animation: bat-beat 180ms ease-out; }
+@keyframes bat-beat { from { background: #ffffff45; } to { background: transparent; } }
+
+@media (hover: none) and (pointer: coarse) {
+  .bat-control kbd:not(.pad-hint) { display: none; }
+}
+@media (max-width: 670px) {
+  .bat-meters { width: min(440px, calc(100% - 32px)); bottom: calc(var(--bat-bottom) + 243px); }
+  .manual-batting .score-hud { top: 88px; left: 4%; right: 4%; padding: 8px; }
+  .manual-batting .score-hud > div { padding-inline: 7px; }
+  .manual-batting .score-hud .team-mark { width: 27px; height: 32px; margin-right: 7px; padding: 0; }
+  .manual-batting .score-hud .sb-team { min-width: 0; padding-left: 0; white-space: nowrap; }
+  .manual-batting .score-hud strong { white-space: nowrap; }
+  .manual-batting .score-hud strong small { font-size: 10px; }
+  .manual-batting .score-hud .sb-chase > small { display: none; }
+  .manual-batting .score-hud > .icon-button { width: 34px; height: 34px; flex: none; margin-left: 5px; }
+  .manual-batting .tracking-chip { top: 169px; left: auto; right: 4%; gap: 5px; }
+  .manual-batting .tracking-chip span { margin-left: 4px; }
+  .manual-batting .bottom-hud { top: 158px; }
+  .manual-batting .interaction-bar { top: 213px; }
+  .manual-batting .delivery-label { bottom: calc(var(--bat-bottom) + 332px); }
+  .manual-batting:not(:has(#game-state[data-phase="result"])) .delivery-label p { display: none; }
+  .manual-batting .delivery-label h2 { font-size: 22px; margin: 3px 0; }
+  .manual-batting .commentary-caption { bottom: calc(var(--bat-bottom) + 370px); font-size: 13px; }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .bat-meters { width: min(34%, 330px); bottom: var(--bat-bottom); }
+  .manual-batting .bottom-hud { top: 99px; }
+  .manual-batting .interaction-bar { top: 55px; }
+  .manual-batting .delivery-label { bottom: 112px; left: 35%; }
+  .manual-batting .commentary-caption { bottom: 115px; }
+  .manual-batting .score-hud { top: 42px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .manual-batting .verdict-flash, .manual-batting .hit-glow, .bat-tap-cue { animation: none; }
+  .manual-batting .hit-glow { display: none; }
+}
