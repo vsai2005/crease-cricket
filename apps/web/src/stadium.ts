@@ -23,7 +23,7 @@ import { addPitchWear, addSurfaceDetail, setMowingDetail } from './surfaceDetail
 import { turfVariationTexture } from './render/turfMaps';
 import { GrassCards } from './render/grassCards';
 import { addFloodlightGlow, BigScreen, ContactShadows } from './stadiumDressing';
-import { AMBIENT, DIRECTIONAL_LIGHT, FLOODLIGHT_EMISSIVE, NO_SHADOW_PROPS, shadowFrame, SKY_BACKGROUND, skyPeakAzimuth, skyYawToKey, STADIUM_EXPOSURE, stadiumMSAA } from './stadiumLighting';
+import { AMBIENT, DIRECTIONAL_LIGHT, FLOODLIGHT_EMISSIVE, NO_SHADOW_PROPS, shadowFrame, SKY_BACKGROUND, skyPeakAzimuth, skyYawToKey, STADIUM_EXPOSURE, STADIUM_FOG_DENSITY, stadiumMSAA } from './stadiumLighting';
 import { postTierFor } from './render/postfx';
 import { BallVisibility, type BallVisibilityMode } from './ballVisibility';
 import { applyCrowdVat, CrowdReaction, crowdInstanceAttributes, loadCrowdVat, vatIndexChannel } from './render/crowdVat';
@@ -439,6 +439,7 @@ export class Stadium {
   releaseFit = { target: 0, hand: 0, scale: 1 };
   private renderKnobs: { aa: boolean; scale: number; shadow: boolean };
   private readonly night: boolean;
+  private readonly fog: THREE.FogExp2;
   private readonly glowSprites: THREE.Sprite[];
   private environment?: THREE.WebGLRenderTarget;
   private skyTexture?: THREE.Texture;
@@ -469,8 +470,9 @@ export class Stadium {
     this.renderer.toneMapping = THREE.AgXToneMapping;
     this.renderer.toneMappingExposure = STADIUM_EXPOSURE;
     host.appendChild(this.renderer.domElement);
-    this.scene.fog = new THREE.FogExp2(this.night ? '#788ca9' : '#c9cdd0', this.night ? .0032 : .0026);
-    this.scene.background = this.scene.fog.color.clone();
+    const fogDensity = STADIUM_FOG_DENSITY[this.night ? 'night' : 'day'];
+    this.scene.fog = this.fog = new THREE.FogExp2(this.night ? '#788ca9' : '#c9cdd0', fogDensity.composer);
+    this.scene.background = this.fog.color.clone();
     this.camera.position.set(2.4, 3.3, 15.5);
     this.camera.lookAt(0, 1.1, -4);
     this.scene.add(new THREE.HemisphereLight(this.night ? '#c0d4ff' : '#d5e7ff', '#777777', AMBIENT[this.night ? 'night' : 'day'].hemisphere));
@@ -701,7 +703,10 @@ export class Stadium {
   setQuality(quality:string) {
     const tierChanged=quality!==this.quality;this.quality=quality;
     this.ballVisibility.setAntialias(stadiumMSAA(quality, this.cameraActive, this.renderKnobs.aa));
-    this.ballVisibility.setPostTier(postTierFor(quality, this.budget || this.cameraActive));
+    const postTier = postTierFor(quality, this.budget || this.cameraActive);
+    this.ballVisibility.setPostTier(postTier);
+    const fogDensity = STADIUM_FOG_DENSITY[this.night ? 'night' : 'day'];
+    this.fog.density = postTier === 'off' ? fogDensity.direct : fogDensity.composer;
     this.renderer.shadowMap.enabled=quality!=='low'&&!(this.budget&&!this.renderKnobs.shadow);
     const ultra=quality==='ultra'&&!this.budget,size=ultra?4096:1024; // Graphics V3: 4096 sun shadows on Ultra (was 2048)
     if(this.sun&&this.sun.shadow.mapSize.x!==size){this.sun.shadow.mapSize.set(size,size);this.sun.shadow.map?.dispose();this.sun.shadow.map=null;}
