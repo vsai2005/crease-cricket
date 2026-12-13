@@ -23,7 +23,7 @@ import { addPitchWear, addSurfaceDetail, setMowingDetail } from './surfaceDetail
 import { turfVariationTexture } from './render/turfMaps';
 import { GrassCards } from './render/grassCards';
 import { addFloodlightGlow, BigScreen, ContactShadows } from './stadiumDressing';
-import { AMBIENT, FLOODLIGHT_EMISSIVE, NO_SHADOW_PROPS, shadowFrame, SKY_BACKGROUND, skyPeakAzimuth, skyYawToKey, stadiumMSAA } from './stadiumLighting';
+import { AMBIENT, DIRECTIONAL_LIGHT, FLOODLIGHT_EMISSIVE, NO_SHADOW_PROPS, shadowFrame, SKY_BACKGROUND, skyPeakAzimuth, skyYawToKey, STADIUM_EXPOSURE, STADIUM_FOG_DENSITY, stadiumMSAA } from './stadiumLighting';
 import { postTierFor } from './render/postfx';
 import { BallVisibility, type BallVisibilityMode } from './ballVisibility';
 import { applyCrowdVat, CrowdReaction, crowdInstanceAttributes, loadCrowdVat, vatIndexChannel } from './render/crowdVat';
@@ -439,6 +439,7 @@ export class Stadium {
   releaseFit = { target: 0, hand: 0, scale: 1 };
   private renderKnobs: { aa: boolean; scale: number; shadow: boolean };
   private readonly night: boolean;
+  private readonly fog: THREE.FogExp2;
   private readonly glowSprites: THREE.Sprite[];
   private environment?: THREE.WebGLRenderTarget;
   private skyTexture?: THREE.Texture;
@@ -467,19 +468,21 @@ export class Stadium {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.AgXToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = STADIUM_EXPOSURE;
     host.appendChild(this.renderer.domElement);
-    this.scene.fog = new THREE.FogExp2(this.night ? '#788ca9' : '#c9cdd0', this.night ? .0032 : .0026);
-    this.scene.background = this.scene.fog.color.clone();
+    const fogDensity = STADIUM_FOG_DENSITY[this.night ? 'night' : 'day'];
+    this.scene.fog = this.fog = new THREE.FogExp2(this.night ? '#788ca9' : '#c9cdd0', fogDensity.composer);
+    this.scene.background = this.fog.color.clone();
     this.camera.position.set(2.4, 3.3, 15.5);
     this.camera.lookAt(0, 1.1, -4);
     this.scene.add(new THREE.HemisphereLight(this.night ? '#c0d4ff' : '#d5e7ff', '#777777', AMBIENT[this.night ? 'night' : 'day'].hemisphere));
-    const sun = this.sun = new THREE.DirectionalLight(this.night ? '#dce7ff' : '#fff0d6', this.night ? 3.1 : 3.5);
+    const directional = DIRECTIONAL_LIGHT[this.night ? 'night' : 'day'];
+    const sun = this.sun = new THREE.DirectionalLight(this.night ? '#dce7ff' : '#fff0d6', directional.key);
     sun.position.set(-22, this.night ? 48 : 38, -25); sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024); sun.shadow.normalBias = .015; sun.shadow.camera.layers.enable(SHADOW_LAYER);
     this.scene.add(sun);
     this.updateShadowCamera('lobby');
-    const fill = new THREE.DirectionalLight(this.night ? '#b7cdff' : '#c4d8ff', this.night ? .5 : .35);
+    const fill = new THREE.DirectionalLight(this.night ? '#b7cdff' : '#c4d8ff', directional.fill);
     fill.position.set(30, 18, 20); this.scene.add(fill);
     this.glowSprites = addFloodlightGlow(this.scene, this.night);
     // The mesh, seam and shadow retain their physical scale in every graphics mode.
@@ -513,7 +516,7 @@ export class Stadium {
       // Graphics V3: the shell's baked lightmap (tools/cricket/stadium_lightmap.py) arrives as the occlusion texture on
       // TEXCOORD_1: R = ambient occlusion (three.js applies it to indirect light), G = sun visibility, which also
       // shades the direct light by day (roof and tier shadows on the stands). Night has no sun term.
-      if (material.aoMap) applyStadiumLightmap(material, this.night ? 0 : 1);
+      if (material.aoMap) applyStadiumLightmap(material, this.night ? 0 : 0.8);
       if (material.name === 'Stadium_Pitch' || material.name === 'Stadium_Grass') {
         if (!rebuiltGround) {
           material.color.multiplyScalar(.9);
@@ -700,7 +703,10 @@ export class Stadium {
   setQuality(quality:string) {
     const tierChanged=quality!==this.quality;this.quality=quality;
     this.ballVisibility.setAntialias(stadiumMSAA(quality, this.cameraActive, this.renderKnobs.aa));
-    this.ballVisibility.setPostTier(postTierFor(quality, this.budget || this.cameraActive));
+    const postTier = postTierFor(quality, this.budget || this.cameraActive);
+    this.ballVisibility.setPostTier(postTier);
+    const fogDensity = STADIUM_FOG_DENSITY[this.night ? 'night' : 'day'];
+    this.fog.density = postTier === 'off' ? fogDensity.direct : fogDensity.composer;
     this.renderer.shadowMap.enabled=quality!=='low'&&!(this.budget&&!this.renderKnobs.shadow);
     const ultra=quality==='ultra'&&!this.budget,size=ultra?4096:1024; // Graphics V3: 4096 sun shadows on Ultra (was 2048)
     if(this.sun&&this.sun.shadow.mapSize.x!==size){this.sun.shadow.mapSize.set(size,size);this.sun.shadow.map?.dispose();this.sun.shadow.map=null;}
@@ -1588,7 +1594,7 @@ const CROWD_SEAT_OFFSET = -0.4;
 /** Graphics V3: shade a stadium material's DIRECT light by the baked sun visibility (lightmap G channel) as well as
  * its indirect light by the baked AO (R, three.js default). */
 export function applyStadiumLightmap(material: THREE.MeshStandardMaterial, sunShadow: number): void {
-  material.aoMapIntensity = 1;
+  material.aoMapIntensity = 0.8;
   material.onBeforeCompile = shader => {
     shader.uniforms.lightmapSun = { value: sunShadow };
     shader.fragmentShader = 'uniform float lightmapSun;\n' + shader.fragmentShader.replace('#include <aomap_fragment>', `#include <aomap_fragment>

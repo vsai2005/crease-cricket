@@ -139,21 +139,16 @@ class CameraMotionBlurEffect extends Effect {
   }
 }
 
-/** A light colour grade: gentle S-curve contrast, +6 % saturation, a touch of warmth. 32^3 LUT. */
+/** Gently compress contrast after AgX while preserving the black and white endpoints. */
 export function gradeLut(): LookupTexture {
   const lut = LookupTexture.createNeutral(32);
   const data = lut.image.data as Float32Array | Uint8Array;
   const scale = data instanceof Uint8Array ? 255 : 1;
+  const curve = (value: number) => value + 0.08 * value * (1 - value) * (1 - 2 * value);
   for (let i = 0; i < data.length; i += 4) {
-    let r = data[i] / scale, g = data[i + 1] / scale, b = data[i + 2] / scale;
-    const curve = (x: number) => THREE.MathUtils.lerp(x, x * x * (3 - 2 * x), 0.15); // 15 % toward smoothstep
-    r = curve(r); g = curve(g); b = curve(b);
-    const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    r = l + (r - l) * 1.06; g = l + (g - l) * 1.06; b = l + (b - l) * 1.06;
-    r *= 1.012; b *= 0.985;
-    data[i] = THREE.MathUtils.clamp(r, 0, 1) * scale;
-    data[i + 1] = THREE.MathUtils.clamp(g, 0, 1) * scale;
-    data[i + 2] = THREE.MathUtils.clamp(b, 0, 1) * scale;
+    data[i] = curve(data[i] / scale) * scale;
+    data[i + 1] = curve(data[i + 1] / scale) * scale;
+    data[i + 2] = curve(data[i + 2] / scale) * scale;
   }
   lut.needsUpdate = true;
   return lut;
@@ -212,7 +207,7 @@ export class WebGLPostChain implements PostChain {
     this.dof.target = this.focus;
     this.replayPasses = [new EffectPass(camera, this.motionBlur), new EffectPass(camera, this.dof)];
     for (const pass of this.replayPasses) { pass.enabled = this.replay; composer.addPass(pass); }
-    const bloom = new BloomEffect({ luminanceThreshold: 0.9, luminanceSmoothing: 0.08, intensity: 0.45, mipmapBlur: true, radius: 0.55 });
+    const bloom = new BloomEffect({ luminanceThreshold: 1.05, luminanceSmoothing: 0.18, intensity: 0.25, mipmapBlur: true, radius: 0.42 });
     const tone = new ToneMappingEffect({ mode: ToneMappingMode.AGX });
     this.lut = gradeLut();
     const lut = new LUT3DEffect(this.lut, { blendFunction: BlendFunction.NORMAL });

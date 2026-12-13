@@ -19,18 +19,30 @@ export function stadiumMSAA(quality: string, cameraActive: boolean, requested: b
   return quality !== 'low' && !cameraActive && requested;
 }
 
-/** Graphics V3 step 1: image-based light carries the ambient term (PMREM HDRI on scene.environment); the hemisphere
- * light is lowered to compensate so the total ambient stays close to the old balance. */
+/** Keep exposure and the stadium light balance shared between the composer and direct renderer. */
+export const STADIUM_EXPOSURE = 0.96;
+export const DIRECTIONAL_LIGHT = {
+  day: { key: 2.95, fill: 0.48 },
+  night: { key: 2.65, fill: 0.63 },
+} as const;
+
+/** The HDRI provides ambient colour, with a broad hemisphere fill for shaded seating and players. */
 export const AMBIENT = {
-  day: { environment: 0.8, hemisphere: 0.3 },
-  night: { environment: 0.4, hemisphere: 0.32 },
+  day: { environment: 0.77, hemisphere: 0.40 },
+  night: { environment: 0.43, hemisphere: 0.40 },
 } as const;
 
 /** Graphics V3 step 9: sky backdrop brightness (scene.backgroundIntensity). Night is a dark sky under floodlights;
  * the environment lighting keeps AMBIENT's intensity. */
-export const SKY_BACKGROUND = { day: 1, night: 0.35 } as const;
-/** Floodlight lens panels' emissive intensity: at night well above the bloom threshold (0.9), so they glow. */
-export const FLOODLIGHT_EMISSIVE = { day: 0.12, night: 9 } as const;
+export const SKY_BACKGROUND = { day: 0.9, night: 0.35 } as const;
+/** A little more distance haze keeps the far stands readable when the composer is off. */
+export const STADIUM_FOG_DENSITY = {
+  day: { composer: 0.0026, direct: 0.0035 },
+  night: { composer: 0.0032, direct: 0.0041 },
+} as const;
+
+/** Keep bloom concentrated at the floodlight lenses. */
+export const FLOODLIGHT_EMISSIVE = { day: 0.12, night: 7 } as const;
 
 /**
  * Azimuth (radians, three.js equirect convention: atan2(z, x)) of the brightest texel above the horizon of an RGBA
