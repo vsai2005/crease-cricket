@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { assetUrl } from './assetUrl';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
@@ -22,7 +23,7 @@ import { addPitchWear, addSurfaceDetail, setMowingDetail } from './surfaceDetail
 import { turfVariationTexture } from './render/turfMaps';
 import { GrassCards } from './render/grassCards';
 import { addFloodlightGlow, BigScreen, ContactShadows } from './stadiumDressing';
-import { AMBIENT, FLOODLIGHT_EMISSIVE, NO_SHADOW_PROPS, shadowFrame, SKY_BACKGROUND, skyPeakAzimuth, skyYawToKey, stadiumMSAA } from './stadiumLighting';
+import { AMBIENT, DIRECTIONAL_LIGHT, FLOODLIGHT_EMISSIVE, NO_SHADOW_PROPS, shadowFrame, SKY_BACKGROUND, skyPeakAzimuth, skyYawToKey, STADIUM_EXPOSURE, stadiumMSAA } from './stadiumLighting';
 import { postTierFor } from './render/postfx';
 import { BallVisibility, type BallVisibilityMode } from './ballVisibility';
 import { applyCrowdVat, CrowdReaction, crowdInstanceAttributes, loadCrowdVat, vatIndexChannel } from './render/crowdVat';
@@ -466,19 +467,20 @@ export class Stadium {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.AgXToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = STADIUM_EXPOSURE;
     host.appendChild(this.renderer.domElement);
     this.scene.fog = new THREE.FogExp2(this.night ? '#788ca9' : '#c9cdd0', this.night ? .0032 : .0026);
     this.scene.background = this.scene.fog.color.clone();
     this.camera.position.set(2.4, 3.3, 15.5);
     this.camera.lookAt(0, 1.1, -4);
     this.scene.add(new THREE.HemisphereLight(this.night ? '#c0d4ff' : '#d5e7ff', '#777777', AMBIENT[this.night ? 'night' : 'day'].hemisphere));
-    const sun = this.sun = new THREE.DirectionalLight(this.night ? '#dce7ff' : '#fff0d6', this.night ? 3.1 : 3.5);
+    const directional = DIRECTIONAL_LIGHT[this.night ? 'night' : 'day'];
+    const sun = this.sun = new THREE.DirectionalLight(this.night ? '#dce7ff' : '#fff0d6', directional.key);
     sun.position.set(-22, this.night ? 48 : 38, -25); sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024); sun.shadow.normalBias = .015; sun.shadow.camera.layers.enable(SHADOW_LAYER);
     this.scene.add(sun);
     this.updateShadowCamera('lobby');
-    const fill = new THREE.DirectionalLight(this.night ? '#b7cdff' : '#c4d8ff', this.night ? .5 : .35);
+    const fill = new THREE.DirectionalLight(this.night ? '#b7cdff' : '#c4d8ff', directional.fill);
     fill.position.set(30, 18, 20); this.scene.add(fill);
     this.glowSprites = addFloodlightGlow(this.scene, this.night);
     // The mesh, seam and shadow retain their physical scale in every graphics mode.
@@ -495,7 +497,7 @@ export class Stadium {
   private async load() {
     // Graphics V2: assets may be meshopt-compressed with KTX2 (Basis) textures (built on Colab, docs/GRAPHICS_PLAN.md).
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(new KTX2Loader().setTranscoderPath('/basis/').detectSupport(this.renderer));
-    const [stadium, batterGltf, bowlerGltf, fielderGltf, fielderLod, equipment] = await Promise.all(['/assets/stadium.glb','/assets/batter.glb','/assets/bowler.glb','/assets/fielder.glb','/assets/fielder_lod.glb','/assets/equipment.glb'].map(p=>loader.loadAsync(p)));
+    const [stadium, batterGltf, bowlerGltf, fielderGltf, fielderLod, equipment] = await Promise.all(['/assets/stadium.glb','/assets/batter.glb','/assets/bowler.glb','/assets/fielder.glb','/assets/fielder_lod.glb','/assets/equipment.glb'].map(p=>loader.loadAsync(assetUrl(p))));
     stadium.scene.updateMatrixWorld(true);
     const batches=new Map<string,{material:THREE.Material,geometries:THREE.BufferGeometry[],canopy:boolean}>();
     stadium.scene.traverse(o=>{if(o instanceof THREE.Mesh&&!Array.isArray(o.material)){
@@ -512,7 +514,7 @@ export class Stadium {
       // Graphics V3: the shell's baked lightmap (tools/cricket/stadium_lightmap.py) arrives as the occlusion texture on
       // TEXCOORD_1: R = ambient occlusion (three.js applies it to indirect light), G = sun visibility, which also
       // shades the direct light by day (roof and tier shadows on the stands). Night has no sun term.
-      if (material.aoMap) applyStadiumLightmap(material, this.night ? 0 : 1);
+      if (material.aoMap) applyStadiumLightmap(material, this.night ? 0 : 0.8);
       if (material.name === 'Stadium_Pitch' || material.name === 'Stadium_Grass') {
         if (!rebuiltGround) {
           material.color.multiplyScalar(.9);
@@ -608,7 +610,7 @@ export class Stadium {
     // end and at square leg. Optional asset: the game runs without it.
     const useUmpClip=new URLSearchParams(location.search).get('umpclip')!=='0';
     try{
-      const ug=await loader.loadAsync('/assets/umpire.glb');
+      const ug=await loader.loadAsync(assetUrl('/assets/umpire.glb'));
       mergeSkinned(ug.scene); // Graphics V3: one skinned mesh per umpire (was 8 parts: suit, hair, eyes, hat...)
       upgradeCharacterMaterials(ug.scene,this.characterMaterials);
       stripUnitScaleTracks(ug.animations);
@@ -647,7 +649,7 @@ export class Stadium {
     // Graphics V2: a seated MakeHuman spectator built on Colab (tools/colab/job_crowd.py, ~600 triangles, vertex colours:
     // skin / trousers / shoes, alpha 0 on the shirt + cap = tinted per spectator). Falls back to the torso + head figure.
     let geo:THREE.BufferGeometry,seatLift=.5,mat:THREE.MeshStandardMaterial;
-    try{const g=await loader.loadAsync('/assets/crowd.glb');let found:THREE.BufferGeometry|undefined;g.scene.traverse(o=>{if(!found&&o instanceof THREE.Mesh)found=floatGeometry(o.geometry);});if(!found)throw new Error('no mesh');geo=found;seatLift=.42;
+    try{const g=await loader.loadAsync(assetUrl('/assets/crowd.glb'));let found:THREE.BufferGeometry|undefined;g.scene.traverse(o=>{if(!found&&o instanceof THREE.Mesh)found=floatGeometry(o.geometry);});if(!found)throw new Error('no mesh');geo=found;seatLift=.42;
       mat=new THREE.MeshStandardMaterial({roughness:.85,vertexColors:true});
       mat.onBeforeCompile=sh=>{sh.vertexShader=sh.vertexShader.replace('#include <color_vertex>',['#if defined( USE_COLOR_ALPHA )','vColor = vec4( color.rgb, 1.0 );','#ifdef USE_INSTANCING_COLOR','vColor.rgb = mix( instanceColor.rgb, color.rgb, color.a );','#endif','#else','#include <color_vertex>','#endif'].join(String.fromCharCode(10)));};
     }catch{const torso=new THREE.CylinderGeometry(.16,.21,.56,6),head=new THREE.SphereGeometry(.105,6,4);head.translate(0,.4,0);
@@ -655,7 +657,7 @@ export class Stadium {
     // Graphics V3: spectators sit on the stadium's real seats (tools/cricket/stadium.py writes stadium_seats.bin:
     // float32 x, y, z, yaw per seat pan). Ultra fills ~80 % of the bowl; the grid + ray-cast layout below is the fallback.
     let seatData:Float32Array|null=null;
-    try{const r=await fetch('/assets/stadium_seats.bin');if(r.ok){const buf=await r.arrayBuffer();if(buf.byteLength>=16*100&&buf.byteLength%16===0)seatData=new Float32Array(buf);}}catch{/* fallback grid */}
+    try{const r=await fetch(assetUrl('/assets/stadium_seats.bin'));if(r.ok){const buf=await r.arrayBuffer();if(buf.byteLength>=16*100&&buf.byteLength%16===0)seatData=new Float32Array(buf);}}catch{/* fallback grid */}
     const SECTIONS=48,ROWS=10,SEATS=12,MAX=seatData?seatData.length/4:SECTIONS*ROWS*SEATS;
     const crowd=new THREE.InstancedMesh(geo,mat,MAX);const dummy=new THREE.Object3D();
     // Graphics V3 step 7: idle / cheer from the Blender-baked VAT (when the asset carries it), per-instance offsets.
@@ -774,7 +776,7 @@ export class Stadium {
 
   private async loadTurfDetail() {
     try {
-      const detail = await new THREE.TextureLoader().loadAsync('/assets/textures/stadium_grass_detail_color.png');
+      const detail = await new THREE.TextureLoader().loadAsync(assetUrl('/assets/textures/stadium_grass_detail_color.png'));
       if (this.disposed) { detail.dispose(); return; }
       detail.colorSpace = THREE.SRGBColorSpace;
       detail.wrapS = detail.wrapT = THREE.RepeatWrapping;
@@ -811,7 +813,7 @@ export class Stadium {
   private async addSky() {
     let hdr: THREE.DataTexture | undefined;
     try {
-      hdr = await new HDRLoader().loadAsync(`/assets/env/stadium_${this.night ? 'night' : 'day'}.hdr`);
+      hdr = await new HDRLoader().loadAsync(assetUrl(`/assets/env/stadium_${this.night ? 'night' : 'day'}.hdr`));
     } catch {
       // The procedural sky also supports installations made before the HDR assets were built.
     }
@@ -1587,7 +1589,7 @@ const CROWD_SEAT_OFFSET = -0.4;
 /** Graphics V3: shade a stadium material's DIRECT light by the baked sun visibility (lightmap G channel) as well as
  * its indirect light by the baked AO (R, three.js default). */
 export function applyStadiumLightmap(material: THREE.MeshStandardMaterial, sunShadow: number): void {
-  material.aoMapIntensity = 1;
+  material.aoMapIntensity = 0.8;
   material.onBeforeCompile = shader => {
     shader.uniforms.lightmapSun = { value: sunShadow };
     shader.fragmentShader = 'uniform float lightmapSun;\n' + shader.fragmentShader.replace('#include <aomap_fragment>', `#include <aomap_fragment>
