@@ -8,6 +8,7 @@
  * source vertex; the mesh's uv.x = (vertex index + 0.5) / width selects the column.
  */
 import * as THREE from 'three';
+import { assetUrl } from '../assetUrl';
 
 export interface CrowdVatMeta { vertices: number; idleFrames: number; cheerFrames: number; fps: number }
 
@@ -30,7 +31,7 @@ export function vatFromBuffers(meta: CrowdVatMeta, bin: ArrayBuffer): CrowdVat |
 
 export async function loadCrowdVat(base = '/assets/'): Promise<CrowdVat | null> {
   try {
-    const [m, b] = await Promise.all([fetch(base + 'crowd_vat.json'), fetch(base + 'crowd_vat.bin')]);
+    const [m, b] = await Promise.all([fetch(assetUrl(base + 'crowd_vat.json')), fetch(assetUrl(base + 'crowd_vat.bin'))]);
     if (!m.ok || !b.ok) return null;
     return vatFromBuffers(await m.json() as CrowdVatMeta, await b.arrayBuffer());
   } catch { return null; }
