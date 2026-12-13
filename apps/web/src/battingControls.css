@@ -60,19 +60,19 @@ main.manual-batting { min-height: 0; }
   border-color: var(--bat-green);
   background: linear-gradient(155deg, #275548f2, #112c2ce6);
 }
-.bat-control[data-control="front"] { right: var(--bat-side); bottom: calc(var(--bat-bottom) + 86px); }
+.bat-control[data-control="front"] { right: var(--bat-side); bottom: calc(var(--bat-bottom) + 108px); }
 .bat-control[data-control="back"] { right: var(--bat-side); bottom: var(--bat-bottom); }
-.bat-control[data-control="advance"] { right: calc(var(--bat-side) + 86px); bottom: calc(var(--bat-bottom) + 47px); }
-.bat-control[data-control="leave"] { right: calc(var(--bat-side) + 164px); bottom: var(--bat-bottom); }
-.bat-control[data-control="loft"] { right: calc(var(--bat-side) + 9px); bottom: calc(var(--bat-bottom) + 172px); }
+.bat-control[data-control="advance"] { right: calc(var(--bat-side) + 108px); bottom: calc(var(--bat-bottom) + 50px); }
+.bat-control[data-control="leave"] { right: calc(var(--bat-side) + 118px); bottom: calc(var(--bat-bottom) + 150px); }
+.bat-control[data-control="loft"] { right: calc(var(--bat-side) + 11px); bottom: calc(var(--bat-bottom) + 215px); }
 .bat-control[data-control="aim"] { left: var(--bat-left); bottom: var(--bat-bottom); }
-.bat-control[data-control="run"] { left: var(--bat-left); bottom: calc(var(--bat-bottom) + 111px); }
-.bat-control[data-control="stop"] { left: calc(var(--bat-left) + 65px); bottom: calc(var(--bat-bottom) + 111px); }
+.bat-control[data-control="run"] { left: var(--bat-left); bottom: calc(var(--bat-bottom) + 139px); }
+.bat-control[data-control="stop"] { left: calc(var(--bat-left) + 81px); bottom: calc(var(--bat-bottom) + 139px); }
 .bat-control[data-control="run"] { border-color: var(--bat-green); }
 .bat-control-layer > .run-risk {
   position: absolute;
   left: var(--bat-left);
-  bottom: calc(var(--bat-bottom) + 176px);
+  bottom: calc(var(--bat-bottom) + 220px);
   margin-left: 0;
   box-shadow: 0 0 0 1px #0a1529a0, inset 0 0 15px 20px #0a15294f;
 }
@@ -207,7 +207,7 @@ main.manual-batting { min-height: 0; }
   .bat-control kbd:not(.pad-hint) { display: none; }
 }
 @media (max-width: 670px) {
-  .bat-meters { width: min(440px, calc(100% - 32px)); bottom: calc(var(--bat-bottom) + 243px); }
+  .bat-meters { width: min(440px, calc(100% - 32px)); bottom: calc(var(--bat-bottom) + 300px); }
   .manual-batting .score-hud { top: 88px; left: 4%; right: 4%; padding: 8px; }
   .manual-batting .score-hud > div { padding-inline: 7px; }
   .manual-batting .score-hud .team-mark { width: 27px; height: 32px; margin-right: 7px; padding: 0; }
