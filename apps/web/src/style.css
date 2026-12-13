@@ -67,6 +67,12 @@ kbd{font-family:inherit;font-size:9px;opacity:.7;border:1px solid currentColor;p
 .calib-result{margin:8px 0;font-weight:600}
 /* Playability V4 hit feel: marker turns gold inside the good window; a soft gold glow on a good hit */
 .timing-track i.in-window{background:#ffd640;box-shadow:0 0 10px 3px rgba(255,214,64,.85);transform:scaleY(1.35)}
+.pitch-input:not(:disabled){touch-action:none}
+.timing-track.manual-timing{background:#a13737}
+.manual-timing .edgespot{position:absolute;height:100%;background:#dfab43}
+.manual-timing .goodspot{background:#399364}
+.manual-timing .sweetspot,.manual-timing i.in-window{background:#80e6a7}
+.manual-timing i.in-window{box-shadow:0 0 10px 3px #80e6a766}
 .hit-glow{position:fixed;inset:0;pointer-events:none;z-index:30;background:radial-gradient(ellipse at 50% 60%,rgba(255,220,110,.38),rgba(255,220,110,0) 65%);animation:hitGlow .5s ease-out forwards}
 @keyframes hitGlow{from{opacity:1}to{opacity:0}}
 @media (prefers-reduced-motion:reduce){.hit-glow{animation-duration:.2s}}

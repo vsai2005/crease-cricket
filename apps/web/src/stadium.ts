@@ -325,7 +325,7 @@ export class Stadium {
   }
   /** Players step 3: distance (m) of the bottom hand's grip socket from its handle point after the CCD solve. */
   bottomGripError = 0;
-  private poseBatterClipAt(shot: Shot, progress: number): boolean {
+  private poseBatterClipAt(shot: BatClipKey, progress: number): boolean {
     if (this.hand !== 'right' || !this.batter || !this.batMixer) return false;
     const inStance = progress <= 0;
     const key = inStance ? 'Stance' : shot;
@@ -1284,15 +1284,17 @@ export class Stadium {
         this.wasLive=true;
       }else{
         const root=this.batter.root;
-        if(this.wasLive||Math.abs(root.position.z-9.5)>0.01||root.rotation.y!==Math.PI){this.wasLive=false;this.liveLift=0;root.position.set(this.hand==='left'?.65:-.65,0,9.5);root.rotation.y=Math.PI;}
-        if(!this.poseBatterClipAt(shot,progress)){
+        const advance=this.debug?0:s.manualBatting?.advance??0;
+        const z=9.5-advance;
+        if(this.wasLive||Math.abs(root.position.z-z)>0.001||root.rotation.y!==Math.PI){this.wasLive=false;this.liveLift=0;root.position.set(this.hand==='left'?.65:-.65,0,z);root.rotation.y=Math.PI;}
+        if(!this.poseBatterClipAt((this.debug?undefined:s.manualBatting?.clip)??shot,progress)){
           const {batQuat,batOrigin}=poseBatter(this.batter.rig,shot,progress,this.hand,this.idleClock);
           this.batter.blend.apply('bat-procedural', this.lastDt, true);
           this.placeBat(this.batter,this.batPivot,batQuat,batOrigin);
         }
       }
       if (this.debug) for (const { lock } of this.batter.legs) lock.reset();
-      else this.lockBatterFeet(this.batter, this.dismissBlend <= 0.001 && !strikerRunning);
+      else this.lockBatterFeet(this.batter, this.dismissBlend <= 0.001 && !strikerRunning && !s.manualBatting?.advance);
     }
     if(this.nonStriker&&!this.debug)this.poseRunner(this.nonStriker,this.batPivot2,non,true);
     // Bowler: run-up/delivery clip with the hand placed at the engine's release point; then the engine's bowler agent.

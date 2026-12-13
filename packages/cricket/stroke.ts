@@ -11,8 +11,10 @@
  * almost any ball: 96 % in Stage 5.2 measurements).
  */
 import { BAT_GEOMETRY, respond, type ContactRegion, type LiveHit } from './livebat';
+import { loftConfidence } from './confidence';
 import { SHOT_PROFILES, type ContactQuality, type Handedness, type Shot } from './shots';
 import type { Point } from './physics';
+import type { ManualTiming } from './timing';
 
 export interface StrokeTemplate {
   /** Bat speed at the contact point for a full-power stroke (m/s). With the impact calibrated to Rod Cross's apparent
@@ -74,7 +76,8 @@ export function templateFor(shape: SwingShape): Shot {
   return a >= 18 ? 'cover' : 'straight';
 }
 
-export interface ClassicImpact { velocity: Point; spin: Point; region: ContactRegion; quality: ContactQuality; along: number; batSpeed: number; restitution: number }
+export interface ClassicImpact { velocity: Point; spin: Point; region: ContactRegion; quality: ContactQuality; along: number; batSpeed: number; restitution: number; topEdge?: boolean }
+export interface ManualImpact { angle: number; timing: ManualTiming; confidence: number }
 
 /** The ball's line turns the stroke (deg per metre of x at contact, bounded): wider outside off goes squarer. */
 export const LINE_DEG_PER_M = 30;
@@ -86,7 +89,7 @@ export const LINE_MAX_DEG = 15;
  */
 export function classicImpact(
   shot: Shot, quality: Exclude<ContactQuality, 'miss'>, power: number, timingFraction: number, handedness: Handedness,
-  ball: { position: Point; velocity: Point; spin: Point }, t: number, shape?: SwingShape,
+  ball: { position: Point; velocity: Point; spin: Point }, t: number, shape?: SwingShape, manual?: ManualImpact,
 ): ClassicImpact {
   if (shape) shot = templateFor(shape);
   const T = STROKES[shot], profile = SHOT_PROFILES[shot];
@@ -99,8 +102,12 @@ export function classicImpact(
   const lineDeg = clamp(ball.position.x * hand * LINE_DEG_PER_M, -LINE_MAX_DEG, LINE_MAX_DEG);
   // Measured swing: its own direction; timing still turns the face a little (early = more toward the leg side for a
   // right-hander's straight bat, as before) and the ball's line adds its share.
-  const angle = shape ? clamp(shape.angleDeg, -170, 110) + spread * 12 + lineDeg * 0.5 : (lo + hi) / 2 + spread * (hi - lo) / 2 + lineDeg;
-  const swingElev = shape ? clamp(shape.elevDeg, -15, 40) : T.swingElev;
+  const angle = manual ? manual.angle + lineDeg * 0.5
+    : shape ? clamp(shape.angleDeg, -170, 110) + spread * 12 + lineDeg * 0.5 : (lo + hi) / 2 + spread * (hi - lo) / 2 + lineDeg;
+  // Behind-square strokes glance off a bat face still open to the incoming ball.
+  const aimFace = manual && Math.abs(angle) > 90 ? Math.sign(angle) * (180 - Math.abs(angle)) : angle;
+  const faceAngle = aimFace + (manual?.timing.faceTurn ?? 0);
+  const swingElev = manual && shot === 'pull' ? 4 : shape ? clamp(shape.elevDeg, -15, 40) : T.swingElev;
   // The batter adjusts to the ball within the band, opening the face by up to 6 degrees across that range.
   const [minHeight, maxHeight] = T.heightBand;
   const adaptedHeight = clamp(ball.position.y, minHeight, maxHeight);
@@ -108,12 +115,17 @@ export function classicImpact(
   const faceLift = 6 * (adaptedHeight - T.height) / (maxHeight - minHeight);
   // A rising swing opens the face with it (loft); a level or chopping swing keeps it closed over the ball.
   let faceElev = (shape ? T.faceElev + (swingElev - T.swingElev) * 0.8 : T.faceElev) + faceLift, region: ContactRegion, along: number = BAT_GEOMETRY.sweetCentre;
+  const loft = manual && shot === 'loft' ? loftConfidence(manual.confidence) : undefined;
+  if (loft) faceElev += loft.extraElevation;
+  if (manual && shot === 'pull') faceElev -= 14;
+  let topEdge = false;
   let normal: Point;
-  const mistimed = 1 - 0.25 * Math.abs(spread) ** 2;
+  const mistimed = manual?.timing.speedScale ?? 1 - 0.25 * Math.abs(spread) ** 2;
   const batSpeed = shape ? clamp(shape.speed, 0.5, 38) * mistimed
-    : shot === 'defend' ? T.speed * (0.4 + 0.6 * p) : T.speed * DRAG_COMPENSATION * (shot === 'loft' ? LOFT_COMPENSATION : 1) * (0.62 + 0.38 * p) * mistimed;
+    : shot === 'defend' ? T.speed * (0.4 + 0.6 * p) * (manual ? mistimed : 1)
+      : T.speed * DRAG_COMPENSATION * (shot === 'loft' ? LOFT_COMPENSATION : 1) * (0.62 + 0.38 * p) * mistimed * (loft?.speedScale ?? 1);
   const batVelocity = (() => { const d = dir(angle, swingElev, hand); return { x: d.x * batSpeed, y: d.y * batSpeed, z: d.z * batSpeed }; })();
-  if (quality === 'edge' && shot !== 'defend') {
+  if (!manual && quality === 'edge' && shot !== 'defend') {
     // Timing edge: the ball takes the edge of the blade and carries on toward the keeper / slips (early) or fine leg
     // (late). The edge's surface normal points mostly sideways; thinner edges deflect less.
     const side = (f < 0 ? 1 : -1) * hand;
@@ -124,8 +136,9 @@ export function classicImpact(
   } else if (T.crossBat && Math.abs(dh) > 0.1) {
     // Cross-bat stroke meeting the ball well above / below the bat: top edge (skied) or bottom edge (into the ground).
     faceElev = clamp(faceElev + dh * 140, -40, 65);
-    normal = dir(angle * 0.6, faceElev, hand);
+    normal = dir(manual ? faceAngle : angle * 0.6, faceElev, hand);
     region = dh > 0 ? 'outside-edge' : 'inside-edge';
+    topEdge = dh > 0;
   } else {
     // On the face: timing and height move the contact along the blade (sweet spot ~18 cm from the toe).
     // Measured swings (Physics V2): mistiming moves the contact further along the blade (+-15 cm: toward the toe when
@@ -134,13 +147,15 @@ export function classicImpact(
     // A straight bat meeting a ball that is higher than intended has the face tilted back under it (it pops up); lower
     // is dug out (into the ground).
     faceElev = T.crossBat ? faceElev + dh * 30 : faceElev + clamp(dh * 40, -12, 24);
-    normal = dir(angle, faceElev, hand);
+    normal = dir(faceAngle, faceElev, hand);
     const g = BAT_GEOMETRY;
     region = along >= g.toe - 0.045 ? 'toe' : Math.abs(along - g.sweetCentre) <= g.sweetHalf ? 'sweet-spot' : along < g.sweetCentre ? 'upper-blade' : 'lower-blade';
+    if (manual && manual.timing.lateEdge >= 0.65) region = 'outside-edge';
   }
   // Measured swings: a mistimed one also meets the ball off the bat's centre line (up to 3.5 cm across the face), so
   // the bat twists and gives less (effective mass): the pace loss comes from the physics, not a scripted penalty.
-  const axis = { x: 0, y: -1, z: 0 }, lateral = shape && region !== 'outside-edge' && region !== 'inside-edge' ? clamp((Math.abs(f) - 0.25) / 0.75, 0, 1) * 0.035 : 0;
+  const axis = { x: 0, y: -1, z: 0 }, lateral = manual ? manual.timing.lateEdge * 0.052
+    : shape && region !== 'outside-edge' && region !== 'inside-edge' ? clamp((Math.abs(f) - 0.25) / 0.75, 0, 1) * 0.035 : 0;
   const side = norm({ x: axis.y * normal.z - axis.z * normal.y, y: axis.z * normal.x - axis.x * normal.z, z: axis.x * normal.y - axis.y * normal.x });
   const grip = { ...ball.position }, surface = {
     x: grip.x + axis.x * along + side.x * lateral * Math.sign(f || 1), y: grip.y + axis.y * along, z: grip.z + axis.z * along + side.z * lateral * Math.sign(f || 1),
@@ -152,6 +167,7 @@ export function classicImpact(
   const res = respond(hit, ball.velocity, ball.spin, quality === 'perfect' ? 'perfect' : 'good');
   // The label follows the physics: a perfectly timed stroke off the toe or the handle end is not "perfect", and an edge
   // is what the impact model calls an edge (no separate height cut-off).
-  const q: ContactQuality = res.quality === 'edge' ? 'edge' : quality === 'perfect' && region === 'sweet-spot' ? 'perfect' : 'good';
-  return { velocity: res.velocity, spin: res.spin, region: res.region, quality: q, along, batSpeed, restitution: res.restitution };
+  const q: ContactQuality = res.quality === 'edge' || (manual && quality === 'edge') ? 'edge'
+    : quality === 'perfect' && region === 'sweet-spot' ? 'perfect' : 'good';
+  return { velocity: res.velocity, spin: res.spin, region: res.region, quality: q, along, batSpeed, restitution: res.restitution, topEdge };
 }
