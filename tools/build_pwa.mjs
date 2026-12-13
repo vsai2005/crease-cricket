@@ -11,6 +11,8 @@ self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
     await cache.addAll([...ASSETS].map((path) => new Request(path, { cache: 'reload', redirect: 'error' })));
+    // Take over as soon as the new version is cached: phones rarely close the tab, so waiting meant the old game forever.
+    await self.skipWaiting();
   })());
 });
 
@@ -25,7 +27,9 @@ self.addEventListener('activate', (event) => {
 
 async function serve(request, asset, navigation) {
   const cache = await caches.open(CACHE_NAME);
-  if (asset) {
+  // Pages are network-first (the saved copy only offline), so a new deploy shows on the next load; hashed files and
+  // models stay cache-first.
+  if (asset && !navigation) {
     const cached = await cache.match(asset);
     if (cached) return cached;
   }
@@ -33,7 +37,7 @@ async function serve(request, asset, navigation) {
     return await fetch(request);
   } catch (error) {
     if (!navigation) throw error;
-    return await cache.match('/index.html') ?? Response.error();
+    return (asset ? await cache.match(asset) : undefined) ?? await cache.match('/index.html') ?? Response.error();
   }
 }
 
