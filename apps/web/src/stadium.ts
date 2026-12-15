@@ -1,3 +1,4 @@
+import { dressPlayer } from './render/matchKit';
 import { dressBall, dressBat } from './render/hqEquipment';
 import * as THREE from 'three';
 import { assetUrl } from './assetUrl';
@@ -36,7 +37,7 @@ import { keepBatClear, segmentDistance, BLADE_START, BLADE_END, BLADE_HALF, SHIN
 import { FootLock } from './render/footLock';
 import { HeadLookAt } from './render/lookAt';
 import { PoseBlend } from './render/poseBlend';
-import { addShadowProxy, setCharacterSheen, SHADOW_LAYER, upgradeCharacterMaterials } from './render/characterMaterials';
+import { skinDetail, addShadowProxy, setCharacterSheen, SHADOW_LAYER, upgradeCharacterMaterials } from './render/characterMaterials';
 
 const bowlClipTime = (time: number, release: number) => time <= release
   ? Math.max(0, time / release) * BOWL_CLIP_RELEASE : Math.min(1.6, BOWL_CLIP_RELEASE + time - release);
@@ -577,7 +578,9 @@ export class Stadium {
     });});
     // Players fix: cane ribs and rolled edges on the batting pads (after the kit pass, which sets the pad shader).
     batterGltf.scene.traverse(o=>{if(!(o instanceof THREE.Mesh))return;for(const m of Array.isArray(o.material)?o.material:[o.material])if(m instanceof THREE.MeshStandardMaterial&&/(^|_)Pads$/.test(m.name)&&!m.userData.padStyled){m.userData.padStyled=true;styleBattingPads(m,padCentres);}});
-    this.batter=spawn(batterGltf);if(!ownGrille)this.addGrille(this.batter);this.batter.root.position.set(-.65,0,9.5);this.batter.root.rotation.y=Math.PI;this.scene.add(this.batter.root);
+    this.batter=spawn(batterGltf);
+    if(this.quality!=='low')dressPlayer(this.batter.root,'batter');
+    if(!ownGrille)this.addGrille(this.batter);this.batter.root.position.set(-.65,0,9.5);this.batter.root.rotation.y=Math.PI;this.scene.add(this.batter.root);
     {const useBatClip=new URLSearchParams(location.search).get('batclip')!=='0';
      if(useBatClip){
        this.batMixer = new THREE.AnimationMixer(this.batter.root);
@@ -639,7 +642,11 @@ export class Stadium {
       ?FIELD_CLIP_NAMES.map(name=>[name,fielderGltf.animations.find(c=>c.name===name)] as const).filter((x):x is readonly [FieldClipName,THREE.AnimationClip]=>!!x[1])
       :[];
     if(fieldClips.length&&this.bowler)this.bindFieldClips(this.bowler,fieldClips);
-    for(let i=0;i<10;i++){const keeper=i===0,f=spawn(keeper?fielderGltf:fielderLod);if(keeper)this.addKeeperGear(f);else f.root.traverse(o=>{if(o instanceof THREE.Mesh)o.castShadow=false;});this.bindFieldClips(f,fieldClips);f.root.position.set(0,0,keeper?13.6:-20-i);this.scene.add(f.root);this.fielders.push(f);}
+    if(this.quality!=='low')this.detailMaps.push(skinDetail(this.characterMaterials.values()));
+    for(let i=0;i<10;i++){const keeper=i===0,f=spawn(keeper?fielderGltf:fielderLod);if(keeper){
+      if(this.quality==='low')this.addKeeperGear(f);
+      else dressPlayer(f.root,'keeper');
+    }else f.root.traverse(o=>{if(o instanceof THREE.Mesh)o.castShadow=false;});this.bindFieldClips(f,fieldClips);f.root.position.set(0,0,keeper?13.6:-20-i);this.scene.add(f.root);this.fielders.push(f);}
     for(const [end,z] of [['bowler',-WICKET_Z],['striker',WICKET_Z]] as const) {
       const e=equipment.scene.clone();['Bat','Helmet','Pads','Ball'].forEach(n=>e.getObjectByName(n)?.removeFromParent());e.position.z=z;this.scene.add(e);
       const stumps=e.getObjectByName('Stumps'), bails=e.getObjectByName('Bails');

@@ -38,6 +38,26 @@ export function toPhysical(source: THREE.MeshStandardMaterial): THREE.MeshPhysic
   return m;
 }
 
+/** Tile a small deterministic pore normal over the existing MakeHuman diffuse UVs. */
+export function skinDetail(materials: Iterable<THREE.Material>) {
+  const bytes=new Uint8Array(128*128*4);
+  let seed=151;
+  for(let i=0;i<bytes.length;i+=4){
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+    bytes[i]=108+(seed%41);bytes[i+1]=108+((seed>>>12)%41);
+    bytes[i+2]=253;bytes[i+3]=255;
+  }
+  const map=new THREE.DataTexture(bytes,128,128);
+  map.wrapS=map.wrapT=THREE.RepeatWrapping;map.repeat.setScalar(32);
+  map.generateMipmaps=true;map.minFilter=THREE.LinearMipmapLinearFilter;map.magFilter=THREE.LinearFilter;
+  map.needsUpdate=true;
+  for(const m of materials)if(m instanceof THREE.MeshPhysicalMaterial && m.name.endsWith('_Skin')){
+    m.normalMap=map;m.normalScale.setScalar(.5);
+    m.sheen=.13;m.sheenColor.set('#ff9977');m.sheenRoughness=.86;
+  }
+  return map;
+}
+
 /**
  * Replace every MeshStandardMaterial under `root` by its physical version (shared materials stay shared: `cache`
  * maps each source to one replacement). Run on the loaded glTF scene before it is cloned per actor.
