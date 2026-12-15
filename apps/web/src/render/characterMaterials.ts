@@ -55,6 +55,31 @@ export function skinDetail(materials: Iterable<THREE.Material>) {
     m.normalMap=map;m.normalScale.setScalar(.5);
     m.sheen=.13;m.sheenColor.set('#ff9977');m.sheenRoughness=.86;
   }
+  // Draw seams in bind coordinates so the placket and pockets follow the cloth through signals.
+  for(const m of materials)if(m instanceof THREE.MeshPhysicalMaterial && /KitWhite|TeamKit|Umpire_Shirt/.test(m.name)){
+    const original=m.onBeforeCompile, key=m.customProgramCacheKey();
+    const pockets=m.name.startsWith('Umpire');
+    m.customProgramCacheKey=()=>key+'-placket-'+pockets;
+    m.onBeforeCompile=(s,r)=>{
+      original.call(m,s,r);
+      s.vertexShader='varying vec3 shirtPoint;\n'+s.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\nshirtPoint=position;');
+      s.fragmentShader='varying vec3 shirtPoint;\n'+s.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+        if(shirtPoint.z>.055){
+          vec2 shirt=vec2(abs(shirtPoint.x),shirtPoint.y);
+          float aa=max(.001,fwidth(shirt.x)+fwidth(shirt.y));
+          if(shirt.y>1.325 && shirt.y<1.46){
+            float button=length(vec2(shirt.x,mod(shirt.y-1.325,.045)-.0225));
+            diffuseColor.rgb *= 1.-.26*(1.-smoothstep(.001,.001+aa,abs(shirt.x-.012)));
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.89),1.-smoothstep(.005,.005+aa,button));
+          }
+          ${pockets ? `vec2 q=abs(shirt-vec2(.087,1.347))-vec2(.049,.058);
+          float hem=max(q.x,q.y);
+          diffuseColor.rgb*=1.-.31*(1.-smoothstep(.001,.001+aa,abs(hem)));
+          if(hem<0. && shirt.y>1.384)diffuseColor.rgb*=.83;` : ''}
+        }`);
+    };
+  }
   return map;
 }
 

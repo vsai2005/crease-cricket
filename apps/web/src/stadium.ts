@@ -602,6 +602,7 @@ export class Stadium {
     }
     if(bat){for(const pivot of [this.batPivot,this.batPivot2]){const b=bat.clone();b.name='Bat';b.position.set(0,0,0);b.rotation.set(0,0,0);pivot.add(b);this.scene.add(pivot);}}
     this.bowler=spawn(bowlerGltf);
+    if(this.quality!=='low')dressPlayer(this.bowler.root,'bowler');
     if (new URLSearchParams(location.search).get('bowlclip') !== '0') {
       this.bowlMixer = new THREE.AnimationMixer(this.bowler.root);
       for (const clip of bowlerGltf.animations) {
@@ -632,6 +633,7 @@ export class Stadium {
         :[];
       for(let i=0;i<2;i++){
         const u=spawn(ug);
+        if(this.quality!=='low')dressPlayer(u.root,'umpire');
         u.root.traverse(o=>{if(o instanceof THREE.Mesh){if(i===1)o.castShadow=false;(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{const mm=m as THREE.MeshStandardMaterial;if(mm.name==='Umpire_Trousers')mm.color.set('#2b2f38');else if(mm.name==='Umpire_Shirt')mm.color.set('#cfe1f5');});}});
         this.bindUmpClips(u,umpClips);
         this.scene.add(u.root);this.umpires.push(u);

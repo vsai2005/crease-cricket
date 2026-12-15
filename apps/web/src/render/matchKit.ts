@@ -5,7 +5,7 @@ type XYZ=[number,number,number];
 const ivory=0xf8f7ef, navy=0x142442, rubber=0x414858;
 
 /** One vertex-coloured skin per player, sharing the clip skeleton. Coordinates are metres in the shared T pose. */
-export function dressPlayer(root:T.Object3D,role:'batter'|'keeper'){
+export function dressPlayer(root:T.Object3D,role:'batter'|'keeper'|'bowler'|'umpire'){
   let skin:T.SkinnedMesh|undefined;
   root.traverse(o=>{if(o instanceof T.SkinnedMesh && !skin)skin=o;});
   if(!skin)return;
@@ -39,6 +39,21 @@ export function dressPlayer(root:T.Object3D,role:'batter'|'keeper'){
   }
   for(const dir of [-1,1]){
     const side=dir===1?'_l':'_r',hand='hand'+side,leg='calf'+side,x=.113*dir;
+    if(role==='umpire'){
+      if(dir===1){
+        part(hand,[.792,1.41,-.035],[.071,.047,.053],navy);
+        part(hand,[.792,1.394,-.012],[.028,.021,.016],0xb8b6af);
+      }
+      continue;
+    }
+    if(role==='bowler'){
+      if(dir===1){
+        part('lowerarm_l',[.665,1.449,-.047],[.093,.119,.123],navy);
+        part('lowerarm_l',[.669,1.449,-.047],[.062,.121,.125],ivory);
+      }
+      part('foot'+side,[x,.029,-.008],[.117,.044,.296],navy);
+      part('foot'+side,[x,.047,-.084],[.113,.076,.132],ivory);
+    }else{
     const keeper=role==='keeper';
     part(hand,[dir*.708,1.449,-.047],[.09,.115,.13],navy);
     part(hand,[dir*.721,1.449,-.047],[.08,.12,.134],ivory);
@@ -61,6 +76,7 @@ export function dressPlayer(root:T.Object3D,role:'batter'|'keeper'){
       part(leg,[x,.125,.041],[.15,.067,.104],ivory);
       part('Head',[dir*.09,1.605,-.064],[.051,.128,.064],navy);
       part('Head',[dir*.066,1.591,.052],[.016,.138,.018],rubber,false,-dir*.46);
+    }
     }
     for(const z of [-.105,-.06,.058,.11])for(const dx of [-.028,.028])
       part('foot'+side,[x+dx,.008,z],[.014,.016,.014],rubber);
