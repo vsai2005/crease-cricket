@@ -3,6 +3,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { Quaternion } from 'three';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { read as readKtx, write as writeKtx } from 'three/addons/libs/ktx-parse.module.js';
 
 const MESHOPT = 'EXT_meshopt_compression';
 const TRANSLATION_TOLERANCE = 0.0005;
@@ -375,6 +376,22 @@ const [source, target, ...extra] = process.argv.slice(2);
 if (!source || !target || extra.length) throw new Error('Usage: node tools/strip_glb.mjs <original.glb> <optimized.glb>');
 const input = readFileSync(source);
 const { doc, data } = readGlb(input);
+// The HQ masters have a noisy 1K roughness mask. Keep the filtered 512 level
+// and its entire mip chain, retaining full resolution for pores and diffuse.
+for (const image of doc.images ?? []) {
+  if (image.mimeType !== 'image/ktx2' || image.name !== 'Batter_Skin_r') continue;
+  const tex = readKtx(data[image.bufferView]);
+  if (tex.pixelWidth !== 1024 || tex.pixelHeight !== 1024 || tex.levels.length !== 11 || tex.globalData) continue;
+  tex.levels.shift();
+  tex.levelCount = tex.levels.length;
+  tex.pixelWidth = tex.pixelHeight = 512;
+  const bytes = Buffer.from(writeKtx(tex));
+  const result = readKtx(bytes);
+  if (result.levels.length !== 10 || result.levels.some((l, i) =>
+    !Buffer.from(l.levelData).equals(tex.levels[i].levelData))) throw new Error('Skin mip chain changed');
+  data[image.bufferView] = bytes;
+  doc.bufferViews[image.bufferView].byteLength = bytes.length;
+}
 const originalAccessors = doc.accessors.length;
 const originalViews = doc.bufferViews.length;
 const metrics = resample(doc, data);

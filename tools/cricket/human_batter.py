@@ -566,7 +566,7 @@ def _batting_gear(arm, body, joints, hair) -> None:
     _pads(arm, joints)
 
 
-def build_scene(*, source=BATTER_GLB, tri_targets=TRI_TARGETS, phenotype=PHENOTYPE,
+def build_scene(*, role="batter", source=BATTER_GLB, tri_targets=TRI_TARGETS, phenotype=PHENOTYPE,
                 hair_candidates=(), gear=_batting_gear) -> dict:
     bpy.ops.wm.read_factory_settings(use_empty=True)
     module = os.environ.get("CREASE_MPFB_MODULE", "bl_ext.blender_org.mpfb")
@@ -660,6 +660,8 @@ def build_scene(*, source=BATTER_GLB, tri_targets=TRI_TARGETS, phenotype=PHENOTY
         _rebind(o, game_arm)
     if gear is not None:
         gear(game_arm, body, joints, hair)
+    from hq_tailoring import tailor
+    tailor(role, game_arm, body, joints, next(o for o in human if "casualsuit" in o.name))
     mp_arm_data = mp_arm.data
     bpy.data.objects.remove(mp_arm, do_unlink=True)
     bpy.data.armatures.remove(mp_arm_data)

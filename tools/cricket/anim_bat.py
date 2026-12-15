@@ -75,7 +75,7 @@ SHOTS: dict[str, dict[str, list[float]]] = {
         # Long front-foot stride; back foot anchored after the trigger, heel lifts slightly in follow-through
         "lx":    [STANCE["lx"],  -0.02, -0.05, -0.05, -0.05, -0.05, -0.05],
         "ly":    [0.0,            0.08,  0.00,  0.00,  0.00,  0.00,  0.00],
-        "lz":    [STANCE["lz"],   0.42,  0.95,  1.00,  1.00,  1.00,  0.98],
+        "lz":    [STANCE["lz"],   0.36,  0.81,  0.88,  0.88,  0.88,  0.87],
         "lyaw":  [STANCE["lyaw"],  -52,   -28,   -26,   -24,   -22,   -24],
         "rx":    [STANCE["rx"],  -0.05, -0.05, -0.05, -0.05, -0.05, -0.05],
         "ry":    [0.0,            0.00,  0.00,  0.01,  0.03,  0.03,  0.02],
@@ -87,11 +87,11 @@ SHOTS: dict[str, dict[str, list[float]]] = {
         "gz":    [STANCE["gz"],   0.16,  0.48,  0.74,  0.84,  0.72,  0.70],
         # Blade direction: backlift high behind -> vertical at contact -> full arc to high finish
         "bx":    [STANCE["bx"],  -0.08, -0.04,  0.00,  0.00,  0.12,  0.10],
-        "by":    [STANCE["by"],   0.42, -0.62, -0.99,  0.05,  0.90,  0.85],
-        "bz":    [STANCE["bz"],  -0.90, -0.78,  0.14,  1.00,  0.42,  0.52],
-        "fx":    [STANCE["fx"],   0.00,  0.00,  0.00,  0.00,  0.00,  0.00],
-        "fy":    [STANCE["fy"],  -0.90, -0.78,  0.14,  1.00,  0.42,  0.52],
-        "fz":    [STANCE["fz"],  -0.42,  0.62,  0.99, -0.05, -0.90, -0.85],
+        "by":    [STANCE["by"],   0.60, -0.62, -0.99,  0.05,  0.90,  0.85],
+        "bz":    [STANCE["bz"],  -0.80, -0.78,  0.14,  1.00,  0.42,  0.52],
+        "fx":    [STANCE["fx"],  -0.25,  0.00,  0.00,  0.00,  0.00,  0.00],
+        "fy":    [STANCE["fy"],  -0.80, -0.78,  0.14,  1.00,  0.42,  0.52],
+        "fz":    [STANCE["fz"],  -0.60,  0.62,  0.99, -0.05, -0.90, -0.85],
     },
     "cover": {
         "turn":  [STANCE["turn"], -68, -46, -26,  -8,   6,   2],

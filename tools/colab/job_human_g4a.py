@@ -44,6 +44,11 @@ def ensure_mpfb():
         print('assets:', url, flush=True)
         sh(f'wget -q "{url}" -O /content/mh_assets.zip')
         os.makedirs(data, exist_ok=True)
+        import hashlib
+        with open('/content/mh_assets.zip', 'rb') as pack:
+            digest = hashlib.file_digest(pack, 'sha256').hexdigest()
+        if digest != 'b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107':
+            raise ValueError('MakeHuman CC0 system pack changed. Review its licence and hash before use.')
         with zipfile.ZipFile('/content/mh_assets.zip') as z: z.extractall(data)
         os.remove('/content/mh_assets.zip')
         # The pack may extract into a subfolder: MPFB expects data/clothes, data/skins, ...

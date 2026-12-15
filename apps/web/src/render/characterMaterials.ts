@@ -31,7 +31,7 @@ export function toPhysical(source: THREE.MeshStandardMaterial): THREE.MeshPhysic
   if (part === 'kit') {
     m.sheen = 0.5; m.sheenRoughness = 0.6; m.sheenColor.set('#ffffff');
   } else if (part === 'skin') {
-    m.specularIntensity = 0.5; m.roughness = 0.55; m.metalness = 0;
+    m.specularIntensity = 0.5; m.roughness = m.roughnessMap ? 1 : 0.55; m.metalness = 0;
   } else if (part === 'hair') {
     m.alphaHash = true; m.alphaTest = 0; m.transparent = false; m.depthWrite = true;
   }
@@ -51,7 +51,7 @@ export function skinDetail(materials: readonly THREE.Material[]) {
   map.wrapS=map.wrapT=THREE.RepeatWrapping;map.repeat.setScalar(32);
   map.generateMipmaps=true;map.minFilter=THREE.LinearMipmapLinearFilter;map.magFilter=THREE.LinearFilter;
   map.needsUpdate=true;
-  for(const m of materials)if(m instanceof THREE.MeshPhysicalMaterial && m.name.endsWith('_Skin')){
+  for(const m of materials)if(m instanceof THREE.MeshPhysicalMaterial && m.name.endsWith('_Skin') && !m.normalMap){
     m.normalMap=map;m.normalScale.setScalar(.5);
     m.sheen=.13;m.sheenColor.set('#ff9977');m.sheenRoughness=.86;
   }
