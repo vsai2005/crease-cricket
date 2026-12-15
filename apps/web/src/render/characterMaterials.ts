@@ -39,7 +39,7 @@ export function toPhysical(source: THREE.MeshStandardMaterial): THREE.MeshPhysic
 }
 
 /** Tile a small deterministic pore normal over the existing MakeHuman diffuse UVs. */
-export function skinDetail(materials: Iterable<THREE.Material>) {
+export function skinDetail(materials: readonly THREE.Material[]) {
   const bytes=new Uint8Array(128*128*4);
   let seed=151;
   for(let i=0;i<bytes.length;i+=4){

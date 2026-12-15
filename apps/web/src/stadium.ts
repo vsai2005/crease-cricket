@@ -649,7 +649,7 @@ export class Stadium {
       ?FIELD_CLIP_NAMES.map(name=>[name,fielderGltf.animations.find(c=>c.name===name)] as const).filter((x):x is readonly [FieldClipName,THREE.AnimationClip]=>!!x[1])
       :[];
     if(fieldClips.length&&this.bowler)this.bindFieldClips(this.bowler,fieldClips);
-    if(this.quality!=='low')this.detailMaps.push(skinDetail(this.characterMaterials.values()));
+    if(this.quality!=='low')this.detailMaps.push(skinDetail([...this.characterMaterials.values()]));
     for(let i=0;i<10;i++){const keeper=i===0,f=spawn(keeper?fielderGltf:fielderLod);if(keeper){
       if(this.quality==='low')this.addKeeperGear(f);
       else dressPlayer(f.root,'keeper');
@@ -1228,7 +1228,7 @@ export class Stadium {
     this.batter?.look.update(target, dt);
     this.nonStriker?.look.update(target, dt);
     for (const actor of this.fielders) if (actor.root.visible)
-      actor.look.update(live || s.stage==='dead' ? this.ball.position : target, dt);
+      actor.look.update(live || s.stage==='dead' || s.phase==='result' || (s.phase==='ready' && actor.poseSource==='field-walk') ? this.ball.position : target, dt);
     for (const umpire of this.umpires) umpire.look.update(target, dt);
     // The bowler sights the batter through the release, then hands gaze back to the follow-through pose.
     this.bowler?.look.update(s.stage==='in-play'?this.ball.position:beforeRelease && this.batter

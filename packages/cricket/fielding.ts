@@ -180,10 +180,13 @@ export function planIntercept(f: Fielder, path: readonly PredictedSample[], now:
 
 export const BODY_TURN_RATE = 3 * Math.PI;
 export function turnBody(from: number, to: number, dt: number): number {
-  const delta = Math.atan2(Math.sin(to - from), Math.cos(to - from));
+  if (from === to) return from;
+  let delta = to - from;
+  if (delta > Math.PI) delta -= 2 * Math.PI;
+  if (delta < -Math.PI) delta += 2 * Math.PI;
   const limit = BODY_TURN_RATE * dt;
   const yaw = from + Math.max(-limit, Math.min(limit, delta));
-  return Math.atan2(Math.sin(yaw), Math.cos(yaw));
+  return yaw > Math.PI ? yaw - 2 * Math.PI : yaw < -Math.PI ? yaw + 2 * Math.PI : yaw;
 }
 
 export function fieldHeading(f: Fielder, ball?: Point): number {
@@ -221,7 +224,9 @@ export function moveFielder(f: Fielder, all: readonly Fielder[], dt: number, spe
     // Local avoidance: push away from fielders closer than 1.2 m.
     for (const o of all) {
       if (o === f) continue;
-      const ox = f.x - o.x, oz = f.z - o.z, od = Math.hypot(ox, oz);
+      const ox = f.x - o.x, oz = f.z - o.z;
+      if (Math.abs(ox) >= 1.2 || Math.abs(oz) >= 1.2) continue;
+      const od = Math.hypot(ox, oz);
       if (od > 1e-6 && od < 1.2) { const push = (1.2 - od) * 2; wx += ox / od * push; wz += oz / od * push; }
     }
     // Turn-rate limit at speed: rotate the current heading toward the wanted heading.
@@ -250,7 +255,8 @@ export function moveFielder(f: Fielder, all: readonly Fielder[], dt: number, spe
   f.x += f.vx * dt; f.z += f.vz * dt;
   insideRope(f, ROPE_MARGIN);
   if (Math.hypot(f.vx, f.vz) > 0.4) f.facing = Math.atan2(f.vx, f.vz);
-  f.bodyYaw = turnBody(previous, fieldHeading(f, ball), dt);
+  const tracking = ball && (f.state === 'chase' || f.state === 'intercept');
+  f.bodyYaw = turnBody(previous, tracking ? fieldHeading(f, ball) : f.facing, dt);
   f.stateTime += dt;
 }
 

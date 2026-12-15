@@ -49,7 +49,7 @@ function finish(material:T.MeshStandardMaterial, leather:boolean) {
 }
 
 export function dressBat(root:T.Object3D){
-  const maps:T.Texture[]=[];
+  const maps:T.DataTexture[]=[];
   root.traverse(o=>{
     if(!(o instanceof T.Mesh))return;
     const m=o.material as T.MeshStandardMaterial;

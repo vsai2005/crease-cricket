@@ -54,29 +54,29 @@ export function dressPlayer(root:T.Object3D,role:'batter'|'keeper'|'bowler'|'ump
       part('foot'+side,[x,.029,-.008],[.117,.044,.296],navy);
       part('foot'+side,[x,.047,-.084],[.113,.076,.132],ivory);
     }else{
-    const keeper=role==='keeper';
-    part(hand,[dir*.708,1.449,-.047],[.09,.115,.13],navy);
-    part(hand,[dir*.721,1.449,-.047],[.08,.12,.134],ivory);
-    if(keeper){
-      part(hand,[dir*.791,1.445,-.044],[.192,.102,.179],ivory);
-      part(hand,[dir*.806,1.401,.013],[.114,.026,.093],navy);
-      part(hand,[dir*.791,1.394,.026],[.123,.064,.058],ivory,false,-dir*.56);
-      for(let j=0;j<4;j++){
-        const z=-.102+j*.038;
-        part(hand,[dir*(.851+.016*Math.sin(j)),1.444,z],[.147,.088,.048],ivory);
-        part(hand,[dir*.85,1.474,z],[.098,.018,.032],navy);
+      const keeper=role==='keeper';
+      part(hand,[dir*.708,1.449,-.047],[.09,.115,.13],navy);
+      part(hand,[dir*.721,1.449,-.047],[.08,.12,.134],ivory);
+      if(keeper){
+        part(hand,[dir*.791,1.445,-.044],[.192,.102,.179],ivory);
+        part(hand,[dir*.806,1.401,.013],[.114,.026,.093],navy);
+        part(hand,[dir*.791,1.394,.026],[.123,.064,.058],ivory,false,-dir*.56);
+        for(let j=0;j<4;j++){
+          const z=-.102+j*.038;
+          part(hand,[dir*(.851+.016*Math.sin(j)),1.444,z],[.147,.088,.048],ivory);
+          part(hand,[dir*.85,1.474,z],[.098,.018,.032],navy);
+        }
+        for(let j=-2;j<=2;j++)part(leg,[x+j*.027,.318,.042-.006*j*j],[.037,.384,.065],ivory);
+        part(leg,[x,.463,.034],[.149,.073,.097],ivory);
+      }else{
+        for(const y of [.206,.365,.489]){
+          part(leg,[x+dir*.074,y,-.035],[.012,.034,.048],rubber,true);
+          part(leg,[x+dir*.081,y,-.035],[.004,.019,.031],ivory,true);
+        }
+        part(leg,[x,.125,.041],[.15,.067,.104],ivory);
+        part('Head',[dir*.09,1.605,-.064],[.051,.128,.064],navy);
+        part('Head',[dir*.066,1.591,.052],[.016,.138,.018],rubber,false,-dir*.46);
       }
-      for(let j=-2;j<=2;j++)part(leg,[x+j*.027,.318,.042-.006*j*j],[.037,.384,.065],ivory);
-      part(leg,[x,.463,.034],[.149,.073,.097],ivory);
-    }else{
-      for(const y of [.206,.365,.489]){
-        part(leg,[x+dir*.074,y,-.035],[.012,.034,.048],rubber,true);
-        part(leg,[x+dir*.081,y,-.035],[.004,.019,.031],ivory,true);
-      }
-      part(leg,[x,.125,.041],[.15,.067,.104],ivory);
-      part('Head',[dir*.09,1.605,-.064],[.051,.128,.064],navy);
-      part('Head',[dir*.066,1.591,.052],[.016,.138,.018],rubber,false,-dir*.46);
-    }
     }
     for(const z of [-.105,-.06,.058,.11])for(const dx of [-.028,.028])
       part('foot'+side,[x+dx,.008,z],[.014,.016,.014],rubber);
