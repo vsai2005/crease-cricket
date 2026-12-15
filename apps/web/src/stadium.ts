@@ -537,6 +537,10 @@ export class Stadium {
           addPitchWear(material, FOOTMARKS, STRIKER_CREASE_Z); // Graphics V3 step 5: crease wear + footmark decals
         }
         this.groundMaps.push(...[material.map, material.normalMap, material.roughnessMap].filter((m): m is THREE.Texture => !!m));
+      } else if (material.name === 'Stadium_OutfieldApron' && rebuiltGround) {
+        material.color.multiply(new THREE.Color(.83,1,.84));
+        material.roughness=1;
+        material.envMapIntensity=.55;
       } else if (material.name === 'Stadium_OutfieldApron' && !rebuiltGround) {
         addSurfaceDetail(material, 'apron');
       } else if (material.name === 'Stadium_StandsNavy') {
@@ -1223,7 +1227,8 @@ export class Stadium {
       ? this.bowler.rig.b('Head').getWorldPosition(this.tmpA) : null;
     this.batter?.look.update(target, dt);
     this.nonStriker?.look.update(target, dt);
-    for (const actor of this.fielders) if (actor.root.visible) actor.look.update(target, dt);
+    for (const actor of this.fielders) if (actor.root.visible)
+      actor.look.update(live || s.stage==='dead' ? this.ball.position : target, dt);
     for (const umpire of this.umpires) umpire.look.update(target, dt);
     // The bowler sights the batter through the release, then hands gaze back to the follow-through pose.
     this.bowler?.look.update(s.stage==='in-play'?this.ball.position:beforeRelease && this.batter
