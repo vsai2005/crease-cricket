@@ -79,7 +79,7 @@ The CREASE project generated the equipment geometry and maps in [equipment.py](.
 
 The four HQ characters use the [MakeHuman Community system pack](https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip) and [Quaternius Universal Base Characters](https://quaternius.com/packs/universalbasecharacters.html) rig under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The pack SHA-256 is `b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107` and the rig source SHA-256 is `e7fcea214ecf8855afbf910b50de6f9c7d1decfb71ca28bad8a4481452dafeb4`. CREASE generated the additional tailoring, skin maps and clips.
 
-- batter.glb SHA-256 `34c2078b553424945460348d25eb11845d2f0e2e0728b228ce55e7535f7521a9`. Fitted thigh protection, fasteners, cuffs, insteps and stem guards. Nine clips including the revised straight drive.
-- fielder.glb SHA-256 `e502025b4a016b7b4becba073246f773cc03c8981f97065c5ff08717e3e19992`. Keeper gloves and gussets, short pads and studded shoes. Thirteen clips shared with the unchanged unpadded outfield LOD.
-- bowler.glb SHA-256 `15383b22ff33f176556f97121419be05353eb1b8145faa383f85bb5891b7bf2d`. Athletic build, wristband, sole, lacing and spikes. Run-up and both deliveries rebaked.
-- umpire.glb SHA-256 `75ce6102f8137ce3c3734a925cd312894e44947c111319b19c36e85744caf39d`. Mature build, hat, breast pockets, front buttons and handheld counter. Seven signal and idle clips.
+- batter.glb SHA-256 `19612b35f918f92333554c6ba8232ac3d0a0c0cb60fc4cd7f28445109a2ccbfa`. Fitted thigh protection, fasteners, cuffs, insteps and stem guards. Nine clips including the revised straight drive.
+- fielder.glb SHA-256 `9fc3de6d8b744c1792e801db7c89228a402a07a82a8dc9d0cd89ff6bc87c7822`. Keeper gloves and gussets, short pads and studded shoes. Thirteen clips shared with the unchanged unpadded outfield LOD.
+- bowler.glb SHA-256 `c3b689c9819eceefdafca1962f8cd4a3e20a2a7acf23e9880ccdcf07f02700a4`. Athletic build, wristband, sole, lacing and spikes. Run-up and both deliveries rebaked.
+- umpire.glb SHA-256 `35b5b45eb7c17dfa3bd55b450152c2e26ba084839cde314a4ba6d090ef53600c`. Mature build, hat, breast pockets, front buttons and handheld counter. Seven signal and idle clips.
