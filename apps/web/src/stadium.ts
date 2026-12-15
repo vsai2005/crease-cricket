@@ -1,3 +1,4 @@
+import { dressBall, dressBat } from './render/hqEquipment';
 import * as THREE from 'three';
 import { assetUrl } from './assetUrl';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -246,6 +247,7 @@ export class Stadium {
   renderer: THREE.WebGLRenderer;
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(47, 1, .1, 260);
+  private detailMaps: THREE.Texture[] = [];
   ball: THREE.Mesh;
   private readonly contactShadows: ContactShadows;
   private readonly shadowActors: Actor[] = [];
@@ -589,6 +591,12 @@ export class Stadium {
      }}
     this.nonStriker=spawn(batterGltf);if(!ownGrille)this.addGrille(this.nonStriker);this.nonStriker.root.position.set(1.1,0,-9.4);this.scene.add(this.nonStriker.root);
     const bat=equipment.scene.getObjectByName('Bat');
+    if(this.quality!=='low'){
+      const hoop=this.ball.children[0] as THREE.Mesh;
+      this.ball.remove(hoop);hoop.geometry.dispose();(hoop.material as THREE.Material).dispose();
+      this.detailMaps.push(...dressBall(this.ball));
+      if(bat)this.detailMaps.push(...dressBat(bat));
+    }
     if(bat){for(const pivot of [this.batPivot,this.batPivot2]){const b=bat.clone();b.name='Bat';b.position.set(0,0,0);b.rotation.set(0,0,0);pivot.add(b);this.scene.add(pivot);}}
     this.bowler=spawn(bowlerGltf);
     if (new URLSearchParams(location.search).get('bowlclip') !== '0') {
@@ -746,6 +754,9 @@ export class Stadium {
   cheerCrowd(strength=1){this.crowdReaction.trigger(strength);}
   /** Players step 2: whites or coloured kit (batting side navy, fielding side orange; umpires unchanged). */
   setKit(kind:KitKind){
+    const leather=this.ball.material as THREE.MeshStandardMaterial;
+    leather.color.set(kind==='whites'?'#d8261c':'#fffaf0');
+    leather.emissive.set(kind==='whites'?'#ba2406':'#635f57');
     for(const a of [this.batter,this.nonStriker])if(a)setKit(a.root,kind,'batting');
     for(const a of [this.bowler,...this.fielders])if(a)setKit(a.root,kind,'fielding');
     for(const u of this.umpires)setKit(u.root,kind,'umpire');
@@ -1585,7 +1596,7 @@ export class Stadium {
     if(isBowler||!actor.blend.settled(actor.poseSource)||(this.frame+i)%3===0)poseFielder(actor.rig,this.idleClock+i*.9,s.stage==='delivery'||a.role==='keeper'?1:0);
   }
 
-  dispose(){this.disposed=true;this.observer.disconnect();this.bowlMixer?.stopAllAction();this.batMixer?.stopAllAction();this.fieldMixers.forEach(e=>e.mixer.stopAllAction());this.fieldMixers.clear();this.umpMixers.forEach(e=>e.mixer.stopAllAction());this.umpMixers.clear();this.scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});this.contactShadows.mesh.dispose();(this.contactShadows.mesh.material as THREE.MeshBasicMaterial).map?.dispose();this.glowSprites[0]?.material.map?.dispose();for(const sprite of this.glowSprites)sprite.material.dispose();this.turfDetail?.dispose();this.turfVariation?.dispose();this.ballStreak.dispose();this.crowdVatTexture?.dispose();this.skyTexture?.dispose();this.environment?.dispose();this.sun.shadow.dispose();this.ballVisibility.dispose();this.renderer.dispose();this.renderer.domElement.remove();}
+  dispose(){this.disposed=true;this.detailMaps.forEach(t=>t.dispose());this.observer.disconnect();this.bowlMixer?.stopAllAction();this.batMixer?.stopAllAction();this.fieldMixers.forEach(e=>e.mixer.stopAllAction());this.fieldMixers.clear();this.umpMixers.forEach(e=>e.mixer.stopAllAction());this.umpMixers.clear();this.scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});this.contactShadows.mesh.dispose();(this.contactShadows.mesh.material as THREE.MeshBasicMaterial).map?.dispose();this.glowSprites[0]?.material.map?.dispose();for(const sprite of this.glowSprites)sprite.material.dispose();this.turfDetail?.dispose();this.turfVariation?.dispose();this.ballStreak.dispose();this.crowdVatTexture?.dispose();this.skyTexture?.dispose();this.environment?.dispose();this.sun.shadow.dispose();this.ballVisibility.dispose();this.renderer.dispose();this.renderer.domElement.remove();}
 }
 
 /** Height of a spectator's origin (feet) relative to the seat pan's top (stadium_seats.bin y). */
