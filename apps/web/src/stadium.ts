@@ -1,5 +1,4 @@
 import { turnBody } from '../../../packages/cricket/fielding';
-import { dressPlayer } from './render/matchKit';
 import * as THREE from 'three';
 import { assetUrl } from './assetUrl';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -37,7 +36,7 @@ import { keepBatClear, segmentDistance, BLADE_START, BLADE_END, BLADE_HALF, SHIN
 import { FootLock } from './render/footLock';
 import { HeadLookAt } from './render/lookAt';
 import { PoseBlend } from './render/poseBlend';
-import { skinDetail, addShadowProxy, setCharacterSheen, SHADOW_LAYER, upgradeCharacterMaterials } from './render/characterMaterials';
+import { addShadowProxy, setCharacterSheen, SHADOW_LAYER, upgradeCharacterMaterials } from './render/characterMaterials';
 
 const bowlClipTime = (time: number, release: number) => time <= release
   ? Math.max(0, time / release) * BOWL_CLIP_RELEASE : Math.min(1.6, BOWL_CLIP_RELEASE + time - release);
@@ -248,7 +247,6 @@ export class Stadium {
   renderer: THREE.WebGLRenderer;
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(47, 1, .1, 260);
-  private detailMaps: THREE.Texture[] = [];
   ball: THREE.Mesh;
   private readonly contactShadows: ContactShadows;
   private readonly shadowActors: Actor[] = [];
@@ -612,7 +610,6 @@ export class Stadium {
     });
     if(bat){for(const pivot of [this.batPivot,this.batPivot2]){const b=bat.clone();b.name='Bat';b.position.set(0,0,0);b.rotation.set(0,0,0);pivot.add(b);this.scene.add(pivot);}}
     this.bowler=spawn(bowlerGltf);
-    if(this.quality!=='low')dressPlayer(this.bowler.root,'bowler');
     if (new URLSearchParams(location.search).get('bowlclip') !== '0') {
       this.bowlMixer = new THREE.AnimationMixer(this.bowler.root);
       for (const clip of bowlerGltf.animations) {
@@ -643,7 +640,6 @@ export class Stadium {
         :[];
       for(let i=0;i<2;i++){
         const u=spawn(ug);
-        if(this.quality!=='low')dressPlayer(u.root,'umpire');
         u.root.traverse(o=>{if(o instanceof THREE.Mesh){if(i===1)o.castShadow=false;(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{const mm=m as THREE.MeshStandardMaterial;if(mm.name==='Umpire_Trousers')mm.color.set('#2b2f38');else if(mm.name==='Umpire_Shirt')mm.color.set('#cfe1f5');});}});
         this.bindUmpClips(u,umpClips);
         this.scene.add(u.root);this.umpires.push(u);
@@ -654,7 +650,6 @@ export class Stadium {
       ?FIELD_CLIP_NAMES.map(name=>[name,fielderGltf.animations.find(c=>c.name===name)] as const).filter((x):x is readonly [FieldClipName,THREE.AnimationClip]=>!!x[1])
       :[];
     if(fieldClips.length&&this.bowler)this.bindFieldClips(this.bowler,fieldClips);
-    if(this.quality!=='low')this.detailMaps.push(skinDetail([...this.characterMaterials.values()]));
     for(let i=0;i<10;i++){const keeper=i===0,f=spawn(keeper?fielderGltf:fielderLod);if(!keeper)f.root.traverse(o=>{if(o instanceof THREE.Mesh)o.castShadow=false;});this.bindFieldClips(f,fieldClips);f.root.position.set(0,0,keeper?13.6:-20-i);this.scene.add(f.root);this.fielders.push(f);}
     for(const [end,z] of [['bowler',-WICKET_Z],['striker',WICKET_Z]] as const) {
       const e=equipment.scene.clone();['Bat','Helmet','Pads','Ball'].forEach(n=>e.getObjectByName(n)?.removeFromParent());e.position.z=z;this.scene.add(e);
@@ -1591,7 +1586,7 @@ export class Stadium {
     if(isBowler||!actor.blend.settled(actor.poseSource)||(this.frame+i)%3===0)poseFielder(actor.rig,this.idleClock+i*.9,s.stage==='delivery'||a.role==='keeper'?1:0);
   }
 
-  dispose(){this.disposed=true;this.detailMaps.forEach(t=>t.dispose());this.observer.disconnect();this.bowlMixer?.stopAllAction();this.batMixer?.stopAllAction();this.fieldMixers.forEach(e=>e.mixer.stopAllAction());this.fieldMixers.clear();this.umpMixers.forEach(e=>e.mixer.stopAllAction());this.umpMixers.clear();this.scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});this.contactShadows.mesh.dispose();(this.contactShadows.mesh.material as THREE.MeshBasicMaterial).map?.dispose();this.glowSprites[0]?.material.map?.dispose();for(const sprite of this.glowSprites)sprite.material.dispose();this.turfDetail?.dispose();this.turfVariation?.dispose();this.ballStreak.dispose();this.crowdVatTexture?.dispose();this.skyTexture?.dispose();this.environment?.dispose();this.sun.shadow.dispose();this.ballVisibility.dispose();this.renderer.dispose();this.renderer.domElement.remove();}
+  dispose(){this.disposed=true;this.observer.disconnect();this.bowlMixer?.stopAllAction();this.batMixer?.stopAllAction();this.fieldMixers.forEach(e=>e.mixer.stopAllAction());this.fieldMixers.clear();this.umpMixers.forEach(e=>e.mixer.stopAllAction());this.umpMixers.clear();this.scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});this.contactShadows.mesh.dispose();(this.contactShadows.mesh.material as THREE.MeshBasicMaterial).map?.dispose();this.glowSprites[0]?.material.map?.dispose();for(const sprite of this.glowSprites)sprite.material.dispose();this.turfDetail?.dispose();this.turfVariation?.dispose();this.ballStreak.dispose();this.crowdVatTexture?.dispose();this.skyTexture?.dispose();this.environment?.dispose();this.sun.shadow.dispose();this.ballVisibility.dispose();this.renderer.dispose();this.renderer.domElement.remove();}
 }
 
 /** Height of a spectator's origin (feet) relative to the seat pan's top (stadium_seats.bin y). */

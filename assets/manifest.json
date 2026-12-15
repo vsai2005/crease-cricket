@@ -621,15 +621,15 @@
     "license": "CC0-1.0",
     "source_url": "https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html",
     "format": "GLB",
-    "modifications": "MakeHuman (MPFB) CC0 body and textured cricket whites on the Quaternius-derived game rig. The GLB embeds KTX2 textures and binds the baked 30 fps Bowl, Bowl_Spin and RunUp clips to the game skin.",
+    "modifications": "Blender 5.3 MakeHuman rebuild on the Quaternius-derived rig with baked skin normals and roughness. Athletic build, wristband, sole, lacing and spikes. Run-up and both deliveries rebaked. KTX2, meshopt and reduced animation keys.",
     "status": "built by headless Blender harness, structurally verified",
     "path": "public/assets/bowler.glb",
-    "bytes": 4275964,
-    "sha256": "9576a4f4c9361712c0469a89e31a92204b70fc234686a214d8f0a087512bcecd",
+    "bytes": 5704964,
+    "sha256": "15383b22ff33f176556f97121419be05353eb1b8145faa383f85bb5891b7bf2d",
     "acquired": "2026-12-02",
     "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
     "license_path": "assets/licenses/cc0-1.0.txt",
-    "attribution": "MakeHuman CC0 system assets and Quaternius Universal Base Characters rig",
+    "attribution": "MakeHuman Community CC0 system pack, Quaternius CC0 rig and CREASE additions",
     "source_asset_id": "quaternius-original",
     "originals": [
       {
@@ -684,19 +684,34 @@
       }
     ],
     "statistics": {
-      "nodes": 79,
-      "meshes": 7,
-      "triangles": 41408,
-      "node_triangles": 41408,
-      "materials": 8,
-      "images": 8,
+      "nodes": 80,
+      "meshes": 8,
+      "triangles": 47424,
+      "node_triangles": 47424,
+      "materials": 10,
+      "images": 10,
       "skins": 1,
       "joints": 70,
-      "uv_primitives": 8,
-      "weighted_primitives": 8,
+      "uv_primitives": 10,
+      "weighted_primitives": 10,
       "animations": 3,
       "external_files": []
-    }
+    },
+    "source_assets": [
+      {
+        "author": "MakeHuman Community",
+        "license": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "source_url": "https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip",
+        "sha256": "b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107"
+      },
+      {
+        "author": "Quaternius",
+        "license": "CC0-1.0",
+        "source_url": "https://quaternius.com/packs/universalbasecharacters.html",
+        "sha256": "e7fcea214ecf8855afbf910b50de6f9c7d1decfb71ca28bad8a4481452dafeb4"
+      }
+    ]
   },
   {
     "asset_id": "fielder",
@@ -1154,29 +1169,45 @@
   {
     "asset_id": "umpire",
     "category": "character",
-    "author": "CREASE project, MakeHuman Community and Quaternius",
+    "author": "MakeHuman Community, Quaternius and CREASE project",
     "license": "Original project modifications; MakeHuman and Quaternius inputs CC0-1.0",
     "format": "GLB",
     "path": "public/assets/umpire.glb",
     "source_asset_id": "fielder",
     "source_url": "tools/colab/job_people_v3.py",
-    "modifications": "MakeHuman umpire on the Quaternius-derived fielder rig with a custom hat, embedded KTX2 textures and seven baked umpire clips. Animation keys reduced and buffer views compressed with meshopt.",
+    "modifications": "Blender 5.3 MakeHuman rebuild on the Quaternius-derived rig with baked skin normals and roughness. Mature build, hat, breast pockets, front buttons and handheld counter. Seven signal and idle clips. KTX2, meshopt and reduced animation keys.",
     "status": "Runtime umpire model from the Graphics V3 people batch.",
-    "bytes": 4429980,
-    "sha256": "5f03edc57b5677de01b3c58a238a582e67c196e5be891d5af2ae887a02cc73c9",
+    "bytes": 5707384,
+    "sha256": "75ce6102f8137ce3c3734a925cd312894e44947c111319b19c36e85744caf39d",
     "statistics": {
-      "nodes": 80,
-      "meshes": 8,
-      "triangles": 44672,
-      "node_triangles": 44672,
-      "materials": 10,
-      "images": 8,
+      "nodes": 81,
+      "meshes": 9,
+      "triangles": 46740,
+      "node_triangles": 46740,
+      "materials": 12,
+      "images": 10,
       "skins": 1,
       "joints": 70,
-      "uv_primitives": 8,
-      "weighted_primitives": 10,
+      "uv_primitives": 10,
+      "weighted_primitives": 12,
       "animations": 7,
       "external_files": []
-    }
+    },
+    "source_assets": [
+      {
+        "author": "MakeHuman Community",
+        "license": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "source_url": "https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip",
+        "sha256": "b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107"
+      },
+      {
+        "author": "Quaternius",
+        "license": "CC0-1.0",
+        "source_url": "https://quaternius.com/packs/universalbasecharacters.html",
+        "sha256": "e7fcea214ecf8855afbf910b50de6f9c7d1decfb71ca28bad8a4481452dafeb4"
+      }
+    ],
+    "attribution": "MakeHuman Community CC0 system pack, Quaternius CC0 rig and CREASE additions"
   }
 ]

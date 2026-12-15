@@ -81,3 +81,5 @@ The four HQ characters use the [MakeHuman Community system pack](https://files.m
 
 - batter.glb SHA-256 `34c2078b553424945460348d25eb11845d2f0e2e0728b228ce55e7535f7521a9`. Fitted thigh protection, fasteners, cuffs, insteps and stem guards. Nine clips including the revised straight drive.
 - fielder.glb SHA-256 `e502025b4a016b7b4becba073246f773cc03c8981f97065c5ff08717e3e19992`. Keeper gloves and gussets, short pads and studded shoes. Thirteen clips shared with the unchanged unpadded outfield LOD.
+- bowler.glb SHA-256 `15383b22ff33f176556f97121419be05353eb1b8145faa383f85bb5891b7bf2d`. Athletic build, wristband, sole, lacing and spikes. Run-up and both deliveries rebaked.
+- umpire.glb SHA-256 `75ce6102f8137ce3c3734a925cd312894e44947c111319b19c36e85744caf39d`. Mature build, hat, breast pockets, front buttons and handheld counter. Seven signal and idle clips.
