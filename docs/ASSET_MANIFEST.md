@@ -72,3 +72,7 @@ python tools/colab_jobs.py status
 ```
 
 On a supported host, `queue` records a project-local script, its hash, the workload justification and an estimate. Approved dispatch checks the official `colab usage` output before provisioning with `colab new`. It applies a time limit to `colab exec`, downloads and validates an optional artifact, and calls `colab stop`. The account delta is recorded separately from the estimate. The scheduler pauses further dispatch after uncertain cleanup or an exceeded estimate, and `reconcile` checks the runtime and balance before releasing the claim. Provider charges can vary from the planning estimate. Current coverage uses simulated provider responses and a local dry run. [Scheduler source](../tools/colab_jobs.py)
+
+## HQ Blender masters
+
+The CREASE project generated the equipment geometry and maps in [equipment.py](../tools/cricket/equipment.py) and [hq_pbr.py](../tools/cricket/hq_pbr.py). Original project procedural work. Installed equipment SHA-256 `fd139cb1b0487ae76453d623be5ee59dd3559ff24f52780f6f49659630418e84`.

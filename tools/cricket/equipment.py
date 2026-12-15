@@ -17,8 +17,8 @@ except ImportError:
 # Official cricket equipment dimensions in metres (Blender Z-up -> glTF Y-up on export).
 BAT_LENGTH = 0.965
 BAT_BLADE_WIDTH = 0.108
-BALL_RADIUS = 0.0356
-BALL_DIAMETER = BALL_RADIUS * 2.0  # 0.0712 m
+BALL_RADIUS = 0.036
+BALL_DIAMETER = BALL_RADIUS * 2.0  # 0.072 m
 STUMP_HEIGHT = 0.711
 STUMPS_TOTAL_WIDTH = 0.2286
 STUMP_RADIUS = 0.0175
@@ -558,6 +558,9 @@ def _build_bat(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
     face_materials = {}
     cane = mats["Equipment_BatCane"]
     for row, (z, *_) in enumerate(sections[:-1]):
+        if row == 0:
+            for edge in range(ring_size):
+                face_materials[row, edge] = mats["Equipment_BatGrip"]
         if sticker_bottom <= z < sticker_top:
             for edge in (spine - 1, spine):
                 face_materials[row, edge] = mats["Equipment_BatSticker"]
@@ -584,7 +587,7 @@ def _build_bat(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
         (-0.100, 0.0128),
         (-0.096, 0.0148),
     ]
-    num_ribs = 12
+    num_ribs = 45
     rib_z0 = -0.091
     rib_z1 = 0.155
     for idx in range(num_ribs):
@@ -603,7 +606,7 @@ def _build_bat(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
         handle_origin,
         handle_axis,
         grip_profile,
-        12,
+        24,
         mats["Equipment_BatGrip"],
         cap_bottom=True,
         cap_top=False,
@@ -614,62 +617,30 @@ def _build_bat(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
 
 
 def _build_ball(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
-    """Build a 0.0356 m radius leather cricket ball with a raised equatorial seam."""
+    """Build a 0.036 m radius leather cricket ball with a raised equatorial seam."""
     mb = MeshBuilder()
-
-    # Even number of latitude steps ensures poles (-R, +R) and equator (R) are exact.
-    lat_steps = 20
-    sphere_profile: list[tuple[float, float]] = []
-    for k in range(lat_steps + 1):
-        phi = -0.5 * math.pi + k * math.pi / lat_steps
-        z_val = BALL_RADIUS * math.sin(phi)
-        r_val = 0.0 if k in (0, lat_steps) else BALL_RADIUS * math.cos(phi)
-        sphere_profile.append((z_val, r_val))
-
-    mb.add_lathe(
-        (0.0, 0.0, 0.0),
-        (0.0, 0.0, 1.0),
-        sphere_profile,
-        32,
-        mats["Equipment_BallLeather"],
-        cap_bottom=False,
-        cap_top=False,
-        smooth=True,
-    )
-
-    # Raised central leather seam ridge (total diameter <= 0.0722 m, well within 0.002 m tolerance).
-    seam_r = BALL_RADIUS + 0.00045
-    seam_profile = [
-        (-0.0032, BALL_RADIUS - 0.0003),
-        (-0.0026, seam_r),
-        (0.0026, seam_r),
-        (0.0032, BALL_RADIUS - 0.0003),
-    ]
-    mb.add_lathe(
-        (0.0, 0.0, 0.0),
-        (0.0, 0.0, 1.0),
-        seam_profile,
-        32,
-        mats["Equipment_BallLeather"],
-        cap_bottom=True,
-        cap_top=True,
-        smooth=True,
-    )
-
-    # Twin rows of raised linen stitch dashes straddling the equatorial seam.
-    stitch_count = 32
-    stitch_r = BALL_RADIUS + 0.00015
-    for idx in range(stitch_count):
-        theta = idx * math.tau / stitch_count
-        cos_t, sin_t = math.cos(theta), math.sin(theta)
-        for z_off in (-0.0016, 0.0016):
-            mb.add_box(
-                (stitch_r * cos_t, stitch_r * sin_t, z_off),
-                (0.0007, 0.0032, 0.0009),
-                mats["Equipment_BallSeam"],
-                rot_z=theta,
-            )
-
+    # Equal-angle leather UVs. The rolled welt and linen loops stay inside 72.9 mm.
+    profile = []
+    for i in range(-20, 21):
+        angle = math.pi*i/40
+        radius = BALL_RADIUS + .00032*math.exp(-(i/1.08)**2)
+        profile.append((radius*math.sin(angle), radius*math.cos(angle)))
+    mb.add_lathe((0,0,0), (0,0,1), profile, 64, mats["Equipment_BallLeather"],
+                 cap_bottom=False, cap_top=False)
+    for row in (-3,-2,-1,1,2,3):
+        lat = row*.032
+        for i in range(64):
+            a = math.tau*i/64
+            # Tapered raised thread, slant mirrored across the equator.
+            def point(t, width, lift):
+                theta, phi = a+t, lat+width+t*(.13 if row>0 else -.13)
+                r = BALL_RADIUS + lift
+                return Vector((math.cos(theta)*math.cos(phi), math.sin(theta)*math.cos(phi), math.sin(phi)))*r
+            l, r = point(-.035,0,.00004), point(.035,0,.00004)
+            mid = point(0,0,.00044)
+            rim = [l,point(0,-.012,.00021),r,point(0,.012,.00021)]
+            for k in range(4):
+                mb.add_tri(rim[k],rim[(k+1)%4],mid,mats["Equipment_BallSeam"],smooth=True)
     return mb.finish("Ball", location=(0.45, 0.0, BALL_RADIUS))
 
 
@@ -1069,7 +1040,9 @@ def build() -> Path:
     bpy.context.scene.unit_settings.system = "METRIC"
     bpy.context.scene.unit_settings.scale_length = 1.0
 
+    from hq_pbr import equipment_maps
     mats = _create_materials()
+    equipment_maps(mats)
     objects = {
         "Bat": _build_bat(mats),
         "Ball": _build_ball(mats),
@@ -1093,7 +1066,7 @@ def build() -> Path:
         format="GLB",
         modifications=(
             "Original procedural cricket equipment: 0.965 m bat with a 0.108 m bowed blade and cane splice, "
-            "0.0356 m radius ball with raised seam, 0.711 m grooved stumps spanning 0.2286 m with two bails, "
+            "0.036 m radius ball with raised seam, 0.711 m grooved stumps spanning 0.2286 m with two bails, "
             "batting pads, and helmet with protective steel grille"
         ),
         status="built by headless Blender harness, structurally verified",

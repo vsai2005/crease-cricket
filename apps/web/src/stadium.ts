@@ -1,6 +1,5 @@
 import { turnBody } from '../../../packages/cricket/fielding';
 import { dressPlayer } from './render/matchKit';
-import { dressBall, dressBat } from './render/hqEquipment';
 import * as THREE from 'three';
 import { assetUrl } from './assetUrl';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -494,8 +493,6 @@ export class Stadium {
     this.ball.castShadow = true; this.scene.add(this.ball);
     this.scene.add(this.ballStreak.mesh); // Graphics V3 step 8
     this.contactShadows = new ContactShadows(this.scene, 46); // ball + 15 actors x (2 feet + body)
-    const seam = new THREE.Mesh(new THREE.TorusGeometry(BALL_RADIUS * 1.005, BALL_RADIUS * 0.09, 6, 28), new THREE.MeshStandardMaterial({ color: '#f4eee0', roughness: .6 }));
-    this.ball.add(seam);
     if (new URLSearchParams(location.search).get('physdiag') === '1') { this.diag = new PhysicsDiagnostics(); this.scene.add(this.diag.group); }
     this.ready = Promise.all([this.load(), this.addSky()]).then(() => { if (new URLSearchParams(location.search).get('kit') === 'coloured') this.setKit('coloured'); });
     this.observer = new ResizeObserver(()=>this.resize()); this.observer.observe(host); this.resize();
@@ -599,12 +596,21 @@ export class Stadium {
      }}
     this.nonStriker=spawn(batterGltf);if(!ownGrille)this.addGrille(this.nonStriker);this.nonStriker.root.position.set(1.1,0,-9.4);this.scene.add(this.nonStriker.root);
     const bat=equipment.scene.getObjectByName('Bat');
-    if(this.quality!=='low'){
-      const hoop=this.ball.children[0] as THREE.Mesh;
-      this.ball.remove(hoop);hoop.geometry.dispose();(hoop.material as THREE.Material).dispose();
-      this.detailMaps.push(...dressBall(this.ball));
-      if(bat)this.detailMaps.push(...dressBat(bat));
-    }
+    // Keep the physics anchor at the origin. The export's Ball node has a display offset.
+    const matchBall=equipment.scene.getObjectByName('Ball')!;
+    matchBall.traverse(part=>{
+      if(!(part instanceof THREE.Mesh))return;
+      const material=part.material as THREE.MeshStandardMaterial;
+      if(material.name==='Equipment_BallLeather'){
+        this.ball.geometry.dispose();
+        (this.ball.material as THREE.Material).dispose();
+        this.ball.geometry=part.geometry;
+        this.ball.material=material;
+        material.color.set('#d8261c');
+        material.emissive.set('#ba2406');
+        material.emissiveIntensity=.45;
+      }else this.ball.add(part.clone());
+    });
     if(bat){for(const pivot of [this.batPivot,this.batPivot2]){const b=bat.clone();b.name='Bat';b.position.set(0,0,0);b.rotation.set(0,0,0);pivot.add(b);this.scene.add(pivot);}}
     this.bowler=spawn(bowlerGltf);
     if(this.quality!=='low')dressPlayer(this.bowler.root,'bowler');
@@ -617,7 +623,7 @@ export class Stadium {
         this.bowlActions.set(clip.name, action);
       }
     }
-{const hb=new THREE.Mesh(this.ball.geometry,this.ball.material);hb.name='HandBall';hb.castShadow=true;this.handBall=hb;const hand=this.bowler.rig.b('hand_r');const ws=new THREE.Vector3();hand.getWorldScale(ws);this.handBallScale=1/Math.max(ws.x,1e-4);hb.scale.setScalar(this.handBallScale);
+{const hb=this.ball.clone();hb.name='HandBall';hb.castShadow=true;this.handBall=hb;const hand=this.bowler.rig.b('hand_r');const ws=new THREE.Vector3();hand.getWorldScale(ws);this.handBallScale=1/Math.max(ws.x,1e-4);hb.scale.setScalar(this.handBallScale);
       // Ball held in the fingers (at the middle-finger knuckle), not at the wrist bone.
       this.bowler.root.updateMatrixWorld(true);const knuckle=this.bowler.rig.b('middle_01_r').getWorldPosition(new THREE.Vector3());hb.position.copy(hand.worldToLocal(knuckle));hand.add(hb);}
     this.scene.add(this.bowler.root);

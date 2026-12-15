@@ -2,14 +2,22 @@ import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { dressBall, dressBat } from '../apps/web/src/render/hqEquipment';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { BALL_RADIUS, BAT_GEOMETRY } from '../packages/cricket';
 
-it('fits the dressed grip and willow inside the original equipment envelope', async () => {
+async function equipment() {
   const bytes = readFileSync('public/assets/equipment.glb');
-  const gltf = await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer, '');
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  loader.register(() => ({
+    name: 'KHR_texture_basisu',
+    loadTexture: () => Promise.resolve(new THREE.Texture()),
+  }));
+  return loader.parseAsync(Uint8Array.from(bytes).buffer, '');
+}
+
+it('fits the offline grip and willow inside the equipment envelope', async () => {
+  const gltf = await equipment();
   const bat = gltf.scene.getObjectByName('Bat')!;
-  const maps = dressBat(bat);
   const size = new THREE.Box3().setFromObject(bat, true).getSize(new THREE.Vector3());
   expect(size.x).toBeCloseTo(2 * BAT_GEOMETRY.halfWidth, 6);
   expect(size.y).toBeCloseTo(.965, 6);
@@ -20,18 +28,20 @@ it('fits the dressed grip and willow inside the original equipment envelope', as
   });
   expect(triangles).toBeGreaterThanOrEqual(2000);
   expect(triangles).toBeLessThanOrEqual(6000);
-  expect(maps.map(t => t.image.width)).toEqual([1024, 1024, 1024]);
-  maps.forEach(t => t.dispose());
+  const willow = await gltf.parser.getDependency('material',
+    gltf.parser.json.materials.findIndex((m: THREE.Material) => m.name === 'Equipment_BatWillow'));
+  for (const map of [willow.map, willow.normalMap, willow.roughnessMap]) expect(map).toBeTruthy();
 });
 
-it('keeps the seam raised but within the match-ball diameter', () => {
-  const ball = new THREE.Mesh(new THREE.SphereGeometry(BALL_RADIUS), new THREE.MeshStandardMaterial());
-  const maps = dressBall(ball);
+it('keeps the exported seam raised but within the match-ball diameter', async () => {
+  const gltf = await equipment();
+  const ball = gltf.scene.getObjectByName('Ball')!;
   const size = new THREE.Box3().setFromObject(ball, true).getSize(new THREE.Vector3());
   expect(size.y).toBeCloseTo(2 * BALL_RADIUS, 6);
   expect(size.x).toBeGreaterThan(size.y);
   expect(size.x).toBeLessThanOrEqual(.0729);
-  const roughness = maps[2].image.data!;
-  expect(roughness[1]).toBeGreaterThan(roughness[4 * 512 * 480 + 1]);
-  maps.forEach(t => t.dispose());
+  const leather = await gltf.parser.getDependency('material',
+    gltf.parser.json.materials.findIndex((m: THREE.Material) => m.name === 'Equipment_BallLeather'));
+  expect(leather.normalMap).toBeTruthy();
+  expect(leather.roughnessMap).toBeTruthy();
 });
