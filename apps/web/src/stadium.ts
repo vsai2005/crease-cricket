@@ -1,3 +1,4 @@
+import { turnBody } from '../../../packages/cricket/fielding';
 import { dressPlayer } from './render/matchKit';
 import { dressBall, dressBat } from './render/hqEquipment';
 import * as THREE from 'three';
@@ -17,7 +18,7 @@ import { BAIL_X, BAIL_Y, STUMP_SPACING, type WicketEnd } from '../../../packages
 import { BOWL_CLIP_RELEASE, bowlerApproach, bowlingPlantTime, RELEASE_BEHIND_FOOT, type BowlerStyle } from '../../../packages/cricket/bowling';
 import { HumanRig } from './rig';
 import { BATTING_GRIP, batFrameFromTopHand, gripFrame } from './battingGrip';
-import { poseBatter, poseBowler, poseFielder, poseCelebrate, poseRun, poseCatch, poseFielderRun, poseFielderWalk, poseFielderSlide, poseLongBarrier, poseBowlerRunup, poseUmpire, poseThrow, poseDismissed, poseBatterLive, poseBatterBody, seatBottomHand, type LiveBody } from './poses';
+import { poseTrackingStep, poseBatter, poseBowler, poseFielder, poseCelebrate, poseRun, poseCatch, poseFielderRun, poseFielderWalk, poseFielderSlide, poseLongBarrier, poseBowlerRunup, poseUmpire, poseThrow, poseDismissed, poseBatterLive, poseBatterBody, seatBottomHand, type LiveBody } from './poses';
 import bowlingTiming from '../../../tools/cricket/bowling_timing.json';
 import type { WorldBody } from '../../../packages/body-tracking';
 import { CameraDirector, type CamState } from './cameraDirector';
@@ -1225,7 +1226,7 @@ export class Stadium {
     for (const actor of this.fielders) if (actor.root.visible) actor.look.update(target, dt);
     for (const umpire of this.umpires) umpire.look.update(target, dt);
     // The bowler sights the batter through the release, then hands gaze back to the follow-through pose.
-    this.bowler?.look.update(beforeRelease && this.batter
+    this.bowler?.look.update(s.stage==='in-play'?this.ball.position:beforeRelease && this.batter
       ? this.batter.rig.b('Head').getWorldPosition(this.tmpB) : null, dt);
   }
 
@@ -1476,16 +1477,12 @@ export class Stadium {
     const root=actor.root;
     root.position.set(a.x,0,a.z);const stride=actor.travel();
     const isKeeper=a.role==='keeper';
-    // Graphics V2: face the way they walk / run when moving (returning to a position, chasing); face the engine's
-    // facing (ball / batter) only when standing or playing the ball. Keepers stay facing the pitch while keeping or
-    // diving laterally so Keep_DiveR / Keep_DiveL dive across the line of the ball.
-    const sp=Math.hypot(a.vx,a.vz),busy=a.state==='catch'||a.state==='collect'||a.state==='dive'||a.state==='throw'||a.state==='prepare-throw'
-      ||a.state==='split'||a.state==='long-barrier'||a.state==='slide';
+    // The simulation blends travel with the ball bearing. Preserve lateral keeper dives.
     const pitchFace=Math.atan2(-a.x,-a.z);
     const keepFacingPitch=isKeeper&&(a.state==='keep'||a.state==='dive'||(a.state==='recover'&&a.action==='dived'));
-    const want=keepFacingPitch?pitchFace:sp>0.4&&!busy?Math.atan2(a.vx,a.vz):a.facing;
-    const cur=this.heading.get(actor)??want;let d=want-cur;d=Math.atan2(Math.sin(d),Math.cos(d));
-    const head=cur+d*Math.min(1,this.lastDt*8);this.heading.set(actor,head);root.rotation.y=head;
+    const want=keepFacingPitch?pitchFace:a.facing;
+    const head=turnBody(this.heading.get(actor)??want,want,this.lastDt);
+    this.heading.set(actor,head);root.rotation.y=head;
     if(isKeeper){
       if(a.state==='dive'){
         if(!this.keeperWasDiving){
@@ -1529,7 +1526,7 @@ export class Stadium {
       poseFielderSlide(actor.rig,lower*(1-rise));
       return;
     }
-    const speed=sp;
+    const speed=Math.hypot(a.vx,a.vz);
     const ballDist=Math.hypot(s.ball.x-a.x,s.ball.z-a.z);
     const ballNear=ballDist<2.2;
     const out=s.phase==='result'?s.lastResult?.outcome:undefined;
@@ -1588,6 +1585,15 @@ export class Stadium {
       const local=root.worldToLocal(this.tmpB.set(s.ball.x,s.ball.y,s.ball.z));
       poseCatch(actor.rig,local,this.idleClock,0);
       return;
+    }
+    if(speed>.4&&(a.state==='intercept'||a.state==='chase')){
+      const forward=(a.vx*Math.sin(head)+a.vz*Math.cos(head))/speed;
+      const lateral=(a.vx*Math.cos(head)-a.vz*Math.sin(head))/speed;
+      if(forward<.72){
+        actor.poseSource=forward<-.5?'field-backpedal':'field-shuffle';
+        actor.lockFeet=false;
+        poseTrackingStep(actor.rig,stride,forward,lateral,s.ball.y>2);return;
+      }
     }
     // Run cycle from distance (Field_Run / poseFielderRun cover ~1.8 m per cycle).
     if(speed>2.2&&a.state!=='walk-in'){

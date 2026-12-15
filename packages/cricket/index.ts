@@ -1013,7 +1013,7 @@ export class CricketGame {
       launchVelocity: w.launchVelocity ? { ...w.launchVelocity } : null,
       batControl: this.batControl,
       liveContact: w.liveContact ? { ...w.liveContact, point: { ...w.liveContact.point } } : null,
-      fielders: w.fielders.map(f => ({ id: f.id, position: f.position, role: f.role, x: f.x, z: f.z, vx: f.vx, vz: f.vz, facing: f.facing, state: f.state, stateTime: f.stateTime, hasBall: f.hasBall, homeX: f.homeX, homeZ: f.homeZ, targetX: f.targetX, targetZ: f.targetZ, action: f.lastAction })),
+      fielders: w.fielders.map(f => ({ id: f.id, position: f.position, role: f.role, x: f.x, z: f.z, vx: f.vx, vz: f.vz, facing: f.bodyYaw ?? f.facing, state: f.state, stateTime: f.stateTime, hasBall: f.hasBall, homeX: f.homeX, homeZ: f.homeZ, targetX: f.targetX, targetZ: f.targetZ, action: f.lastAction })),
       runners: w.runners.map(r => ({ id: r.id, x: r.x, z: r.z, v: r.v, state: r.state, ground: r.ground, target: r.target, striker: r.id === 0 })),
       events: w.events.map(e => ({ ...e })),
       pitchPrediction: w.pitchPrediction ? { ...w.pitchPrediction } : null,
@@ -1728,7 +1728,7 @@ export class CricketGame {
       // Wicket at the stumps: a fielder holding the ball near a wicket breaks it if a batter is out of ground there.
       if (f.hasBall) this.tryBreakWicket(f, time);
       this.oacSteer(f, time);
-      moveFielder(f, w.fielders, dt, f.state === 'walk-in' ? WALK_IN_SPEED : f.state === 'return' ? 5.5 : undefined);
+      moveFielder(f, w.fielders, dt, f.state === 'walk-in' ? WALK_IN_SPEED : f.state === 'return' ? 5.5 : undefined, w.ball.position);
     }
   }
 

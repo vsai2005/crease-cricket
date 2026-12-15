@@ -555,3 +555,19 @@ export function poseBatterBody(rig: HumanRig, grip: THREE.Vector3, blade: THREE.
   seatBottomHand(rig, batQuat, batOrigin, topSide, body, false, b.freeHand);
   return { batQuat, batOrigin, topSide };
 }
+
+/** Short reverse or lateral strides under a catch, with the hands ready and the chest open. */
+export function poseTrackingStep(rig: HumanRig, distance: number, forward: number, lateral: number, high: boolean) {
+  const phase = distance * Math.PI * 2 / 1.2;
+  const reach = .23 * Math.sin(phase), lift = Math.cos(phase);
+  const step = (side: number) => V(side * (.14 + lateral * reach * .48),
+    FOOT_Y + .085 * Math.max(0, side * lift), side * forward * reach);
+  applyBody(rig, {
+    turn: 0, lean: high ? -.06 : .13, drop: .085 + .025 * Math.abs(lift), shift: 0,
+    footL: step(1), footR: step(-1), footYawL: .1, footYawR: -.1, headYaw: 0, headPitch: high ? -.29 : .04,
+  });
+  applyArms(rig, [
+    { side: 'l', pos: V(.26, high ? 1.29 : 1, .31), fingers: V(0, .3, 1) },
+    { side: 'r', pos: V(-.26, high ? 1.29 : 1, .31), fingers: V(0, .3, 1) },
+  ], .3);
+}
