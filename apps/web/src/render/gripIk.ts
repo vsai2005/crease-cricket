@@ -29,9 +29,9 @@ export class BottomHandIk {
   /** Pin the bottom hand's socket onto `targetWorld` (world space). Returns the remaining distance (m). */
   solve(targetWorld: THREE.Vector3): number {
     this.target.position.copy(this.root.worldToLocal(targetWorld.clone()));
-    this.root.updateMatrixWorld(true);
+    this.target.updateWorldMatrix(true, false);
+    this.effector.updateWorldMatrix(true, false);
     this.solver.update();
-    this.root.updateMatrixWorld(true);
     return this.effector.getWorldPosition(new THREE.Vector3()).distanceTo(targetWorld);
   }
 

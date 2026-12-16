@@ -17,11 +17,14 @@ const browser=await chromium.launch({channel:'chrome',args:['--ignore-gpu-blockl
 try {
 for(const tier of process.env.HQ_PERFORMANCE_ONLY ? ['performance'] : ['performance','balanced','ultra']) for(const version of process.argv.slice(2)){
  const page=await browser.newPage({viewport:{width:1280,height:720},serviceWorkers:'block'});
+ await page.routeWebSocket('**/*',()=>{});
  page.on('pageerror',e=>console.error(e.message));
  page.on('response',r=>{if(r.status()>=400)console.error(r.status(),r.url())});
  const refs=[];
  await page.route('**/*',async route=>{
  const p=new URL(route.request().url()).pathname;
+ if(version==='candidate'&&process.env.HQ_SOURCE&&p==='/apps/web/src/main.tsx')
+   return route.continue({url:origin+'/'+process.env.HQ_SOURCE+p});
  if(version===reference){
  if(p==='/apps/web/src/main.tsx')return route.continue({url:origin+'/'+dir+p});
  if(!previous&&/^\/assets\/((batter|fielder|bowler|umpire|fielder_lod|equipment|stadium)\.glb|textures\/stadium_(apron_color|grass_color|pitch_(color|normal|roughness))\.png)$/.test(p)){
@@ -37,12 +40,23 @@ for(const tier of process.env.HQ_PERFORMANCE_ONLY ? ['performance'] : ['performa
     !await page.evaluate(dir=>performance.getEntriesByType('resource').some(e=>e.name.includes('/'+dir+'/apps/web/src/stadium.ts')),dir)))
    throw Error('Incomplete reference');
  await page.waitForTimeout(3000);
- for(let k=0;k<3;k++)console.log(version,tier,JSON.stringify(await page.evaluate(()=>new Promise(resolve=>{
+ const profiler=process.env.HQ_PROFILE && await page.context().newCDPSession(page);
+ if(profiler){await profiler.send('Profiler.enable');await profiler.send('Profiler.start')}
+ for(let k=0;k<Number(process.env.HQ_WINDOWS??10);k++)console.log(version,tier,JSON.stringify(await page.evaluate(()=>new Promise(resolve=>{
  const a=window.__arena,dt=[];let last;function tick(t){if(last!==undefined)dt.push(t-last);last=t;if(!dt.length||t-start<3000)return requestAnimationFrame(tick);
  const {calls,triangles}=a.renderer.info.render;
  resolve({calls,triangles,scale:a.renderScale,median:+dt.sort((x,y)=>x-y)[Math.floor(dt.length/2)].toFixed(1),frames:dt.length});}
  const start=performance.now();requestAnimationFrame(tick);
  }))));
+ if(profiler){
+ const {profile}=await profiler.send('Profiler.stop');
+ const hits={};
+ for(const {callFrame:f,hitCount:n} of profile.nodes){
+ const key=f.url.split('/').pop()?.split('?')[0]+' '+f.functionName;
+ hits[key]=(hits[key]??0)+n;
+ }
+ console.log(JSON.stringify(Object.entries(hits).sort((a,b)=>b[1]-a[1]).slice(0,40)));
+ }
  await page.screenshot({path:dir+'/'+version+'-'+tier+'.png'});
  await page.close();
  }

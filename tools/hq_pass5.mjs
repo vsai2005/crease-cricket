@@ -2,12 +2,14 @@
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 
 const [stage,...filter] = process.argv.slice(2);
-const base='test-results/hq/pass5', dir=base+'/'+stage, path=base+'/cameras.json';
+const base=process.env.HQ_CAPTURE_DIR??'test-results/hq/pass5', dir=base+'/'+stage, path=base+'/cameras.json';
 mkdirSync(dir,{recursive:true});
 const cameras=existsSync(path)?JSON.parse(readFileSync(path)):{};
 const browser=await chromium.launch({channel:'chrome',args:['--ignore-gpu-blocklist']});
 try {
   const page=await browser.newPage({viewport:{width:520,height:520}});
+  await page.routeWebSocket('**/*',()=>{});
+  if(process.env.HQ_SOURCE)await page.route('**/apps/web/src/main.tsx',route=>route.continue({url:'http://127.0.0.1:45173/'+process.env.HQ_SOURCE+'/apps/web/src/main.tsx'}));
   page.on('pageerror',e=>console.error(e));
   page.on('console',m=>{if(m.type()==='error')console.error(m.text().slice(-600))});
   await page.goto('http://127.0.0.1:45173/?gfx=ultra&dscale=0&tod=day');

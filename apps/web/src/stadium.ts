@@ -54,7 +54,7 @@ const blendWeight = (t: number) => THREE.MathUtils.smoothstep(t, 0, 0.16);
 function sampleClip(rig: HumanRig, mixer: THREE.AnimationMixer, action: THREE.AnimationAction, time: number, loop = false) {
   // Mixers cache unchanged track values. Reactivate from rest so an identical sample still overwrites procedural/IK poses.
   mixer.stopAllAction();
-  rig.reset();
+  rig.reset(false); // Rest matrices are immediately superseded by the clip.
   const duration = action.getClip().duration;
   action.time = loop && duration > 0 ? THREE.MathUtils.euclideanModulo(time, duration) : THREE.MathUtils.clamp(time, 0, duration);
   action.play().paused = true;
@@ -340,7 +340,6 @@ export class Stadium {
   /** Thigh and shin (pad) capsules of an actor's legs, in its character (root-local) frame. */
   private legSegments(actor: Actor): LegSegments[] {
     const { root, rig } = actor;
-    root.updateMatrixWorld(true);
     const at = (n: string) => root.worldToLocal(rig.b(n).getWorldPosition(new THREE.Vector3()));
     return (['l', 'r'] as const).flatMap(s => [
       { a: at(`thigh_${s}`), b: at(`calf_${s}`), r: THIGH_R, name: `thigh_${s}` },
@@ -856,7 +855,7 @@ export class Stadium {
     crowd.frustumCulled=false;crowd.visible=!this.budget||this.tierCrowd;this.crowd=crowd;this.scene.add(crowd);
     // Real seats (Graphics V3 step 4): 22.6k seats x 186 triangles; ultra fills 45 % (shuffled order: an even spread
     // through the bowl), balanced 5000. At 80 % ultra measured 124 ms vs 72 ms per frame on the Intel UHD.
-    this.onQuality=q=>{crowd.count=seatData?(q==='ultra'?Math.round(MAX*.45):q==='low'?Math.min(MAX,1500):Math.min(MAX,5000)):(q==='ultra'?MAX:q==='low'?900:2400);};this.onQuality(this.quality);
+    this.onQuality=q=>{crowd.count=crowd.userData.seatCount=seatData?(q==='ultra'?Math.round(MAX*.45):q==='low'?Math.min(MAX,1500):Math.min(MAX,5000)):(q==='ultra'?MAX:q==='low'?900:2400);};this.onQuality(this.quality);
     if(import.meta.env.DEV)(window as unknown as {__crowdPlaced:number}).__crowdPlaced=placed;
   }
   private quality='balanced';private budget=false;private cameraActive=false;private sun!:THREE.DirectionalLight;
@@ -1358,7 +1357,7 @@ export class Stadium {
     this.bowler?.restorePose();
     for (const actor of this.fielders) actor.restorePose();
     for (const umpire of this.umpires) umpire.restorePose();
-    this.scene.updateMatrixWorld(true);
+    // World-space reads update their own chains. The renderer propagates the final poses.
     const f=this.frame;
     this.runClock+=this.lastDt;
     const runners=s.runners??[];

@@ -412,7 +412,7 @@ function App(){
      const bs=rv?arena.current?.ballScreen():null;
      if(!rv||!bs||!host.current)rg.style.opacity='0';
      else{const hr=host.current.getBoundingClientRect(),size=Math.max(22,bs.r*5)*rv.scale;rg.style.opacity=String(rv.opacity);rg.style.width=rg.style.height=`${size}px`;rg.style.transform=`translate(${hr.left+bs.x-size/2}px,${hr.top+bs.y-size/2}px)`;rg.classList.toggle('now',rv.now);}}}
-    ui+=dt;if(ui>.08){setPrepLeft(s.phase==='ready'&&screenRef.current==='play'&&!freeBat()?{walk:!atMarkRef.current,left:Math.max(0,atMarkRef.current?settle-auto.current:walkT-readyFor.current)}:null);setSnap(s);setFps(arena.current?.fps??0);const a=[...physMs.current].sort((x,y)=>x-y);setPhysP95(a.length?a[Math.floor(a.length*.95)]:0);ui=0;}id=requestAnimationFrame(frame);
+    ui+=dt;if(ui>.08 && screenRef.current!=='lobby'){setPrepLeft(s.phase==='ready'&&screenRef.current==='play'&&!freeBat()?{walk:!atMarkRef.current,left:Math.max(0,atMarkRef.current?settle-auto.current:walkT-readyFor.current)}:null);setSnap(s);setFps(arena.current?.fps??0);const a=[...physMs.current].sort((x,y)=>x-y);setPhysP95(a.length?a[Math.floor(a.length*.95)]:0);ui=0;}id=requestAnimationFrame(frame);
    };id=requestAnimationFrame(frame);
    const key=(e:KeyboardEvent)=>{
      if(screenRef.current!=='play'||settingsRef.current||e.ctrlKey||e.metaKey||e.altKey)return;

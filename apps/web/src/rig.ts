@@ -82,9 +82,9 @@ export class HumanRig {
   toWorld(p: THREE.Vector3, out = new THREE.Vector3()) { return out.copy(p).applyMatrix4(this.root.matrixWorld); }
   toWorldQuat(q: THREE.Quaternion, out = new THREE.Quaternion()) { return out.copy(this.root.getWorldQuaternion(new THREE.Quaternion())).multiply(q); }
 
-  reset() {
+  reset(updateChildren = true) {
     this.bones.forEach(i => { i.bone.quaternion.copy(i.restLocalQ); i.bone.position.copy(i.restLocalP); });
-    this.root.updateMatrixWorld(true);
+    if (updateChildren) this.root.updateMatrixWorld(true);
     this.root.getWorldQuaternion(this.rootQ);
   }
 

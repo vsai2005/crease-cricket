@@ -27,6 +27,42 @@ function reduce(g: THREE.BufferGeometry, fraction: number, materials?: THREE.Mat
   return lod;
 }
 
+// Compact complete seat records, including the VAT phase and clothing. A padded
+// sphere keeps spectators in the draw through the full standing cheer.
+function visibleSeats(crowd: THREE.InstancedMesh) {
+  const fields = [crowd.instanceMatrix, crowd.instanceColor, crowd.geometry.attributes.crowdAnim,
+    crowd.geometry.attributes.crowdLook].filter((a): a is THREE.InstancedBufferAttribute =>
+      a instanceof THREE.InstancedBufferAttribute).map(attribute => ({attribute, source: attribute.array.slice()}));
+  const positions = fields[0].source;
+  const frustum = new THREE.Frustum(), vp = new THREE.Matrix4(), previous = new THREE.Matrix4();
+  const seat = new THREE.Sphere(new THREE.Vector3(), 2.6);
+  let lastCount = -1;
+  return (camera: THREE.Camera) => {
+    const count = crowd.userData.seatCount ?? positions.length / 16;
+    vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    if (lastCount === count && previous.equals(vp)) return;
+    previous.copy(vp);
+    lastCount = count;
+    frustum.setFromProjectionMatrix(vp);
+    let visible = 0;
+    for (let i = 0; i < count; i++) {
+      seat.center.fromArray(positions, i * 16 + 12);
+      if (!frustum.intersectsSphere(seat)) continue;
+      for (const {attribute, source} of fields) {
+        const n = attribute.itemSize;
+        for (let j = 0; j < n; j++) attribute.array[visible*n+j] = source[i*n+j];
+      }
+      visible++;
+    }
+    crowd.count = visible;
+    for (const {attribute} of fields) {
+      attribute.clearUpdateRanges();
+      if (visible) attribute.addUpdateRange(0, visible * attribute.itemSize);
+      attribute.needsUpdate = true;
+    }
+  };
+}
+
 export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D[], crowd: THREE.InstancedMesh, performanceTier=()=>false) {
   if (!MeshoptSimplifier.supported) return;
   await MeshoptSimplifier.ready;
@@ -50,12 +86,14 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
     distant.set(near,longShot);
     return [{root,mesh,near,far,longShot}];
   });
+  const cullSeats = visibleSeats(crowd);
   const full = crowd.geometry;
   const seats = full.index ? reduce(full, .44) : full;
   // Keep seat count and animation addresses intact at broadcast distances.
   const distantSeats = full.index ? reduce(full,.24) : full;
   const eye = new THREE.Vector3();
   scene.onBeforeRender = (_renderer, _scene, camera) => {
+    cullSeats(camera);
     eye.setFromMatrixPosition(camera.matrixWorld);
     const low=performanceTier();
     for (const {root,mesh,near,far,longShot} of players) {
