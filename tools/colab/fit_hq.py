@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import struct
 import sys
+from hq_cloth import tailor
 from hq_hands import hands
 from hq_portrait import sculpt
 from hq_shape import shape_pads, bounds
@@ -52,6 +53,7 @@ def fit(src,dest):
             shape_pads(doc,binary,stream,attrs,name)
             sculpt(src.stem,doc['materials'][p['material']],attrs,stream,binary)
             hands(doc,attrs,name,stream,binary)
+            tailor(attrs,name,stream,binary)
             bounds(doc,attrs,stream)
     if removed!=980:
         raise ValueError(f'Unexpected lens topology in {src}: {removed} triangles')

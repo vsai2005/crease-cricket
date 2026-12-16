@@ -2,7 +2,7 @@
  * Graphics V3 step 6: character (player and umpire) materials and shadows.
  * - Kit: MeshPhysicalMaterial with cloth sheen (0.5, sheenRoughness 0.6) over the asset's own fabric normal map.
  * - Skin: specularIntensity 0.5, roughness 0.55.
- * - Hair uses alpha hashing. Brows and lashes use single-pass alpha blending to avoid stippled faces.
+ * - Hair, brows and lashes use single-pass blending with filtered alpha at the hairline.
  * - Shadow proxy: one ungrouped SkinnedMesh per character on SHADOW_LAYER, seen only by the sun's shadow camera, so
  *   the shadow pass draws each character once instead of once per material (8-16).
  * Only characters use these; the stadium and crowd keep MeshStandardMaterial.
@@ -100,12 +100,16 @@ export function toPhysical(source: THREE.MeshStandardMaterial): THREE.MeshPhysic
       m.roughness = .18;
     }
   } else if (part === 'hair') {
-    m.alphaHash = true; m.alphaTest = 0; m.transparent = false; m.depthWrite = true;
+    // The short cut is backed by opaque scalp geometry. Blend the mip-filtered
+    // strand coverage once instead of drawing a frame-dependent stipple.
+    m.alphaHash = false;
+    m.alphaTest = 0;
+    m.transparent = true;
+    m.depthWrite = false;
+    m.forceSinglePass = true;
+    m.roughness = .86;
+    m.specularIntensity = .33;
     if (/eyebrow|eyelash/i.test(m.name)) {
-      m.alphaHash = false;
-      m.transparent = true;
-      m.depthWrite = false;
-      m.forceSinglePass = true;
       m.color.set('#402e24');
       m.opacity = /eyebrow/i.test(m.name) ? .95 : .74;
     }

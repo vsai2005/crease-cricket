@@ -13,7 +13,7 @@ describe('character materials (Graphics V3 step 6)', () => {
     }
   });
 
-  it('gives kit sheen, skin specular and alpha-hashed hair, keeping the source maps', () => {
+  it('gives kit sheen, skin specular and single-pass hair, keeping the source maps', () => {
     const map = new THREE.Texture(), normalMap = new THREE.Texture();
     const kit = toPhysical(new THREE.MeshStandardMaterial({ name: 'Fielder_TeamKit', map, normalMap }));
     expect(kit).toBeInstanceOf(THREE.MeshPhysicalMaterial);
@@ -21,7 +21,7 @@ describe('character materials (Graphics V3 step 6)', () => {
     const skin = toPhysical(new THREE.MeshStandardMaterial({ name: 'Bowler_Skin' }));
     expect([skin.specularIntensity, skin.roughness]).toEqual([0.5, 0.55]);
     const hair = toPhysical(new THREE.MeshStandardMaterial({ name: 'Umpire_Hair', alphaTest: 0.5 }));
-    expect([hair.alphaHash, hair.alphaTest]).toEqual([true, 0]);
+    expect(hair).toMatchObject({ alphaHash: false, alphaTest: 0, transparent: true, depthWrite: false, forceSinglePass: true });
     expect(characterPart('Batter_Pads')).toBe('other');
   });
 
