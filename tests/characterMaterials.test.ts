@@ -3,6 +3,16 @@ import * as THREE from 'three';
 import { addShadowProxy, characterPart, SHADOW_LAYER, toPhysical, upgradeCharacterMaterials } from '../apps/web/src/render/characterMaterials';
 
 describe('character materials (Graphics V3 step 6)', () => {
+  it('keeps bright gloves matte, eyes glossy and eyebrow cards free of stippling', () => {
+    const part = (name: string) => toPhysical(new THREE.MeshStandardMaterial({ name }));
+    const glove = part('Fielder_Gloves'), eye = part('Batter.high-poly');
+    expect(glove.roughness).toBeGreaterThan(eye.roughness);
+    expect(glove.specularIntensity).toBeLessThan(eye.specularIntensity);
+    for (const name of ['Batter.eyebrow001', 'Batter.eyelashes01']) {
+      expect(part(name)).toMatchObject({ alphaHash: false, transparent: true, depthWrite: false, forceSinglePass: true });
+    }
+  });
+
   it('gives kit sheen, skin specular and alpha-hashed hair, keeping the source maps', () => {
     const map = new THREE.Texture(), normalMap = new THREE.Texture();
     const kit = toPhysical(new THREE.MeshStandardMaterial({ name: 'Fielder_TeamKit', map, normalMap }));

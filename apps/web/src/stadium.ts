@@ -36,7 +36,7 @@ import { keepBatClear, segmentDistance, BLADE_START, BLADE_END, BLADE_HALF, SHIN
 import { FootLock } from './render/footLock';
 import { HeadLookAt } from './render/lookAt';
 import { PoseBlend } from './render/poseBlend';
-import { addShadowProxy, setCharacterSheen, SHADOW_LAYER, upgradeCharacterMaterials } from './render/characterMaterials';
+import { addShadowProxy, setCharacterSheen, SHADOW_LAYER, skinFinish, upgradeCharacterMaterials } from './render/characterMaterials';
 
 const bowlClipTime = (time: number, release: number) => time <= release
   ? Math.max(0, time / release) * BOWL_CLIP_RELEASE : Math.min(1.6, BOWL_CLIP_RELEASE + time - release);
@@ -572,7 +572,17 @@ export class Stadium {
       const mm=m as THREE.MeshStandardMaterial;if(kitDone.has(mm)||!(mm instanceof THREE.MeshStandardMaterial))return;kitDone.add(mm);
       // Shirt, trousers and pads in distinct whites (they read as one body suit at the same cream): cream shirt, a
       // slightly darker trouser, bright synthetic pads with a little sheen.
-      if(/KitWhite|Trousers|TeamKit/.test(mm.name)){if(mm.name.startsWith('Batter')&&!mm.map)mm.color.set(mm.name.includes('Trousers')?'#d6ccb6':'#e6dcc7');if(mm.map)mm.color.setScalar(mm.name.includes('Trousers')?1.12:1.2); /* Graphics V2: the cream-tinted kit texture read dull grey (~0.76) in game */mm.roughness=.88;mm.metalness=0;addSurfaceDetail(mm,'cloth');}
+      const detailed = g !== fielderLod && this.quality !== 'low';
+      if (/KitWhite|Trousers|TeamKit/.test(mm.name)) {
+        const trousers = mm.name.includes('Trousers');
+        if (mm.map) mm.color.setScalar(trousers ? 1.06 : 1.16);
+        else if (mm.name.startsWith('Batter')) mm.color.set(trousers ? '#d6ccb6' : '#e6dcc7');
+        mm.roughness = .88;
+        mm.metalness = 0;
+        addSurfaceDetail(mm, 'cloth', trousers ? .83 : 1, detailed);
+      } else if (detailed && mm instanceof THREE.MeshPhysicalMaterial && mm.name.endsWith('_Skin')) {
+        skinFinish(mm, g === bowlerGltf ? .86 : g === fielderGltf ? .56 : .18);
+      }
       else if(/Pads|PadWhite/.test(mm.name)){mm.roughness=.55;addSurfaceDetail(mm,'cloth',.6);}
       else if(/Helmet$|HelmetShell|Cap$/.test(mm.name)){mm.color.set(mm.name.includes('Cap')?'#121a2b':'#14213d');mm.roughness=mm.name.includes('Cap')?.85:.28;mm.metalness=mm.name.includes('Cap')?0:.15;}
     });});
@@ -634,6 +644,11 @@ export class Stadium {
       const ug=await loader.loadAsync(assetUrl('/assets/umpire.glb'));
       mergeSkinned(ug.scene); // Graphics V3: one skinned mesh per umpire (was 8 parts: suit, hair, eyes, hat...)
       upgradeCharacterMaterials(ug.scene,this.characterMaterials);
+      if (this.quality !== 'low') for (const m of this.characterMaterials.values()) {
+        if (!(m instanceof THREE.MeshPhysicalMaterial)) continue;
+        if (m.name === 'Umpire_Shirt' || m.name === 'Umpire_Trousers') addSurfaceDetail(m, 'cloth', .78, true);
+        if (m.name === 'Umpire_Skin') skinFinish(m, .35);
+      }
       stripUnitScaleTracks(ug.animations);
       const umpClips:Array<readonly [UmpClipName,THREE.AnimationClip]>=useUmpClip
         ?UMP_CLIP_NAMES.map(name=>[name,ug.animations.find(c=>c.name===name)] as const).filter((x):x is readonly [UmpClipName,THREE.AnimationClip]=>!!x[1])

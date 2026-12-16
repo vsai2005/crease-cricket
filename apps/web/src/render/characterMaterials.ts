@@ -2,7 +2,7 @@
  * Graphics V3 step 6: character (player and umpire) materials and shadows.
  * - Kit: MeshPhysicalMaterial with cloth sheen (0.5, sheenRoughness 0.6) over the asset's own fabric normal map.
  * - Skin: specularIntensity 0.5, roughness 0.55.
- * - Hair, eyebrows, eyelashes: alpha-hashed (sorted-free, no hard alpha-test edge; smooth under TAA-less SMAA).
+ * - Hair uses alpha hashing. Brows and lashes use single-pass alpha blending to avoid stippled faces.
  * - Shadow proxy: one ungrouped SkinnedMesh per character on SHADOW_LAYER, seen only by the sun's shadow camera, so
  *   the shadow pass draws each character once instead of once per material (8-16).
  * Only characters use these; the stadium and crowd keep MeshStandardMaterial.
@@ -13,6 +13,36 @@ import * as THREE from 'three';
 export const SHADOW_LAYER = 2;
 
 export type CharacterPart = 'kit' | 'skin' | 'hair' | 'other';
+
+/** Values are in the master mesh's metre-scale bind coordinates, before head scaling. */
+export function skinFinish(m: THREE.MeshPhysicalMaterial, stubble: number) {
+  m.customProgramCacheKey = () => 'player-skin';
+  m.onBeforeCompile = shader => {
+    shader.uniforms.beardDensity = { value: THREE.MathUtils.clamp(stubble, 0, 1) };
+    shader.vertexShader = 'varying vec3 skinPos;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\nskinPos = position;');
+    shader.fragmentShader = 'varying vec3 skinPos; uniform float beardDensity;\n' + shader.fragmentShader.replace(
+      '#include <color_fragment>', `#include <color_fragment>
+      vec3 sp = vec3(abs(skinPos.x),skinPos.y,skinPos.z);
+      float cheek = smoothstep(.014,.058,sp.x);
+      float jaw = smoothstep(1.515,1.544,sp.y)*(1.-smoothstep(1.552,1.576,sp.y-.036*cheek));
+      float lip = 1.-smoothstep(.002,.009,abs(sp.y-1.566));
+      float moustache = (1.-smoothstep(.019,.031,sp.x))*(1.-smoothstep(.002,.007,abs(sp.y-1.578)));
+      float beard = beardDensity*max(jaw,moustache)*smoothstep(.016,.064,sp.z)
+        *(1.-lip*(1.-smoothstep(.014,.026,sp.x)));
+      vec2 follicles = vec2(skinPos.x+sp.z*.69,sp.y-sp.z*.36)*650.;
+      float speck = fract(sin(dot(floor(follicles),vec2(41.3,73.7)))*43758.54);
+      float resolved = 1.-smoothstep(.45,1.4,length(fwidth(follicles)));
+      diffuseColor.rgb *= mix(vec3(1.),vec3(.46,.52,.57),beard*(1.+(speck-.5)*resolved));
+      float flush = smoothstep(.73,.84,sp.x) + cheek*smoothstep(.055,.088,sp.z)
+        *(1.-smoothstep(.008,.031,abs(sp.y-1.6)));
+      diffuseColor.rgb *= mix(vec3(1.),vec3(1.06,.93,.89),flush);
+      float socket = length((sp.xy-vec2(.032,1.628))/vec2(.024,.012));
+      diffuseColor.rgb *= 1.-.21*(1.-smoothstep(.55,1.45,socket))*smoothstep(.07,.095,sp.z);`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor=clamp(roughnessFactor+.14*beard-.065*flush,.38,.92);`);
+  };
+}
 
 /** Keeper pads share the glove material. Restrict leather to the extended hands in bind space. */
 function gloveLeather(m: THREE.MeshPhysicalMaterial) {
@@ -56,8 +86,20 @@ export function toPhysical(source: THREE.MeshStandardMaterial): THREE.MeshPhysic
     m.sheen = 0.5; m.sheenRoughness = 0.6; m.sheenColor.set('#ffffff');
   } else if (part === 'skin') {
     m.specularIntensity = 0.5; m.roughness = m.roughnessMap ? 1 : 0.55; m.metalness = 0;
+    if (source.name.endsWith('high-poly')) {
+      m.roughness = .23;
+      m.specularIntensity = .88;
+      m.color.set('#ede8dc');
+    }
   } else if (part === 'hair') {
     m.alphaHash = true; m.alphaTest = 0; m.transparent = false; m.depthWrite = true;
+    if (/eyebrow|eyelash/i.test(m.name)) {
+      m.alphaHash = false;
+      m.transparent = true;
+      m.depthWrite = false;
+      m.forceSinglePass = true;
+      m.color.set('#573e31');
+    }
   } else if (/_Gloves$/.test(m.name)) {
     gloveLeather(m);
   }
