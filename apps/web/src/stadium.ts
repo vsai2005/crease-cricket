@@ -42,6 +42,7 @@ import { applyProportions, setKit, stripUnitScaleTracks, type KitKind } from './
 import { BottomHandIk } from './render/gripIk';
 import { slimPads, styleBattingPads } from './render/pads';
 import { keepBatClear, segmentDistance, BLADE_START, BLADE_END, BLADE_HALF, SHIN_R, THIGH_R, type LegSegments } from './render/batClearance';
+import { samplePose } from './render/samplePose';
 import { FootLock } from './render/footLock';
 import { HeadLookAt } from './render/lookAt';
 import { PoseBlend } from './render/poseBlend';
@@ -404,7 +405,7 @@ export class Stadium {
     if(!entry)return false;
     const action=entry.actions.get(clip);
     if(!action)return false;
-    sampleClip(actor.rig,entry.mixer,action,time,loop);
+    samplePose(actor.rig,action.getClip(),time,loop);
     if(clip==='Keep_Crouch')keeperSet(actor.rig,up);
     if(clip==='Field_Catch'||clip==='Keep_Take'){
       receive(actor.rig,time,target??new THREE.Vector3(0,1.08,.43),clip==='Keep_Take');
@@ -437,7 +438,7 @@ export class Stadium {
     const idle=clip==='Ump_Stand'||clip==='Ump_Watch';
     const action=entry.actions.get(idle?clip:'Ump_Stand');
     if(!action)return false;
-    sampleClip(actor.rig,entry.mixer,action,idle?time:0,loop);
+    samplePose(actor.rig,action.getClip(),idle?time:0,loop);
     if(idle){
       officialSet(actor.rig,actor===this.umpires[1],clip==='Ump_Watch',time);
       if(clip==='Ump_Stand')accessories(actor.rig,time);
