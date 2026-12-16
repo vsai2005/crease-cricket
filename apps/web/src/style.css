@@ -155,10 +155,10 @@ kbd{font-family:inherit;font-size:9px;opacity:.7;border:1px solid currentColor;p
 .results .result-balls>span.b{background:var(--gold);border-color:var(--gold);color:#0b1426;font-weight:700}
 .results .result-balls>span.w{background:#c8402f;border-color:#c8402f;color:#fff;font-weight:700}
 
-/* Phones play in portrait only (Sai). Landscape on a touch phone shows this notice over the game; desktops and
-   tablets (taller than 600 px in landscape) are unaffected. The installed app is locked by the manifest. */
+/* Phones play in landscape only (Sai, 2026-12-16). Portrait on a touch phone shows this notice over the game;
+   desktops and tablets (wider than 600 px in portrait) are unaffected. The installed app is locked by the manifest. */
 .rotate-notice { display: none; }
-@media (pointer: coarse) and (orientation: landscape) and (max-height: 600px) {
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 600px) {
   .rotate-notice {
     position: fixed; inset: 0; z-index: 10000; display: flex; flex-direction: column; align-items: center;
     justify-content: center; gap: 10px; padding: 24px; text-align: center; color: #eff6ff; background: #0b1426;
@@ -170,7 +170,7 @@ kbd{font-family:inherit;font-size:9px;opacity:.7;border:1px solid currentColor;p
     animation: rotate-hint 1.6s ease-in-out infinite;
   }
 }
-@keyframes rotate-hint { 0%, 20% { transform: rotate(-90deg); } 60%, 100% { transform: rotate(0deg); } }
+@keyframes rotate-hint { 0%, 20% { transform: rotate(0deg); } 60%, 100% { transform: rotate(-90deg); } }
 @media (prefers-reduced-motion: reduce) { .rotate-phone { animation: none; } }
 
 /* In portrait, pair each setup label with one wide native selector. */
@@ -179,4 +179,23 @@ kbd{font-family:inherit;font-size:9px;opacity:.7;border:1px solid currentColor;p
   .form-grid { grid-template-columns: minmax(0, 1fr); gap: 9px; margin: 16px 0; }
   .form-grid label { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: center; gap: 6px; }
   .form-grid select { min-width: 0; min-height: 44px; padding: 8px; }
+}
+
+/* Phones in landscape (Sai, 2026-12-16): about 390 px tall, so the lobby and setup compact to fit one screen and the
+   stop-bowler bar moves to the top centre, clear of the batting buttons on the right. */
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
+  .lobby { top: 48px; left: 5%; right: auto; max-width: 62%; }
+  .lobby h1 { font-size: 42px; line-height: .95; margin: 6px 0 8px; }
+  .lobby .intro { font-size: 13px; margin: 0 0 10px; }
+  .lobby-detail { display: none; }
+  footer { display: none; }
+  .menu-card { top: 42px; left: 3%; right: 3%; width: auto; max-height: calc(100svh - 50px); padding: 12px 18px; overflow: auto; }
+  .menu-card h2 { font-size: 24px; margin: 2px 0 4px; }
+  .menu-card > p { display: none; }
+  .form-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 12px; margin: 8px 0 10px; }
+  .form-grid label { font-size: 12px; }
+  .form-grid select { min-height: 36px; padding: 4px 8px; }
+  /* The pitch tap area keeps a real height: the desktop insets (220 px + 190 px) exceed a 390 px screen. */
+  .pitch-input { inset: 96px 0 110px; }
+  .manual-batting .interaction-bar, .interaction-bar { top: 8px; bottom: auto; right: auto; left: 50%; transform: translateX(-50%); }
 }

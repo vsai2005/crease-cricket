@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test';
 import type { Stadium } from '../../apps/web/src/stadium';
 
-test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true });
+test.use({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true });
 
-test('portrait touch controls, rendering budget and memory under 4x CPU throttling', async ({ page }) => {
+test('landscape touch controls, rendering budget and memory under 4x CPU throttling', async ({ page }) => {
   test.setTimeout(240_000);
   const errors: string[] = [];
   page.on('pageerror', e => errors.push(e.message));
@@ -22,8 +22,8 @@ test('portrait touch controls, rendering budget and memory under 4x CPU throttli
         overflow: document.documentElement.scrollWidth - innerWidth };
     });
     console.log('[phone]', JSON.stringify({ stage, ...heap, ...stats }));
-    expect(stats.width).toBeLessThanOrEqual(390);
-    expect(stats.height).toBeLessThanOrEqual(844);
+    expect(stats.width).toBeLessThanOrEqual(844);
+    expect(stats.height).toBeLessThanOrEqual(390);
     expect(stats.overflow).toBeLessThanOrEqual(0);
     await page.screenshot({ path: 'test-results/hq/pass7/phone-' + stage + '.png', scale: 'css' });
   };
@@ -61,7 +61,7 @@ test('portrait touch controls, rendering budget and memory under 4x CPU throttli
     return label.bottom <= meters.top;
   })).toBe(true);
   await snapshot('ready');
-  await page.getByRole('button', { name: 'Play front-foot shot or start delivery' }).tap({ position: { x: 190, y: 100 } });
+  await page.getByRole('button', { name: 'Play front-foot shot or start delivery' }).tap({ position: { x: 422, y: 60 } });
   await expect(page.locator('#game-state')).toHaveAttribute('data-phase', 'bowling', { timeout: 10_000 });
   const sample = await page.evaluate(async () => {
     const a = (window as unknown as { __arena: Stadium }).__arena;
