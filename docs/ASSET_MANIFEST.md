@@ -77,12 +77,14 @@ On a supported host, `queue` records a project-local script, its hash, the workl
 
 The CREASE project generated the equipment geometry and maps in [equipment.py](../tools/cricket/equipment.py) and [hq_pbr.py](../tools/cricket/hq_pbr.py). Original project procedural work. Installed equipment SHA-256 `fd139cb1b0487ae76453d623be5ee59dd3559ff24f52780f6f49659630418e84`.
 
-The four HQ characters use the [MakeHuman Community system pack](https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip) and [Quaternius Universal Base Characters](https://quaternius.com/packs/universalbasecharacters.html) rig under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The pack SHA-256 is `b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107` and the rig source SHA-256 is `e7fcea214ecf8855afbf910b50de6f9c7d1decfb71ca28bad8a4481452dafeb4`. CREASE generated the additional tailoring, skin maps and clips.
+The four HQ characters and their outfield LOD use the [MakeHuman Community system pack](https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip) and [Quaternius Universal Base Characters](https://quaternius.com/packs/universalbasecharacters.html) rig under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The pack SHA-256 is `b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107` and the rig source SHA-256 is `e7fcea214ecf8855afbf910b50de6f9c7d1decfb71ca28bad8a4481452dafeb4`. CREASE generated the additional tailoring, skin maps and clips.
 
-- batter.glb SHA-256 `60b88ba3b2b9eb04d233a601aef087242ca617fe600321e96cdc1203fc1324ed`. Fitted thigh protection, fasteners, cuffs, insteps and stem guards. Nine clips including the revised straight drive.
-- fielder.glb SHA-256 `7c654131b994163f39338e6cfc8d59f5dfd166a45c7ca9f151ea5c1cf675c4be`. Keeper gloves and gussets, short pads and studded shoes. Relaxed clavicles in crouch and rise, filtered 512 px skin normal. Thirteen clips shared with the unchanged unpadded outfield LOD.
-- bowler.glb SHA-256 `c3b689c9819eceefdafca1962f8cd4a3e20a2a7acf23e9880ccdcf07f02700a4`. Athletic build, wristband, sole, lacing and spikes. Run-up and both deliveries rebaked.
-- umpire.glb SHA-256 `35b5b45eb7c17dfa3bd55b450152c2e26ba084839cde314a4ba6d090ef53600c`. Mature build, hat, breast pockets, front buttons and handheld counter. Seven signal and idle clips.
+- batter.glb SHA-256 `0e58e013ba5e4fa1c7cfd457a81ecbe827a724a0b9abed4e199026bb788a29e8`. Fitted thigh protection, fasteners, cuffs, insteps and stem guards. Nine clips including the revised straight drive.
+- fielder.glb SHA-256 `a1bbf39890e476004ecb6654344fad7b819f7bc9d11ea18025e7bd482b1216b1`. Keeper gloves and gussets, short pads and studded shoes. Relaxed clavicles in crouch and rise, filtered 512 px skin normal. Thirteen clips shared with the unpadded outfield LOD.
+- bowler.glb SHA-256 `e5ffa8b0cdfef69cc85d8cdf5860fda5ce1fa948f3e17f87ccbf7c743cf23369`. Athletic build, wristband, sole, lacing and spikes. Run-up and both deliveries rebaked.
+- umpire.glb SHA-256 `56d9e517fda8b98ab2854c566c0ea2ed7372473e47898b89d6eb9fcc51203537`. Mature build, hat, breast pockets, front buttons and handheld counter. Seven signal and idle clips.
+
+- fielder_lod.glb SHA-256 `c0da56da56d76c96dbc104892383673071d42ec22fe0afd3bfc8db8cd76cf3ce`. Lighter outfield body with the opaque eye shell removed.
 
 HQ ground uses the same two ambientCG CC0 archive hashes recorded above. The installer checks both against the manifest before writing the surface maps. The V3 shell and lightmap remain in place.
 

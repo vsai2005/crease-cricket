@@ -37,6 +37,9 @@ export function skinFinish(m: THREE.MeshPhysicalMaterial, stubble: number) {
       float flush = smoothstep(.73,.84,sp.x) + cheek*smoothstep(.055,.088,sp.z)
         *(1.-smoothstep(.008,.031,abs(sp.y-1.6)));
       diffuseColor.rgb *= mix(vec3(1.),vec3(1.06,.93,.89),flush);
+      float ear = smoothstep(.064,.079,sp.x)*(1.-smoothstep(.022,.046,abs(sp.z-.01)))
+        *smoothstep(1.55,1.58,sp.y)*(1.-smoothstep(1.62,1.65,sp.y));
+      diffuseColor.rgb *= mix(vec3(1.),vec3(1.12,.79,.71),ear);
       float socket = length((sp.xy-vec2(.032,1.628))/vec2(.024,.012));
       diffuseColor.rgb *= 1.-.21*(1.-smoothstep(.55,1.45,socket))*smoothstep(.07,.095,sp.z);`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
@@ -87,9 +90,9 @@ export function toPhysical(source: THREE.MeshStandardMaterial): THREE.MeshPhysic
   } else if (part === 'skin') {
     m.specularIntensity = 0.5; m.roughness = m.roughnessMap ? 1 : 0.55; m.metalness = 0;
     if (source.name.endsWith('high-poly')) {
-      m.roughness = .23;
       m.specularIntensity = .88;
-      m.color.set('#ede8dc');
+      m.color.set('#e2d8c7');
+      m.roughness = .18;
     }
   } else if (part === 'hair') {
     m.alphaHash = true; m.alphaTest = 0; m.transparent = false; m.depthWrite = true;
@@ -98,7 +101,8 @@ export function toPhysical(source: THREE.MeshStandardMaterial): THREE.MeshPhysic
       m.transparent = true;
       m.depthWrite = false;
       m.forceSinglePass = true;
-      m.color.set('#573e31');
+      m.color.set('#402e24');
+      m.opacity = /eyebrow/i.test(m.name) ? .95 : .74;
     }
   } else if (/_Gloves$/.test(m.name)) {
     gloveLeather(m);

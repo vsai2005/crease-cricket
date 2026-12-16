@@ -3,7 +3,8 @@ import json
 from pathlib import Path
 import struct
 import sys
-from hq_shape import shape_pads
+from hq_portrait import sculpt
+from hq_shape import shape_pads, bounds
 
 def fit(src,dest):
     blob=bytearray(src.read_bytes())
@@ -48,6 +49,8 @@ def fit(src,dest):
                         struct.pack_into('<f',binary,at+8,z-.022*blend)
             attrs = p['attributes']
             shape_pads(doc,binary,stream,attrs,name)
+            sculpt(src.stem,doc['materials'][p['material']],attrs,stream,binary)
+            bounds(doc,attrs,stream)
     if removed!=980:
         raise ValueError(f'Unexpected lens topology in {src}: {removed} triangles')
     header=json.dumps(doc,separators=(',',':')).encode()
@@ -60,3 +63,5 @@ if __name__=='__main__':
     output.mkdir(exist_ok=True)
     for role in ('batter','fielder','bowler','umpire'):
         fit(raw/(role+'.glb'),output/(role+'.glb'))
+    if (raw/'fielder_lod.glb').exists():
+        fit(raw/'fielder_lod.glb',output/'fielder_lod.glb')

@@ -29,6 +29,7 @@ import { postTierFor } from './render/postfx';
 import { BallVisibility, type BallVisibilityMode } from './ballVisibility';
 import { applyCrowdVat, CrowdReaction, crowdInstanceAttributes, loadCrowdVat, vatIndexChannel } from './render/crowdVat';
 import { BallStreak } from './render/ballStreak';
+import { personaliseFielder } from './render/squad';
 import { applyProportions, setKit, stripUnitScaleTracks, type KitKind } from './render/proportions';
 import { BottomHandIk } from './render/gripIk';
 import { slimPads, styleBattingPads } from './render/pads';
@@ -63,8 +64,18 @@ function mergeSkinned(root: THREE.Object3D) {
   if (meshes.length < 2) return;
   const first = meshes[0];
   const common = Object.keys(first.geometry.attributes).filter(k => meshes.every(m => m.geometry.attributes[k]));
+  // Untextured accessories (the umpire's hat and band) lack UVs. Preserve
+  // them on the body, eyes and clothing when merging the material groups.
+  const uv = meshes.find(m => m.geometry.attributes.uv)?.geometry.attributes.uv;
+  if (uv && !common.includes('uv')) common.push('uv');
   const geoms = meshes.map(m => {
     const g = m.geometry.clone();
+    if (uv && !g.attributes.uv) {
+      const zeros = new Float32Array(g.attributes.position.count * 2);
+      g.setAttribute('uv', uv instanceof THREE.InterleavedBufferAttribute
+        ? new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(zeros, 2), 2, 0)
+        : new THREE.BufferAttribute(zeros, 2));
+    }
     for (const k of Object.keys(g.attributes)) if (!common.includes(k)) g.deleteAttribute(k);
     return g;
   });
@@ -665,7 +676,7 @@ export class Stadium {
       ?FIELD_CLIP_NAMES.map(name=>[name,fielderGltf.animations.find(c=>c.name===name)] as const).filter((x):x is readonly [FieldClipName,THREE.AnimationClip]=>!!x[1])
       :[];
     if(fieldClips.length&&this.bowler)this.bindFieldClips(this.bowler,fieldClips);
-    for(let i=0;i<10;i++){const keeper=i===0,f=spawn(keeper?fielderGltf:fielderLod);if(!keeper)f.root.traverse(o=>{if(o instanceof THREE.Mesh)o.castShadow=false;});this.bindFieldClips(f,fieldClips);f.root.position.set(0,0,keeper?13.6:-20-i);this.scene.add(f.root);this.fielders.push(f);}
+    for(let i=0;i<10;i++){const keeper=i===0,f=spawn(keeper?fielderGltf:fielderLod);if(!keeper)personaliseFielder(f.root,i-1);if(!keeper)f.root.traverse(o=>{if(o instanceof THREE.Mesh)o.castShadow=false;});this.bindFieldClips(f,fieldClips);f.root.position.set(0,0,keeper?13.6:-20-i);this.scene.add(f.root);this.fielders.push(f);}
     for(const [end,z] of [['bowler',-WICKET_Z],['striker',WICKET_Z]] as const) {
       const e=equipment.scene.clone();['Bat','Helmet','Pads','Ball'].forEach(n=>e.getObjectByName(n)?.removeFromParent());e.position.z=z;this.scene.add(e);
       const stumps=e.getObjectByName('Stumps'), bails=e.getObjectByName('Bails');
