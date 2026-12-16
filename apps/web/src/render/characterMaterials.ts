@@ -14,6 +14,30 @@ export const SHADOW_LAYER = 2;
 
 export type CharacterPart = 'kit' | 'skin' | 'hair' | 'other';
 
+/** Keeper pads share the glove material. Restrict leather to the extended hands in bind space. */
+function gloveLeather(m: THREE.MeshPhysicalMaterial) {
+  m.roughness = .78;
+  m.specularIntensity = .32;
+  m.customProgramCacheKey = () => 'glove-leather';
+  m.onBeforeCompile = shader => {
+    shader.vertexShader = 'varying vec3 leatherPos;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\nleatherPos = position;');
+    shader.fragmentShader = 'varying vec3 leatherPos;\n' + shader.fragmentShader.replace(
+      '#include <color_fragment>', `#include <color_fragment>
+      float reach = abs(leatherPos.x);
+      float mitt = smoothstep(.58,.62,reach);
+      float knuckle = reach + .12 * leatherPos.z;
+      float piping = 1. - smoothstep(.001,.003 + fwidth(knuckle),abs(knuckle-.796));
+      float joint = 1. - smoothstep(.001,.004 + fwidth(knuckle),abs(knuckle-.852));
+      vec2 grainUV = leatherPos.xz * 685.;
+      float grain = sin(grainUV.x)*sin(grainUV.y);
+      float closeUp = 1. - smoothstep(1.,3.,length(fwidth(grainUV)));
+      vec3 leather = mix(vec3(.29,.34,.40),vec3(.51,.49,.43),smoothstep(.72,.747,reach));
+      leather *= (1.-.53*piping-.29*joint) * (1.+.055*grain*closeUp);
+      diffuseColor.rgb *= mix(vec3(.77),leather,mitt);`);
+  };
+}
+
 export function characterPart(name: string): CharacterPart {
   if (/KitWhite|Trousers|TeamKit|Umpire_Shirt/.test(name)) return 'kit';
   if (/_Skin$|high-poly/.test(name)) return 'skin';
@@ -34,6 +58,8 @@ export function toPhysical(source: THREE.MeshStandardMaterial): THREE.MeshPhysic
     m.specularIntensity = 0.5; m.roughness = m.roughnessMap ? 1 : 0.55; m.metalness = 0;
   } else if (part === 'hair') {
     m.alphaHash = true; m.alphaTest = 0; m.transparent = false; m.depthWrite = true;
+  } else if (/_Gloves$/.test(m.name)) {
+    gloveLeather(m);
   }
   return m;
 }
