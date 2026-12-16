@@ -1,3 +1,4 @@
+import { approach, keeperSet, officialSet, trigger } from './render/cricketPoses';
 import { fitGloves } from './render/gloves';
 import { flexKeeperPads } from './render/keeperPads';
 import { installMatchLods } from './render/matchLods';
@@ -320,7 +321,7 @@ export class Stadium {
     const dur = this.bowlActions.get('RunUp')?.getClip().duration ?? 0.769;
     if (!this.sampleBowlerClip('RunUp', (stride / 1.9 * dur) % dur) && this.bowler) {
       poseBowlerRunup(this.bowler.rig, stride / 4.8);
-    }
+    } else if(this.bowler) approach(this.bowler.rig,stride);
   }
 
   private batMixer?: THREE.AnimationMixer;
@@ -350,6 +351,7 @@ export class Stadium {
     const { root, rig } = this.batter;
     const duration = action.getClip().duration;
     sampleClip(rig, this.batMixer, action, inStance ? this.idleClock : progress * duration, inStance);
+    if(inStance) trigger(rig,THREE.MathUtils.euclideanModulo(this.idleClock,duration)/duration);
     this.batter.blend.apply(key, this.lastDt, !!this.debug);
     const modern = this.batActions.has('Stance');
     const batQuat = this.batQuatFromSockets(this.batter, 'l', modern);
@@ -381,12 +383,13 @@ export class Stadium {
     this.fieldMixers.set(actor,{mixer,actions});
   }
   /** Pose a fielder actor from fielder.glb's clips (?fieldclip=0 = procedural fallback). */
-  private poseFielderClipAt(actor:Actor,clip:FieldClipName,time:number,loop=false):boolean{
+  private poseFielderClipAt(actor:Actor,clip:FieldClipName,time:number,loop=false,up=false):boolean{
     const entry=this.fieldMixers.get(actor);
     if(!entry)return false;
     const action=entry.actions.get(clip);
     if(!action)return false;
     sampleClip(actor.rig,entry.mixer,action,time,loop);
+    if(clip==='Keep_Crouch')keeperSet(actor.rig,up);
     actor.poseSource=clip;
     actor.lockFeet=clip==='Field_Walk'||clip==='Field_Ready'||clip==='Keep_Crouch';
     return true;
@@ -414,6 +417,7 @@ export class Stadium {
     const action=entry.actions.get(clip);
     if(!action)return false;
     sampleClip(actor.rig,entry.mixer,action,time,loop);
+    if(clip==='Ump_Stand'||clip==='Ump_Watch')officialSet(actor.rig,actor===this.umpires[1],clip==='Ump_Watch',time);
     return true;
   }
   private umpClipDuration(actor:Actor,clip:UmpClipName,fallback:number):number{
@@ -1610,7 +1614,7 @@ export class Stadium {
           if(this.poseFielderClipAt(actor,'Keep_Rise',riseK*this.fieldClipDuration(actor,'Keep_Rise',0.6)))return;
         }
       }
-      if(this.poseFielderClipAt(actor,'Keep_Crouch',this.idleClock,true))return;
+      if(this.poseFielderClipAt(actor,'Keep_Crouch',this.idleClock,true,s.bowling?.style==='finger-spin'||s.bowling?.style==='wrist-spin'))return;
     }
     if(isKeeper&&s.phase==='result'&&out==='caught'&&a.hasBall===false&&a.action==='caught'){
       actor.poseSource='keeper-celebrate';actor.lockFeet=false;
