@@ -522,7 +522,7 @@
     "license": "CC0-1.0",
     "source_url": "https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html",
     "format": "GLB",
-    "modifications": "Blender 5.3 MakeHuman rebuild on the Quaternius-derived rig with baked skin normals and roughness. Fitted thigh protection, fasteners, cuffs, insteps and stem guards. Nine clips including the revised straight drive. KTX2, meshopt and reduced animation keys. Removed opaque cornea shell and tucked lateral chest under the shirt during packing.",
+    "modifications": "Blender 5.3 MakeHuman rebuild on the Quaternius-derived rig with baked skin normals and roughness. Fitted thigh protection, fasteners, cuffs, insteps and stem guards. Nine clips including the revised straight drive. KTX2, meshopt and reduced animation keys. Removed opaque cornea shell and tucked lateral chest under the shirt during packing. Pass 3 adjusted facial geometry, skin tone and garment fit. Rebaked three shorter front-foot strokes. Curved the upper guards and blended thigh weights. Narrowed glove fingers and tapered the tips.",
     "status": "built by headless Blender harness (human_batter step), structurally verified",
     "path": "public/assets/batter.glb",
     "bytes": 5998772,
@@ -621,7 +621,7 @@
     "license": "CC0-1.0",
     "source_url": "https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html",
     "format": "GLB",
-    "modifications": "Blender 5.3 MakeHuman rebuild on the Quaternius-derived rig with baked skin normals and roughness. Athletic build, wristband, sole, lacing and spikes. Run-up and both deliveries rebaked. KTX2, meshopt and reduced animation keys. Removed opaque cornea shell and tucked lateral chest under the shirt during packing.",
+    "modifications": "Blender 5.3 MakeHuman rebuild on the Quaternius-derived rig with baked skin normals and roughness. Athletic build, wristband, sole, lacing and spikes. Run-up and both deliveries rebaked. KTX2, meshopt and reduced animation keys. Removed opaque cornea shell and tucked lateral chest under the shirt during packing. Pass 3 adjusted facial geometry, skin tone and garment fit. Swept the hair crest and shaped the bare fingers.",
     "status": "built by headless Blender harness, structurally verified",
     "path": "public/assets/bowler.glb",
     "bytes": 5705096,
@@ -720,7 +720,7 @@
     "license": "CC0-1.0",
     "source_url": "https://quaternius.com/packs/universalbasecharacters.html",
     "format": "GLB",
-    "modifications": "Blender 5.3 MakeHuman rebuild on the Quaternius-derived rig with baked skin normals and roughness. Keeper gloves and gussets, short pads and studded shoes. Relaxed clavicles in crouch and rise, filtered 512 px skin normal. Thirteen clips shared with the unchanged unpadded outfield LOD. KTX2, meshopt and reduced animation keys. Removed opaque cornea shell and tucked lateral chest under the shirt during packing.",
+    "modifications": "Blender 5.3 MakeHuman rebuild on the Quaternius-derived rig with baked skin normals and roughness. Keeper gloves and gussets, short pads and studded shoes. Relaxed clavicles in crouch and rise, filtered 512 px skin normal. Thirteen clips shared with the unpadded outfield LOD. KTX2, meshopt and reduced animation keys. Removed opaque cornea shell and tucked lateral chest under the shirt during packing. Pass 3 adjusted facial geometry, skin tone and garment fit. Curved and reweighted the short knee rolls. Extended cropped hair beneath the cap. Narrowed glove fingers and tapered the tips.",
     "status": "built by headless Blender harness, structurally verified",
     "path": "public/assets/fielder.glb",
     "bytes": 5945784,
@@ -995,11 +995,11 @@
   {
     "asset_id": "fielder-lod",
     "category": "character",
-    "author": "Quaternius and CREASE project",
+    "author": "MakeHuman Community, Quaternius and CREASE project",
     "license": "CC0-1.0",
     "source_url": "https://quaternius.com/packs/universalbasecharacters.html",
     "format": "GLB",
-    "modifications": "Decimated (collapse ratio 0.3) copy of fielder.glb for distant fielders; same 65-joint rig, no clips",
+    "modifications": "Decimated (collapse ratio 0.3) copy of fielder.glb for distant fielders; same 65-joint rig, no clips. Pass 3 adjusted facial geometry, skin tone and garment fit. Removed opaque eye shells. Extended hair under the cap and reshaped the bare fingers.",
     "status": "built by headless Blender harness, structurally verified",
     "path": "public/assets/fielder_lod.glb",
     "bytes": 3628176,
@@ -1007,7 +1007,7 @@
     "acquired": "2026-12-03",
     "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
     "license_path": "assets/licenses/cc0-1.0.txt",
-    "attribution": "Quaternius Universal Base Characters",
+    "attribution": "MakeHuman Community CC0 system pack, Quaternius CC0 rig and CREASE additions",
     "source_asset_id": "quaternius-original",
     "statistics": {
       "nodes": 80,
@@ -1022,7 +1022,22 @@
       "weighted_primitives": 9,
       "animations": 0,
       "external_files": []
-    }
+    },
+    "source_assets": [
+      {
+        "author": "MakeHuman Community",
+        "license": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "source_url": "https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip",
+        "sha256": "b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107"
+      },
+      {
+        "author": "Quaternius",
+        "license": "CC0-1.0",
+        "source_url": "https://quaternius.com/packs/universalbasecharacters.html",
+        "sha256": "e7fcea214ecf8855afbf910b50de6f9c7d1decfb71ca28bad8a4481452dafeb4"
+      }
+    ]
   },
   {
     "asset_id": "stadium-grass-detail-color",
@@ -1175,7 +1190,7 @@
     "path": "public/assets/umpire.glb",
     "source_asset_id": "fielder",
     "source_url": "tools/colab/job_people_v3.py",
-    "modifications": "Blender 5.3 MakeHuman rebuild on the Quaternius-derived rig with baked skin normals and roughness. Mature build, hat, breast pockets, front buttons and handheld counter. Seven signal and idle clips. KTX2, meshopt and reduced animation keys. Removed opaque cornea shell and tucked lateral chest under the shirt during packing.",
+    "modifications": "Blender 5.3 MakeHuman rebuild on the Quaternius-derived rig with baked skin normals and roughness. Mature build, hat, breast pockets, front buttons and handheld counter. Seven signal and idle clips. KTX2, meshopt and reduced animation keys. Removed opaque cornea shell and tucked lateral chest under the shirt during packing. Pass 3 adjusted facial geometry, skin tone and garment fit. Shortened the hair under the hat and shaped the bare fingers.",
     "status": "Runtime umpire model from the Graphics V3 people batch.",
     "bytes": 5707464,
     "sha256": "5b6e33688d2f98a69ed411e6dfc27bda0a8052b1142f20f1363ff0c207efe3e8",

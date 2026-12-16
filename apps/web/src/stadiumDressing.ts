@@ -25,7 +25,7 @@ export function addFloodlightGlow(scene: THREE.Scene, night: boolean) {
   });
 }
 
-/** Ball and player contact shadows share one draw whenever the shadow map is off. */
+/** Ball and player contact shadows share one instanced draw on every tier. */
 export class ContactShadows {
   readonly mesh: THREE.InstancedMesh;
   private readonly alpha: THREE.InstancedBufferAttribute;

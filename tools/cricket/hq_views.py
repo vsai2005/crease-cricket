@@ -4,7 +4,7 @@ from pathlib import Path
 import bpy
 from mathutils import Vector
 
-def render(role):
+def render(role, resolution=600, samples=6):
     out=Path('/content/out/proofs')
     out.mkdir(exist_ok=True)
     scene=bpy.context.scene
@@ -30,7 +30,7 @@ def render(role):
         tree.links.new(src,tint.inputs[1])
         tree.links.new(tint.outputs[0],base)
     scene.render.engine='CYCLES'
-    scene.cycles.samples=6
+    scene.cycles.samples=samples
     scene.cycles.max_bounces=3
     scene.cycles.use_denoising=True
     scene.world=bpy.data.worlds.new('Softbox')
@@ -50,7 +50,7 @@ def render(role):
     cam.data.type='ORTHO'
     cam.data.clip_start=.001
     cam.data.clip_end=600
-    scene.render.resolution_x=scene.render.resolution_y=600
+    scene.render.resolution_x=scene.render.resolution_y=resolution
     scene.render.image_settings.file_format='PNG'
     def shot(label,center,span,angle=0,elev=.08):
         a=math.radians(angle)

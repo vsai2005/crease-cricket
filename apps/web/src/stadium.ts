@@ -29,7 +29,7 @@ import { postTierFor } from './render/postfx';
 import { BallVisibility, type BallVisibilityMode } from './ballVisibility';
 import { applyCrowdVat, CrowdReaction, crowdInstanceAttributes, loadCrowdVat, vatIndexChannel } from './render/crowdVat';
 import { BallStreak } from './render/ballStreak';
-import { personaliseFielder } from './render/squad';
+import { fieldingTrim, personaliseFielder } from './render/squad';
 import { applyProportions, setKit, stripUnitScaleTracks, type KitKind } from './render/proportions';
 import { BottomHandIk } from './render/gripIk';
 import { slimPads, styleBattingPads } from './render/pads';
@@ -595,7 +595,16 @@ export class Stadium {
         skinFinish(mm, g === bowlerGltf ? .86 : g === fielderGltf ? .56 : .18);
       }
       else if(/Pads|PadWhite/.test(mm.name)){mm.roughness=.55;addSurfaceDetail(mm,'cloth',.6);}
-      else if(/Helmet$|HelmetShell|Cap$/.test(mm.name)){mm.color.set(mm.name.includes('Cap')?'#121a2b':'#14213d');mm.roughness=mm.name.includes('Cap')?.85:.28;mm.metalness=mm.name.includes('Cap')?0:.15;}
+      else if (/Helmet$|HelmetShell|Cap$/.test(mm.name)) {
+        const cap = mm.name.endsWith('Cap');
+        mm.color.set(cap ? '#121a2b' : '#14213d');
+        mm.roughness = cap ? .85 : .23;
+        mm.metalness = cap ? 0 : .09;
+        if (detailed && !cap && mm instanceof THREE.MeshPhysicalMaterial) {
+          mm.clearcoat = .46;
+          mm.clearcoatRoughness = .19;
+        }
+      }
     });});
     // Players fix: cane ribs and rolled edges on the batting pads (after the kit pass, which sets the pad shader).
     batterGltf.scene.traverse(o=>{if(!(o instanceof THREE.Mesh))return;for(const m of Array.isArray(o.material)?o.material:[o.material])if(m instanceof THREE.MeshStandardMaterial&&/(^|_)Pads$/.test(m.name)&&!m.userData.padStyled){m.userData.padStyled=true;styleBattingPads(m,padCentres);}});
@@ -627,6 +636,9 @@ export class Stadium {
         material.color.set('#d8261c');
         material.emissive.set('#ba2406');
         material.emissiveIntensity=.45;
+        // Multiply the roughness map, retaining the difference between hemispheres.
+        material.roughness=.78;
+        material.envMapIntensity=1.18;
       }else this.ball.add(part.clone());
     });
     if(bat){for(const pivot of [this.batPivot,this.batPivot2]){const b=bat.clone();b.name='Bat';b.position.set(0,0,0);b.rotation.set(0,0,0);pivot.add(b);this.scene.add(pivot);}}
@@ -676,7 +688,18 @@ export class Stadium {
       ?FIELD_CLIP_NAMES.map(name=>[name,fielderGltf.animations.find(c=>c.name===name)] as const).filter((x):x is readonly [FieldClipName,THREE.AnimationClip]=>!!x[1])
       :[];
     if(fieldClips.length&&this.bowler)this.bindFieldClips(this.bowler,fieldClips);
-    for(let i=0;i<10;i++){const keeper=i===0,f=spawn(keeper?fielderGltf:fielderLod);if(!keeper)personaliseFielder(f.root,i-1);if(!keeper)f.root.traverse(o=>{if(o instanceof THREE.Mesh)o.castShadow=false;});this.bindFieldClips(f,fieldClips);f.root.position.set(0,0,keeper?13.6:-20-i);this.scene.add(f.root);this.fielders.push(f);}
+    for (let i=0; i<10; i++) {
+      const keeper = i === 0, f = spawn(keeper ? fielderGltf : fielderLod);
+      if (!keeper) {
+        personaliseFielder(f.root,i-1);
+        f.root.traverse(o => { if (o instanceof THREE.Mesh) o.castShadow=false; });
+      }
+      fieldingTrim(f.root,i,this.characterMaterials);
+      this.bindFieldClips(f,fieldClips);
+      f.root.position.set(0,0,keeper ? 13.6 : -20-i);
+      this.scene.add(f.root);
+      this.fielders.push(f);
+    }
     for(const [end,z] of [['bowler',-WICKET_Z],['striker',WICKET_Z]] as const) {
       const e=equipment.scene.clone();['Bat','Helmet','Pads','Ball'].forEach(n=>e.getObjectByName(n)?.removeFromParent());e.position.z=z;this.scene.add(e);
       const stumps=e.getObjectByName('Stumps'), bails=e.getObjectByName('Bails');
@@ -722,7 +745,14 @@ export class Stadium {
         const idx=order[i],x=seatData[i*4],y=seatData[i*4+1],z=seatData[i*4+2],yaw=seatData[i*4+3];
         dummy.position.set(x,y+CROWD_SEAT_OFFSET,z);dummy.rotation.set(0,yaw+(rnd()-.5)*.35,0);
         const sc=.92+rnd()*.16;dummy.scale.set(sc,sc,sc);dummy.updateMatrix();
-        crowd.setMatrixAt(idx,dummy.matrix);crowd.setColorAt(idx,crowdColors[Math.floor(rnd()*crowdColors.length)]);placed++;
+        // Neighbouring bays favour one side, with a mix of neutral spectators.
+        const bay = Math.floor((Math.atan2(x,z)+Math.PI)*12/Math.PI);
+        const ticket = rnd();
+        const colour = ticket < .36 ? (bay%3===0 ? 2 : bay%3===1 ? 0 : 3)
+          : Math.floor((ticket-.36)/.64*crowdColors.length);
+        crowd.setMatrixAt(idx,dummy.matrix);
+        crowd.setColorAt(idx,crowdColors[colour]);
+        placed++;
       }
     }else for(let section=0;section<SECTIONS;section++)for(let row=0;row<ROWS;row++){
       const k=1.12+row*0.034,a0=section*Math.PI/24;
@@ -1045,21 +1075,20 @@ export class Stadium {
       const p = rig.b('pelvis').getWorldPosition(this.shadowFoot);
       const lift = Math.max(0, p.y - .95);
       shadows.add(p.x, p.z, .95 + .5 * lift, .8 + .5 * lift, (sunShadows ? .24 : .3) / (1 + 2.5 * lift));
+      // Retain local occlusion beneath nearby soles even with filtered sun shadows.
+      if (root.position.distanceToSquared(this.camera.position) > 35 ** 2) continue;
+      for (const foot of ['foot_l', 'foot_r']) {
+        const sole = rig.b(foot).getWorldPosition(this.shadowFoot);
+        const fade = 1 - Math.max(0, sole.y - .1) / .28;
+        if (fade > 0) shadows.add(sole.x, sole.z, .32, .38, (sunShadows ? .39 : .46) * fade);
+      }
     }
-    if (!this.renderer.shadowMap.enabled) {
-      const position = this.ball.position;
-      const height = Math.max(0, position.y - BALL_RADIUS);
-      if (this.ball.visible && height < 12) {
-        const size = .16 + .05 * height;
-        shadows.add(position.x, position.z, size, size, .62 / (1 + .35 * height));
-      }
-      for (const { root, rig } of this.shadowActors) {
-        if (!root.visible || root.position.distanceToSquared(this.camera.position) > 35 ** 2) continue;
-        for (const foot of ['foot_l', 'foot_r']) {
-          const p = rig.b(foot).getWorldPosition(this.shadowFoot);
-          if (p.y < .38) shadows.add(p.x, p.z, .33, .33, .33 * (1 - Math.max(0, p.y - .1) / .28));
-        }
-      }
+    const position = this.ball.position;
+    const height = Math.max(0, position.y - BALL_RADIUS);
+    if (this.ball.visible && height < (sunShadows ? .7 : 12)) {
+      const size = .16 + .05 * height;
+      const opacity = sunShadows ? .37 * (1 - height / .7) : .62 / (1 + .35 * height);
+      shadows.add(position.x, position.z, size, size, opacity);
     }
     shadows.end();
   }

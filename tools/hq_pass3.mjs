@@ -51,6 +51,7 @@ try {
       if (bone==='Head') center.y+=.035;
       if (bone==='hand_l') center.y-=.065;
       if (role==='ball') actor.visible=true;
+      if (role==='slip' && !bone) a.setKit('coloured');
       const view=saved??{target:center.toArray(),pos:center.toArray().map((v,i)=>v+offset[i])};
       cam.position.fromArray(view.pos); cam.lookAt(...view.target);
       cam.near=.005; cam.fov=36; cam.aspect=4/3; cam.updateProjectionMatrix();
@@ -58,6 +59,7 @@ try {
       return {data:r.domElement.toDataURL().split(',')[1],view,
         span:point(a.batter.rig.b('foot_l')).distanceTo(point(a.batter.rig.b('foot_r')))};
     }, {role,bone,offset,saved:step==='baseline'?null:cameras[key]});
+    if (step !== 'baseline' && !cameras[key]) throw new Error('Missing baseline camera for '+key);
     cameras[key]=view;
     await writeFile(out+'/'+key+'.png', Buffer.from(data,'base64'));
     console.log(key,span);
