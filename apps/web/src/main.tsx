@@ -743,9 +743,22 @@ function App(){
 function saveResult(score:number,wickets:number){const r=indexedDB.open('crease',1);r.onupgradeneeded=()=>r.result.createObjectStore('innings',{autoIncrement:true});r.onsuccess=()=>{const db=r.result;const tx=db.transaction('innings','readwrite');tx.objectStore('innings').add({score,wickets,date:Date.now()});tx.oncomplete=()=>db.close();};}
 const asset=new URLSearchParams(location.search).get('asset');
 createRoot(document.getElementById('root')!).render(asset?<React.Suspense fallback={<p>Loading asset…</p>}><AssetViewer name={asset}/></React.Suspense>:<App/>);
-// Phones play in landscape (Sai): lock where the browser allows it (installed app / fullscreen); elsewhere the
-// rotate notice in index.html covers portrait.
-if(matchMedia('(pointer: coarse)').matches){const o=screen.orientation as ScreenOrientation&{lock?:(o:string)=>Promise<void>};o?.lock?.('landscape').catch(()=>undefined);}
+// Phones play full screen in landscape (Sai): browsers hide the address bar only in fullscreen, which needs a tap,
+// and Android allows the orientation lock only in fullscreen. So every tap re-enters fullscreen if the player left it
+// (back gesture, app switch), then locks landscape. iPhone Safari has no page fullscreen: the home-screen app is
+// full screen through the manifest and apple-mobile-web-app-capable. The rotate notice in index.html covers portrait.
+if(matchMedia('(pointer: coarse)').matches){
+ const lock=()=>{const o=screen.orientation as ScreenOrientation&{lock?:(o:string)=>Promise<void>};o?.lock?.('landscape').catch(()=>undefined);};
+ const standalone=matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches;
+ const enter=()=>{
+  const root=document.documentElement as HTMLElement&{webkitRequestFullscreen?:()=>void};
+  if(document.fullscreenElement||standalone){lock();return;}
+  if(root.requestFullscreen)root.requestFullscreen({navigationUI:'hide'}).then(lock,()=>undefined);
+  else root.webkitRequestFullscreen?.();
+ };
+ lock();
+ document.addEventListener('pointerup',enter,{passive:true});
+}
 if('serviceWorker'in navigator&&import.meta.env.PROD){
   // A new deploy's worker takes over (skipWaiting in tools/build_pwa.mjs): reload once so the page runs the new game.
   const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
