@@ -79,8 +79,8 @@ The CREASE project generated the equipment geometry and maps in [equipment.py](.
 
 The four HQ characters use the [MakeHuman Community system pack](https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip) and [Quaternius Universal Base Characters](https://quaternius.com/packs/universalbasecharacters.html) rig under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The pack SHA-256 is `b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107` and the rig source SHA-256 is `e7fcea214ecf8855afbf910b50de6f9c7d1decfb71ca28bad8a4481452dafeb4`. CREASE generated the additional tailoring, skin maps and clips.
 
-- batter.glb SHA-256 `24ba552ad674ca10d5042c333344e0d434aa55ab127dae7073b4af6765bf345f`. Fitted thigh protection, fasteners, cuffs, insteps and stem guards. Nine clips including the revised straight drive.
-- fielder.glb SHA-256 `bf46a5c6be27ce205f6d236ab8be11bb3455a051ab85ca7b8973c0afa29b093f`. Keeper gloves and gussets, short pads and studded shoes. Relaxed clavicles in crouch and rise, filtered 512 px skin normal. Thirteen clips shared with the unchanged unpadded outfield LOD.
+- batter.glb SHA-256 `60b88ba3b2b9eb04d233a601aef087242ca617fe600321e96cdc1203fc1324ed`. Fitted thigh protection, fasteners, cuffs, insteps and stem guards. Nine clips including the revised straight drive.
+- fielder.glb SHA-256 `7c654131b994163f39338e6cfc8d59f5dfd166a45c7ca9f151ea5c1cf675c4be`. Keeper gloves and gussets, short pads and studded shoes. Relaxed clavicles in crouch and rise, filtered 512 px skin normal. Thirteen clips shared with the unchanged unpadded outfield LOD.
 - bowler.glb SHA-256 `c3b689c9819eceefdafca1962f8cd4a3e20a2a7acf23e9880ccdcf07f02700a4`. Athletic build, wristband, sole, lacing and spikes. Run-up and both deliveries rebaked.
 - umpire.glb SHA-256 `35b5b45eb7c17dfa3bd55b450152c2e26ba084839cde314a4ba6d090ef53600c`. Mature build, hat, breast pockets, front buttons and handheld counter. Seven signal and idle clips.
 

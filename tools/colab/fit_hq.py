@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import struct
 import sys
+from hq_shape import shape_pads
 
 def fit(src,dest):
     blob=bytearray(src.read_bytes())
@@ -45,6 +46,8 @@ def fit(src,dest):
                     if .056<abs(x)<.18 and 1.30<y<1.48 and z>0:
                         blend=min(1,(abs(x)-.056)/.024,(1.48-y)/.045)
                         struct.pack_into('<f',binary,at+8,z-.022*blend)
+            attrs = p['attributes']
+            shape_pads(doc,binary,stream,attrs,name)
     if removed!=980:
         raise ValueError(f'Unexpected lens topology in {src}: {removed} triangles')
     header=json.dumps(doc,separators=(',',':')).encode()
