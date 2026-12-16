@@ -61,12 +61,17 @@ function gloveLeather(m: THREE.MeshPhysicalMaterial) {
       float mitt = smoothstep(.58,.62,reach);
       float knuckle = reach + .12 * leatherPos.z;
       float piping = 1. - smoothstep(.001,.003 + fwidth(knuckle),abs(knuckle-.796));
-      float joint = 1. - smoothstep(.001,.004 + fwidth(knuckle),abs(knuckle-.852));
+      // Offset the piping at the shorter little finger and the middle finger.
+      float little = 1.-smoothstep(-.079,-.069,leatherPos.z);
+      float middle = 1.-smoothstep(.006,.017,abs(leatherPos.z+.032));
+      float crease = reach+.021*little-.005*middle;
+      float joint = 1.-smoothstep(.0007,.0024+fwidth(crease),min(abs(crease-.846),abs(crease-.875)));
+      float seam = 1.-smoothstep(.0006,.002+fwidth(crease),abs(crease-.897));
       vec2 grainUV = leatherPos.xz * 685.;
       float grain = sin(grainUV.x)*sin(grainUV.y);
       float closeUp = 1. - smoothstep(1.,3.,length(fwidth(grainUV)));
       vec3 leather = mix(vec3(.29,.34,.40),vec3(.51,.49,.43),smoothstep(.72,.747,reach));
-      leather *= (1.-.53*piping-.29*joint) * (1.+.055*grain*closeUp);
+      leather *= (1.-.53*piping-.36*joint-.23*seam) * (1.+.055*grain*closeUp);
       diffuseColor.rgb *= mix(vec3(.77),leather,mitt);`);
   };
 }
