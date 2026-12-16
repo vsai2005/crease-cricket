@@ -502,8 +502,8 @@ def _build_pitch(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
 def _build_outfield(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
     """Build the grass and apron in one plane with an exact opening for the pitch."""
     mb = MeshBuilder()
-    segments = 64
-    radial_rings = [0.22, 0.48, 0.75, 1.0]
+    segments = 160
+    radial_rings = [0.22, 0.48, 0.75, .963, .987, 1.0]
 
     def grass_uv(pt: Vector) -> tuple[float, float]:
         return ((pt.x + 76.5) / 153.0, (pt.y + 76.5) / 153.0)
@@ -523,7 +523,7 @@ def _build_outfield(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
     ring_pts = [hole]
     for scale in radial_rings:
         pts = [
-            Vector((OVAL_RX * scale * math.sin(angle), OVAL_RY * scale * math.cos(angle), 0.0))
+            Vector((OVAL_RX * scale * math.sin(angle), OVAL_RY * scale * math.cos(angle), .014 if scale == .987 else 0.0))
             for angle in angles
         ]
         ring_pts.append(pts)

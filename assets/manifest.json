@@ -6,18 +6,18 @@
     "license": "Original project procedural work; scan inputs CC0 1.0",
     "source_url": "tools/cricket/stadium.py",
     "format": "GLB",
-    "modifications": "Original procedural stadium with 20.12 m pitch, 70 m oval boundary, three-tier stands with steps and radial aisles, roof canopy, four floodlight towers, sight screen, scoreboard frame, perimeter ad boards, and seeded procedural grass, pitch, concrete, apron, and boundary textures; baked vertex AO and meshopt/KTX2 compression; Graphics V3: individual seats, outer grass ring fixed, Cycles lightmap (AO + sun visibility) on its own UV set",
-    "status": "Graphics V3 stadium built and baked on Colab (2026-12-12). Browser review in game; live camera review pending.",
+    "modifications": "Original procedural stadium with 20.12 m pitch, 70 m oval boundary, three-tier stands with steps and radial aisles, roof canopy, four floodlight towers, sight screen, scoreboard frame, perimeter ad boards, and seeded procedural grass, pitch, concrete, apron, and boundary textures; baked vertex AO and meshopt/KTX2 compression; Graphics V3: individual seats, outer grass ring fixed, Cycles lightmap (AO + sun visibility) on its own UV set. HQ turf collar, mower passes, worn clay and bevelled boundary approach.",
+    "status": "HQ ground built on Colab, V3 stands and lightmap retained. Live camera review pending.",
     "path": "public/assets/stadium.glb",
-    "bytes": 18639456,
-    "sha256": "d4758875b84b47512c7bec268e88277c470704b8c3b48561c9c66aacad259fa1",
+    "bytes": 15548132,
+    "sha256": "4bc62605443359b2aaaf32cf1c22cbdd2dd82e44806ef42236f3686f0698ba88",
     "acquired": "2026-12-02",
     "attribution": "Original CREASE procedural cricket kit",
     "statistics": {
       "nodes": 11,
       "meshes": 11,
-      "triangles": 307443,
-      "node_triangles": 307443,
+      "triangles": 309059,
+      "node_triangles": 309059,
       "materials": 28,
       "images": 11,
       "skins": 0,
@@ -93,20 +93,20 @@
     "license": "Original project procedural work",
     "source_url": "tools/cricket/equipment.py",
     "format": "GLB",
-    "modifications": "Original procedural cricket equipment: 0.96 m bat with 0.108 m blade and rounded handle, 0.0356 m radius ball with raised seam, 0.711 m stumps spanning 0.2286 m with two bails, batting pads, and helmet with protective steel grille",
+    "modifications": "Blender loft, 45 grip ribs, rubber toe, 72 mm leather core with six rows of raised linen stitches. Original UV maps from tools/cricket/hq_pbr.py. KTX2 and meshopt.",
     "status": "built by headless Blender harness, structurally verified",
     "path": "public/assets/equipment.glb",
-    "bytes": 313908,
-    "sha256": "75f519677b1291fbd465066bccaece8e3749078b9a6e3f1ad36a3193adc15d91",
+    "bytes": 912648,
+    "sha256": "fd139cb1b0487ae76453d623be5ee59dd3559ff24f52780f6f49659630418e84",
     "acquired": "2026-12-02",
     "attribution": "Original CREASE procedural cricket kit",
     "statistics": {
       "nodes": 6,
       "meshes": 6,
-      "triangles": 8998,
-      "node_triangles": 8998,
+      "triangles": 17178,
+      "node_triangles": 17178,
       "materials": 13,
-      "images": 0,
+      "images": 8,
       "skins": 0,
       "joints": 0,
       "uv_primitives": 14,
@@ -518,19 +518,19 @@
   {
     "asset_id": "batter",
     "category": "character",
-    "author": "MakeHuman (CC0 system assets), Quaternius (rig) and CREASE project",
+    "author": "MakeHuman Community, Quaternius and CREASE project",
     "license": "CC0-1.0",
     "source_url": "https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html",
     "format": "GLB",
-    "modifications": "MakeHuman (MPFB) body, face, eyes, eyebrows, eyelashes and clothing (CC0 system assets) fitted to the game's batter rig; clothing recoloured to cricket cream; gloves from the hands; equipment helmet and pads bound to the Head / calf bones; decimated to the character triangle budget; textures capped at 1024 px",
+    "modifications": "Blender 5.3 MakeHuman rebuild on the Quaternius-derived rig with baked skin normals and roughness. Fitted thigh protection, fasteners, cuffs, insteps and stem guards. Nine clips including the revised straight drive. KTX2, meshopt and reduced animation keys. Removed opaque cornea shell and tucked lateral chest under the shirt during packing. Pass 3 adjusted facial geometry, skin tone and garment fit. Rebaked three shorter front-foot strokes. Curved the upper guards and blended thigh weights. Narrowed glove fingers and tapered the tips.",
     "status": "built by headless Blender harness (human_batter step), structurally verified",
     "path": "public/assets/batter.glb",
-    "bytes": 4322520,
-    "sha256": "e7190924940d61df9216344851f66b7ddda45c7251b342e46a4bbc018b188872",
+    "bytes": 5998772,
+    "sha256": "f8231b28c959e8686dd469ab536d2c03444149325a7de0cda6e51ac8edbc86ca",
     "acquired": "2026-12-02",
     "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
     "license_path": "assets/licenses/cc0-1.0.txt",
-    "attribution": "Quaternius Universal Base Characters",
+    "attribution": "MakeHuman Community CC0 system pack, Quaternius CC0 rig and CREASE additions",
     "source_asset_id": "quaternius-original",
     "originals": [
       {
@@ -585,19 +585,34 @@
       }
     ],
     "statistics": {
-      "nodes": 83,
-      "meshes": 11,
-      "triangles": 49652,
-      "node_triangles": 49652,
+      "nodes": 84,
+      "meshes": 12,
+      "triangles": 60140,
+      "node_triangles": 60140,
       "materials": 12,
-      "images": 7,
+      "images": 9,
       "skins": 1,
       "joints": 70,
-      "uv_primitives": 16,
-      "weighted_primitives": 16,
+      "uv_primitives": 18,
+      "weighted_primitives": 18,
       "animations": 9,
       "external_files": []
-    }
+    },
+    "source_assets": [
+      {
+        "author": "MakeHuman Community",
+        "license": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "source_url": "https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip",
+        "sha256": "b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107"
+      },
+      {
+        "author": "Quaternius",
+        "license": "CC0-1.0",
+        "source_url": "https://quaternius.com/packs/universalbasecharacters.html",
+        "sha256": "e7fcea214ecf8855afbf910b50de6f9c7d1decfb71ca28bad8a4481452dafeb4"
+      }
+    ]
   },
   {
     "asset_id": "bowler",
@@ -606,99 +621,15 @@
     "license": "CC0-1.0",
     "source_url": "https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html",
     "format": "GLB",
-    "modifications": "MakeHuman (MPFB) CC0 body and textured cricket whites on the Quaternius-derived game rig. The GLB embeds KTX2 textures and binds the baked 30 fps Bowl, Bowl_Spin and RunUp clips to the game skin.",
+    "modifications": "Blender 5.3 MakeHuman rebuild on the Quaternius-derived rig with baked skin normals and roughness. Athletic build, wristband, sole, lacing and spikes. Run-up and both deliveries rebaked. KTX2, meshopt and reduced animation keys. Removed opaque cornea shell and tucked lateral chest under the shirt during packing. Pass 3 adjusted facial geometry, skin tone and garment fit. Swept the hair crest and shaped the bare fingers.",
     "status": "built by headless Blender harness, structurally verified",
     "path": "public/assets/bowler.glb",
-    "bytes": 4275964,
-    "sha256": "9576a4f4c9361712c0469a89e31a92204b70fc234686a214d8f0a087512bcecd",
+    "bytes": 5705096,
+    "sha256": "4c950ecd5d643822e882b45254442f1dc43f13b7bce08250ea7152577e2b7d32",
     "acquired": "2026-12-02",
     "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
     "license_path": "assets/licenses/cc0-1.0.txt",
-    "attribution": "MakeHuman CC0 system assets and Quaternius Universal Base Characters rig",
-    "source_asset_id": "quaternius-original",
-    "originals": [
-      {
-        "path": "assets/originals/quaternius/SOURCE.md",
-        "bytes": 566,
-        "sha256": "462c8473203ddccb73e34b6b63da01f7ac5b425f1c9cf7a2f53d275cf2c9b6ac"
-      },
-      {
-        "path": "assets/originals/quaternius/Superhero_Male_FullBody.bin",
-        "bytes": 720076,
-        "sha256": "459003f9745853ae562a85506a2b94dd56515c1f37728f9fa3d2ce1a3e4cd92f"
-      },
-      {
-        "path": "assets/originals/quaternius/Superhero_Male_FullBody.gltf",
-        "bytes": 30989,
-        "sha256": "e7fcea214ecf8855afbf910b50de6f9c7d1decfb71ca28bad8a4481452dafeb4"
-      },
-      {
-        "path": "assets/originals/quaternius/T_Eye_Brown.png",
-        "bytes": 35958,
-        "sha256": "d08e3356a83211bc6ca21fe3a8e39f4b5c1a3b8f85457fc2c0fb57be09935025"
-      },
-      {
-        "path": "assets/originals/quaternius/T_Eye_Normal_png.png",
-        "bytes": 15099,
-        "sha256": "9ed61f7726a54fe346a78b9e5a18905d8e2b88f86235d97f53cd207a26f3f8c7"
-      },
-      {
-        "path": "assets/originals/quaternius/T_Hair_1_BaseColor.png",
-        "bytes": 1570376,
-        "sha256": "bc7aa863bd22ab0a995cd838cceb4d3a5186ee54ee2fb0108fad85d20c057e6e"
-      },
-      {
-        "path": "assets/originals/quaternius/T_Hair_1_Normal_png.png",
-        "bytes": 4326126,
-        "sha256": "57fd0ad8c96a4d01b38769637e066cecaa285b456f6e48ce00863754a457affb"
-      },
-      {
-        "path": "assets/originals/quaternius/T_Superhero_Male_Dark.png",
-        "bytes": 1384380,
-        "sha256": "df680cbc1967a61e85998bfafb8f7bc0a36dd604bb3266486c4b06b1a184bb45"
-      },
-      {
-        "path": "assets/originals/quaternius/T_Superhero_Male_Normal.png",
-        "bytes": 4252937,
-        "sha256": "9b25cf9200216eb754b79cf4c63b5380c419780788322f3c57cdd2b3e02679a6"
-      },
-      {
-        "path": "assets/originals/quaternius/T_Superhero_Male_Roughness.png",
-        "bytes": 3152049,
-        "sha256": "c70dabf48574cda55644d556beae1ee7cf1bdcf68a50d259d20f2f2358f27991"
-      }
-    ],
-    "statistics": {
-      "nodes": 79,
-      "meshes": 7,
-      "triangles": 41408,
-      "node_triangles": 41408,
-      "materials": 8,
-      "images": 8,
-      "skins": 1,
-      "joints": 70,
-      "uv_primitives": 8,
-      "weighted_primitives": 8,
-      "animations": 3,
-      "external_files": []
-    }
-  },
-  {
-    "asset_id": "fielder",
-    "category": "character",
-    "author": "Quaternius and CREASE project",
-    "license": "CC0-1.0",
-    "source_url": "https://quaternius.com/packs/universalbasecharacters.html",
-    "format": "GLB",
-    "modifications": "Imported Quaternius humanoid normalized to 1.80 m height with feet at y=0, preserved 65-joint skeleton and skin weights, 1024 px texture cap, material-tinted cricket fielder variant (royal blue coloured team kit with gold trim); added cricket rig sockets (Socket_BatGrip, Socket_BatGrip_L, Socket_Ball, Socket_Helmet) and Root_Motion bone; hand-keyed 30 fps animation clips (Field_Ready, Field_Walk, Field_Run, Field_Pickup, Field_Throw, Field_Catch, Field_Dive, Keep_Crouch, Keep_Rise, Keep_Take, Keep_DiveR, Keep_DiveL, Keep_Stump)",
-    "status": "built by headless Blender harness, structurally verified",
-    "path": "public/assets/fielder.glb",
-    "bytes": 4555680,
-    "sha256": "862ecfab81fc0d591eaeb37466629f37d4ccf050eba30c22c76785853f3192a6",
-    "acquired": "2026-12-02",
-    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
-    "license_path": "assets/licenses/cc0-1.0.txt",
-    "attribution": "Quaternius Universal Base Characters",
+    "attribution": "MakeHuman Community CC0 system pack, Quaternius CC0 rig and CREASE additions",
     "source_asset_id": "quaternius-original",
     "originals": [
       {
@@ -755,17 +686,131 @@
     "statistics": {
       "nodes": 80,
       "meshes": 8,
-      "triangles": 39822,
-      "node_triangles": 39822,
-      "materials": 9,
-      "images": 8,
+      "triangles": 46444,
+      "node_triangles": 46444,
+      "materials": 10,
+      "images": 10,
       "skins": 1,
       "joints": 70,
-      "uv_primitives": 9,
-      "weighted_primitives": 9,
+      "uv_primitives": 10,
+      "weighted_primitives": 10,
+      "animations": 3,
+      "external_files": []
+    },
+    "source_assets": [
+      {
+        "author": "MakeHuman Community",
+        "license": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "source_url": "https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip",
+        "sha256": "b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107"
+      },
+      {
+        "author": "Quaternius",
+        "license": "CC0-1.0",
+        "source_url": "https://quaternius.com/packs/universalbasecharacters.html",
+        "sha256": "e7fcea214ecf8855afbf910b50de6f9c7d1decfb71ca28bad8a4481452dafeb4"
+      }
+    ]
+  },
+  {
+    "asset_id": "fielder",
+    "category": "character",
+    "author": "MakeHuman Community, Quaternius and CREASE project",
+    "license": "CC0-1.0",
+    "source_url": "https://quaternius.com/packs/universalbasecharacters.html",
+    "format": "GLB",
+    "modifications": "Blender 5.3 MakeHuman rebuild on the Quaternius-derived rig with baked skin normals and roughness. Keeper gloves and gussets, short pads and studded shoes. Relaxed clavicles in crouch and rise, filtered 512 px skin normal. Thirteen clips shared with the unpadded outfield LOD. KTX2, meshopt and reduced animation keys. Removed opaque cornea shell and tucked lateral chest under the shirt during packing. Pass 3 adjusted facial geometry, skin tone and garment fit. Curved and reweighted the short knee rolls. Extended cropped hair beneath the cap. Narrowed glove fingers and tapered the tips.",
+    "status": "built by headless Blender harness, structurally verified",
+    "path": "public/assets/fielder.glb",
+    "bytes": 5945784,
+    "sha256": "71d637c9aab38153e9f620a10bed19c9e8af439b0ecd9fe87490768187ac4ed5",
+    "acquired": "2026-12-02",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "license_path": "assets/licenses/cc0-1.0.txt",
+    "attribution": "MakeHuman Community CC0 system pack, Quaternius CC0 rig and CREASE additions",
+    "source_asset_id": "quaternius-original",
+    "originals": [
+      {
+        "path": "assets/originals/quaternius/SOURCE.md",
+        "bytes": 566,
+        "sha256": "462c8473203ddccb73e34b6b63da01f7ac5b425f1c9cf7a2f53d275cf2c9b6ac"
+      },
+      {
+        "path": "assets/originals/quaternius/Superhero_Male_FullBody.bin",
+        "bytes": 720076,
+        "sha256": "459003f9745853ae562a85506a2b94dd56515c1f37728f9fa3d2ce1a3e4cd92f"
+      },
+      {
+        "path": "assets/originals/quaternius/Superhero_Male_FullBody.gltf",
+        "bytes": 30989,
+        "sha256": "e7fcea214ecf8855afbf910b50de6f9c7d1decfb71ca28bad8a4481452dafeb4"
+      },
+      {
+        "path": "assets/originals/quaternius/T_Eye_Brown.png",
+        "bytes": 35958,
+        "sha256": "d08e3356a83211bc6ca21fe3a8e39f4b5c1a3b8f85457fc2c0fb57be09935025"
+      },
+      {
+        "path": "assets/originals/quaternius/T_Eye_Normal_png.png",
+        "bytes": 15099,
+        "sha256": "9ed61f7726a54fe346a78b9e5a18905d8e2b88f86235d97f53cd207a26f3f8c7"
+      },
+      {
+        "path": "assets/originals/quaternius/T_Hair_1_BaseColor.png",
+        "bytes": 1570376,
+        "sha256": "bc7aa863bd22ab0a995cd838cceb4d3a5186ee54ee2fb0108fad85d20c057e6e"
+      },
+      {
+        "path": "assets/originals/quaternius/T_Hair_1_Normal_png.png",
+        "bytes": 4326126,
+        "sha256": "57fd0ad8c96a4d01b38769637e066cecaa285b456f6e48ce00863754a457affb"
+      },
+      {
+        "path": "assets/originals/quaternius/T_Superhero_Male_Dark.png",
+        "bytes": 1384380,
+        "sha256": "df680cbc1967a61e85998bfafb8f7bc0a36dd604bb3266486c4b06b1a184bb45"
+      },
+      {
+        "path": "assets/originals/quaternius/T_Superhero_Male_Normal.png",
+        "bytes": 4252937,
+        "sha256": "9b25cf9200216eb754b79cf4c63b5380c419780788322f3c57cdd2b3e02679a6"
+      },
+      {
+        "path": "assets/originals/quaternius/T_Superhero_Male_Roughness.png",
+        "bytes": 3152049,
+        "sha256": "c70dabf48574cda55644d556beae1ee7cf1bdcf68a50d259d20f2f2358f27991"
+      }
+    ],
+    "statistics": {
+      "nodes": 83,
+      "meshes": 11,
+      "triangles": 62748,
+      "node_triangles": 62748,
+      "materials": 11,
+      "images": 10,
+      "skins": 1,
+      "joints": 70,
+      "uv_primitives": 14,
+      "weighted_primitives": 14,
       "animations": 13,
       "external_files": []
-    }
+    },
+    "source_assets": [
+      {
+        "author": "MakeHuman Community",
+        "license": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "source_url": "https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip",
+        "sha256": "b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107"
+      },
+      {
+        "author": "Quaternius",
+        "license": "CC0-1.0",
+        "source_url": "https://quaternius.com/packs/universalbasecharacters.html",
+        "sha256": "e7fcea214ecf8855afbf910b50de6f9c7d1decfb71ca28bad8a4481452dafeb4"
+      }
+    ]
   },
   {
     "asset_id": "stadium-grass-color",
@@ -777,8 +822,8 @@
     "modifications": "World-scale turf atlas with 2.8 m mowing bands, dormant strips, cricket square and painted 30-yard oval",
     "status": "Built on Colab for Environment A. Browser and live camera review pending.",
     "path": "public/assets/textures/stadium_grass_color.png",
-    "bytes": 927088,
-    "sha256": "5ffcc93c9eaf5a9e0fc866c0ddbccfb6b995f829bc88129c5d6a55dc5bfffd32",
+    "bytes": 974635,
+    "sha256": "ac52876427108c625f477ecdc51ba1ac218fe232b91dc987399e407c51c98dcf",
     "acquired": "2026-12-02",
     "attribution": "Original CREASE procedural cricket kit",
     "seed": 20260401,
@@ -825,8 +870,8 @@
     "modifications": "Rolled clay albedo with hairline cracks, guard and landing wear, painted creases and flush stump sockets",
     "status": "Built on Colab for Environment A. Browser and live camera review pending.",
     "path": "public/assets/textures/stadium_pitch_color.png",
-    "bytes": 3767753,
-    "sha256": "7aea597c09a259dd89c99db83b5d0f0a5c383d32c0f52f3254d05b023c45ed2d",
+    "bytes": 3765107,
+    "sha256": "6d238cf963cf3b8cd3880cc2f67eb78aeb783086782cbd3b7545548c56fb6763",
     "acquired": "2026-12-02",
     "attribution": "Original CREASE procedural cricket kit",
     "seed": 20260401,
@@ -855,8 +900,8 @@
     "modifications": "Clay tangent-space normal detail aligned with hairline cracks and scuffs",
     "status": "Built on Colab for Environment A. Browser and live camera review pending.",
     "path": "public/assets/textures/stadium_pitch_normal.png",
-    "bytes": 3937552,
-    "sha256": "cbc38ee0b333749be7d86c90fbc9941443006cba7dadc0f9b522a47434f95004",
+    "bytes": 3937550,
+    "sha256": "77da958c19d1cb8d32efd15183ec1445a8c22dbb729d3104e267176d3115b38e",
     "acquired": "2026-12-02",
     "attribution": "Original CREASE procedural cricket kit",
     "seed": 20260401,
@@ -921,8 +966,8 @@
     "modifications": "Continuation of the outfield grass atlas with a gradual perimeter fade",
     "status": "Built on Colab for Environment A. Browser and live camera review pending.",
     "path": "public/assets/textures/stadium_apron_color.png",
-    "bytes": 147712,
-    "sha256": "59002c972a9021aa558b2356d413d4d79576954b45bb667ad2ef8858c0907683",
+    "bytes": 145904,
+    "sha256": "a6fc64a31dd4f97b0d6d88d30e92b7cfd6c5582be3d72e4692a874356bfaeb4a",
     "acquired": "2026-12-02",
     "attribution": "Original CREASE procedural cricket kit",
     "seed": 20260401,
@@ -950,25 +995,25 @@
   {
     "asset_id": "fielder-lod",
     "category": "character",
-    "author": "Quaternius and CREASE project",
+    "author": "MakeHuman Community, Quaternius and CREASE project",
     "license": "CC0-1.0",
     "source_url": "https://quaternius.com/packs/universalbasecharacters.html",
     "format": "GLB",
-    "modifications": "Decimated (collapse ratio 0.3) copy of fielder.glb for distant fielders; same 65-joint rig, no clips",
+    "modifications": "Decimated (collapse ratio 0.3) copy of fielder.glb for distant fielders; same 65-joint rig, no clips. Pass 3 adjusted facial geometry, skin tone and garment fit. Removed opaque eye shells. Extended hair under the cap and reshaped the bare fingers.",
     "status": "built by headless Blender harness, structurally verified",
     "path": "public/assets/fielder_lod.glb",
-    "bytes": 3628128,
-    "sha256": "ac6f2575586b027358755a0661aa02140889788bac607b9490103826bbd57fa8",
+    "bytes": 3628176,
+    "sha256": "d588bbc86c3ecb09cc7acd6bc236958b3a56fe6df19bebf54753b5e1eb1b2d21",
     "acquired": "2026-12-03",
     "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
     "license_path": "assets/licenses/cc0-1.0.txt",
-    "attribution": "Quaternius Universal Base Characters",
+    "attribution": "MakeHuman Community CC0 system pack, Quaternius CC0 rig and CREASE additions",
     "source_asset_id": "quaternius-original",
     "statistics": {
       "nodes": 80,
       "meshes": 8,
-      "triangles": 14995,
-      "node_triangles": 14995,
+      "triangles": 14015,
+      "node_triangles": 14015,
       "materials": 9,
       "images": 8,
       "skins": 1,
@@ -977,7 +1022,22 @@
       "weighted_primitives": 9,
       "animations": 0,
       "external_files": []
-    }
+    },
+    "source_assets": [
+      {
+        "author": "MakeHuman Community",
+        "license": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "source_url": "https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip",
+        "sha256": "b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107"
+      },
+      {
+        "author": "Quaternius",
+        "license": "CC0-1.0",
+        "source_url": "https://quaternius.com/packs/universalbasecharacters.html",
+        "sha256": "e7fcea214ecf8855afbf910b50de6f9c7d1decfb71ca28bad8a4481452dafeb4"
+      }
+    ]
   },
   {
     "asset_id": "stadium-grass-detail-color",
@@ -1019,8 +1079,8 @@
     "modifications": "Rolled clay roughness with dustier landing areas and batter guards",
     "status": "Built on Colab for Environment A. Browser and live camera review pending.",
     "path": "public/assets/textures/stadium_pitch_roughness.png",
-    "bytes": 1300122,
-    "sha256": "a4d9260e50b3e4c3043fea6a5646001c01aa79690016f49f361b703ee9b7c1d3",
+    "bytes": 1304934,
+    "sha256": "c9735c20343d4fe73cbbae44033dc9e1c48d3dcee0ee4d53e2a742e901bbd210",
     "acquired": "2026-12-09",
     "attribution": "Original CREASE procedural cricket kit",
     "seed": 20260401,
@@ -1124,29 +1184,45 @@
   {
     "asset_id": "umpire",
     "category": "character",
-    "author": "CREASE project, MakeHuman Community and Quaternius",
+    "author": "MakeHuman Community, Quaternius and CREASE project",
     "license": "Original project modifications; MakeHuman and Quaternius inputs CC0-1.0",
     "format": "GLB",
     "path": "public/assets/umpire.glb",
     "source_asset_id": "fielder",
     "source_url": "tools/colab/job_people_v3.py",
-    "modifications": "MakeHuman umpire on the Quaternius-derived fielder rig with a custom hat, embedded KTX2 textures and seven baked umpire clips. Animation keys reduced and buffer views compressed with meshopt.",
+    "modifications": "Blender 5.3 MakeHuman rebuild on the Quaternius-derived rig with baked skin normals and roughness. Mature build, hat, breast pockets, front buttons and handheld counter. Seven signal and idle clips. KTX2, meshopt and reduced animation keys. Removed opaque cornea shell and tucked lateral chest under the shirt during packing. Pass 3 adjusted facial geometry, skin tone and garment fit. Shortened the hair under the hat and shaped the bare fingers.",
     "status": "Runtime umpire model from the Graphics V3 people batch.",
-    "bytes": 4429980,
-    "sha256": "5f03edc57b5677de01b3c58a238a582e67c196e5be891d5af2ae887a02cc73c9",
+    "bytes": 5707464,
+    "sha256": "5b6e33688d2f98a69ed411e6dfc27bda0a8052b1142f20f1363ff0c207efe3e8",
     "statistics": {
-      "nodes": 80,
-      "meshes": 8,
-      "triangles": 44672,
-      "node_triangles": 44672,
-      "materials": 10,
-      "images": 8,
+      "nodes": 81,
+      "meshes": 9,
+      "triangles": 45760,
+      "node_triangles": 45760,
+      "materials": 12,
+      "images": 10,
       "skins": 1,
       "joints": 70,
-      "uv_primitives": 8,
-      "weighted_primitives": 10,
+      "uv_primitives": 10,
+      "weighted_primitives": 12,
       "animations": 7,
       "external_files": []
-    }
+    },
+    "source_assets": [
+      {
+        "author": "MakeHuman Community",
+        "license": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "source_url": "https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip",
+        "sha256": "b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107"
+      },
+      {
+        "author": "Quaternius",
+        "license": "CC0-1.0",
+        "source_url": "https://quaternius.com/packs/universalbasecharacters.html",
+        "sha256": "e7fcea214ecf8855afbf910b50de6f9c7d1decfb71ca28bad8a4481452dafeb4"
+      }
+    ],
+    "attribution": "MakeHuman Community CC0 system pack, Quaternius CC0 rig and CREASE additions"
   }
 ]

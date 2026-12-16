@@ -1,0 +1,72 @@
+pass6 performance idle 103
+pass6 performance  http://127.0.0.1:45173/test-results/hq/pass7/paired/apps/web/src/stadium.ts
+pass6 performance {"calls":155,"triangles":424896,"scale":0.7,"median":16.7,"frames":157}
+pass6 performance {"calls":155,"triangles":424896,"scale":0.7,"median":16.7,"frames":167}
+pass6 performance {"calls":155,"triangles":424896,"scale":0.7,"median":16.7,"frames":161}
+pass6 performance {"calls":155,"triangles":424896,"scale":0.7,"median":16.7,"frames":178}
+candidate performance idle 1
+candidate performance  http://127.0.0.1:45173/apps/web/src/stadium.ts?t=1797431189557
+candidate performance {"calls":155,"triangles":415909,"scale":0.7,"median":16.7,"frames":179}
+candidate performance {"calls":155,"triangles":415909,"scale":0.7,"median":16.7,"frames":159}
+candidate performance {"calls":155,"triangles":415909,"scale":0.7,"median":16.7,"frames":156}
+candidate performance {"calls":155,"triangles":415909,"scale":0.7,"median":16.7,"frames":180}
+candidate performance idle 0
+candidate performance  http://127.0.0.1:45173/apps/web/src/stadium.ts?t=1797431189557
+candidate performance {"calls":155,"triangles":415909,"scale":0.7,"median":16.7,"frames":174}
+candidate performance {"calls":155,"triangles":415909,"scale":0.7,"median":16.7,"frames":180}
+candidate performance {"calls":155,"triangles":415909,"scale":0.7,"median":16.7,"frames":179}
+candidate performance {"calls":155,"triangles":415909,"scale":0.7,"median":16.7,"frames":180}
+pass6 performance idle 86
+pass6 performance  http://127.0.0.1:45173/test-results/hq/pass7/paired/apps/web/src/stadium.ts
+pass6 performance {"calls":155,"triangles":424896,"scale":0.7,"median":16.7,"frames":168}
+pass6 performance {"calls":155,"triangles":424896,"scale":0.7,"median":16.7,"frames":157}
+pass6 performance {"calls":155,"triangles":424896,"scale":0.7,"median":16.7,"frames":175}
+pass6 performance {"calls":155,"triangles":424896,"scale":0.7,"median":16.7,"frames":179}
+pass6 balanced idle 78
+pass6 balanced  http://127.0.0.1:45173/test-results/hq/pass7/paired/apps/web/src/stadium.ts
+pass6 balanced {"calls":196,"triangles":647160,"scale":0.7,"median":33.3,"frames":115}
+pass6 balanced {"calls":196,"triangles":647160,"scale":0.7,"median":33.2,"frames":120}
+pass6 balanced {"calls":196,"triangles":647160,"scale":0.7,"median":16.8,"frames":126}
+pass6 balanced {"calls":196,"triangles":647160,"scale":0.7,"median":16.8,"frames":127}
+candidate balanced idle 1
+candidate balanced  http://127.0.0.1:45173/apps/web/src/stadium.ts?t=1797431189557
+candidate balanced {"calls":196,"triangles":608948,"scale":0.7,"median":16.7,"frames":134}
+candidate balanced {"calls":196,"triangles":608948,"scale":0.7,"median":16.8,"frames":124}
+candidate balanced {"calls":196,"triangles":608948,"scale":0.7,"median":16.8,"frames":124}
+candidate balanced {"calls":196,"triangles":608948,"scale":0.7,"median":16.7,"frames":137}
+candidate balanced idle 0
+candidate balanced  http://127.0.0.1:45173/apps/web/src/stadium.ts?t=1797431189557
+candidate balanced {"calls":196,"triangles":608948,"scale":0.7,"median":16.7,"frames":138}
+candidate balanced {"calls":196,"triangles":608948,"scale":0.7,"median":16.7,"frames":157}
+candidate balanced {"calls":196,"triangles":608948,"scale":0.7,"median":16.7,"frames":154}
+candidate balanced {"calls":196,"triangles":608948,"scale":0.7,"median":16.7,"frames":155}
+pass6 balanced idle 71
+pass6 balanced  http://127.0.0.1:45173/test-results/hq/pass7/paired/apps/web/src/stadium.ts
+pass6 balanced {"calls":196,"triangles":647160,"scale":0.7,"median":16.8,"frames":126}
+pass6 balanced {"calls":196,"triangles":647160,"scale":0.7,"median":16.7,"frames":135}
+pass6 balanced {"calls":196,"triangles":647160,"scale":0.7,"median":16.7,"frames":131}
+pass6 balanced {"calls":196,"triangles":647160,"scale":0.7,"median":16.7,"frames":146}
+pass6 ultra idle 42
+pass6 ultra  http://127.0.0.1:45173/test-results/hq/pass7/paired/apps/web/src/stadium.ts
+pass6 ultra {"calls":203,"triangles":773693,"scale":0.7,"median":49.9,"frames":71}
+pass6 ultra {"calls":203,"triangles":773693,"scale":0.7,"median":33.4,"frames":75}
+pass6 ultra {"calls":203,"triangles":773693,"scale":0.7,"median":33.5,"frames":76}
+pass6 ultra {"calls":203,"triangles":773693,"scale":0.7,"median":33.4,"frames":76}
+candidate ultra idle 1
+candidate ultra  http://127.0.0.1:45173/apps/web/src/stadium.ts?t=1797431189557
+candidate ultra {"calls":203,"triangles":727691,"scale":0.7,"median":33.3,"frames":103}
+candidate ultra {"calls":203,"triangles":727691,"scale":0.7,"median":33.3,"frames":109}
+candidate ultra {"calls":203,"triangles":727691,"scale":0.7,"median":33.2,"frames":117}
+candidate ultra {"calls":203,"triangles":727691,"scale":0.7,"median":33.3,"frames":115}
+candidate ultra idle 1
+candidate ultra  http://127.0.0.1:45173/apps/web/src/stadium.ts?t=1797431189557
+candidate ultra {"calls":203,"triangles":727691,"scale":0.7,"median":33.4,"frames":72}
+candidate ultra {"calls":203,"triangles":727691,"scale":0.7,"median":33.3,"frames":86}
+candidate ultra {"calls":203,"triangles":727691,"scale":0.7,"median":33.3,"frames":88}
+candidate ultra {"calls":203,"triangles":727691,"scale":0.7,"median":33.3,"frames":89}
+pass6 ultra idle 48
+pass6 ultra  http://127.0.0.1:45173/test-results/hq/pass7/paired/apps/web/src/stadium.ts
+pass6 ultra {"calls":203,"triangles":773693,"scale":0.7,"median":49.9,"frames":69}
+pass6 ultra {"calls":203,"triangles":773693,"scale":0.7,"median":33.4,"frames":79}
+pass6 ultra {"calls":203,"triangles":773693,"scale":0.7,"median":33.4,"frames":80}
+pass6 ultra {"calls":203,"triangles":773693,"scale":0.7,"median":33.4,"frames":80}

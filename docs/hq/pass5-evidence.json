@@ -1,0 +1,1448 @@
+{
+  "baseline": "ea84feb",
+  "frames": {
+    "batter": {
+      "camera": {
+        "target": [
+          -0.45238235017402967,
+          1.387307081978478,
+          9.44426897743997
+        ],
+        "pos": [
+          0.027617649825970314,
+          1.317307081978478,
+          8.82426897743997
+        ]
+      },
+      "before": "before",
+      "after": "models",
+      "hashes": {
+        "before/batter.png": "ff1e66d65b4b621f470dacded3e72f8101b77162467db4b2099b592db43e0197",
+        "before/batter.jpg": "805c644a04d20cb49f04d63f84e06967df88e112ba90ed1512f3c3dca223712f",
+        "models/batter.png": "3bccaa8e73e4c77e624f9171d11b592adb97e80fe4e46caa508a6c9defe6932c",
+        "models/batter.jpg": "a77e9b9aebf10254fc7fb9c3e475e201f07bb91924448f32cb3417169a753974"
+      }
+    },
+    "keeper": {
+      "camera": {
+        "target": [
+          -0.46893793523425087,
+          0.40838034089836417,
+          12.163652940883427
+        ],
+        "pos": [
+          0.43106206476574915,
+          0.6683803408983642,
+          11.163652940883427
+        ]
+      },
+      "before": "before",
+      "after": "models",
+      "hashes": {
+        "before/keeper.png": "e5c46f4f41b967565056b57b47306b5cf6b04fa21b57726c9671add4dd063569",
+        "before/keeper.jpg": "2076781a7d6efa4cc890b7998903a77224c336540b0b9a56984c48bdbc81f273",
+        "models/keeper.png": "73fc5308c51000bfa47db9ff0d9ae4cd8a86ae858e3e475523bc81f02c5281ce",
+        "models/keeper.jpg": "f8647829dbb3225b0cd3c2e35e5e6de91ddeafca535d9c07c14e091f8c10947c"
+      }
+    },
+    "bowler": {
+      "camera": {
+        "target": [
+          0.5221288937142183,
+          1.5806975787078008,
+          -18.293290357831587
+        ],
+        "pos": [
+          0.9221288937142184,
+          1.5806975787078008,
+          -17.57329035783159
+        ]
+      },
+      "before": "before",
+      "after": "models",
+      "hashes": {
+        "before/bowler.png": "11f35f9e6bc195ab609b0e51bf1588dd4508d30fba8ff53cd617c28abee89e42",
+        "before/bowler.jpg": "0ff61305640895ce9985ea2d1ba75f069c092273480cb5cb565267f8264ef5b5",
+        "models/bowler.png": "f23159d780742b961c91c3550f26de9ccb55df5f85fb984f02115677993de28e",
+        "models/bowler.jpg": "0d8bc94b5e75c6fc66ed839916ac7577c7b66327a43d51257d3ad20245f458db"
+      }
+    },
+    "slip": {
+      "camera": {
+        "target": [
+          1.550732286505658,
+          1.2774330472641582,
+          12.20363168173878
+        ],
+        "pos": [
+          1.990732286505658,
+          1.2774330472641582,
+          11.46363168173878
+        ]
+      },
+      "before": "before",
+      "after": "models",
+      "hashes": {
+        "before/slip.png": "2ab431fc495ad69a339906d3c83d920ee731e44ee4d2892298f7681b67856dfa",
+        "before/slip.jpg": "7e634e4c58bce03ae05d81c34512b8c1124f4687d402bb05c6171d7a057ec238",
+        "models/slip.png": "2f9eca28d4da9a46f25c571ef921d5ee9023e16180147f6dc335c3f1f9ea1c65",
+        "models/slip.jpg": "76f4fb05b5115a3b7e815bd5cc26db4197ec31567d6c80b1efb50cfc4339428b"
+      }
+    },
+    "umpire": {
+      "camera": {
+        "target": [
+          -0.41754377579852936,
+          1.5661493365437276,
+          -12.189096531570932
+        ],
+        "pos": [
+          -0.017543775798529337,
+          1.3861493365437276,
+          -11.479096531570931
+        ]
+      },
+      "before": "before",
+      "after": "models",
+      "hashes": {
+        "before/umpire.png": "2a69758af3c66f57db20f264eebe35b1ab1462241c6d2570158d3ceb6d568cc7",
+        "before/umpire.jpg": "b5525d238d2872b0a1b280cabe4ac924843d8001ca68ddc53b1199162d93daa5",
+        "models/umpire.png": "874b7658644568cf5dc8238ce53e7ee16732bf55103999d93895c4e8402f9e52",
+        "models/umpire.jpg": "a1b631e604a498ba7a65fc5b81895bdab1cf7b59db475d40f78a2be6f40d47a3"
+      }
+    },
+    "boots": {
+      "camera": {
+        "target": [
+          -0.6500146842733541,
+          0.10331362570187352,
+          9.660550960327543
+        ],
+        "pos": [
+          0.34998531572664593,
+          0.4033136257018735,
+          9.310550960327543
+        ]
+      },
+      "before": "before",
+      "after": "models",
+      "hashes": {
+        "before/boots.png": "7d73b366b4e700d94add11fe2a549229e83290fb95c0b68b4d1137decb56d0b7",
+        "before/boots.jpg": "067caa3433bf44f6a0a6942954d32441ce1fda0e0005807df86e106c8be4445f",
+        "models/boots.png": "3355db4eeb8ac6b7eeac5a481975e6d0da0de27be01e9776f136910106c18fee",
+        "models/boots.jpg": "1ed99dd6b7e7ded2030be870698098d79568d3f81a97eb756ca9ce08bb1f24da"
+      }
+    },
+    "hands": {
+      "camera": {
+        "target": [
+          -0.21627811587092483,
+          0.4481927781063657,
+          12.144469604677594
+        ],
+        "pos": [
+          0.033721884129075175,
+          0.5281927781063657,
+          11.374469604677595
+        ]
+      },
+      "before": "before",
+      "after": "models",
+      "hashes": {
+        "before/hands.png": "fea6d9074f33fa21156f5c857c2d95e044d5e34166ccb52fb7c664122b6ffe26",
+        "before/hands.jpg": "c0454178810ea58846c34a4f3637dcc233d0505ba494aebeac3243603ad17d81",
+        "models/hands.png": "abfd057238e131e4196d08d8d9cff61d194e4f9b0d0ac3a5dfa26904f5642471",
+        "models/hands.jpg": "febbd6fc969f65f19912f3bcb95b41caf239939fc32b8bb7d4e87cc35722dce4"
+      }
+    },
+    "stance": {
+      "camera": {
+        "target": [
+          -0.65,
+          1.02,
+          9.5
+        ],
+        "pos": [
+          3.2,
+          1.3,
+          7.95
+        ]
+      },
+      "before": "models",
+      "after": "stances",
+      "hashes": {
+        "models/stance.png": "09c041a7402a5ebb6c3f348a1ceec226f3c83cd0ca14aac907e696711052b4ed",
+        "models/stance.jpg": "cca21ee5a6e1efced5efe8ca916eb5d3b797202254b3fe438041edc479bf3a49",
+        "stances/stance.png": "3ac99cf9ef9a01318be94cb844cd5f967820c07ed86a94f000f66918c01602a9",
+        "stances/stance.jpg": "3c3116879a7489bad8e8cc258a95868f4c03b82ad83c009977106ac5de57281f"
+      }
+    },
+    "crouch": {
+      "camera": {
+        "target": [
+          -0.12,
+          1.02,
+          12.56
+        ],
+        "pos": [
+          1.08,
+          1.29,
+          8.96
+        ]
+      },
+      "before": "models",
+      "after": "stances",
+      "hashes": {
+        "models/crouch.png": "524ae98ed40ec6351ed28d5518b995dcb7d143736d0c108b52f862d4f2088407",
+        "models/crouch.jpg": "978b01391369e1698888f7e2ea52cb9f71b7c379131292cabf246812c0f51847",
+        "stances/crouch.png": "1132fe3f38e3baaac66a61653fdf8c85c715b2288ff8f9875f2d5067f4926926",
+        "stances/crouch.jpg": "cfe127d83b6379fbec4091885756b4b30b15fd71b2ee90a4ec7beab1ddb3fb85"
+      }
+    },
+    "runup": {
+      "camera": {
+        "target": [
+          0.55,
+          1.02,
+          -18.37313149282991
+        ],
+        "pos": [
+          4.1,
+          1.24,
+          -15.723131492829909
+        ]
+      },
+      "before": "models",
+      "after": "stances",
+      "hashes": {
+        "models/runup.png": "c78be28affe841b14a8cd2855e9c168b3aefe5c2334396ecde7f5af4d03bb9b3",
+        "models/runup.jpg": "9cb694d7370363b1779f00ce71d4d3936c97dd513477aeba9dbf1ebf439741c0",
+        "stances/runup.png": "fb025b6fa2b6d4b4824874b57775327875c67c1c3a39d2596b21dfe58fe43907",
+        "stances/runup.jpg": "2d55566722a95adec5a6e874bf453990e86b9cc535d9ab96e9d4aa5410c494fd"
+      }
+    },
+    "watch": {
+      "camera": {
+        "target": [
+          -0.45,
+          1.02,
+          -12.24
+        ],
+        "pos": [
+          -0.45,
+          1.12,
+          -8.29
+        ]
+      },
+      "before": "models",
+      "after": "stances",
+      "hashes": {
+        "models/watch.png": "f19b220eeb09efaa22d52d644ae4451f76539dcc2acd734c8fa5d6aa36fc6558",
+        "models/watch.jpg": "74e9144c8f76bffc39f0d0aeca614ba5825a93a4ee7db5ca0bcac4ad195b1f9a",
+        "stances/watch.png": "785e8264853f87c3b4e1d763b42f8c1b6be2400d4494bc6dad08e2d2984d94b8",
+        "stances/watch.jpg": "094ad11261057ba8e2d5cc49f7a38460479e5e7385ae3ea475805b5e920a1054"
+      }
+    },
+    "square": {
+      "camera": {
+        "target": [
+          14,
+          1.02,
+          9.2
+        ],
+        "pos": [
+          10.2,
+          1.12,
+          9.2
+        ]
+      },
+      "before": "models",
+      "after": "stances",
+      "hashes": {
+        "models/square.png": "f580d019720b4e75837201a640c294c77f7f761121d29d18bce93ad11809fedb",
+        "models/square.jpg": "59ec102ab62ffd6a5dbd39525bb49363c7f50d6322c2134f2cbe15013cd3cea7",
+        "stances/square.png": "b1a39d719e19e47c7821874cfd357e7957d6e8080e83088c3f79255a228cc49b",
+        "stances/square.jpg": "b46a595a321f60ba77765f8aaba293aa766699b65b6b48b085c0716c2c36b507"
+      }
+    },
+    "pace": {
+      "camera": {
+        "target": [
+          0.55,
+          1.02,
+          -18.37313149282991
+        ],
+        "pos": [
+          4.1,
+          1.24,
+          -15.723131492829909
+        ]
+      },
+      "before": "stances",
+      "after": "bowling",
+      "hashes": {
+        "stances/pace.png": "b738483ea51694fd83633b0aa443c1fbc572fdeda391cc6f4dea3cd0d32e6065",
+        "stances/pace.jpg": "1eba8b5cabe734c0f2b3854102bc5975fa5273f05fe8656fe2c27d6209e83fa2",
+        "bowling/pace.png": "45b31cbacd85d676b992665a449d76ec60e822ed830314a6cbe7b80b4e4ad38b",
+        "bowling/pace.jpg": "b6f5362fff0dddf83c9644ba44a477c4bdb79db79e6295f63098bf098eb06e8e"
+      }
+    },
+    "medium": {
+      "camera": {
+        "target": [
+          0.55,
+          1.02,
+          -18.37313149282991
+        ],
+        "pos": [
+          4.1,
+          1.24,
+          -15.723131492829909
+        ]
+      },
+      "before": "stances",
+      "after": "bowling",
+      "hashes": {
+        "stances/medium.png": "4e48ab5f4210bc8ac469dc2eebef0a4b9d2599db4bd92803be00d030c0ed74f2",
+        "stances/medium.jpg": "2e353edfe44fee3c03031c91d1e14113d3b7cfd8eaec50ac61a21e3838eb6cff",
+        "bowling/medium.png": "8dc8960bc886c1c53595dd8a6794a8f8bf3da82068affd248511396efcb38057",
+        "bowling/medium.jpg": "eea7ae537177f898014ab552495eb80c54e5f7aceed2a1c590a03a186f1fb6e7"
+      }
+    },
+    "finger-spin": {
+      "camera": {
+        "target": [
+          0.55,
+          1.02,
+          -18.37313149282991
+        ],
+        "pos": [
+          4.1,
+          1.24,
+          -15.723131492829909
+        ]
+      },
+      "before": "stances",
+      "after": "bowling",
+      "hashes": {
+        "stances/finger-spin.png": "56c468887c93a2ed4de8b4f4957f5d51dfb489a012a1a3facd40cc9083121353",
+        "stances/finger-spin.jpg": "bf296df38257a909cbecaee5a0b55bcd167177b2a0abdabe878dd7d7836595fe",
+        "bowling/finger-spin.png": "dc1759a8759fc8c62f82101dc811747bd3578567b8ff75bc59e72cae9bb74647",
+        "bowling/finger-spin.jpg": "34b7267b77c138662292b0ea7de9a55a48bcdecd84830656e3f67bf8256930c6"
+      }
+    },
+    "wrist-spin": {
+      "camera": {
+        "target": [
+          0.55,
+          1.02,
+          -18.37313149282991
+        ],
+        "pos": [
+          4.1,
+          1.24,
+          -15.723131492829909
+        ]
+      },
+      "before": "stances",
+      "after": "bowling",
+      "hashes": {
+        "stances/wrist-spin.png": "f166e5f31ddc93d6467a7ff8a08549b99a862d47b579c7d05ed8aa5ef5424165",
+        "stances/wrist-spin.jpg": "320b42308d287a54173628c2b7f3028cf4e8815d2cc4a3f066392b16d89cfd3f",
+        "bowling/wrist-spin.png": "a7a1e0c3a8a7b56706901e163c23e38679d2b2f6c4cdbf9b2a2d86c7e0d99fc0",
+        "bowling/wrist-spin.jpg": "2cca80b6a9b34586ff0d7d68a41c57a2c65b32f57e21aec0cefa2a859c7546bd"
+      }
+    },
+    "straight": {
+      "camera": {
+        "target": [
+          -0.65,
+          1.02,
+          9.5
+        ],
+        "pos": [
+          3.2,
+          1.3,
+          7.95
+        ]
+      },
+      "before": "bowling",
+      "after": "batting",
+      "hashes": {
+        "bowling/straight.png": "2f52082091fb3e5922c492c19908dde7b72c930efa76721ac58067afc0b8d4b7",
+        "bowling/straight.jpg": "e8a8ae098ac5b51521f1ee9a8d62314d83aacfbb5f9cf3432145659a3086fd2b",
+        "batting/straight.png": "a267612ae95ddd3662ebd431e640053ff0579b126015808b5b2c3635be91a011",
+        "batting/straight.jpg": "947d1e1768ec41d79377b84eab7d6f0297238b8c0c6a2beba07100464318f934"
+      }
+    },
+    "cover": {
+      "camera": {
+        "target": [
+          -0.65,
+          1.02,
+          9.5
+        ],
+        "pos": [
+          3.2,
+          1.3,
+          7.95
+        ]
+      },
+      "before": "bowling",
+      "after": "batting",
+      "hashes": {
+        "bowling/cover.png": "ba26886cc78b3567363dcbbf724a4cfbd8662344246e6914556003ec4bebf4a7",
+        "bowling/cover.jpg": "47ded908d7dff7ac2e39e698fd6c2708823e51a22aa0b62af85330b23525d81d",
+        "batting/cover.png": "692c04c2b81eed21dbac2a4de46331bf352d8aa3b2b8568d3d607a05f895ce53",
+        "batting/cover.jpg": "0f12b8c3c10c582f8d05c47481965e19e841d580428394e8d4fcc53a0b4ae2dc"
+      }
+    },
+    "cut": {
+      "camera": {
+        "target": [
+          -0.65,
+          1.02,
+          9.5
+        ],
+        "pos": [
+          3.2,
+          1.3,
+          7.95
+        ]
+      },
+      "before": "bowling",
+      "after": "batting",
+      "hashes": {
+        "bowling/cut.png": "839fdb77bad7260a3ea55de779f50bca57624fcbb950c0d86d574f9a78c2843a",
+        "bowling/cut.jpg": "b16f090cda2c44dc5ce040c6fd244d82429210bc436cce28a8a96a832b44ee85",
+        "batting/cut.png": "dbebc581b282c75b4cf4b2ab6cd70b0f81d5a3bd9625ccae1be004ba23f33794",
+        "batting/cut.jpg": "cdb05fa7c5fc882011f5a37a1be38bb11a51241f8819aac4694473aea278f898"
+      }
+    },
+    "pull": {
+      "camera": {
+        "target": [
+          -0.65,
+          1.02,
+          9.5
+        ],
+        "pos": [
+          3.2,
+          1.3,
+          7.95
+        ]
+      },
+      "before": "bowling",
+      "after": "batting",
+      "hashes": {
+        "bowling/pull.png": "09cec99db977f10ca41ac4b950e4d0f946fd7950400d95550d72fe3119e0f140",
+        "bowling/pull.jpg": "d2c6c7ea8725ea73c9e114b0e234e06aa4309766210fd986057207b24fbb953a",
+        "batting/pull.png": "3e9a8445faf5981c63a3ec3b90b8c5b051acad20aa3b13c5e77d68aa27a2f788",
+        "batting/pull.jpg": "33fe6c291d33cb17eafe9ad56e1de3b9624b5c837800518ecd48a51816e31c4f"
+      }
+    },
+    "sweep": {
+      "camera": {
+        "target": [
+          -0.65,
+          1.02,
+          9.5
+        ],
+        "pos": [
+          3.2,
+          1.3,
+          7.95
+        ]
+      },
+      "before": "bowling",
+      "after": "batting",
+      "hashes": {
+        "bowling/sweep.png": "615ce698a74bfe40973c43b4842d340c0271641af6e40b9b193bce5453a57959",
+        "bowling/sweep.jpg": "2e7f069668bf223eaebc1bb242acda3dcf5302f94ed74fcd2f1f03cfededb1a8",
+        "batting/sweep.png": "34b6dc0b45d2d01b98b7cd116d90da8d93bc536ccae6a981d65d5be883981832",
+        "batting/sweep.jpg": "ec87e5632cad315367728e9a1d8506aaa34f291596db67877a3e7e08618d9b61"
+      }
+    },
+    "defend": {
+      "camera": {
+        "target": [
+          -0.65,
+          1.02,
+          9.5
+        ],
+        "pos": [
+          3.2,
+          1.3,
+          7.95
+        ]
+      },
+      "before": "bowling",
+      "after": "batting",
+      "hashes": {
+        "bowling/defend.png": "edcb68b85b65078b58fb05b772107e04adbe01def8e22a350d0256b45b53af8f",
+        "bowling/defend.jpg": "730499dfa46b9d56e0ff9459f3e480cc4dffb4ab6672b85831f2de0272a17c25",
+        "batting/defend.png": "214ed50e2d6da1c15e1aa384197912f15e26787afd36bb1c0a62764820db598d",
+        "batting/defend.jpg": "de8c35954ff43a0649e86a984e9b12df9fdb31e28186533c620c149824ce68d8"
+      }
+    },
+    "leave": {
+      "camera": {
+        "target": [
+          -0.65,
+          1.02,
+          9.5
+        ],
+        "pos": [
+          3.2,
+          1.3,
+          7.95
+        ]
+      },
+      "before": "bowling",
+      "after": "batting",
+      "hashes": {
+        "bowling/leave.png": "b67e041a84aa9e5228ec2fe2e3d4010b0fddd7d1c419f30350369a61e70e413e",
+        "bowling/leave.jpg": "4ec0d5331f2f84bff2206462978752ee54fcb9e5dcb61eb2e046f17334c01fe2",
+        "batting/leave.png": "238af22765b3f443e2d518932da5a820dc94788162865ddc076b8706181f116f",
+        "batting/leave.jpg": "8b4e51524497a56ba31cc0119f58acbe3bbd7c050c31a02c51da844f6e06ad0d"
+      }
+    },
+    "loft": {
+      "camera": {
+        "target": [
+          -0.65,
+          1.02,
+          9.5
+        ],
+        "pos": [
+          3.2,
+          1.3,
+          7.95
+        ]
+      },
+      "before": "bowling",
+      "after": "batting",
+      "hashes": {
+        "bowling/loft.png": "38063539071ec36a432248976f42d2bb34ecf4a572997339853e317c91dbf68e",
+        "bowling/loft.jpg": "0b46773fbcff373e90c58b96e3a84946e6872bdb39d036b520467c8916d2588e",
+        "batting/loft.png": "73cd63143ef53d4ca16928ecc8ff875d7bde5cf845e8fc85b0dadc13658fe06f",
+        "batting/loft.jpg": "e4f87d29c3c800d723390f4cba3fa006891e0b4909a43dc7f7868255225c313f"
+      }
+    },
+    "Field_Ready": {
+      "camera": {
+        "target": [
+          1.63,
+          1.02,
+          12.56
+        ],
+        "pos": [
+          2.63,
+          1.27,
+          8.46
+        ]
+      },
+      "before": "batting",
+      "after": "fielding",
+      "hashes": {
+        "batting/Field_Ready.png": "c5be0123c42ed3e08b02b70ec945aa37617940b60cd36ab1e0405f7c21830ebd",
+        "batting/Field_Ready.jpg": "903fab3df442254a07c1aa09487b970b2cb609f0ce4153843eb5ff0dd6173d4e",
+        "fielding/Field_Ready.png": "a910743d5974fa16eb5c7ed8e18005aaeeb95fc567b19bf28d15a801743ea2b5",
+        "fielding/Field_Ready.jpg": "4376fecb77767fa30e53db32bd845e67ac30f00cef17c1403a20df7a1ee75daa"
+      }
+    },
+    "Field_Run": {
+      "camera": {
+        "target": [
+          1.63,
+          1.02,
+          12.56
+        ],
+        "pos": [
+          2.63,
+          1.27,
+          8.46
+        ]
+      },
+      "before": "batting",
+      "after": "fielding",
+      "hashes": {
+        "batting/Field_Run.png": "8037483ee95e7988fe639387cb3273fa7be0244c6deff8fcf9d33ecbd9dd1729",
+        "batting/Field_Run.jpg": "317fb81965cf0d4252040635dd616b13d36edd9a9814f77fde332d0661732d51",
+        "fielding/Field_Run.png": "823948944dd5791841d8b8cafaef108ade1d182b124012223277dfb461079f5e",
+        "fielding/Field_Run.jpg": "11b188314d87bf4eee708419b9e20736f10bef619a16a8f4ae2c69094b9d859c"
+      }
+    },
+    "Field_Dive": {
+      "camera": {
+        "target": [
+          1.63,
+          1.02,
+          12.56
+        ],
+        "pos": [
+          2.63,
+          1.27,
+          8.46
+        ]
+      },
+      "before": "batting",
+      "after": "fielding",
+      "hashes": {
+        "batting/Field_Dive.png": "c908e91e284a434e83047cd75e76cb2622d5de012c540581fba3ebd875b89e2d",
+        "batting/Field_Dive.jpg": "8070fd28d0f8a596ca448022a4f2c327614bd0755c45bf9fe746740e1b636586",
+        "fielding/Field_Dive.png": "bd4e90f7c9b26987a519d514cd9ca8d469503bfa48bd9e3cb5489eea0bb6f7af",
+        "fielding/Field_Dive.jpg": "aa899271c7f02d8788165616dea257d554af69966e30781c1e2b057b17ef06c0"
+      }
+    },
+    "Field_Pickup": {
+      "camera": {
+        "target": [
+          1.63,
+          1.02,
+          12.56
+        ],
+        "pos": [
+          2.63,
+          1.27,
+          8.46
+        ]
+      },
+      "before": "batting",
+      "after": "fielding",
+      "hashes": {
+        "batting/Field_Pickup.png": "e3e603bd4b0e6b5b06d9c7f78bf7c237486c14c15f36318e53f47d0296d7ef10",
+        "batting/Field_Pickup.jpg": "cfc258e89e7b7e35d42c2229b461a0ebc51d6d81242a9dae3fc80c3b5fda52c7",
+        "fielding/Field_Pickup.png": "ce77d285fa3a32ecfab3b3c00f55fb8d265e9d521c3e4f2757945a59c2fefc77",
+        "fielding/Field_Pickup.jpg": "dc8a5c5d2205f046cc0c3184006ad6e06027fcd422ba519331fa56b70d9a7998"
+      }
+    },
+    "Field_Throw": {
+      "camera": {
+        "target": [
+          1.63,
+          1.02,
+          12.56
+        ],
+        "pos": [
+          2.63,
+          1.27,
+          8.46
+        ]
+      },
+      "before": "batting",
+      "after": "fielding",
+      "hashes": {
+        "batting/Field_Throw.png": "8dfcce619c6c97f8ba759e1d385394fabac4bf9ad5738efd8643b4204388ca6d",
+        "batting/Field_Throw.jpg": "b138060be246ba6bfea4aa3fc5c60c580b46e80f6cb155f357bc165b1a6ad91a",
+        "fielding/Field_Throw.png": "89936b194cadcb14dfd1bfb7482211391482a63f90e9049a3d40aa26207ac73b",
+        "fielding/Field_Throw.jpg": "1c961bef53f700769ac9da59e7a7068e47f1f3b86cb29036fc3a64520ad735f9"
+      }
+    },
+    "Field_Catch": {
+      "camera": {
+        "target": [
+          1.63,
+          1.02,
+          12.56
+        ],
+        "pos": [
+          2.63,
+          1.27,
+          8.46
+        ]
+      },
+      "before": "batting",
+      "after": "fielding",
+      "hashes": {
+        "batting/Field_Catch.png": "0014fd932f56efe09255c1494b5658056128c4e984c06b11c74ac50c736ac105",
+        "batting/Field_Catch.jpg": "8f8924ab9dd733d00561979466780042908e9dbe78f24518a1a8b5158de75653",
+        "fielding/Field_Catch.png": "035a1074cac02dbaecdeef3222d59c4be9efbd1624fb282f32ed431ca9a274c7",
+        "fielding/Field_Catch.jpg": "b8ec290c2b7d086d79421c040238853c4eb3b80a26486cd27786f39ca24e4d52"
+      }
+    },
+    "low": {
+      "camera": {
+        "target": [
+          1.63,
+          1.02,
+          12.56
+        ],
+        "pos": [
+          2.63,
+          1.27,
+          8.46
+        ]
+      },
+      "before": "batting",
+      "after": "fielding",
+      "hashes": {
+        "batting/low.png": "c3b895c7327cd53238ef5d3fca3fbdd4ebd1315caa2ed97d8032b874989c47ed",
+        "batting/low.jpg": "46336cd5450f55a2492b824ac6400c765c8a79c29c423d9b651870d5d8c70a0a",
+        "fielding/low.png": "1bd9a3700b9a72af7b25110d4cbbca0ddfb1f1f5e5e6bc3fe60bc70f922047bd",
+        "fielding/low.jpg": "a592ed018cff0f416cd20b92780132a1204fdc6b4bf4cb3bf004ee3e630a8602"
+      }
+    },
+    "overhead": {
+      "camera": {
+        "target": [
+          1.63,
+          1.02,
+          12.56
+        ],
+        "pos": [
+          2.63,
+          1.27,
+          8.46
+        ]
+      },
+      "before": "batting",
+      "after": "fielding",
+      "hashes": {
+        "batting/overhead.png": "6b1fb37bc29b58e6356fff6bde361f383326b8183e5e476432477c2e96cfb94d",
+        "batting/overhead.jpg": "f1a115117c5ba24932b25bfbaf38d6b4b898a8e522c917366c0c1da59e42af77",
+        "fielding/overhead.png": "2f6b0406a40f17e258555e35d269653a79388483451b1e27653073e1a097e193",
+        "fielding/overhead.jpg": "b7d897da67616b310090886398693e343ea5b61c8771310b6043749dc9334103"
+      }
+    },
+    "Keep_Take": {
+      "camera": {
+        "target": [
+          -0.12,
+          1.02,
+          12.56
+        ],
+        "pos": [
+          1.08,
+          1.29,
+          8.96
+        ]
+      },
+      "before": "batting",
+      "after": "fielding",
+      "hashes": {
+        "batting/Keep_Take.png": "4922b6d17b21412c1ec09a78e83aff9c53a7e754019717293bd8a335060f7f83",
+        "batting/Keep_Take.jpg": "c1b7fe7bbbf38c3bd916f6159ec7daebe9e4df3c5869648200de372a084a141b",
+        "fielding/Keep_Take.png": "0e3bb30e029c5da7586561843175da6960d1d51db0eaa2d72a62d5bdb391999a",
+        "fielding/Keep_Take.jpg": "c4e13812ff0f9f95e9ca53bbde9c00715043bb29459e9542db089fb860368ab0"
+      }
+    },
+    "Keep_Stump": {
+      "camera": {
+        "target": [
+          -0.12,
+          1.02,
+          12.56
+        ],
+        "pos": [
+          1.08,
+          1.29,
+          8.96
+        ]
+      },
+      "before": "batting",
+      "after": "fielding",
+      "hashes": {
+        "batting/Keep_Stump.png": "6daacfe865164944228e962dddba2512ae2a16c64de461825a8db412144e2cd7",
+        "batting/Keep_Stump.jpg": "e1dab435f86b6b48f03a1422fef07b0a2d1efb1e636ecf73e59a726a4776fed8",
+        "fielding/Keep_Stump.png": "dacf3c7c109b7edd2cfe8f7a427d33ffe9b67f208f5c43f1fd55d74cb5a892fe",
+        "fielding/Keep_Stump.jpg": "684f23262478ba3d07ce46761b00aaf88cb68580813fe917ebfe285236b708a7"
+      }
+    },
+    "Keep_DiveL": {
+      "camera": {
+        "target": [
+          -0.12,
+          1.02,
+          12.56
+        ],
+        "pos": [
+          1.08,
+          1.29,
+          8.96
+        ]
+      },
+      "before": "batting",
+      "after": "fielding",
+      "hashes": {
+        "batting/Keep_DiveL.png": "380fb078e30e2f03dff54bf0841d7c7b40da0f0299708902287713f3af3ed2d3",
+        "batting/Keep_DiveL.jpg": "9f8231e7310a194dcf7c3459e9ad0a62e11be62883efb2fd87191da473dc2820",
+        "fielding/Keep_DiveL.png": "e4ccfe5eb8ab6e56b3c499ca9d4259e052b928ad28aea89a4015f9d99e8c5fa9",
+        "fielding/Keep_DiveL.jpg": "86ff4846719582da51d37a776e0d59cef88b32e6f4b2eda70b32936d9fff6f53"
+      }
+    },
+    "Four": {
+      "camera": {
+        "target": [
+          -0.45,
+          1.02,
+          -12.24
+        ],
+        "pos": [
+          -0.45,
+          1.12,
+          -8.29
+        ]
+      },
+      "before": "fielding",
+      "after": "umpire",
+      "hashes": {
+        "fielding/Four.png": "a8fc0b9e9d1c5028a84d3e60999605aa7dd03a60e258f178750fb0031e6fbd2e",
+        "fielding/Four.jpg": "255be28f7f108d5211826a4aa2e34d4a106f72b0d24f3155c0a4fe6cf3d3174d",
+        "umpire/Four.png": "710436ee26416498ab14661f5d95838ff4e8b870e843f2246a323ba8510887cc",
+        "umpire/Four.jpg": "f07d9c96ad91ee379ed849cd97ffff578384504805e36196e5db74ce26ae9871"
+      }
+    },
+    "Six": {
+      "camera": {
+        "target": [
+          -0.45,
+          1.02,
+          -12.24
+        ],
+        "pos": [
+          -0.45,
+          1.12,
+          -8.29
+        ]
+      },
+      "before": "fielding",
+      "after": "umpire",
+      "hashes": {
+        "fielding/Six.png": "d12f23cbe213be6c6b48918ee75aee2396e98f58f12210c89afce011aac6cf4c",
+        "fielding/Six.jpg": "744286907c5136f1aa74a33a26587863d876a66fa6f15e24796ef1b2f303a5a9",
+        "umpire/Six.png": "f27f5d3bea77b827f3335f6099199b082b352df65506b50e55b51aaa075c5ffd",
+        "umpire/Six.jpg": "1dc51c5c89afafe9f173a9e71adc5ad0bce636263487961b4f4a976889aada11"
+      }
+    },
+    "Out": {
+      "camera": {
+        "target": [
+          -0.45,
+          1.02,
+          -12.24
+        ],
+        "pos": [
+          -0.45,
+          1.12,
+          -8.29
+        ]
+      },
+      "before": "fielding",
+      "after": "umpire",
+      "hashes": {
+        "fielding/Out.png": "a5327bd29ae8cd9120f493fc94c73ac352e6c13036cd956997e192c0252223d6",
+        "fielding/Out.jpg": "7ada7871483e04412ae073b120c3d08d4e792ea506f5b63703b8a5261062749d",
+        "umpire/Out.png": "e3c08c56f8b0a37213949e71649228982995193d98d55a8f35cbb78c352b22d0",
+        "umpire/Out.jpg": "b47b5bd1a62ad6db976e84ae05fcbd958e3c00ffc90282aaba2750bf6cf75ebb"
+      }
+    },
+    "Wide": {
+      "camera": {
+        "target": [
+          -0.45,
+          1.02,
+          -12.24
+        ],
+        "pos": [
+          -0.45,
+          1.12,
+          -8.29
+        ]
+      },
+      "before": "fielding",
+      "after": "umpire",
+      "hashes": {
+        "fielding/Wide.png": "c92356327f41e589d0ceef86198494ad94f1550ddcb67f1d57c6e2449ed9250f",
+        "fielding/Wide.jpg": "0828857c9778de2c1e6e84ced1647d1b38a558e87a9f896f54c70bbc4762c390",
+        "umpire/Wide.png": "35af2c3d49c1fcd6525e790b9989ff3e455faf91e7cecd4c8cf5ac90d9912705",
+        "umpire/Wide.jpg": "78344fcea303d76a9f4c9fe57426f6dfb8d61c73837b1f84848fd8044d5f746b"
+      }
+    },
+    "NoBall": {
+      "camera": {
+        "target": [
+          -0.45,
+          1.02,
+          -12.24
+        ],
+        "pos": [
+          -0.45,
+          1.12,
+          -8.29
+        ]
+      },
+      "before": "fielding",
+      "after": "umpire",
+      "hashes": {
+        "fielding/NoBall.png": "66a031c5825de980efca4eb271b6ac121cc51892a3c784daa5c6c171ad2a33d2",
+        "fielding/NoBall.jpg": "bc9dfa6ee2f2ea36e07a9662f3352d51097370b0a3d2ac170273e0651bf6e983",
+        "umpire/NoBall.png": "9a40b424871ab68f5795b9c173d8955bbc8197b87a6378f243eeb565678a6808",
+        "umpire/NoBall.jpg": "991e2980fbef70e5cd114865175699d029f63f9a3b5a8f027f35ac44d1a44ef6"
+      }
+    },
+    "Bye": {
+      "camera": {
+        "target": [
+          -0.45,
+          1.02,
+          -12.24
+        ],
+        "pos": [
+          -0.45,
+          1.12,
+          -8.29
+        ]
+      },
+      "before": "fielding",
+      "after": "umpire",
+      "hashes": {
+        "fielding/Bye.png": "546c68aea4c42c7ea05126a13f6194a8709053f6965a58a1ebf3bf7907b22940",
+        "fielding/Bye.jpg": "d1d0d4b362b910c977ca07878014585c78ecdbcf94b4e06a795ba945c405af51",
+        "umpire/Bye.png": "b5b33d0d7a9df3df914dc1f966d4ef61c14dac6d55b940fb7c15679fc5989b5f",
+        "umpire/Bye.jpg": "d2aa6fd084b5b13705a8972f8fbb2c9fe17487a6265adb34b1987b748b020721"
+      }
+    },
+    "LegBye": {
+      "camera": {
+        "target": [
+          -0.45,
+          1.02,
+          -12.24
+        ],
+        "pos": [
+          -0.45,
+          1.12,
+          -8.29
+        ]
+      },
+      "before": "fielding",
+      "after": "umpire",
+      "hashes": {
+        "fielding/LegBye.png": "232d4da34c1b92b523fce8a2a509f6c1d3a094132b5608bc20e8dfc23820550c",
+        "fielding/LegBye.jpg": "ad8f34a0f5c025abe8a98b233031ea5df739444f37916a4eb67a2e330a00576b",
+        "umpire/LegBye.png": "ed019839a0f4983bb1aa6eb2b92cd3b067dfa65d419295cb9d28ef60f68510a8",
+        "umpire/LegBye.jpg": "0d4413ae2adcd6ef7e212c5e23809e1db64007cc62d57aa4836457a103bf5e6b"
+      }
+    },
+    "DeadBall": {
+      "camera": {
+        "target": [
+          -0.45,
+          1.02,
+          -12.24
+        ],
+        "pos": [
+          -0.45,
+          1.12,
+          -8.29
+        ]
+      },
+      "before": "fielding",
+      "after": "umpire",
+      "hashes": {
+        "fielding/DeadBall.png": "4a32fec5ace6fc446b7f7222b25c34388020bbd5f1675fb1e8cdbdd157fc8db2",
+        "fielding/DeadBall.jpg": "60577b026ff460871c7ae038840a2ec0a91d2489418d1c7b3a902c927fb911d0",
+        "umpire/DeadBall.png": "1f30e09f4347113b1182bffc891c88549cbc2543af736fa1d4b10f80f4afc852",
+        "umpire/DeadBall.jpg": "1c7661d6808669797eacac8c2c0d535c567e4cd196aee21a36199092b4df5c09"
+      }
+    },
+    "ShortRun": {
+      "camera": {
+        "target": [
+          -0.45,
+          1.02,
+          -12.24
+        ],
+        "pos": [
+          -0.45,
+          1.12,
+          -8.29
+        ]
+      },
+      "before": "fielding",
+      "after": "umpire",
+      "hashes": {
+        "fielding/ShortRun.png": "d3a37ee01116d83d7be73cec77e9cd9a771117b8dfba4ab6ffe94705bfa2418e",
+        "fielding/ShortRun.jpg": "6b7b13ddf4d30bdfad2d833b94aa94f7fe0f569f2af107590ea98c5aa47c69ca",
+        "umpire/ShortRun.png": "d1033732ca8fb424ae21438901b1a96616068a6b6640e1fd3fc41df76368fafd",
+        "umpire/ShortRun.jpg": "8e3e51c7f860178265f1f1b99ac14bf95c83fc118f7e351d92174fce10c9a68f"
+      }
+    },
+    "NewBall": {
+      "camera": {
+        "target": [
+          -0.45,
+          1.02,
+          -12.24
+        ],
+        "pos": [
+          -0.45,
+          1.12,
+          -8.29
+        ]
+      },
+      "before": "fielding",
+      "after": "umpire",
+      "hashes": {
+        "fielding/NewBall.png": "1de16bbe3cbed201139d2b27129e6b3c15e2ca18e63fd0bb55789f1408a8e510",
+        "fielding/NewBall.jpg": "fec9249408ebc20d53e81d0f36fee9d8ce22ace9cf17c28a44490519bd464960",
+        "umpire/NewBall.png": "84e5466919b674b332933642cf4c4a07edc626ef351cc3141f49ca72855597a4",
+        "umpire/NewBall.jpg": "b7eb43fde23cf530f9b5eb4b7ce199ef94bf7404a70b085048774d007fe8a2a0"
+      }
+    },
+    "Cancel": {
+      "camera": {
+        "target": [
+          -0.45,
+          1.02,
+          -12.24
+        ],
+        "pos": [
+          -0.45,
+          1.12,
+          -8.29
+        ]
+      },
+      "before": "fielding",
+      "after": "umpire",
+      "hashes": {
+        "fielding/Cancel.png": "c6cbaff0095b04752019fd9630d14097d4972104f315f7d7209b1f4626e0be18",
+        "fielding/Cancel.jpg": "1f22c415d1b462cc5a6c8609622807cf20e6c975033f2c42e59d21bc2f7e5e27",
+        "umpire/Cancel.png": "4c77dacfb5644df013d9a7f1590cc192b5d0b8a56f3aae3516f2c5be2f18bc02",
+        "umpire/Cancel.jpg": "e1c0379e29c1bd1c199b3518190a0714531191509cdb18055a206af7801c1a59"
+      }
+    },
+    "TV": {
+      "camera": {
+        "target": [
+          -0.45,
+          1.02,
+          -12.24
+        ],
+        "pos": [
+          -0.45,
+          1.12,
+          -8.29
+        ]
+      },
+      "before": "fielding",
+      "after": "umpire",
+      "hashes": {
+        "fielding/TV.png": "db84969252870f65383928746a00120c278a7885214fa32d14b1e6e172e5dc19",
+        "fielding/TV.jpg": "1f96bd2a1dbd7af448dcac456bfbeec1f99a5cd1d23406e57965a62fe4a7c595",
+        "umpire/TV.png": "45c93b2c24a4dc4b87c144071c196185ecd2f3015262bd0be21e9cc6d3958d88",
+        "umpire/TV.jpg": "755bf2ae5a117336fe47316a696bf9dc795549ce15e0983bf228c2880603a484"
+      }
+    },
+    "transition": {
+      "camera": {
+        "target": [
+          1.63,
+          1.02,
+          12.56
+        ],
+        "pos": [
+          2.63,
+          1.27,
+          8.46
+        ]
+      },
+      "before": "umpire",
+      "after": "finish",
+      "hashes": {
+        "umpire/transition.png": "b8002cb61c17bb1db1a1f1d2a517093b4af90b48f3ba8500cc491ee6407bbeac",
+        "umpire/transition.jpg": "457cdf88aa55892cf78d9a910564852e0366e37a73bc00061965929bc09648f2",
+        "finish/transition.png": "8a41d5fb344e2a7afcd84f51ce2fc29feebf4c9eb7c9ffca6829d2376411c03d",
+        "finish/transition.jpg": "cb6e100676f11829c9297ebbd86ebef481741b342bd8479565112d621f9c7a46"
+      }
+    }
+  },
+  "performance": {
+    "perf-before": [
+      {
+        "version": "before",
+        "calls": 154,
+        "triangles": 561825,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 180
+      },
+      {
+        "version": "before",
+        "calls": 154,
+        "triangles": 561825,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 180
+      },
+      {
+        "version": "before",
+        "calls": 154,
+        "triangles": 561825,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 180
+      }
+    ],
+    "perf-after": [
+      {
+        "version": "after",
+        "calls": 154,
+        "triangles": 561825,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 141
+      },
+      {
+        "version": "after",
+        "calls": 154,
+        "triangles": 561825,
+        "scale": 0.7,
+        "median": 16.8,
+        "frames": 119
+      },
+      {
+        "version": "after",
+        "calls": 154,
+        "triangles": 561825,
+        "scale": 0.7,
+        "median": 33.2,
+        "frames": 111
+      }
+    ],
+    "pair": [
+      {
+        "version": "candidate",
+        "calls": 154,
+        "triangles": 561825,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 128
+      },
+      {
+        "version": "candidate",
+        "calls": 154,
+        "triangles": 561825,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 123
+      },
+      {
+        "version": "candidate",
+        "calls": 154,
+        "triangles": 561825,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 131
+      },
+      {
+        "version": "pass4",
+        "calls": 154,
+        "triangles": 561825,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 150
+      },
+      {
+        "version": "pass4",
+        "calls": 154,
+        "triangles": 561825,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 144
+      },
+      {
+        "version": "pass4",
+        "calls": 154,
+        "triangles": 561825,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 147
+      }
+    ],
+    "optimized": [
+      {
+        "version": "pass4",
+        "calls": 154,
+        "triangles": 561825,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 153
+      },
+      {
+        "version": "pass4",
+        "calls": 154,
+        "triangles": 561825,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 141
+      },
+      {
+        "version": "pass4",
+        "calls": 154,
+        "triangles": 561825,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 147
+      },
+      {
+        "version": "final",
+        "calls": 154,
+        "triangles": 503325,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 127
+      },
+      {
+        "version": "final",
+        "calls": 154,
+        "triangles": 503325,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 141
+      },
+      {
+        "version": "final",
+        "calls": 154,
+        "triangles": 503325,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 153
+      }
+    ],
+    "cull": [
+      {
+        "version": "pass5",
+        "calls": 154,
+        "triangles": 503325,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 149
+      },
+      {
+        "version": "pass5",
+        "calls": 154,
+        "triangles": 503325,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 153
+      },
+      {
+        "version": "pass5",
+        "calls": 154,
+        "triangles": 503325,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 176
+      },
+      {
+        "version": "pass4",
+        "calls": 154,
+        "triangles": 561825,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 156
+      },
+      {
+        "version": "pass4",
+        "calls": 154,
+        "triangles": 561825,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 157
+      },
+      {
+        "version": "pass4",
+        "calls": 154,
+        "triangles": 561825,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 173
+      }
+    ],
+    "distance": [
+      {
+        "version": "pass4",
+        "calls": 154,
+        "triangles": 561825,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 150
+      },
+      {
+        "version": "pass4",
+        "calls": 154,
+        "triangles": 561825,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 143
+      },
+      {
+        "version": "pass4",
+        "calls": 154,
+        "triangles": 561825,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 173
+      },
+      {
+        "version": "distance",
+        "calls": 154,
+        "triangles": 468203,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 124
+      },
+      {
+        "version": "distance",
+        "calls": 154,
+        "triangles": 468203,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 128
+      },
+      {
+        "version": "distance",
+        "calls": 154,
+        "triangles": 468203,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 172
+      }
+    ],
+    "reverse": [
+      {
+        "version": "reverse",
+        "calls": 154,
+        "triangles": 468203,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 129
+      },
+      {
+        "version": "reverse",
+        "calls": 154,
+        "triangles": 468203,
+        "scale": 0.7,
+        "median": 16.8,
+        "frames": 121
+      },
+      {
+        "version": "reverse",
+        "calls": 154,
+        "triangles": 468203,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 141
+      },
+      {
+        "version": "pass4",
+        "calls": 154,
+        "triangles": 561825,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 147
+      },
+      {
+        "version": "pass4",
+        "calls": 154,
+        "triangles": 561825,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 145
+      },
+      {
+        "version": "pass4",
+        "calls": 154,
+        "triangles": 561825,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 155
+      }
+    ],
+    "cached": [
+      {
+        "version": "cached",
+        "calls": 154,
+        "triangles": 468203,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 117
+      },
+      {
+        "version": "cached",
+        "calls": 154,
+        "triangles": 468203,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 131
+      },
+      {
+        "version": "cached",
+        "calls": 154,
+        "triangles": 468203,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 127
+      },
+      {
+        "version": "pass4",
+        "calls": 154,
+        "triangles": 561825,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 145
+      },
+      {
+        "version": "pass4",
+        "calls": 154,
+        "triangles": 561825,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 146
+      },
+      {
+        "version": "pass4",
+        "calls": 154,
+        "triangles": 561825,
+        "scale": 0.7,
+        "median": 16.7,
+        "frames": 150
+      }
+    ]
+  },
+  "graphics": [
+    "[graphics-budget] performance {\"calls\":154,\"triangles\":468203,\"medianMs\":16.7,\"scale\":0.85}",
+    "[graphics-budget] balanced {\"calls\":194,\"triangles\":928084,\"medianMs\":16.9,\"scale\":0.7}",
+    "[graphics-budget] ultra {\"calls\":201,\"triangles\":1354081,\"medianMs\":49.9,\"scale\":0.7}"
+  ],
+  "checks": [
+    "transition 0",
+    "perf-after 0",
+    "graphics-budget 0",
+    "batClearance 0",
+    "grip 0",
+    "tsc 0",
+    "lint 0",
+    "vitest 0",
+    "assets 0",
+    "audit 0",
+    "build 0",
+    "pair 0",
+    "optimized 0",
+    "cull 0",
+    "distance 0",
+    "final-graphics-budget 0",
+    "final-batClearance 0",
+    "final-grip 0",
+    "final-tsc 0",
+    "final-lint 0",
+    "final-vitest 0",
+    "final-assets 0",
+    "final-audit 0",
+    "final-build 0",
+    "reverse 0",
+    "cached 0"
+  ]
+}

@@ -1,0 +1,62 @@
+{
+  "reference": {
+    "Keep_Crouch": {
+      "headAboveShoulderMm": [
+        85,
+        92
+      ],
+      "wristGapMm": [
+        210,
+        217
+      ],
+      "wristHeightMm": [
+        457,
+        520
+      ]
+    },
+    "Keep_Rise": {
+      "headAboveShoulderMm": [
+        90,
+        124
+      ],
+      "wristGapMm": [
+        156,
+        215
+      ],
+      "wristHeightMm": [
+        491,
+        1020
+      ]
+    }
+  },
+  "installed": {
+    "Keep_Crouch": {
+      "headAboveShoulderMm": [
+        136,
+        144
+      ],
+      "wristGapMm": [
+        181,
+        189
+      ],
+      "wristHeightMm": [
+        407,
+        468
+      ]
+    },
+    "Keep_Rise": {
+      "headAboveShoulderMm": [
+        124,
+        144
+      ],
+      "wristGapMm": [
+        156,
+        186
+      ],
+      "wristHeightMm": [
+        440,
+        1020
+      ]
+    }
+  }
+}

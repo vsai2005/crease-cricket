@@ -238,7 +238,7 @@ def _generate_grass_maps(seed: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]
     h = w = 2048
     axis = ((np.arange(w, dtype=np.float32) + .5) / w - .5) * GRASS_SPAN
     x, y = axis[None, :], axis[:, None]
-    stripe_mask = _smoothstep(-.25, .25, np.sin((x + GRASS_SPAN / 2) * np.float32(math.pi / 2.8)))
+    stripe_mask = _smoothstep(-.25, .25, np.sin((x + GRASS_SPAN / 2) * np.float32(math.pi / 4.4)))
 
     macro_patch = _periodic_fbm(
         h,
@@ -249,6 +249,11 @@ def _generate_grass_maps(seed: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]
     light = np.array([.36, .49, .23], dtype=np.float32)
     dark = np.array([.29, .405, .18], dtype=np.float32)
     grass_rgb = dark + (light - dark) * stripe_mask[..., None] + (macro_patch[..., None] - .5) * .11
+
+    cross = np.sin(y * np.float32(math.pi/5.6))
+    collar = _smoothstep(.944,.996,np.hypot(x/stadium.OVAL_RX,y/stadium.OVAL_RY))
+    grass_rgb += (.012*cross+.022*(macro_patch-.5))[...,None]
+    grass_rgb += (np.array([.31,.432,.205]) - grass_rgb)*collar[...,None]*.91
 
     # One surface at Z=0: the 28 x 24 m table reads from the baked colour transition.
     edge = np.maximum(np.abs(x) - 14, np.abs(y) - 12) + (macro_patch - .5) * .25
@@ -350,7 +355,7 @@ def _generate_pitch_maps(seed: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]
 
     grass_fringe = _smoothstep(1.47, 1.9, ax + (soil_fbm - .5) * .12)
 
-    clay_base = np.array([0.74, 0.65, 0.49], dtype=np.float32)[None, None, :]
+    clay_base = np.array([0.775, 0.656, 0.495], dtype=np.float32)[None, None, :]
     worn_earth = np.array([0.51, 0.42, 0.30], dtype=np.float32)[None, None, :]
     crack_dark = np.array([0.27, 0.21, 0.15], dtype=np.float32)[None, None, :]
     soil_delta = (soil_fbm - np.float32(0.5)) * np.float32(0.11) + (fine_grit - np.float32(0.5)) * np.float32(0.05)
@@ -385,7 +390,17 @@ def _generate_pitch_maps(seed: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]
     guard = np.exp(-((ay - 9.07) / .25) ** 2 - (ax / .32) ** 2)
     landing = np.exp(-((ay - 7.65) / .94) ** 2 - ((ax - .59) / .27) ** 2) * scuff_mod
     dusty = np.clip(crease_wear * .64 + guard * .55 + landing * .68, 0, 1)
-    pitch_rgb *= (1 - dusty * .13)[..., None]
+    # Interrupted heel and toe gouges concentrated around each landing line.
+    for sign in [-1,1]:
+        for i in range(26):
+            cx = rng.choice([-.57,.54]) + rng.normal(0,.128)
+            cy = sign*rng.normal(8.23,.49)
+            dx,dy = x-cx,y-cy
+            mark = np.exp(-((dx+.21*dy)/.058)**2-(dy/.129)**2)*(.33+.67*fine_grit)
+            dusty = np.minimum(1,dusty+mark)
+            pitch_height -= .14*mark
+            pitch_rgb *= (1-.19*mark)[...,None]
+    pitch_rgb *= (1 - dusty * .17)[..., None]
     roughness = .67 + dusty * .29 + rolled * .019
     rough_scan = _scan_at_size("Ground037", "Roughness", x / 2, y / 2)
     if rough_scan is not None:

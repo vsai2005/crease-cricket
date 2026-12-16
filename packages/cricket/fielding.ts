@@ -23,6 +23,8 @@ export interface Fielder {
   position: FieldPositionName;
   role: 'keeper' | 'bowler' | 'fielder';
   x: number; z: number; vx: number; vz: number; facing: number;
+  /** Separate torso yaw keeps animation independent of reach and throw solutions. */
+  bodyYaw?: number;
   homeX: number; homeZ: number;
   state: FielderState;
   stateTime: number;
@@ -176,8 +178,33 @@ export function planIntercept(f: Fielder, path: readonly PredictedSample[], now:
   return { fielder: f.id, t: end.t, x: q.x, z: q.z, y: end.y, catchable: false, dive: false, feasible: false };
 }
 
+export const BODY_TURN_RATE = 3 * Math.PI;
+export function turnBody(from: number, to: number, dt: number): number {
+  if (from === to) return from;
+  let delta = to - from;
+  if (delta > Math.PI) delta -= 2 * Math.PI;
+  if (delta < -Math.PI) delta += 2 * Math.PI;
+  const limit = BODY_TURN_RATE * dt;
+  const yaw = from + Math.max(-limit, Math.min(limit, delta));
+  return yaw > Math.PI ? yaw - 2 * Math.PI : yaw < -Math.PI ? yaw + 2 * Math.PI : yaw;
+}
+
+export function fieldHeading(f: Fielder, ball?: Point): number {
+  const moving = Math.hypot(f.vx, f.vz) > 0.4;
+  const travel = moving ? Math.atan2(f.vx, f.vz) : f.facing;
+  if (!ball || (f.state !== 'chase' && f.state !== 'intercept')) return travel;
+  const bearing = Math.atan2(ball.x - f.x, ball.z - f.z);
+  if (!moving) return bearing;
+  const lead = Math.atan2(Math.sin(travel - bearing), Math.cos(travel - bearing));
+  // A high ball behind the runner calls for a reverse step. Ground interceptions can lead the ball.
+  if (ball.y > 2 && Math.abs(lead) > Math.PI / 2) return bearing;
+  if (f.state === 'intercept' && ball.y <= 2) return travel - Math.max(-.36, Math.min(.36, lead));
+  return bearing + Math.max(-.24, Math.min(.24, lead * .3));
+}
+
 /** Steering: move a fielder toward its target with acceleration, deceleration, turn-rate limits and separation. */
-export function moveFielder(f: Fielder, all: readonly Fielder[], dt: number, speedCap?: number): void {
+export function moveFielder(f: Fielder, all: readonly Fielder[], dt: number, speedCap?: number, ball?: Point): void {
+  const previous = f.bodyYaw ?? f.facing;
   const p = f.params;
   if (f.state === 'recover' || f.state === 'prepare-throw' || f.state === 'throw' || f.state === 'catch'
     || f.state === 'collect' || f.state === 'split' || f.state === 'long-barrier' || f.state === 'slide') {
@@ -197,7 +224,9 @@ export function moveFielder(f: Fielder, all: readonly Fielder[], dt: number, spe
     // Local avoidance: push away from fielders closer than 1.2 m.
     for (const o of all) {
       if (o === f) continue;
-      const ox = f.x - o.x, oz = f.z - o.z, od = Math.hypot(ox, oz);
+      const ox = f.x - o.x, oz = f.z - o.z;
+      if (Math.abs(ox) >= 1.2 || Math.abs(oz) >= 1.2) continue;
+      const od = Math.hypot(ox, oz);
       if (od > 1e-6 && od < 1.2) { const push = (1.2 - od) * 2; wx += ox / od * push; wz += oz / od * push; }
     }
     // Turn-rate limit at speed: rotate the current heading toward the wanted heading.
@@ -226,6 +255,8 @@ export function moveFielder(f: Fielder, all: readonly Fielder[], dt: number, spe
   f.x += f.vx * dt; f.z += f.vz * dt;
   insideRope(f, ROPE_MARGIN);
   if (Math.hypot(f.vx, f.vz) > 0.4) f.facing = Math.atan2(f.vx, f.vz);
+  const tracking = ball && (f.state === 'chase' || f.state === 'intercept');
+  f.bodyYaw = turnBody(previous, tracking ? fieldHeading(f, ball) : f.facing, dt);
   f.stateTime += dt;
 }
 

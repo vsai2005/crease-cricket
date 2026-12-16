@@ -14,7 +14,7 @@ float sd_fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<4;i++){v+=a*sd_n(p);p*=2.07;a
 `;
 
 const SHIRT_FOLDS = `
-  // Diagonal folds and local creases in the batter's T-pose, with arms extended along X.
+  // Diagonal folds and local creases in the shared T-pose, with arms extended along X.
   vec2 sdFoldUv = vec2(6. * sdBind.x + 9. * sdBind.y, -3. * sdBind.x + 3. * sdBind.y + 5. * sdBind.z);
   float sdFold = sd_fbm(sdFoldUv);
   float sdFoldFade = 1. - smoothstep(.4, 1.3, length(fwidth(sdFoldUv * 4.3)));
@@ -24,8 +24,15 @@ const SHIRT_FOLDS = `
     * (1. - smoothstep(.02, .07, abs(sdBind.y - 1.39)));
   float sdWaist = 1. - smoothstep(.01, .09, abs(sdBind.y - 1.06));
   float sdShoulder = (1. - smoothstep(0., .15, abs(sdAx - .24))) * smoothstep(1.39, 1.51, sdBind.y);
-  float sdCrease = max(sdElbow, max(sdArmpit, sdWaist)) * (1. - smoothstep(.02, .16, abs(sdFold - .48)));
-  float sdFoldHeight = .0025 * (sdFold - .5) + .003 * sdShoulder - .0035 * sdCrease;
+  float sdKnee = 1. - smoothstep(.025,.135,abs(sdBind.y-.49));
+  float sdCrease = max(max(sdKnee,sdElbow), max(sdArmpit, sdWaist)) * (1. - smoothstep(.02, .16, abs(sdFold - .48)));
+  // Stagger warp and weft. Fade before a thread becomes narrower than a pixel.
+  vec2 sdThread = vec2(sdBind.x+.61*sdBind.z,sdBind.y-.72*sdBind.z)*1280.;
+  float sdThreadFade = 1.-smoothstep(1.,3.,max(fwidth(sdThread.x),fwidth(sdThread.y)));
+  float sdYarn = sin(sdThread.x)*sin(sdThread.y+.7*cos(sdThread.x));
+  float sdWeave = sdYarn*sdThreadFade;
+  float sdTension = sin(146.*sdBind.y+55.*sdAx+8.*sdFold);
+  float sdFoldHeight = .0016*sdTension*max(sdKnee,sdWaist) + .0042 * (sdFold - .5) + .003 * sdShoulder - .003 * sdCrease;
 `;
 
 export type SurfaceKind = 'grass' | 'pitch' | 'apron' | 'cloth';
@@ -61,7 +68,10 @@ export function setMowingDetail(material: THREE.MeshStandardMaterial, opts: Turf
         vec2 turf = vec2(turfWorld.x, -turfWorld.z);
         vec3 turfView = cameraPosition - turfWorld;
         float detailFade = 1. - smoothstep(16., 60., length(turfView));
-        vec3 blades = texture2D(grassDetail, turf * .5).rgb;
+        // Keep the fine scan from repeating over the baked mowing pattern.
+        vec2 bladeUV = turf * .5 + .24 * sin(turf.yx * vec2(.47,.39));
+        // Reuse the mipmapped KTX2 grass normal for fine luminance. Preserve the atlas hue.
+        vec3 blades = vec3(texture2D(grassDetail, bladeUV).g);
         #ifdef TURF_VARIATION
           vec4 turfVar = texture2D(turfVariation, turfWorld.xz / ${FIELD_SPAN.toFixed(1)} + .5);
           diffuseColor.rgb *= mix(vec3(1.), .65 + .7 * blades, detailFade) * mix(.9, 1.08, turfVar.r);
@@ -98,8 +108,8 @@ export function setMowingDetail(material: THREE.MeshStandardMaterial, opts: Turf
   material.needsUpdate = true;
 }
 
-export function addSurfaceDetail(material: THREE.MeshStandardMaterial, kind: SurfaceKind, strength = 1): void {
-  const shirtFolds = kind === 'cloth' && material.name === 'Batter_KitWhite';
+export function addSurfaceDetail(material: THREE.MeshStandardMaterial, kind: SurfaceKind, strength = 1, tailored = false): void {
+  const shirtFolds = kind === 'cloth' && (tailored || material.name === 'Batter_KitWhite');
   const varying = shirtFolds ? 'varying vec3 sdBind;' : 'varying vec3 sdWorld;';
   material.onBeforeCompile = shader => {
     shader.uniforms.sdStrength = { value: strength };
@@ -107,12 +117,16 @@ export function addSurfaceDetail(material: THREE.MeshStandardMaterial, kind: Sur
       .replace('#include <common>', '#include <common>\n' + varying)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + (shirtFolds
         ? 'sdBind = position;' : 'sdWorld=(modelMatrix*vec4(transformed,1.)).xyz;'));
-    const body = kind === 'cloth' ? `
+    const body = shirtFolds ? `
+      float shade = (sdFold-.5)*sdFoldFade;
+      vec3 fibre = mix(vec3(.84,.85,.87),vec3(1.04,1.015,.965),.5+shade);
+      diffuseColor.rgb *= mix(vec3(1.),fibre*(1.+.075*sdWeave-.14*sdCrease*sdFoldFade),sdStrength);
+    ` : kind === 'cloth' ? `
       // Fade the weave by its screen-space frequency.
-      vec3 p=${shirtFolds ? 'sdBind' : 'sdWorld'};
+      vec3 p=sdWorld;
       float w=sin(p.x*900.)*sin(p.y*900.+p.z*700.);
       float wf=1.-smoothstep(.25,.9,length(fwidth(p*900.)));
-      float fold=${shirtFolds ? 'mix(.5, sdFold, sdFoldFade)' : 'sd_fbm(p.xy*7.+p.z*5.)'};
+      float fold=sd_fbm(p.xy*7.+p.z*5.);
       vec3 c=diffuseColor.rgb*mix(.86,1.04,fold)*(1.+w*.05*wf);
       diffuseColor.rgb=mix(diffuseColor.rgb,c,sdStrength);` : kind === 'grass' ? `
       float big=sd_fbm(sdWorld.xz*.045), mid=sd_fbm(sdWorld.xz*.9+7.3), fine=sd_n(sdWorld.xz*9.);
@@ -138,18 +152,24 @@ export function addSurfaceDetail(material: THREE.MeshStandardMaterial, kind: Sur
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\n' + varying + '\nuniform float sdStrength;' + NOISE)
       .replace('#include <map_fragment>', '#include <map_fragment>\n' + (shirtFolds ? SHIRT_FOLDS : '') + '{' + body + '}');
-    if (shirtFolds) shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+    if (shirtFolds) shader.fragmentShader = shader.fragmentShader
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor=clamp(roughnessFactor + .13*(.5-sdFold)*sdFoldFade + .055*sdWeave,.48,1.);`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       {
         // Project the bind-pose height gradient onto the posed surface, over the material's normal map.
         vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition);
         vec3 r1 = cross(dy, nonPerturbedNormal), r2 = cross(nonPerturbedNormal, dx);
         float det = dot(dx, r1);
         vec3 gradient = dFdx(sdFoldHeight) * r1 + dFdy(sdFoldHeight) * r2;
-        normal = normalize(normal - gradient * (sdStrength * sdFoldFade * sign(det) / max(abs(det), 1e-8)));
+        gradient += .00013 * sdThreadFade * (dFdx(sdYarn)*r1 + dFdy(sdYarn)*r2);
+        // Limit the perturbation at grazing angles and triangle boundaries.
+        gradient *= sign(det) / max(abs(det), 1e-8);
+        normal = normalize(normal - gradient * (sdStrength * sdFoldFade / (1.+2.8*length(gradient))));
       }`);
     if (kind === 'pitch') shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=min(1.,roughnessFactor+.06);');
   };
-  material.customProgramCacheKey = () => shirtFolds ? 'sd-batter-shirt' : 'sd-' + kind;
+  material.customProgramCacheKey = () => shirtFolds ? 'sd-tailored' : 'sd-' + kind;
   material.needsUpdate = true;
 }
 

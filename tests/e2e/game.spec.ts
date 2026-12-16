@@ -63,6 +63,6 @@ test('camera permission failure has an explicit recoverable status',async({page}
  await page.getByRole('button',{name:'Quick match'}).click();
  await page.getByLabel('Control mode').selectOption('camera');await page.getByRole('button',{name:'Set up camera'}).click();
  await page.getByRole('button',{name:'Enable camera'}).click();
- await expect(page.getByRole('status')).toContainText(/denied|permission|camera/i);
+ await expect(page.getByRole('status').filter({hasText:/denied|permission/i}).first()).toBeVisible();
  await expect(page.getByRole('button',{name:'Face the first ball'})).toBeDisabled();
 });

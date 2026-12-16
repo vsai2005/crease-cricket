@@ -155,8 +155,11 @@ def _hat(arm, body, joints, hair) -> None:
 def _build_role(role: str):
     cfg = ROLES[role]
     report = hb.build_scene(
-        source=PUBLIC_ASSETS_DIR / cfg["file"], tri_targets=TRI_TARGETS,
-        phenotype={**hb.PHENOTYPE, "height": 0.62}, hair_candidates=HAIR_CANDIDATES,
+        role=role, source=PUBLIC_ASSETS_DIR / cfg["file"], tri_targets=TRI_TARGETS,
+        phenotype={**hb.PHENOTYPE, "height": 0.62,
+                   "age": {"umpire": .69, "fielder": .46, "bowler": .42}[role],
+                   "muscle": {"umpire": .43, "fielder": .64, "bowler": .77}[role],
+                   "weight": {"umpire": .59, "fielder": .52, "bowler": .46}[role]}, hair_candidates=HAIR_CANDIDATES,
         gear=_cap if cfg["cap"] else _hat if cfg.get("hat") else None,
     )
     for m in bpy.data.materials:

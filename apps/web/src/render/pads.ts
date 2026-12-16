@@ -57,6 +57,9 @@ export function styleBattingPads(material: THREE.MeshStandardMaterial, centres: 
           float ang = atan(d.x, d.y);                 // around the pad
           float cane = 0.5 + 0.5 * cos(ang * 14.0);   // vertical bolsters
           float side = smoothstep(1.1, 1.5, abs(ang)); // toward the rolled side edges
+          float welt = abs(abs(vPadBind.y-.484)-.024);
+          float piping = 1.-smoothstep(.001,.003+fwidth(welt),welt);
+          diffuseColor.rgb *= 1.-.23*piping;
           diffuseColor.rgb *= mix(0.84, 1.0, cane) * mix(1.0, 1.06, side);
         }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor + 0.08 * (0.5 - fract(vPadBind.y * 6.0)), 0.3, 1.0);');

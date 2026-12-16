@@ -1612,8 +1612,9 @@ describe('cricket animation clips acceptance criteria', () => {
 describe('equipment.glb procedural cricket models acceptance criteria', () => {
   const equipmentPath = path.join(PUBLIC_ASSETS_DIR, 'equipment.glb');
 
-  it('checks the six named equipment nodes exist and triangle budget is at most 30000', () => {
-    const { json, bin } = parseGlb(equipmentPath);
+  it('checks the six named equipment nodes exist and triangle budget is at most 30000', async () => {
+    const { json, bin: packed } = parseGlb(equipmentPath);
+    const bin = await decodeMeshoptViews(json, packed);
     const meshes = json.meshes ?? [];
     const accessors = json.accessors ?? [];
     const nodes = json.nodes ?? [];
@@ -1644,8 +1645,9 @@ describe('equipment.glb procedural cricket models acceptance criteria', () => {
     }
   });
 
-  it('checks Bat, Ball, Stumps, Bails, Pads, and Helmet dimensions match acceptance criteria', () => {
-    const { json, bin } = parseGlb(equipmentPath);
+  it('checks Bat, Ball, Stumps, Bails, Pads, and Helmet dimensions match acceptance criteria', async () => {
+    const { json, bin: packed } = parseGlb(equipmentPath);
+    const bin = await decodeMeshoptViews(json, packed);
 
     const bat = measureNodeSubtreeBounds(json, bin, 'Bat');
     const batLongAxis = Math.max(bat.spanX, bat.spanY, bat.spanZ);

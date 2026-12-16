@@ -27,7 +27,7 @@ async function harness(script: PoseFrame[], interval = 66) {
   await c.start(video as unknown as HTMLVideoElement);
   let media = 0;
   const run = async (n: number) => { for (let k = 0; k < n; k++) { await vi.advanceTimersByTimeAsync(interval); const now = performance.now(); next!(now, { mediaTime: ++media, captureTime: now - 60 } as VideoFrameCallbackMetadata); await vi.advanceTimersByTimeAsync(0); } };
-  return { c, states, shots, run, bats: () => bats };
+  return { c, video, track, states, shots, run, bats: () => bats };
 }
 
 describe('FreeMotionController (no stance, continuous bat)', () => {
@@ -56,4 +56,37 @@ describe('FreeMotionController (no stance, continuous bat)', () => {
     expect(h.states.slice(h.states.lastIndexOf('tracking-lost'))).not.toContain('calibrating');
     h.c.stop();
   });
+});
+
+it('releases the stream, inference engine and video callback on hide', async () => {
+  const { c, video, track } = await harness([]);
+  const engine = await vi.mocked(createPoseEngine).mock.results.at(-1)!.value;
+  Object.assign(document, { visibilityState: 'hidden' });
+  document.dispatchEvent(new Event('visibilitychange'));
+  c.stop();
+  expect(track.stop).toHaveBeenCalledOnce();
+  expect(video.srcObject).toBeNull();
+  expect(video.pause).toHaveBeenCalledOnce();
+  expect(video.cancelVideoFrameCallback).toHaveBeenCalled();
+  expect(engine.close).toHaveBeenCalledOnce();
+});
+
+it('stops a late permission grant before attaching video or loading pose', async () => {
+  let grant!: (stream: MediaStream) => void;
+  const getUserMedia = vi.fn(() => new Promise<MediaStream>(resolve => { grant = resolve; }));
+  vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } });
+  vi.stubGlobal('window', new EventTarget());
+  vi.stubGlobal('document', new EventTarget());
+  const c = new FreeMotionController({ onStatus: vi.fn(), onBat: vi.fn(), onSwing: vi.fn() },
+    { handedness: 'right', mode: 'full', control: 'natural' });
+  const video = { srcObject: null, play: vi.fn() };
+  const tracks = [{ stop: vi.fn() }, { stop: vi.fn() }];
+  expect(getUserMedia).not.toHaveBeenCalled();
+  const start = c.start(video as unknown as HTMLVideoElement);
+  window.dispatchEvent(new Event('pagehide'));
+  grant({ getTracks: () => tracks } as unknown as MediaStream);
+  await start;
+  for (const track of tracks) expect(track.stop).toHaveBeenCalledOnce();
+  expect(video.play).not.toHaveBeenCalled();
+  expect(video.srcObject).toBeNull();
 });

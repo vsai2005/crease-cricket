@@ -18,6 +18,11 @@ def build() -> list:
     status = bpy.ops.import_scene.gltf(filepath=str(source))
     if status != {"FINISHED"}:
         raise RuntimeError(f"Failed to import {source}")
+    # The high-resolution fielder doubles as keeper. His gloves and guards
+    # must never be inherited by the nine unpadded outfielders.
+    for obj in list(bpy.context.scene.objects):
+        if obj.type == "MESH" and obj.name.startswith(("FielderTailoring", "BatterGlove")):
+            bpy.data.objects.remove(obj, do_unlink=True)
     before = after = 0
     for obj in [o for o in bpy.context.scene.objects if o.type == "MESH" and o.find_armature() is not None]:
         polys = len(obj.data.polygons)

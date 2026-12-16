@@ -22,12 +22,12 @@ type BoneInfo = { bone: THREE.Bone; restLocalQ: THREE.Quaternion; restLocalP: TH
 export function setWorldQuaternion(bone: THREE.Object3D, world: THREE.Quaternion) {
   bone.parent!.getWorldQuaternion(_q2).invert();
   bone.quaternion.copy(_q2.multiply(world));
-  bone.updateMatrixWorld(true);
+  bone.updateWorldMatrix(false, false);
 }
 
 /** Rotate `bone` so the direction toward `child` points at `desired` (both world positions). */
 function aim(bone: THREE.Object3D, child: THREE.Object3D, desired: THREE.Vector3) {
-  bone.updateWorldMatrix(true, true);
+
   const from = bone.getWorldPosition(_v);
   const cur = child.getWorldPosition(_v2).sub(from).normalize();
   const want = _v3.copy(desired).sub(from).normalize();
@@ -69,6 +69,8 @@ export class HumanRig {
   }
 
   b(name: string): THREE.Bone { return this.bones.get(name)!.bone; }
+  restPosition(name:string) { return this.bones.get(name)!.restLocalP; }
+  restRotation(name:string) { return this.bones.get(name)!.restLocalQ; }
   restRootQuat(name: string) { return this.bones.get(name)!.restRootQ; }
 
   /** Save local bone transforms for a time-based crossfade across different pose sources. */
@@ -82,9 +84,9 @@ export class HumanRig {
   toWorld(p: THREE.Vector3, out = new THREE.Vector3()) { return out.copy(p).applyMatrix4(this.root.matrixWorld); }
   toWorldQuat(q: THREE.Quaternion, out = new THREE.Quaternion()) { return out.copy(this.root.getWorldQuaternion(new THREE.Quaternion())).multiply(q); }
 
-  reset() {
+  reset(updateChildren = true) {
     this.bones.forEach(i => { i.bone.quaternion.copy(i.restLocalQ); i.bone.position.copy(i.restLocalP); });
-    this.root.updateMatrixWorld(true);
+    if (updateChildren) this.root.updateMatrixWorld(true);
     this.root.getWorldQuaternion(this.rootQ);
   }
 
@@ -201,7 +203,7 @@ export class HumanRig {
     const A = this.b(a), M = this.b(m), E = this.b(e);
     const scale = this.root.getWorldScale(new THREE.Vector3()).x / this.restScale;
     const l1 = this.lens.get(a)! * scale, l2 = this.lens.get(m)! * scale;
-    A.updateWorldMatrix(true, true);
+
     const pa = A.getWorldPosition(new THREE.Vector3());
     const toT = target.clone().sub(pa);
     const d = THREE.MathUtils.clamp(toT.length(), Math.abs(l1 - l2) + 1e-3, l1 + l2 - 1e-3);

@@ -8,12 +8,13 @@ const run = (s: FrameScaler, ms: number, seconds: number, t0: number) => {
 };
 
 describe('dynamic render scale (Graphics V3 step 10)', () => {
-  it('steps down in 0.05 steps to 0.7 under sustained overload, never below', () => {
-    const s = new FrameScaler(1000 / 60);
+  it.each([0.6, 0.7])('steps down in 0.05 steps to its %s floor under sustained overload', floor => {
+    const s = new FrameScaler(1000 / 60, floor);
     const { changes } = run(s, 40, 20, 0);
     expect(changes[0]).toBe(0.95);
-    expect(s.scale).toBe(DYNAMIC_SCALE.min);
-    expect(Math.min(...changes)).toBe(0.7);
+    expect(s.scale).toBe(floor);
+    expect(Math.min(...changes)).toBe(floor);
+    expect(s.stepDown()).toBe(false);
   });
 
   it('ignores a short spike (hysteresis) and load hitches over 250 ms', () => {
@@ -28,8 +29,8 @@ describe('dynamic render scale (Graphics V3 step 10)', () => {
   it('climbs back on a vsync-locked display (frames never shorter than the budget)', () => {
     const s = new FrameScaler(1000 / 60);
     let { t } = run(s, 40, 10, 0);
-    expect(s.scale).toBe(0.7);
-    ({ t } = run(s, 16.7, 30, t));
+    expect(s.scale).toBe(DYNAMIC_SCALE.min);
+    run(s, 16.7, 40, t);
     expect(s.scale).toBe(1);
   });
 
@@ -50,8 +51,8 @@ describe('dynamic render scale (Graphics V3 step 10)', () => {
     a.beforeDrop = () => s.stepDown();
     const bad = { posesPerSec: 8, ageP95Ms: 250 };
     let drops = 0;
-    for (let t = 0; t < 30_000; t += 1000) if (a.update(bad, t)) drops++;
-    expect(s.scale).toBe(0.7);
+    for (let t = 0; t < 45_000; t += 1000) if (a.update(bad, t)) drops++;
+    expect(s.scale).toBe(DYNAMIC_SCALE.min);
     expect(drops).toBeGreaterThan(0); // only after the scale reached its floor
     const first = new AdaptiveRender(), s2 = new FrameScaler();
     first.beforeDrop = () => s2.stepDown();

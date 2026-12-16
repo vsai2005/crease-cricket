@@ -13,6 +13,7 @@ export class FootLock {
   private readonly hip = new Vector3();
   private readonly knee = new Vector3();
   private readonly axis = new Vector3();
+  private readonly lastPole = new Vector3();
   private readonly pole = new Vector3();
   private readonly target = new Vector3();
   private readonly from = new Vector3();
@@ -36,6 +37,7 @@ export class FootLock {
   ) {}
 
   reset() {
+    this.lastPole.set(0,0,0);
     this.sampled = this.planted = false;
     this.blend = 0;
   }
@@ -59,12 +61,22 @@ export class FootLock {
     const plant = enabled && (contact ?? (this.planted
       ? height <= 0.065 && this.ankle.distanceToSquared(this.anchor) <= 0.18 ** 2
       : height <= PLANT_HEIGHT && dt > 0 && delta / dt < PLANT_SPEED));
-    if (plant && !this.planted) this.anchor.copy(this.ankle);
+    // When releasing into a run, taper the correction at the old anchor.
+    // Otherwise a trailing foot is pulled backwards as the root accelerates.
+    if (plant && !this.planted) {
+      // The low-speed test already observed two contact samples. Pin the first
+      // one immediately instead of letting the foot skate through an 80 ms fade.
+      const quiet = contact === undefined && this.previous.y <= groundAnkle + PLANT_HEIGHT;
+      this.anchor.copy(quiet ? this.previous : this.ankle);
+      if (quiet) this.blend = 1;
+      this.lastPole.set(0,0,0);
+    }
     this.planted = plant;
     this.previous.copy(this.ankle);
     this.sampled = true;
     this.blend = MathUtils.clamp(this.blend + (plant ? dt : -dt) / BLEND_TIME, 0, 1);
-    return this.pin(this.anchor, MathUtils.smoothstep(this.blend, 0, 1));
+    const release = plant ? 1 : 1-MathUtils.smoothstep(this.ankle.distanceTo(this.anchor),.07,.21);
+    return this.pin(this.anchor, release*MathUtils.smoothstep(this.blend, 0, 1));
   }
 
   /** Apply an authored contact, preserving the sampled shoe rotation for the pivot. */
@@ -93,6 +105,14 @@ export class FootLock {
       this.pole.set(Math.abs(this.axis.x) < 0.9 ? 1 : 0, 0, Math.abs(this.axis.x) < 0.9 ? 0 : 1);
       this.pole.addScaledVector(this.axis, -this.pole.dot(this.axis));
     }
+    // At full extension the projected knee vector becomes ill-conditioned.
+    // Transport the last stable bend direction onto the new leg plane.
+    this.lastPole.addScaledVector(this.axis,-this.lastPole.dot(this.axis));
+    if(this.lastPole.lengthSq()>.01){
+      const trust=MathUtils.smoothstep(this.to.length(),.005,.05);
+      this.pole.normalize().lerp(this.lastPole.normalize(),1-trust);
+    }
+    this.lastPole.copy(this.pole).normalize();
     const along = (upper * upper - lower * lower + distance * distance) / (2 * distance);
     const bend = Math.sqrt(Math.max(0, upper * upper - along * along));
     this.target.copy(this.hip).addScaledVector(this.axis, along).addScaledVector(this.pole.normalize(), bend);

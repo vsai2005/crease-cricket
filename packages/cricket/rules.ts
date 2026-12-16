@@ -25,6 +25,8 @@ export interface DeliveryEvent {
   bodyTouched?: boolean;
   legByeAttempt?: boolean;
   runsCompleted: number;
+  /** Uncredited changes of end on an early turn. */
+  shortRuns?: number;
   boundary: 0 | 4 | 6;
   /** Law 19.7: the batters had crossed on a run in progress when the boundary was scored. */
   crossedAtBoundary?: boolean;
@@ -144,7 +146,7 @@ function scoreDelivery(
   // ends they started from.
   // Law 19.8: a boundary from an overthrow scores the allowance PLUS the runs completed and the run in progress if the
   // batters had crossed at the instant of the throw; the ends follow those runs.
-  let ends = boundary ? 0 : running;
+  let ends = boundary ? 0 : running + (event.shortRuns ?? 0);
   if (boundary && event.overthrow) { running = boundary + event.overthrow.runs; ends = event.overthrow.runs; }
   else if (boundary) { const r = running + (event.crossedAtBoundary ? 1 : 0); if (r > boundary) { running = r; ends = r; } }
 

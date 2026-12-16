@@ -72,3 +72,27 @@ python tools/colab_jobs.py status
 ```
 
 On a supported host, `queue` records a project-local script, its hash, the workload justification and an estimate. Approved dispatch checks the official `colab usage` output before provisioning with `colab new`. It applies a time limit to `colab exec`, downloads and validates an optional artifact, and calls `colab stop`. The account delta is recorded separately from the estimate. The scheduler pauses further dispatch after uncertain cleanup or an exceeded estimate, and `reconcile` checks the runtime and balance before releasing the claim. Provider charges can vary from the planning estimate. Current coverage uses simulated provider responses and a local dry run. [Scheduler source](../tools/colab_jobs.py)
+
+## HQ Blender masters
+
+The CREASE project generated the equipment geometry and maps in [equipment.py](../tools/cricket/equipment.py) and [hq_pbr.py](../tools/cricket/hq_pbr.py). Original project procedural work. Installed equipment SHA-256 `fd139cb1b0487ae76453d623be5ee59dd3559ff24f52780f6f49659630418e84`.
+
+The four HQ characters and their outfield LOD use the [MakeHuman Community system pack](https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip) and [Quaternius Universal Base Characters](https://quaternius.com/packs/universalbasecharacters.html) rig under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The pack SHA-256 is `b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107` and the rig source SHA-256 is `e7fcea214ecf8855afbf910b50de6f9c7d1decfb71ca28bad8a4481452dafeb4`. CREASE generated the additional tailoring, skin maps and clips.
+
+- batter.glb SHA-256 `f8231b28c959e8686dd469ab536d2c03444149325a7de0cda6e51ac8edbc86ca`. Fitted thigh protection, fasteners, cuffs, insteps and stem guards. Nine clips including the revised straight drive.
+- fielder.glb SHA-256 `71d637c9aab38153e9f620a10bed19c9e8af439b0ecd9fe87490768187ac4ed5`. Keeper gloves and gussets, short pads and studded shoes. Relaxed clavicles in crouch and rise, filtered 512 px skin normal. Thirteen clips shared with the unpadded outfield LOD.
+- bowler.glb SHA-256 `4c950ecd5d643822e882b45254442f1dc43f13b7bce08250ea7152577e2b7d32`. Athletic build, wristband, sole, lacing and spikes. Run-up and both deliveries rebaked.
+- umpire.glb SHA-256 `5b6e33688d2f98a69ed411e6dfc27bda0a8052b1142f20f1363ff0c207efe3e8`. Mature build, hat, breast pockets, front buttons and handheld counter. Seven signal and idle clips.
+
+- fielder_lod.glb SHA-256 `d588bbc86c3ecb09cc7acd6bc236958b3a56fe6df19bebf54753b5e1eb1b2d21`. Lighter outfield body with the opaque eye shell removed.
+
+HQ ground uses the same two ambientCG CC0 archive hashes recorded above. The installer checks both against the manifest before writing the surface maps. The V3 shell and lightmap remain in place.
+
+- stadium.glb SHA-256 `4bc62605443359b2aaaf32cf1c22cbdd2dd82e44806ef42236f3686f0698ba88`
+- stadium_grass_color.png SHA-256 `ac52876427108c625f477ecdc51ba1ac218fe232b91dc987399e407c51c98dcf`
+- stadium_grass_normal.png SHA-256 `df94705c0f537de0b67f50c309208cade6459fa9597e31105d9259839647e7e5`
+- stadium_pitch_color.png SHA-256 `6d238cf963cf3b8cd3880cc2f67eb78aeb783086782cbd3b7545548c56fb6763`
+- stadium_pitch_normal.png SHA-256 `77da958c19d1cb8d32efd15183ec1445a8c22dbb729d3104e267176d3115b38e`
+- stadium_apron_color.png SHA-256 `a6fc64a31dd4f97b0d6d88d30e92b7cfd6c5582be3d72e4692a874356bfaeb4a`
+- stadium_grass_detail_color.png SHA-256 `2c91e577f2c7030106cf96b0bf11ecb76636fa31c545fe27b19f4d321691bd8c`
+- stadium_pitch_roughness.png SHA-256 `c9735c20343d4fe73cbbae44033dc9e1c48d3dcee0ee4d53e2a742e901bbd210`

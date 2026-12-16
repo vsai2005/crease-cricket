@@ -47,6 +47,32 @@ describe('foot planting', () => {
     }
   });
 
+  it('releases the old anchor during a running step without pulling the ankle back',()=>{
+    const {root,lock,ankle}=leg();
+    for(let i=0;i<12;i++)lock.update(1/60,.1);
+    lock.restore();
+    root.position.z=.24;
+    const sample=ankle();
+    lock.update(1/60,.1,false);
+    expect(ankle().distanceTo(sample)).toBeLessThan(1e-6);
+  });
+
+  it('tracks a nearly straight leg without switching the bend plane',()=>{
+    const {calf,foot,lock,ankle}=leg();
+    let previous:Vector3|undefined;
+    for(let i=-12;i<=12;i++){
+      lock.restore();
+      calf.position.set(0,-.403,i*.0002);
+      foot.position.set(0,-.41,-i*.0002);
+      const target=ankle();
+      target.y+=.008;
+      lock.pin(target,1);
+      const knee=calf.getWorldPosition(new Vector3());
+      if(previous)expect(knee.distanceTo(previous)).toBeLessThan(.005);
+      previous=knee;
+    }
+  });
+
   it('does not acquire a low foot already moving across the ground', () => {
     const { root, lock, ankle } = leg();
     for (let i = 0; i < 10; i++) {

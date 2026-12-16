@@ -1,8 +1,9 @@
 // Usage: node tools/strip_glb.mjs <original.glb> <optimized.glb>
 // Reads a self-contained, uncompressed character GLB. The original is never overwritten.
 import { readFileSync, writeFileSync } from 'node:fs';
-import { Quaternion } from 'three';
+import { Quaternion, Vector3 } from 'three';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { read as readKtx, write as writeKtx } from 'three/addons/libs/ktx-parse.module.js';
 
 const MESHOPT = 'EXT_meshopt_compression';
 const TRANSLATION_TOLERANCE = 0.0005;
@@ -180,6 +181,29 @@ function animationStorage(doc, data) {
   };
 }
 
+// Apply once to the unstripped HQ bake. The exported clavicles are constant,
+// often just two keys, while the upper arms have a full 30 Hz sample grid.
+function relaxKeeper(tracks, rise) {
+  for (const side of ['l', 'r']) {
+    const rotation = name => tracks.find(t => t.path === 'rotation' && t.node.name === name + '_' + side);
+    const clavicle = rotation('clavicle'), arm = rotation('upperarm');
+    const rest = new Quaternion(...clavicle.values[0]).normalize();
+    if (!clavicle.values.every(v => rest.angleTo(new Quaternion(...v).normalize()) < .001))
+      throw new Error('Expected stationary keeper clavicles');
+    clavicle.times = arm.times;
+    clavicle.interpolation = 'LINEAR';
+    clavicle.values = arm.times.map((time, i) => {
+      const t = time / arm.times.at(-1);
+      const weight = rise ? 1 - t*t*(3 - 2*t) : 1;
+      const lowered = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1),
+        (side === 'l' ? -.32 : .32) * weight).multiply(rest);
+      // Counter-rotate the humerus so the palms keep their cupped orientation.
+      arm.values[i] = lowered.clone().invert().multiply(rest).multiply(new Quaternion(...arm.values[i])).normalize().toArray();
+      return lowered.toArray();
+    });
+  }
+}
+
 function resample(doc, data) {
   const metrics = { channelsRemoved: 0, keysRemoved: 0 };
   const storage = animationStorage(doc, data);
@@ -201,6 +225,8 @@ function resample(doc, data) {
       }
       return { channel, node, nodeIndex, path, type, interpolation, times, values };
     });
+    if (extra[0] === '--keeper' && ['Keep_Crouch', 'Keep_Rise'].includes(clip.name))
+      relaxKeeper(tracks, clip.name === 'Keep_Rise');
     const scaleByNode = new Map(tracks.filter(track => track.path === 'scale').map(track => [
       track.nodeIndex, Math.max(...track.values.flat().map(Math.abs)),
     ]));
@@ -372,9 +398,29 @@ function packedBin(doc, data, encoder) {
 }
 
 const [source, target, ...extra] = process.argv.slice(2);
-if (!source || !target || extra.length) throw new Error('Usage: node tools/strip_glb.mjs <original.glb> <optimized.glb>');
+if (!source || !target || extra.length > 1 || (extra.length && extra[0] !== '--keeper'))
+  throw new Error('Usage: node tools/strip_glb.mjs <original.glb> <optimized.glb> [--keeper]');
 const input = readFileSync(source);
 const { doc, data } = readGlb(input);
+// The HQ masters have a noisy 1K roughness mask. Keep the filtered 512 level
+// and its entire mip chain, retaining full resolution for pores and diffuse.
+for (const image of doc.images ?? []) {
+  // The keeper also carries every fielding clip. Use the filtered pore map
+  // on this actor to keep the full cloth atlas within the 6 MB target.
+  const keeperNormal = extra[0] === '--keeper' && image.name === 'Batter_Skin_n';
+  if (image.mimeType !== 'image/ktx2' || (!keeperNormal && image.name !== 'Batter_Skin_r')) continue;
+  const tex = readKtx(data[image.bufferView]);
+  if (tex.pixelWidth !== 1024 || tex.pixelHeight !== 1024 || tex.levels.length !== 11 || tex.globalData) continue;
+  tex.levels.shift();
+  tex.levelCount = tex.levels.length;
+  tex.pixelWidth = tex.pixelHeight = 512;
+  const bytes = Buffer.from(writeKtx(tex));
+  const result = readKtx(bytes);
+  if (result.levels.length !== 10 || result.levels.some((l, i) =>
+    !Buffer.from(l.levelData).equals(tex.levels[i].levelData))) throw new Error('Skin mip chain changed');
+  data[image.bufferView] = bytes;
+  doc.bufferViews[image.bufferView].byteLength = bytes.length;
+}
 const originalAccessors = doc.accessors.length;
 const originalViews = doc.bufferViews.length;
 const metrics = resample(doc, data);

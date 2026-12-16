@@ -1,0 +1,754 @@
+{
+  "contacts-before": {
+    "Shot_backdefend": [
+      98,
+      10.837,
+      7.508,
+      1.596
+    ],
+    "Shot_cover": [
+      50,
+      41.875,
+      23.233,
+      2.981
+    ],
+    "Shot_cut": [
+      96,
+      30.815,
+      15.595,
+      0.709
+    ],
+    "Shot_defend": [
+      91,
+      24.662,
+      7.182,
+      2.086
+    ],
+    "Shot_loft": [
+      19,
+      10.577,
+      5.934,
+      3.874
+    ],
+    "Shot_pull": [
+      83,
+      83.332,
+      40.159,
+      3.56
+    ],
+    "Shot_straight": [
+      61,
+      32.443,
+      6.393,
+      2.995
+    ],
+    "Shot_sweep": [
+      79,
+      62.609,
+      19.824,
+      3.001
+    ],
+    "Stance": [
+      194,
+      32.166,
+      0.223,
+      0.062
+    ],
+    "Bowl": [
+      67,
+      30.92,
+      16.741,
+      2.417
+    ],
+    "Bowl_Spin": [
+      72,
+      34.523,
+      21.429,
+      2.479
+    ],
+    "RunUp": [
+      16,
+      42.011,
+      8.888,
+      2.492
+    ],
+    "Field_Catch": [
+      84,
+      80.57,
+      4.435,
+      1.598
+    ],
+    "Field_Dive": [
+      6,
+      10.405,
+      5.47,
+      1.833
+    ],
+    "Field_Pickup": [
+      17,
+      32.373,
+      11.942,
+      3.586
+    ],
+    "Field_Ready": [
+      65,
+      120.543,
+      6.668,
+      2.24
+    ],
+    "Field_Run": [
+      2,
+      1.483,
+      1.268,
+      0.91
+    ],
+    "Field_Throw": [
+      19,
+      40.845,
+      7.632,
+      2.749
+    ],
+    "Field_Walk": [
+      34,
+      23.188,
+      8.572,
+      2.285
+    ],
+    "Keep_Crouch": [
+      120,
+      46.226,
+      0.903,
+      0.326
+    ],
+    "Keep_DiveL": [
+      7,
+      12.015,
+      5.848,
+      3.176
+    ],
+    "Keep_DiveR": [
+      7,
+      12.015,
+      5.848,
+      3.176
+    ],
+    "Keep_Rise": [
+      74,
+      81.141,
+      2.373,
+      0.729
+    ],
+    "Keep_Stump": [
+      27,
+      69.957,
+      9.325,
+      3.355
+    ],
+    "Keep_Take": [
+      74,
+      79.751,
+      6.335,
+      2.265
+    ],
+    "Ump_Four": [
+      168,
+      8.611,
+      0.057,
+      0.017
+    ],
+    "Ump_NoBall": [
+      146,
+      7.341,
+      0.831,
+      0.182
+    ],
+    "Ump_Out": [
+      146,
+      17.322,
+      0.35,
+      0.106
+    ],
+    "Ump_Six": [
+      168,
+      41.476,
+      3.695,
+      0.696
+    ],
+    "Ump_Stand": [
+      240,
+      29.798,
+      0.472,
+      0.193
+    ],
+    "Ump_Watch": [
+      120,
+      95.793,
+      4.589,
+      0.978
+    ],
+    "Ump_Wide": [
+      146,
+      26.603,
+      3.9,
+      0.843
+    ]
+  },
+  "contacts-after": {
+    "Shot_backdefend": [
+      98,
+      10.837,
+      4.982,
+      1.596
+    ],
+    "Shot_cover": [
+      50,
+      41.875,
+      14.887,
+      2.731
+    ],
+    "Shot_cut": [
+      96,
+      30.815,
+      12.983,
+      0.7
+    ],
+    "Shot_defend": [
+      91,
+      24.662,
+      0.001,
+      0.0
+    ],
+    "Shot_loft": [
+      19,
+      10.577,
+      0.001,
+      0.0
+    ],
+    "Shot_pull": [
+      83,
+      83.332,
+      28.157,
+      1.488
+    ],
+    "Shot_straight": [
+      61,
+      32.443,
+      0.001,
+      0.0
+    ],
+    "Shot_sweep": [
+      79,
+      62.609,
+      9.69,
+      1.848
+    ],
+    "Stance": [
+      194,
+      32.166,
+      0.001,
+      0.0
+    ],
+    "Bowl": [
+      67,
+      30.92,
+      3.632,
+      1.625
+    ],
+    "Bowl_Spin": [
+      72,
+      34.523,
+      10.442,
+      1.745
+    ],
+    "RunUp": [
+      16,
+      42.011,
+      0.0,
+      0.0
+    ],
+    "Field_Catch": [
+      84,
+      80.57,
+      0.0,
+      0.0
+    ],
+    "Field_Dive": [
+      6,
+      10.405,
+      0.0,
+      0.0
+    ],
+    "Field_Pickup": [
+      17,
+      32.373,
+      0.0,
+      0.0
+    ],
+    "Field_Ready": [
+      65,
+      120.543,
+      0.001,
+      0.0
+    ],
+    "Field_Run": [
+      2,
+      1.483,
+      0.0,
+      0.0
+    ],
+    "Field_Throw": [
+      19,
+      40.845,
+      0.0,
+      0.0
+    ],
+    "Field_Walk": [
+      34,
+      23.188,
+      0.0,
+      0.0
+    ],
+    "Keep_Crouch": [
+      120,
+      46.226,
+      0.001,
+      0.0
+    ],
+    "Keep_DiveL": [
+      7,
+      12.015,
+      0.0,
+      0.0
+    ],
+    "Keep_DiveR": [
+      7,
+      12.015,
+      0.0,
+      0.0
+    ],
+    "Keep_Rise": [
+      74,
+      81.141,
+      0.001,
+      0.0
+    ],
+    "Keep_Stump": [
+      27,
+      69.957,
+      0.0,
+      0.0
+    ],
+    "Keep_Take": [
+      74,
+      79.751,
+      0.0,
+      0.0
+    ],
+    "Ump_Four": [
+      168,
+      8.611,
+      0.004,
+      0.001
+    ],
+    "Ump_NoBall": [
+      146,
+      7.341,
+      0.0,
+      0.0
+    ],
+    "Ump_Out": [
+      146,
+      17.322,
+      0.0,
+      0.0
+    ],
+    "Ump_Six": [
+      168,
+      41.476,
+      0.0,
+      0.0
+    ],
+    "Ump_Stand": [
+      240,
+      29.798,
+      0.002,
+      0.0
+    ],
+    "Ump_Watch": [
+      120,
+      95.793,
+      0.0,
+      0.0
+    ],
+    "Ump_Wide": [
+      146,
+      26.603,
+      0.0,
+      0.0
+    ]
+  },
+  "integrated": {
+    "performance": {
+      "windows": 16,
+      "totals": [
+        1370,
+        1440,
+        1440,
+        1443
+      ],
+      "baseline": 2813,
+      "current": 2880,
+      "percent": 2.38,
+      "triangles": [
+        561825,
+        424896
+      ]
+    },
+    "balanced": {
+      "windows": 16,
+      "totals": [
+        1032,
+        1279,
+        1258,
+        1103
+      ],
+      "baseline": 2135,
+      "current": 2537,
+      "percent": 18.83,
+      "triangles": [
+        928084,
+        647160
+      ]
+    },
+    "ultra": {
+      "windows": 16,
+      "totals": [
+        579,
+        732,
+        731,
+        648
+      ],
+      "baseline": 1227,
+      "current": 1463,
+      "percent": 19.23,
+      "triangles": [
+        1354081,
+        773693
+      ]
+    }
+  },
+  "frames": [
+    {
+      "camera": {
+        "target": [
+          -0.6500146842733541,
+          0.10331362570187352,
+          9.660550960327543
+        ],
+        "pos": [
+          0.34998531572664593,
+          0.4033136257018735,
+          9.310550960327543
+        ]
+      },
+      "view": "boots",
+      "before/boots.png": "470f279b1410966209f7b12da9ca6c3c994c8d0b0a18da4eba13aa3961339239",
+      "before/boots.jpg": "414b3df38a76d7ca3e1cf8e8a861694968fb30d737711e32dbefbbb5fa56454e",
+      "fitted/boots.png": "540a9793376d5def8d360f99076fdc83bdb19b2e7e6adf9116057499571695e4",
+      "fitted/boots.jpg": "942d2bcdf67342d62851e9e4c48348465a8752e9344ef74f9734dd1f1f8e262d"
+    },
+    {
+      "camera": {
+        "target": [
+          -0.2308897575776245,
+          0.43678982262522215,
+          12.129256912326992
+        ],
+        "pos": [
+          0.019110242422375495,
+          0.5167898226252221,
+          11.359256912326993
+        ]
+      },
+      "view": "hands",
+      "before/hands.png": "9336b8024e4efb5441676173b77959006a5299a1033bc6c36af74a2be6768d0d",
+      "before/hands.jpg": "c0dcff70c0726d5bcaf482d4278eae20d1c3334672062746dcf94814bd87fc32",
+      "fitted/hands.png": "464182e2982dec912dced7fc898739da682a52227ec92c48542f2229d045c62b",
+      "fitted/hands.jpg": "c80d49b150498047ff29c1bf6ea7a1f80102a40a37879b416b0e27bc81bf72f5"
+    },
+    {
+      "camera": {
+        "target": [
+          -0.46893793523425087,
+          0.40838034089836417,
+          12.163652940883427
+        ],
+        "pos": [
+          0.43106206476574915,
+          0.6683803408983642,
+          11.163652940883427
+        ]
+      },
+      "view": "keeper",
+      "before/keeper.png": "9d9876bfa91b4905612ffac340e977ce9275b3550c7e8f25ca6edb66056bc8d5",
+      "before/keeper.jpg": "a08b5cbbc8b3bbcda385f8ad8af6f9ee32cd63b4105f49cf321eb1d5edab0210",
+      "fitted/keeper.png": "2415eb36bafa44e50d3cec770e90eae693bbedf8699c96f920ca938b0283496d",
+      "fitted/keeper.jpg": "c395e4ee57d672c06a8bb187f3ab2dc1daacbcb9131d48a5ce427496704032e9"
+    },
+    {
+      "camera": {
+        "target": [
+          -0.65,
+          1.02,
+          9.5
+        ],
+        "pos": [
+          3.2,
+          1.3,
+          7.95
+        ]
+      },
+      "view": "stance",
+      "before/stance.png": "807baf8becd7cfbdd56a6e51f3677ef7e09c26569b215d580db65e7d4e918cee",
+      "before/stance.jpg": "0140128e84a6d2ca1f84e7cf37a52136372378c649b5a82aed0a968641205aa1",
+      "fitted/stance.png": "0fa3634348344715626596065ef50d6b9fba9d2d264588159034a85bde1b07bb",
+      "fitted/stance.jpg": "f8755a4c920a41d5f70a82bfe5fa9dc66cd118251e83b75c35b62120c866c4c8"
+    },
+    {
+      "camera": {
+        "target": [
+          -0.65,
+          1.02,
+          9.5
+        ],
+        "pos": [
+          3.2,
+          1.3,
+          7.95
+        ]
+      },
+      "view": "straight",
+      "before/straight.png": "11e4b4441fc52529f238fdcf10c39ede2e12d26dc0c8e60780bb5cdbed4806d1",
+      "before/straight.jpg": "b1271e9cf8fda91c2cbb635092914bf5c3ddd8a2df2be5d551e0556ea6d9d0a0",
+      "fitted/straight.png": "54ef3640c88ca2427244c8130f4c977d631c31a8a45e257a873640929f73c5c0",
+      "fitted/straight.jpg": "728ce38b60a982131d454248f88a829a49d17fc65b473d909ae87c85cc280635"
+    },
+    {
+      "camera": {
+        "target": [
+          -0.65,
+          1.02,
+          9.5
+        ],
+        "pos": [
+          3.2,
+          1.3,
+          7.95
+        ]
+      },
+      "view": "sweep",
+      "before/sweep.png": "f7d95592b40bfbe14c9a69baa2e01b1877a15f5ac8a64270d313d0e9d84e3ff9",
+      "before/sweep.jpg": "80bf52c3f3b4ea92b4d4d26e015b959e90661ecc6a852fd1a7c540aec1920b4c",
+      "fitted/sweep.png": "a9395b13b7e411dac05ea85f164b03f6056f167814431324f3d0e6bfe8c2b3c1",
+      "fitted/sweep.jpg": "9ae98dcf2d2c61007d764b94aa8aa5b3b37a9328c084ee28f856b22ea31d42e6"
+    },
+    {
+      "camera": {
+        "target": [
+          -0.45,
+          1.02,
+          -12.24
+        ],
+        "pos": [
+          -0.45,
+          1.12,
+          -8.29
+        ]
+      },
+      "view": "decisionNewBall",
+      "decisions-before/decisionNewBall.png": "454dd1902c7d97d2cc3a0b22611a9196820fcfac0f9b9e610423dca483dca19a",
+      "decisions-before/decisionNewBall.jpg": "824c9aeea92119d7b8ef535f789da2557917f916eb46bd51130a5fc9113cb798",
+      "decisions-after/decisionNewBall.png": "1415f93e5a0fc6b647ada479a28a772de02c2f2af08dd7234b7944e8ff698c30",
+      "decisions-after/decisionNewBall.jpg": "bec52158572b647ffbaa37a549b350a32b4548f152646cedbe15ddeba38b71f1"
+    },
+    {
+      "camera": {
+        "target": [
+          -0.45,
+          1.02,
+          -12.24
+        ],
+        "pos": [
+          -0.45,
+          1.12,
+          -8.29
+        ]
+      },
+      "view": "decisionShortRun",
+      "decisions-before/decisionShortRun.png": "422edd575e54491fc8161fdb0ae648602882244f3bdb22261c1676546ec33dc2",
+      "decisions-before/decisionShortRun.jpg": "dfd1e2ea7ac577630ce27cd488e92732d14372dc0b772bad32b6df381af2b070",
+      "decisions-after/decisionShortRun.png": "09b1d3ed324306e8327024dadc8232e24924b30c86123fc277a209ccd5ee2e53",
+      "decisions-after/decisionShortRun.jpg": "a98c0cf47596ac6769f42109df196b0aedffc504d1462cb5dcc651de69bc347c"
+    },
+    {
+      "camera": {
+        "target": [
+          -0.45,
+          1.02,
+          -12.24
+        ],
+        "pos": [
+          -0.45,
+          1.12,
+          -8.29
+        ]
+      },
+      "view": "decisionTV",
+      "decisions-before/decisionTV.png": "e5529779093b174191872a95803d0e66e650ff8e573d27c32b85a35d25f9ba73",
+      "decisions-before/decisionTV.jpg": "703dfa8b30421e752238dde582bd026ae05546c06994248a123714b0e1f692e2",
+      "decisions-after/decisionTV.png": "bc29a247ef8ab38775903919b9d35a1f1fd9726c258b609dd952e60d32443fea",
+      "decisions-after/decisionTV.jpg": "d640d6a48ace97913003cdd389c50d50a616e8d7b639152cf2e53fef2c9f7317"
+    },
+    {
+      "camera": {
+        "target": [
+          -0.45,
+          1.02,
+          -12.24
+        ],
+        "pos": [
+          -0.45,
+          1.12,
+          -8.29
+        ]
+      },
+      "view": "decisionDeadBall",
+      "decisions-before/decisionDeadBall.png": "2290f831f7e3b94f903bee9d73f997f6797cf21ea6ccd4f248ceedea4a0d4666",
+      "decisions-before/decisionDeadBall.jpg": "990fb1de24e3b0e214f66fd35b8db65bd081a92b38dc83be1d59c1606a3626a0",
+      "decisions-after/decisionDeadBall.png": "721f30e17505355cc66f9f718e6fab3928d979c0757fd57e2160edb775dc2ea8",
+      "decisions-after/decisionDeadBall.jpg": "4b7a930b7139e246807390d35768f1c763639d7f53ff5cb130e689dc7ed0a9f7"
+    },
+    {
+      "camera": {
+        "target": [
+          -0.45,
+          1.02,
+          -12.24
+        ],
+        "pos": [
+          -0.45,
+          1.12,
+          -8.29
+        ]
+      },
+      "view": "decisionCancel",
+      "decisions-before/decisionCancel.png": "e301653d927e489ee1819cf90ad32af159438f9f28e4afd0190b3f6692cd2c46",
+      "decisions-before/decisionCancel.jpg": "56236c7cc5d1973b3229da5545c90d7340f7ebc5637f330fedf8c92b7a6072fa",
+      "decisions-after/decisionCancel.png": "c28c83c496c22f335f9b9a82a8ab4043dcf8c785f9726fd7e45b6bb85af4d848",
+      "decisions-after/decisionCancel.jpg": "4397ed4f4139161b53f6dacbb56ec76d416d48440e7c2acad1d1d0fa7068775e"
+    },
+    {
+      "camera": {
+        "target": [
+          -0.45,
+          1.02,
+          -12.24
+        ],
+        "pos": [
+          3.4,
+          1.27,
+          -10.44
+        ]
+      },
+      "view": "coat",
+      "plain/coat.png": "6ae26467851530fde8fb76433ff884ee8a3721bfe331d984938bb4ff7d7d2f89",
+      "plain/coat.jpg": "24c624215d13216cea0da71bc245fe97d078257f84c929a061c76f610408462b",
+      "final/coat.png": "3799f061f83769c4a0c72555993fae5a0e080211e21fb14e807e5311f7021a9e",
+      "final/coat.jpg": "28afe3c49f4702d7dbf4c62280d98a3245fc8fa389d0dfc31c82fb97e12cc31d"
+    },
+    {
+      "camera": {
+        "target": [
+          -0.45,
+          1.02,
+          -12.24
+        ],
+        "pos": [
+          -0.45,
+          1.12,
+          -8.29
+        ]
+      },
+      "view": "watch",
+      "decisions-before/watch.png": "7d77ef89793423c6d2b70ebffbe76f5abc5e7f40c084ec9cfd908509df6c6f83",
+      "decisions-before/watch.jpg": "750894ed85c5d86ee81293546a8dd26515a01d6ae2750cc26343d5b7601f476b",
+      "final/watch.png": "648fef3c6ec692db3a9a8d29149db23f929f6a5a8378474ed8be795d075c001e",
+      "final/watch.jpg": "505e2147fb3c81894c3bb5731bb177213138c4fc9d51731a8b1889befb22bd09"
+    },
+    {
+      "camera": {
+        "target": [
+          0.65,
+          1.02,
+          9.5
+        ],
+        "pos": [
+          -3.2,
+          1.3,
+          7.95
+        ]
+      },
+      "view": "leftStance",
+      "jacket/leftStance.png": "261668101167646294272942ed65ab50a082f9759d91e8eaa0c03ce22736251a",
+      "jacket/leftStance.jpg": "efd3badb6209124160234e44b1994f2ad2bffb10688e89535a415eb24e6ba31e",
+      "final/leftStance.png": "dab12869e108a68e6ec0f53089452be0105d042e81588998af31acc8824b95a2",
+      "final/leftStance.jpg": "358c7b3a99574c698d5666e7ba4621d8b58759a355744a9af14a1087bee0a870"
+    },
+    {
+      "camera": {
+        "target": [
+          0.65,
+          1.02,
+          9.5
+        ],
+        "pos": [
+          -3.2,
+          1.3,
+          7.95
+        ]
+      },
+      "view": "leftDrive",
+      "jacket/leftDrive.png": "73d88e34dc341db3d52c49214985baf9cad2ce16e0d26870cf8e1bb6f57da264",
+      "jacket/leftDrive.jpg": "b399d98ec545c0fd2c78895b1aed37becf140c5d3cf7b41955d186cd17bbb57f",
+      "final/leftDrive.png": "ac01f872ca421b749db7cd702e846043e8e0e9cafc51276a1f609051138ec26e",
+      "final/leftDrive.jpg": "e38c45ecbbbbde1516aedc3007250c44d4acdb14eabdf5cc080f8008e51a0328"
+    },
+    {
+      "camera": {
+        "target": [
+          0.65,
+          1.02,
+          9.5
+        ],
+        "pos": [
+          -3.2,
+          1.3,
+          7.95
+        ]
+      },
+      "view": "leftSweep",
+      "jacket/leftSweep.png": "c2904619d9d1cdff038194eab3ae92b3d891444242ada97d9a705961865212b7",
+      "jacket/leftSweep.jpg": "63841900bc4b708a66dcc9dc0651e00b0b9f0bc96a3319ec762e47d761efcc2f",
+      "final/leftSweep.png": "07140e923bb46a932737715ba0d5f550977a962608730e9a71c946c99652f167",
+      "final/leftSweep.jpg": "b29b05f2c69c36486900567161c4845f3555bb49924f479cb52371226777bcd5"
+    }
+  ],
+  "broadcast": {
+    "candidate-balanced.png": "975bdf127f85de6ab9e1d7e70957c6d6c40a6c916fd4f3af15ceebc594b612c0",
+    "candidate-performance.png": "2258d7e9561cd8e6dcb6eec90fc987f5b0d6e608d5271d21bccbb08b917c54fa",
+    "candidate-ultra.png": "ece47a961c6f10de5ae50d2d9ac33e018469adea6e675192fe430066a02b5847",
+    "pass4-balanced.png": "1d01d3fa5f6d964c2adc2c49c4a25153475697dce58e1ee07f2ba8517f563b7b",
+    "pass4-performance.png": "176aa610ad3615505188358168c988c55ed97bb36c3f5257a51358ac5676fb90",
+    "pass4-ultra.png": "02c617fc78525d89fbe57a1060d733b8abef44371e93f89b7eb8b1845f79a7ad"
+  }
+}

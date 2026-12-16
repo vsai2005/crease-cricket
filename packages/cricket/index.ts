@@ -96,7 +96,9 @@ export interface ContactDetail {
   batVelocity: Point; exitVelocity: Point; restitution: number; effectiveMass: number; batSpeed: number; exitSpeed: number; quality: LiveQuality;
 }
 
+export type OfficialDecision = 'NewBall'|'ShortRun'|'TV'|'Cancel'|'DeadBall';
 export type GameSnapshot = {
+  officialDecision?: OfficialDecision;
   phase: GamePhase;
   stage?: Stage;
   batControl?: 'classic' | 'live';
@@ -123,6 +125,7 @@ export type GameSnapshot = {
     arrival: Arrival | null;
     difficulty: Difficulty;
     offsetMs: number;
+    leftBall?: boolean;
     clip?: BattingClip;
     timing?: ManualTiming;
     feedback?: 'green' | 'yellow' | 'red';
@@ -355,6 +358,9 @@ interface World {
   lbw: LbwDecision | null;
   dismissal: { kind: Dismissal; runner: 0 | 1; end: 'striker' | 'bowler'; reason: string } | null;
   boundary: 0 | 4 | 6;
+  shortRuns?: number;
+  interrupted?: boolean;
+  revoked?: boolean;
   runsCompleted: number;
   runActive: boolean;
   runDecisionT: number;
@@ -679,7 +685,7 @@ export class CricketGame {
 
   update(dt: number): void {
     if (!Number.isFinite(dt) || dt <= 0) return;
-    if (this.phase === 'ready') { this.settleField(dt); return; }
+    if (this.phase === 'ready') { if(this.world.interrupted)this.resultClock+=dt; this.settleField(dt); return; }
     if (!active(this.phase)) return;
     this.remainder += dt;
     const decay = Math.exp(-dt / 0.09);
@@ -707,6 +713,7 @@ export class CricketGame {
     this.deliveryCount = Math.max(0, this.deliveryCount - 1);
     const fielders = w.fielders;
     this.world = this.freshWorld();
+    this.world.interrupted = true;
     this.world.fielders = fielders.map(f => ({ ...f, targetX: f.homeX, targetZ: f.homeZ, state: f.role === 'keeper' ? 'keep' : 'ready', stateTime: 0 }));
     this.delivery = null;
     this.phase = 'ready';
@@ -956,6 +963,17 @@ export class CricketGame {
     this.world = this.freshWorld();
   }
 
+  private officialDecision(time:number):OfficialDecision|undefined {
+    const w=this.world;
+    if(w.interrupted && this.resultClock<1.35)return 'DeadBall';
+    if(w.stage==='runup' && this.deliveryCount===1 && time<Math.min(1.3,this.releaseT))return 'NewBall';
+    if(w.stage!=='result')return;
+    if(w.revoked)return this.resultClock<1.3?'TV':this.resultClock<2.55?'Cancel':undefined;
+    if((w.dismissal?.kind==='run-out'||w.dismissal?.kind==='stumped') && this.resultClock<1.3)return 'TV';
+    if(w.shortRuns && !w.boundary && this.resultClock<1.25)return 'ShortRun';
+    if(w.deadReason==='timeout' && this.resultClock<1.3)return 'DeadBall';
+  }
+
   getSnapshot(): GameSnapshot {
     const w = this.world;
     const runningPhase = this.phase === 'paused' ? this.pausedPhase : this.phase;
@@ -969,6 +987,7 @@ export class CricketGame {
     const strikerId = this.innings.striker;
     return {
       phase: this.phase,
+      officialDecision:this.officialDecision(time),
       stage: w.stage,
       time,
       contactTime: d?.contactTime ?? 0,
@@ -989,6 +1008,7 @@ export class CricketGame {
         arrival: w.manualArrival,
         difficulty: this.difficulty,
         offsetMs: this.manualOffsetMs,
+        leftBall: w.manualLeave,
         clip: w.stroke?.manual?.clip,
         timing: w.stroke?.manual?.timing,
         feedback: w.stroke?.manual && w.verdict ? w.stroke.topEdge || w.contactQuality === 'miss' ? 'red'
@@ -1013,7 +1033,7 @@ export class CricketGame {
       launchVelocity: w.launchVelocity ? { ...w.launchVelocity } : null,
       batControl: this.batControl,
       liveContact: w.liveContact ? { ...w.liveContact, point: { ...w.liveContact.point } } : null,
-      fielders: w.fielders.map(f => ({ id: f.id, position: f.position, role: f.role, x: f.x, z: f.z, vx: f.vx, vz: f.vz, facing: f.facing, state: f.state, stateTime: f.stateTime, hasBall: f.hasBall, homeX: f.homeX, homeZ: f.homeZ, targetX: f.targetX, targetZ: f.targetZ, action: f.lastAction })),
+      fielders: w.fielders.map(f => ({ id: f.id, position: f.position, role: f.role, x: f.x, z: f.z, vx: f.vx, vz: f.vz, facing: f.bodyYaw ?? f.facing, state: f.state, stateTime: f.stateTime, hasBall: f.hasBall, homeX: f.homeX, homeZ: f.homeZ, targetX: f.targetX, targetZ: f.targetZ, action: f.lastAction })),
       runners: w.runners.map(r => ({ id: r.id, x: r.x, z: r.z, v: r.v, state: r.state, ground: r.ground, target: r.target, striker: r.id === 0 })),
       events: w.events.map(e => ({ ...e })),
       pitchPrediction: w.pitchPrediction ? { ...w.pitchPrediction } : null,
@@ -1728,7 +1748,7 @@ export class CricketGame {
       // Wicket at the stumps: a fielder holding the ball near a wicket breaks it if a batter is out of ground there.
       if (f.hasBall) this.tryBreakWicket(f, time);
       this.oacSteer(f, time);
-      moveFielder(f, w.fielders, dt, f.state === 'walk-in' ? WALK_IN_SPEED : f.state === 'return' ? 5.5 : undefined);
+      moveFielder(f, w.fielders, dt, f.state === 'walk-in' ? WALK_IN_SPEED : f.state === 'return' ? 5.5 : undefined, w.ball.position);
     }
   }
 
@@ -2167,7 +2187,10 @@ export class CricketGame {
     if (w.dismissal) return; // one dismissal per delivery
     const freeHit = this.innings.freeHitNext;
     const allowed = (w.noBall || freeHit) ? kind === 'run-out' : w.wide ? (kind === 'stumped' || kind === 'run-out' || kind === 'hit-wicket') : true;
-    if (!allowed) { this.event({ type: 'not-out', detail: `${kind} not allowed (${w.noBall ? 'no-ball' : freeHit ? 'free hit' : 'wide'})` }); return; }
+    if (!allowed) {
+      // The apparent dismissal is overturned on checking the delivery's eligibility.
+      w.revoked=true;
+      this.event({ type: 'not-out', detail: `${kind} not allowed (${w.noBall ? 'no-ball' : freeHit ? 'free hit' : 'wide'})` }); return; }
     w.dismissal = { kind, runner, end, reason };
     w.runners[runner].state = 'out';
     this.event({ type: 'dismissal', detail: kind, end, value: runner });
@@ -2245,6 +2268,21 @@ export class CricketGame {
       }
       const homeA = inGround(a, a.target) && (madeA || a.state === 'stopped' || Math.abs(a.v) < 6.6);
       const homeB = inGround(b, b.target) && (madeB || b.state === 'stopped' || Math.abs(b.v) < 6.6);
+      // A second manual call can hurry a turn just shy of the crease. Track
+      // physical changes of end separately from the runs credited to the score.
+      if(this.manualRun==='run' && !w.runReturned && !a.diving && !b.diving &&
+        a.state==='running' && b.state==='running' && homeA!==homeB){
+        const late=homeA?b:a;
+        if(!inGround(late,late.target) && Math.abs(late.ground-creaseZ(late.target))<.18){
+          this.manualRun=null;
+          w.shortRuns=(w.shortRuns??0)+1;
+          for(const r of w.runners){
+            r.target=r.target==='striker'?'bowler':'striker';
+            r.state='turning';r.stateTime=0;
+          }
+          return;
+        }
+      }
       if (homeA && homeB && (madeA || madeB || a.state === 'stopped' || b.state === 'stopped')) {
         // A run that was turned back is not a run, even once the batters have 'stopped' back home (realism loop 2: a
         // run abandoned at once was counted, a phantom single).
@@ -2432,6 +2470,7 @@ export class CricketGame {
       bodyTouched: w.bodyTouched,
       legByeAttempt: w.strokeAttempted,
       runsCompleted: w.runsCompleted,
+      shortRuns: w.shortRuns,
       boundary: w.boundary,
       crossedAtBoundary: w.crossedAtBoundary,
       overthrow: w.boundary && w.throwRuns !== null ? { runs: w.throwRuns } : undefined,
@@ -2475,7 +2514,7 @@ export class CricketGame {
   private brokenEndForReducer(runner: 0 | 1): 'striker-end' | 'bowler-end' {
     const w = this.world;
     // After the completed runs, runner 0 (the striker at the start) is at the striker's end if runs are even.
-    const runnerAtStrikerEnd = (w.runsCompleted % 2 === 0) === (runner === 0);
+    const runnerAtStrikerEnd = ((w.runsCompleted+(w.shortRuns??0)) % 2 === 0) === (runner === 0);
     return runnerAtStrikerEnd ? 'striker-end' : 'bowler-end';
   }
 
@@ -2516,7 +2555,9 @@ export class CricketGame {
       if (r.target === 'bowler' && r.dir === 0 && r.x !== laneX) { const d = laneX - r.x; r.x += Math.sign(d) * Math.min(Math.abs(d), 2.0 * STEP); }
     }
     const home = w.fielders.every(f => Math.hypot(f.x - f.homeX, f.z - f.homeZ) < 1.5);
-    if (this.resultClock >= RESULT_DELAY && (home || this.resultClock >= RESULT_MAX)) {
+    const review=w.revoked||w.dismissal?.kind==='run-out'||w.dismissal?.kind==='stumped';
+    const hold=review?2.65:w.shortRuns||w.deadReason==='timeout'?1.35:RESULT_DELAY;
+    if (this.resultClock >= hold && (home || this.resultClock >= RESULT_MAX)) {
       // Anyone still on the way (e.g. a close catcher moving to the deep after a field change) keeps walking during
       // 'ready' (settleField) and the run-up: never teleported.
       this.remainder = 0;
