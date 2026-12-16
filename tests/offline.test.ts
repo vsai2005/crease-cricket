@@ -61,9 +61,14 @@ describe('versioned precache', () => {
 
   it('installs only local assets, cleans old game caches and serves game and lab offline', async () => {
     const prefix = 'https://cricket.example';
-    const directory = await buildFixture({ 'index.html': 'Game', 'apps/motion-lab/index.html': 'Lab', 'assets/v.js': 'Chunk' });
+    const files = {
+      'index.html': 'Game', 'apps/motion-lab/index.html': 'Lab', 'assets/v.js': 'Chunk',
+      'assets/stadium.glb': 'Packed', 'assets/free-A.js': 'Controls',
+      'models/pose_landmarker_lite.task': 'Lite', 'wasm/vision_wasm_internal.wasm': 'Vision',
+    };
+    const directory = await buildFixture({ ...files, 'assets/textures/stadium_grass_color.png': 'Source only' });
     const { cacheName } = await buildPwa(directory);
-    const responses: Record<string, string> = { '/index.html': 'Game', '/apps/motion-lab/index.html': 'Lab', '/assets/v.js': 'Chunk' };
+    const responses = Object.fromEntries(Object.entries(files).map(([path, data]) => ['/' + path, data]));
     const cache = {
       addAll: vi.fn(async (_requests: Request[]) => undefined),
       match: vi.fn(async (key: string) => responses[key] ? new Response(responses[key]) : undefined),
@@ -115,6 +120,10 @@ describe('versioned precache', () => {
     // Pages try the network first (a new deploy shows on the next load) and fall back to the saved page offline.
     expect(fetch).toHaveBeenCalledTimes(3);
     expect(await request(`${prefix}/assets/v.js?build=1`, 'cors')).toBe('Chunk');
+    expect(await request(`${prefix}/assets/stadium.glb?v=new-build`, 'cors')).toBe('Packed');
+    expect(await request(`${prefix}/assets/free-A.js`, 'cors')).toBe('Controls');
+    expect(await request(`${prefix}/models/pose_landmarker_lite.task`, 'cors')).toBe('Lite');
+    expect(await request(`${prefix}/wasm/vision_wasm_internal.wasm`, 'cors')).toBe('Vision');
     expect(fetch).toHaveBeenCalledTimes(3); // hashed files stay cache-first
     expect(await request(`${prefix}/match/replay`)).toBe('Game');
     expect(await request(`${prefix}/`, 'cors', 'POST')).toBeUndefined();

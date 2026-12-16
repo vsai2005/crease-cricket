@@ -38,3 +38,22 @@ node tools/hq_bench.mjs pass6 candidate candidate pass6
 The game creates the preview only in camera setup and camera play. Enable and Reconnect dynamically load `packages/motion/free.ts`. Its start method owns the video-only media request, attachment, playback, pose engine and frame callbacks. Manual begin, navigation out of camera mode, control changes, completion, hide and unmount invalidate outstanding requests. A late grant stops every track. The separate Motion Lab creates a controller and enumerates devices on its own page. Only its Start button calls `packages/motion/index.ts`, the second media request and playback site. Both controllers release tracks, pause and detach video, and close inference on hide or stop. The pose engine runs MediaPipe in a worker or local fallback after capture starts. The phone bat link carries motion samples without opening a camera.
 
 The camera browser test instruments Chromium fake media, checks manual play over three deliveries, then tests lobby, settings, hidden tab and page hide exits. Unit tests mock capture and inference to check late grants and cleanup. A downloaded offline model does not imply a running camera. Human webcam accuracy and permission behaviour on physical phones still need validation.
+
+## Portrait and memory
+
+[Setup](hq/pass7-phone-setup.png), [ready](hq/pass7-phone-ready.png) and [delivery result](hq/pass7-phone-play.png) show the final 390 by 844 viewport. Chrome emulated touch, DPR 3 and 4x CPU throttling. The initial two-column selectors clipped text and the timing panel covered the result. Portrait now uses wide selectors and places the result alongside the bowler controls. All six default batting controls had visible, unobstructed centres and measured at least 56 CSS pixels in each dimension. The test tapped the joystick, Loft and pitch, checked the delivery started, counted zero draws during simulated hide and resumed play.
+
+| Stage | JS heap used after GC (MiB) | Backing storage (MiB) | Three geometries / textures | Drawing buffer |
+| --- | ---: | ---: | ---: | --- |
+| Lobby | 18.5 | 299.8 | 45 / 63 | 390 by 844 |
+| Setup | 19.6 | 299.8 | 45 / 63 | 390 by 844 |
+| Ready | 27.9 | 316.1 | 54 / 78 | 234 by 506 |
+| After delivery | 30.1 | 316.1 | 59 / 79 | 234 by 506 |
+
+The [test logs](hq/pass7-verification.json) include both runs. The four-second play samples measured **3.34 and 3.84 draws/s** with battery saver enabled. Performance reached the 0.60 scale floor and remained slow under this throttle. A 30 fps cap cannot guarantee 30 fps. These are short development-server probes on a throttled laptop. Chrome's backing storage includes external buffers. Neither that counter nor the JS heap measures total device RAM or GPU bytes. No long-session leak, battery, thermal or physical-phone test was performed.
+
+## Offline and checks
+
+The generated worker still hashes the built assets, reloads them on installation, replaces previous game caches and matches versioned requests by pathname. The dynamic camera chunk, worker, lite model and vision WASM remain available offline. Excluding ten unused stadium source PNGs removes 12,084,655 bytes from the install list. The sources remain in the asset inventory. The offline tests exercise generated worker handlers with a simulated cache and offline network.
+
+The full two-worker Vitest run passed 977 tests with nine skipped. The Python asset suite passed 11. The three standalone graphics-budget samples recorded 182, 223 and 230 calls at adaptive scales 0.8, 0.9 and 0.9. These samples are separate from the fixed-scale table above. Clearance, grip, camera and portrait specs passed sequentially on the existing server. The largest sampled socket error was 0.759 mm. Vite still warns about large game and physics chunks.

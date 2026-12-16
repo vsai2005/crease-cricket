@@ -1,0 +1,91 @@
+{
+  "phone-first": [
+    "[phone] {\"stage\":\"lobby\",\"usedSize\":19446424,\"totalSize\":20471808,\"embedderHeapUsedSize\":1685512,\"backingStorageSize\":314319023,\"width\":390,\"height\":844,\"scale\":1,\"geometries\":45,\"textures\":63,\"overflow\":0}",
+    "[phone] {\"stage\":\"setup\",\"usedSize\":20553656,\"totalSize\":21508096,\"embedderHeapUsedSize\":2046128,\"backingStorageSize\":314321132,\"width\":390,\"height\":844,\"scale\":1,\"geometries\":45,\"textures\":63,\"overflow\":0}",
+    "[phone] {\"stage\":\"ready\",\"usedSize\":29255584,\"totalSize\":31567872,\"embedderHeapUsedSize\":2261304,\"backingStorageSize\":331454508,\"width\":234,\"height\":506,\"scale\":0.6,\"geometries\":54,\"textures\":78,\"overflow\":0}",
+    "[phone] draws/s 3.33652156501566",
+    "[phone] {\"stage\":\"play\",\"usedSize\":32165460,\"totalSize\":34451456,\"embedderHeapUsedSize\":2376064,\"backingStorageSize\":331454727,\"width\":234,\"height\":506,\"scale\":0.6,\"geometries\":59,\"textures\":78,\"overflow\":0}",
+    "  1 passed (1.6m)"
+  ],
+  "phonePerformance": [
+    "[phone] {\"stage\":\"lobby\",\"usedSize\":19414560,\"totalSize\":21258240,\"embedderHeapUsedSize\":1711432,\"backingStorageSize\":314321692,\"width\":390,\"height\":844,\"scale\":1,\"geometries\":45,\"textures\":63,\"overflow\":0}",
+    "[phone] {\"stage\":\"setup\",\"usedSize\":20526148,\"totalSize\":21508096,\"embedderHeapUsedSize\":2093288,\"backingStorageSize\":314323799,\"width\":390,\"height\":844,\"scale\":1,\"geometries\":45,\"textures\":63,\"overflow\":0}",
+    "[phone] {\"stage\":\"ready\",\"usedSize\":29284604,\"totalSize\":31830016,\"embedderHeapUsedSize\":2165248,\"backingStorageSize\":331457143,\"width\":234,\"height\":506,\"scale\":0.6,\"geometries\":54,\"textures\":78,\"overflow\":0}",
+    "[phone] draws/s 3.841721091028091",
+    "[phone] {\"stage\":\"play\",\"usedSize\":31534224,\"totalSize\":34189312,\"embedderHeapUsedSize\":2146792,\"backingStorageSize\":331459331,\"width\":234,\"height\":506,\"scale\":0.6,\"geometries\":59,\"textures\":79,\"overflow\":0}",
+    "  1 passed (1.5m)"
+  ],
+  "cameraUsage": [
+    "[camera-audit] manual {\"calls\":0,\"enumerations\":0,\"workers\":[\"blob:http://127.0.0.1:45173/cf37ccbd-726f-475b-b730-eb87fd32a7b5\",\"blob:http://127.0.0.1:45173/cf37ccbd-726f-475b-b730-eb87fd32a7b5\"],\"tracks\":[],\"resources\":[]}",
+    "[camera-audit] lobby {\"calls\":1,\"enumerations\":0,\"workers\":[\"blob:http://127.0.0.1:45173/236fa8e6-ec80-44ec-a5c3-48eaa414242d\",\"blob:http://127.0.0.1:45173/236fa8e6-ec80-44ec-a5c3-48eaa414242d\",\"http://127.0.0.1:45173/packages/pose-engine/pose.worker.ts?worker_file&type=module\"],\"tracks\":[\"ended\"],\"resources\":[\"/packages/pose-engine/pose.worker.ts\",\"/packages/pose-engine/mediapipe.ts\",\"/node_modules/.vite/deps/@mediapipe_tasks-vision.js\",\"/wasm/vision_wasm_module_internal.js\",\"/wasm/vision_wasm_module_internal.wasm\",\"/models/pose_landmarker_lite.task\"]}",
+    "[camera-audit] settings {\"calls\":1,\"enumerations\":0,\"workers\":[\"blob:http://127.0.0.1:45173/0e70f1ed-f918-4fc5-be1b-8ffdb276178a\",\"blob:http://127.0.0.1:45173/0e70f1ed-f918-4fc5-be1b-8ffdb276178a\",\"http://127.0.0.1:45173/packages/pose-engine/pose.worker.ts?worker_file&type=module\"],\"tracks\":[\"ended\"],\"resources\":[\"/packages/pose-engine/pose.worker.ts\",\"/packages/pose-engine/mediapipe.ts\",\"/node_modules/.vite/deps/@mediapipe_tasks-vision.js\",\"/wasm/vision_wasm_module_internal.js\",\"/wasm/vision_wasm_module_internal.wasm\",\"/models/pose_landmarker_lite.task\"]}",
+    "[camera-audit] hidden tab {\"calls\":1,\"enumerations\":0,\"workers\":[\"blob:http://127.0.0.1:45173/f8e178ec-795f-4151-862b-c516756e6143\",\"blob:http://127.0.0.1:45173/f8e178ec-795f-4151-862b-c516756e6143\",\"http://127.0.0.1:45173/packages/pose-engine/pose.worker.ts?worker_file&type=module\"],\"tracks\":[\"ended\"],\"resources\":[\"/packages/pose-engine/pose.worker.ts\",\"/packages/pose-engine/mediapipe.ts\",\"/node_modules/.vite/deps/@mediapipe_tasks-vision.js\",\"/wasm/vision_wasm_module_internal.js\",\"/wasm/vision_wasm_module_internal.wasm\",\"/models/pose_landmarker_lite.task\"]}",
+    "[camera-audit] pagehide {\"calls\":1,\"enumerations\":0,\"workers\":[\"blob:http://127.0.0.1:45173/233b1959-c211-44c9-a02c-aa45b23f03a6\",\"blob:http://127.0.0.1:45173/233b1959-c211-44c9-a02c-aa45b23f03a6\",\"http://127.0.0.1:45173/packages/pose-engine/pose.worker.ts?worker_file&type=module\"],\"tracks\":[\"ended\"],\"resources\":[\"/packages/pose-engine/pose.worker.ts\",\"/packages/pose-engine/mediapipe.ts\",\"/node_modules/.vite/deps/@mediapipe_tasks-vision.js\",\"/wasm/vision_wasm_module_internal.js\",\"/wasm/vision_wasm_module_internal.wasm\",\"/models/pose_landmarker_lite.task\"]}",
+    "  5 passed (2.3m)"
+  ],
+  "graphics-budget": [
+    "[graphics-budget] performance {\"calls\":182,\"triangles\":519850,\"medianMs\":16.7,\"scale\":0.8}",
+    "[graphics-budget] balanced {\"calls\":223,\"triangles\":702270,\"medianMs\":33.3,\"scale\":0.9}",
+    "[graphics-budget] ultra {\"calls\":230,\"triangles\":821013,\"medianMs\":49.9,\"scale\":0.9}",
+    "  3 passed (1.2m)"
+  ],
+  "batClearance": [
+    "  'right stance': 0.00006759986078302971,",
+    "  'right straight': 0.00008452449388668404,",
+    "  'right cover': 0.001911063951794273,",
+    "  'right pull': 0.0009751083280208073,",
+    "  'right sweep': 0.0017269809695980853,",
+    "  'right defend': 0.0017128645606833692,",
+    "  'right loft': 0.0001948284621921259,",
+    "  'right cut': 0.0005671579405526206,",
+    "  'right backdefend': 0.0012128037995804697,",
+    "  'right leave': 0.00018070038226072893,",
+    "  'left stance': 0.00010757652895423964,",
+    "  'left straight': 0.00008452449388748895,",
+    "  'left cover': 0.0019110639517944394,",
+    "  'left pull': 0.0009751083280205852,",
+    "  'left sweep': 0.00490060579519333,",
+    "  'left defend': 0.0017128645606834664,",
+    "  'left loft': 0.00019482846219090466,",
+    "  'left cut': 0.0057757817437416314,",
+    "  'left backdefend': 0.0019594856032615626,",
+    "  'left leave': 0.00018471064616054633",
+    "}",
+    "  ✓  1 tests\\e2e\\batClearance.spec.ts:5:1 › bat clear of the legs and pads on every stance and stroke frame (1.2m)",
+    "",
+    "  1 passed (1.2m)"
+  ],
+  "grip": [
+    "  'right stance': 0.00000853375380429669,",
+    "  'right straight': 0.000005456225880212594,",
+    "  'right cover': 0.000028580942646931274,",
+    "  'right pull': 0.0007585518205740875,",
+    "  'right sweep': 0.000014055371205907738,",
+    "  'right defend': 0.0000070052677028128116,",
+    "  'right loft': 0.000023244553203366077,",
+    "  'right cut': 0.000102828087454234,",
+    "  'right backdefend': 0.000009647322961304184,",
+    "  'right leave': 0.000021923694210828003,",
+    "  'left stance': 0.000008564534928685907,",
+    "  'left straight': 0.000007939930329761042,",
+    "  'left cover': 0.000028580942818440247,",
+    "  'left pull': 0.0007585518205039118,",
+    "  'left sweep': 0.000014055371221161244,",
+    "  'left defend': 0.0000049646070715953835,",
+    "  'left loft': 0.000023244553078825478,",
+    "  'left cut': 0.00010282808752507989,",
+    "  'left backdefend': 0.000009647322960333204,",
+    "  'left leave': 0.000021923694178458446",
+    "}",
+    "  ✓  1 tests\\e2e\\grip.spec.ts:7:1 › bottom hand within 2 cm of the handle on every frame of every batting clip (1.3m)",
+    "",
+    "  1 passed (1.3m)"
+  ],
+  "vitest": [
+    " Test Files  111 passed | 8 skipped (119)",
+    "      Tests  977 passed | 9 skipped (986)"
+  ],
+  "pytest": [
+    "11 passed in 2.62s"
+  ]
+}

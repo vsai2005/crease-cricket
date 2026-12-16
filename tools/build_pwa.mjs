@@ -55,8 +55,8 @@ self.addEventListener('fetch', (event) => {
 `;
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
-/** Benchmark-only pose models (Stage 6): served on request (?model=full|heavy) but never precached for offline use. */
-const NOT_PRECACHED = /^models\/pose_landmarker_(full|heavy)\.task$/;
+// Skip benchmark-only pose models and the stadium source PNGs. Runtime maps are packed in stadium.glb.
+const NOT_PRECACHED = /^(?:models\/pose_landmarker_(?:full|heavy)\.task|assets\/textures\/stadium_[a-z_]+\.png)$/;
 
 async function readAssets(root, parent = []) {
   const folder = join(root, ...parent);

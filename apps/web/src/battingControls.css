@@ -220,10 +220,13 @@ main.manual-batting { min-height: 0; }
   .manual-batting .tracking-chip span { margin-left: 4px; }
   .manual-batting .bottom-hud { top: 158px; }
   .manual-batting .interaction-bar { top: 213px; }
-  .manual-batting .delivery-label { bottom: calc(var(--bat-bottom) + 332px); }
+  /* Leave the pitch and the timing panel clear. The bowler controls sit on the right. */
+  .manual-batting .delivery-label { top: 215px; bottom: auto; left: 4%; width: 47%; }
+  .manual-batting .delivery-label .eyebrow { line-height: 1.4; }
+  .manual-batting .interaction-bar kbd { display: none; }
   .manual-batting:not(:has(#game-state[data-phase="result"])) .delivery-label p { display: none; }
   .manual-batting .delivery-label h2 { font-size: 22px; margin: 3px 0; }
-  .manual-batting .commentary-caption { bottom: calc(var(--bat-bottom) + 370px); font-size: 13px; }
+  .manual-batting .commentary-caption { bottom: calc(var(--bat-bottom) + 392px); font-size: 13px; }
 }
 @media (max-height: 520px) and (orientation: landscape) {
   .bat-meters { width: min(34%, 330px); bottom: var(--bat-bottom); }
