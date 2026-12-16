@@ -63,19 +63,37 @@ test('portrait touch controls, rendering budget and memory under 4x CPU throttli
   await snapshot('ready');
   await page.getByRole('button', { name: 'Play front-foot shot or start delivery' }).tap({ position: { x: 190, y: 100 } });
   await expect(page.locator('#game-state')).toHaveAttribute('data-phase', 'bowling', { timeout: 10_000 });
-  const rate = await page.evaluate(async () => {
+  const sample = await page.evaluate(async () => {
     const a = (window as unknown as { __arena: Stadium }).__arena;
-    let count = 0;
     const draw = a.draw;
-    a.draw = (...args) => { count++; draw.apply(a, args); };
+    const frames: number[] = [];
+    let maxCalls = 0;
     const start = performance.now();
-    await new Promise(resolve => setTimeout(resolve, 4000));
-    a.draw = draw;
-    return count * 1000 / (performance.now() - start);
+    a.draw = (...args) => {
+      draw.apply(a, args);
+      frames.push(performance.now() - start);
+      maxCalls = Math.max(maxCalls, a.renderer.info.render.calls);
+    };
+    try {
+      await new Promise(resolve => setTimeout(resolve, 4000));
+      const elapsed = performance.now() - start;
+      const windows = Array.from({ length: 4 }, (_, i) =>
+        frames.filter(ms => ms >= i * 1000 && ms < (i + 1) * 1000).length);
+      return { fps: frames.length * 1000 / elapsed, windows, maxCalls, phone: a.phonePerformance };
+    } finally { a.draw = draw; }
   });
-  console.log('[phone] draws/s', rate);
-  expect(rate).toBeGreaterThan(0);
-  expect(rate).toBeLessThanOrEqual(31);
+  console.log('[phone] speed', JSON.stringify(sample));
+  expect(sample.phone).toBe(true);
+  expect(sample.maxCalls).toBeGreaterThan(0);
+  expect(sample.maxCalls).toBeLessThanOrEqual(80);
+  // Wall-clock fps floors flake on a loaded laptop: set PHONE_FPS_FLOOR for a
+  // tripwire, PHONE_ACCEPTANCE=1 for the 30 fps / 20 fps-minimum target.
+  expect(sample.fps).toBeLessThanOrEqual(31);
+  if (process.env.PHONE_FPS_FLOOR) expect(sample.fps).toBeGreaterThanOrEqual(Number(process.env.PHONE_FPS_FLOOR));
+  if (process.env.PHONE_ACCEPTANCE === '1') {
+    expect(Math.min(...sample.windows)).toBeGreaterThanOrEqual(20);
+    expect(sample.fps).toBeGreaterThanOrEqual(29.5);
+  }
   await snapshot('play');
   const hiddenDraws = await page.evaluate(async () => {
     const a = (window as unknown as { __arena: Stadium }).__arena;
