@@ -1,3 +1,4 @@
+import { accessories, signal, type Signal } from './render/official';
 import { fieldDetail, receive } from './render/fieldPose';
 import { leaveWeight, strokePose } from './render/strokePose';
 import { deliveryPose, deliverySample } from './render/deliveryPose';
@@ -193,7 +194,7 @@ const FIELD_CLIP_NAMES: readonly FieldClipName[] = [
   'Field_Ready', 'Field_Walk', 'Field_Run', 'Field_Pickup', 'Field_Throw', 'Field_Catch', 'Field_Dive',
   'Keep_Crouch', 'Keep_Rise', 'Keep_Take', 'Keep_DiveR', 'Keep_DiveL', 'Keep_Stump',
 ];
-type UmpClipName = 'Ump_Stand' | 'Ump_Watch' | 'Ump_Out' | 'Ump_Four' | 'Ump_Six' | 'Ump_Wide' | 'Ump_NoBall';
+type UmpClipName = 'Ump_Stand' | 'Ump_Watch' | `Ump_${Signal}`;
 const UMP_CLIP_NAMES: readonly UmpClipName[] = ['Ump_Stand', 'Ump_Watch', 'Ump_Out', 'Ump_Four', 'Ump_Six', 'Ump_Wide', 'Ump_NoBall'];
 
 /** Optional physics diagnostics (?physdiag=1): the colliders and contact data the engine actually used. */
@@ -421,6 +422,7 @@ export class Stadium {
   private keeperWasDiving=false;
   /** Hand-keyed umpire clips "Ump_*" (tools/cricket/anim_umpire.py, built in Blender on Colab): one mixer per umpire. */
   private umpMixers=new Map<Actor,{mixer:THREE.AnimationMixer;actions:Map<UmpClipName,THREE.AnimationAction>}>();
+  private raisedBall?:THREE.Mesh;
   private umpState:Array<{clip:UmpClipName;clock:number}>=[];
   private bindUmpClips(actor:Actor,clips:readonly (readonly [UmpClipName,THREE.AnimationClip])[]){
     if(!clips.length)return;
@@ -433,19 +435,47 @@ export class Stadium {
   private poseUmpClipAt(actor:Actor,clip:UmpClipName,time:number,loop=false):boolean{
     const entry=this.umpMixers.get(actor);
     if(!entry)return false;
-    const action=entry.actions.get(clip);
+    const idle=clip==='Ump_Stand'||clip==='Ump_Watch';
+    const action=entry.actions.get(idle?clip:'Ump_Stand');
     if(!action)return false;
-    sampleClip(actor.rig,entry.mixer,action,time,loop);
-    if(clip==='Ump_Stand'||clip==='Ump_Watch')officialSet(actor.rig,actor===this.umpires[1],clip==='Ump_Watch',time);
+    sampleClip(actor.rig,entry.mixer,action,idle?time:0,loop);
+    if(idle){
+      officialSet(actor.rig,actor===this.umpires[1],clip==='Ump_Watch',time);
+      if(clip==='Ump_Stand')accessories(actor.rig,time);
+    }else signal(actor.rig,clip.slice(4) as Signal,time);
+    if(actor===this.umpires[0]&&this.raisedBall){
+      this.raisedBall.visible=clip==='Ump_NewBall';
+      if(this.raisedBall.visible){
+        const finger=actor.rig.b('middle_01_r');
+        const centre=finger.getWorldPosition(this.tmpA).addScaledVector(actor.rig.palmNormal('r'),.033);
+        this.raisedBall.position.copy(finger.worldToLocal(centre));
+      }
+    }
     return true;
   }
   private umpClipDuration(actor:Actor,clip:UmpClipName,fallback:number):number{
     return this.umpMixers.get(actor)?.actions.get(clip)?.getClip().duration||fallback;
   }
+  private requestedSignal?:{name:Signal;remaining:number};
+
+  /** Presentation hook for scorers and replay decisions absent from the simulation. */
+  showUmpireSignal(name:Signal){
+    this.requestedSignal={name,remaining:1.55};
+  }
+
   private umpireSignalClip(s:GameSnapshot,out:string|undefined,wicketCelebration:boolean):UmpClipName|null{
+    if(this.requestedSignal){
+      const request=this.requestedSignal;
+      request.remaining-=this.lastDt;
+      if(request.remaining<=0)this.requestedSignal=undefined;
+      return `Ump_${request.name}`;
+    }
     if(s.phase==='result'||this.debug?.outcome!==undefined){
       const lr=s.lastResult;
+      if(out==='dead-ball')return 'Ump_DeadBall';
       if(wicketCelebration||(s.phase==='result'&&lr?.wicket))return 'Ump_Out';
+      if(lr?.extra==='leg-bye'||out==='leg-bye')return 'Ump_LegBye';
+      if(lr?.extra==='bye'||out==='bye')return 'Ump_Bye';
       if(out==='six')return 'Ump_Six';
       if(out==='four')return 'Ump_Four';
       if(out==='wide'||(s.phase==='result'&&lr?.extra==='wide'))return 'Ump_Wide';
@@ -726,6 +756,14 @@ export class Stadium {
       for(let i=0;i<2;i++){
         const u=spawn(ug);
         u.root.traverse(o=>{if(o instanceof THREE.Mesh){if(i===1)o.castShadow=false;(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{const mm=m as THREE.MeshStandardMaterial;if(mm.name==='Umpire_Trousers')mm.color.set('#2b2f38');else if(mm.name==='Umpire_Shirt')mm.color.set('#cfe1f5');});}});
+        if(i===0){
+          this.raisedBall=this.ball.clone();
+          this.raisedBall.visible=false;
+          this.raisedBall.position.set(0,0,0);
+          const finger=u.rig.b('middle_01_r');
+          this.raisedBall.scale.setScalar(1/finger.getWorldScale(new THREE.Vector3()).x);
+          finger.add(this.raisedBall);
+        }
         this.bindUmpClips(u,umpClips);
         this.scene.add(u.root);this.umpires.push(u);
       }
