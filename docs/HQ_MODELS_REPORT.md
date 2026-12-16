@@ -1,4 +1,78 @@
-# HQ cricket models · pass 2
+# HQ cricket models · pass 3
+
+The clearest close-up changes are the visible eyes on the umpire and slip fielder, cleaner cap edges and more distinct glove fingers. From the match camera the differences are smaller. The fielders share a team palette, with different caps, shoulder panels and sleeve bands. The boot shadows and highlights are easiest to see in the detail views.
+
+![Fielders in orange, boot contact, helmet, red ball and match view, before on the left and after on the right](hq/pass3-ground.jpg)
+
+### How to read the comparisons
+
+Each row uses the same saved camera on both sides, with the earlier frame on the left. The browser captures use 960 × 720, a 36° vertical field of view, Ultra daylight and fixed render scale. Idle motion can change the pose slightly. The match sheet compares the fitted characters before and after the rendering changes, except for the orange team row. That row starts at the pass 2 baseline because the intermediate capture reverted to whites. It also includes the portrait changes.
+
+The [local gallery](../test-results/hq/pass3/index.html) includes the full baseline and final sets, [camera coordinates](../test-results/hq/pass3/cameras.json) and [frame hashes](../test-results/hq/pass3/frames.json). All 192 indexed PNGs decoded and passed a contrast check. They include 35 Colab Cycles views of the five fitted character masters at 432 × 432, two samples each. These show the rest meshes before meshopt and browser shading. Both saved Colab stop logs confirm termination. The comparison sheets and inventory are committed. Full-resolution frames and logs stay in the local results folder.
+
+### Footwork and guards
+
+The straight drive, cover drive and forward defence have shorter front steps. All nine batter clips were rebaked. At 42% progress, the distance between foot bones fell from 1.088 to 0.989 m on the straight drive and from 1.164 to 1.068 m on cover. These are three-dimensional separations, including the width of the stance. The idle base remains about 0.396 m.
+
+![Straight and cover drives before and after the shorter step](hq/pass3-stride.jpg)
+
+The pad crowns curve back toward the knee. Blending the upper guard into the thigh lets it follow flexion while the bottom stays attached to the shin. Running `node tools/hq_guards.mjs` on the packed meshes found 575 blended vertices per batter pad with a peak thigh weight of 0.52. The keeper had 2,395 left and 2,400 right, peaking at 0.37. The sweep and crouch use the baseline and guard-stage meshes.
+
+![Sweep and keeper crouch before and after guard weighting](hq/pass3-guards.jpg)
+
+### Faces, hands and fit
+
+The portrait pass changed temple and jaw width, chin, nose, brow, ears and skin colour by role. The eye area deforms with the face. Restoring the umpire UVs and removing the opaque lens on the outfield LOD brought back visible irises. These five rows start at the baseline.
+
+![Batter, keeper, bowler, umpire and slip portraits](hq/pass3-faces.jpg)
+
+The next pass narrowed the glove shell between fingers, tapered bare fingertips and aligned the piping with individual finger creases. The rows compare the portrait and hand stages.
+
+![Keeper gloves, batter grip and bowler fingers](hq/pass3-hands.jpg)
+
+The fit pass inset hidden chest skin, kept the shirt and trousers joined and extended the cropped hair edge inside the cap. The rows compare the hand and fitted stages.
+
+![Cap edge, bowler hair, batter shirt and keeper crouch](hq/pass3-fit.jpg)
+
+### Match rendering
+
+The fielding shirts reuse their fabric shader and texture maps. Three trim patterns and four cap colours vary by slot without adding geometry or logos. Neighbouring spectator bays favour different colours. One instanced draw handles body, nearby sole and ball shadows. With sun shadows enabled, the ball contact fades out by 0.7 m. Detailed helmets use a clear coat. Lower leather roughness sharpens the highlight while retaining the existing scuffed hemisphere. The bat, ball and stadium GLBs are unchanged.
+
+### Packed assets and licences
+
+| GLB | Pass 2 bytes | Pass 3 bytes | Pass 2 triangles | Pass 3 triangles |
+|---|---:|---:|---:|---:|
+| Batter | 5,987,472 | 5,998,772 | 60,140 | 60,140 |
+| Keeper / fielder | 5,926,776 | 5,945,784 | 62,748 | 62,748 |
+| Bowler | 5,704,972 | 5,705,096 | 46,444 | 46,444 |
+| Umpire | 5,707,392 | 5,707,464 | 45,760 | 45,760 |
+| Outfield LOD | 3,628,128 | 3,628,176 | 14,995 | 14,015 |
+| Equipment | 912,648 | 912,648 | 17,178 | 17,178 |
+| Stadium | 15,548,132 | 15,548,132 | 309,059 | 309,059 |
+
+The [pass 3 inventory](hq/pass3-inventory.json) counts each mesh once and lists texture dimensions, compression, clips and SHA-256 hashes. The bat contributes 5,210 triangles and the ball 6,528. Removing 980 triangles from each of nine outfield instances saves 8,820 triangles in the measured broadcast view before any changes in visible shadow instances.
+
+No new external sources were introduced. The MakeHuman Community system pack and Quaternius Universal Base Characters rig are CC0 1.0, including the sources used for the outfield LOD. The existing ambientCG ground scans and Poly Haven skies are CC0. The kit patterns, equipment, mesh adjustments and animation changes are original project work. See the [licence record](ASSET_MANIFEST.md) and [source URLs, authors and hashes](../assets/manifest.json).
+
+### Final checks on 41fc3d2
+
+TypeScript, ESLint, the production build, the packed asset audit and all 11 Python asset tests passed. Vitest ran with two workers and reported 902 passed and 9 skipped. Vite warned that some minified chunks exceed 1,000 kB. The three Playwright specs ran separately with one worker each. All five browser tests passed. The [local verification folder](../test-results/hq/pass3/verify/final/) contains the logs and separate HTML reports.
+
+The minimum sampled blade clearance was 0.29 mm in stance, within the test's 5 mm tolerance. The largest bottom-hand error was 0.73 mm on the pull against a 20 mm limit. Both specs sampled 31 positions for each of straight, cover, pull, sweep, defend and loft. Clearance also sampled stance.
+
+| Broadcast tier | Calls before → after | Triangles before → after | Scale before → after | Median ms before → after |
+|---|---:|---:|---:|---:|
+| Performance | 215 → 215 | 1,062,996 → 1,054,176 | 0.8 → 0.7 | 16.7 → 33.2 |
+| Balanced | 255 → 255 | 2,002,312 → 1,993,512 | 0.7 → 0.7 | 16.8 → 33.3 |
+| Ultra | 262 → 262 | 2,968,589 → 2,959,789 | 0.7 → 0.7 | 33.5 → 66.6 |
+
+All three 1280 × 720 budget runs were slower than the saved baseline. Ultra stayed 38 calls below 300. To check Performance at equal resolution, a second comparison used one Chrome session, the same broadcast camera, fixed scale 0.7 and three consecutive three-second windows per build. The browser loaded the earlier stadium and character material code and five GLBs from `485f0ac`, then the installed `41fc3d2` files. Both versions recorded 16.7 ms in all three windows. Frame counts were 157, 146 and 156 before and 180, 176 and 175 after. This repeat showed no Performance median regression. Timing varied between runs, and the Balanced and Ultra slowdowns remain unconfirmed at sustained load. See [the fixed-scale log](../test-results/hq/pass3/verify/final/compare.log).
+
+### Remaining limitations
+
+The slips still share a body and ready pose. Caps and helmet fittings have hard edges, the glove rolls remain bulky and the cover stance is still wide. The keeper pads can look rigid in a deep crouch. The boot contact is a soft approximation, and the red ball stays bright for visibility. A matched still cannot establish collision-free motion. The browser checks sample specific strokes and use simplified leg volumes and grip points. Human live-camera acceptance remains open.
+
+## Pass 2 archive
 
 The left image in each comparison is the end of pass 1. The right image uses the shipped pass 2 assets and shaders. Cameras match, though the idle rock, sky and exact frame can vary. Studio strips show the separate Colab Cycles masters in rest pose, **before** the eye-shell removal, shirt tuck, keeper correction, compression and game shading. Use the browser images to judge the final look.
 
