@@ -1,3 +1,27 @@
+# Pass 8 phone speed
+
+## Baseline before edits (2d66fdc)
+
+Chrome headless on the existing Vite server, Quick match, default automatic deliveries with no swing input, touch 390 x 844 DPR 3, Auto Performance. CDP 4x CPU throttle after match entry, 1.3 s warm-up, V8 sampling profiler around a 20 s page timer. 81 Stadium.draw calls in 20.17 s or **4.02 fps**. Consecutive four-second windows gave 3.25, 3.00, 4.50, 4.75 and 4.50 fps. A run-up draw submitted 128 calls and 501,178 triangles.
+
+| Chrome function | Baseline sampled self ms/draw |
+| --- | ---: |
+| React exports.jsxDEV | 64.71 |
+| (program), unattributed | 12.15 |
+| updateWorldMatrix | 9.47 |
+| multiplyMatrices | 8.35 |
+| setProgram | 5.46 |
+| updateMatrixWorld | 5.30 |
+| setFromRotationMatrix | 4.92 |
+| projectObject | 3.61 |
+| ReactElement | 3.33 |
+| refreshUniformsCommon | 2.56 |
+| uniformMatrix4fv | 2.50 |
+| renderBufferDirect | 2.38 |
+| moveFielder | 2.34 |
+
+Summed CDP timeDeltas by leaf function and source location divided by measured draws. Excluded the first delta (8.33 s profiler startup). The profiler brackets the timer so includes some extra work at both edges. Sampling under throttle includes scheduling delays and cannot measure GPU time. App accounted for 56.93 ms/draw directly in development JSX creation. That cost is specific to development builds. Raw local evidence in test-results/hq/pass8/before.cpuprofile and before.json (the latter includes startup in the program bucket).
+
 # Pass 7 performance and camera audit
 
 ## Laptop measurements
