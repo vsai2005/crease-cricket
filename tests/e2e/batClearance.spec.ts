@@ -8,10 +8,10 @@ test('bat clear of the legs and pads on every stance and stroke frame', async ({
   await page.waitForFunction(() => (window as any).__arena?.umpires?.length, null, { timeout: 180_000 });
   await page.evaluate(async () => { await (window as any).__arena.ready; });
   const worst: Record<string, number> = {};
-  for (const shot of ['stance', 'straight', 'cover', 'pull', 'sweep', 'defend', 'loft']) {
+  for (const shot of ['stance', 'straight', 'cover', 'pull', 'sweep', 'defend', 'loft', 'cut', 'backdefend', 'leave']) {
     let min = Infinity;
     for (let i = 0; i <= 30; i++) {
-      await page.evaluate(([s, i]) => { const A = (window as any).__arena; A.debug = { pos: [3, 1.5, 7], look: [-0.6, 1, 9.5], shot: s === 'stance' ? 'straight' : s, progress: s === 'stance' ? 0 : (i as number) / 30 }; if (s === 'stance') A.idleClock = (i as number) * 0.06; }, [shot, i] as const);
+      await page.evaluate(([s, i]) => { const A = (window as any).__arena; A.debug = { pos: [3, 1.5, 7], look: [-0.6, 1, 9.5], leaveT: s === 'leave' ? Number(i)*1.1/30 : undefined, shot: s === 'stance' ? 'straight' : s, progress: s === 'stance' ? 0 : (i as number) / 30 }; if (s === 'stance') A.idleClock = (i as number) * 0.06; }, [shot, i] as const);
       await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
       min = Math.min(min, await page.evaluate(() => {
         const A = (window as any).__arena, V = A.camera.position.constructor, rig = A.batter.rig, piv = A.batPivot;

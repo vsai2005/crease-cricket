@@ -9,10 +9,10 @@ test('bottom hand within 2 cm of the handle on every frame of every batting clip
   await page.waitForFunction(() => (window as any).__arena?.umpires?.length, null, { timeout: 180_000 });
   await page.evaluate(async () => { await (window as any).__arena.ready; });
   const worst: Record<string, number> = {};
-  for (const shot of ['straight', 'cover', 'pull', 'sweep', 'defend', 'loft']) {
+  for (const shot of ['straight', 'cover', 'pull', 'sweep', 'defend', 'loft', 'cut', 'backdefend', 'leave']) {
     let max = 0;
     for (let i = 0; i <= 30; i++) {
-      await page.evaluate(([s, k]) => { (window as any).__arena.debug = { pos: [3, 1.5, 7], look: [-0.6, 1, 9.5], shot: s, progress: k }; }, [shot, i / 30] as const);
+      await page.evaluate(([s, k]) => { (window as any).__arena.debug = { pos: [3, 1.5, 7], look: [-0.6, 1, 9.5], leaveT: s === 'leave' ? Number(k)*1.1 : undefined, shot: s, progress: k }; }, [shot, i / 30] as const);
       await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
       max = Math.max(max, await page.evaluate(() => (window as any).__arena.bottomGripError as number));
     }

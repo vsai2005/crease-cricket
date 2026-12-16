@@ -123,6 +123,7 @@ export type GameSnapshot = {
     arrival: Arrival | null;
     difficulty: Difficulty;
     offsetMs: number;
+    leftBall?: boolean;
     clip?: BattingClip;
     timing?: ManualTiming;
     feedback?: 'green' | 'yellow' | 'red';
@@ -989,6 +990,7 @@ export class CricketGame {
         arrival: w.manualArrival,
         difficulty: this.difficulty,
         offsetMs: this.manualOffsetMs,
+        leftBall: w.manualLeave,
         clip: w.stroke?.manual?.clip,
         timing: w.stroke?.manual?.timing,
         feedback: w.stroke?.manual && w.verdict ? w.stroke.topEdge || w.contactQuality === 'miss' ? 'red'

@@ -1,5 +1,6 @@
+import { leaveWeight, strokePose } from './render/strokePose';
 import { deliveryPose, deliverySample } from './render/deliveryPose';
-import { approach, keeperSet, officialSet, trigger } from './render/cricketPoses';
+import { approach, keeperSet, officialSet, trigger, turn } from './render/cricketPoses';
 import { fitGloves } from './render/gloves';
 import { flexKeeperPads } from './render/keeperPads';
 import { installMatchLods } from './render/matchLods';
@@ -296,7 +297,7 @@ export class Stadium {
   private hand: 'left' | 'right' = 'right';
   private idleClock = 0;
   /** Dev/test only: fixed camera for visual inspection and forced clip pose. */
-  debug?: { pos: [number, number, number]; look: [number, number, number]; shot?: Shot; progress?: number; outcome?: string; runT?: number; blend?: number; mode?: 'catch'|'run'|'throw'|'walk'|'pickup'|'dive'|'keep-crouch'|'keep-rise'|'keep-take'|'keep-diveR'|'keep-diveL'|'keep-stump'; k?: number; bowlT?: number; bowlStyle?: BowlerStyle; ump?: UmpClipName };
+  debug?: { pos: [number, number, number]; look: [number, number, number]; shot?: Shot; leaveT?: number; progress?: number; outcome?: string; runT?: number; blend?: number; mode?: 'catch'|'run'|'throw'|'walk'|'pickup'|'dive'|'keep-crouch'|'keep-rise'|'keep-take'|'keep-diveR'|'keep-diveL'|'keep-stump'; k?: number; bowlT?: number; bowlStyle?: BowlerStyle; ump?: UmpClipName };
   private batPivot = new THREE.Group();
   /** Smoothed facing per actor (Graphics V2: characters turn toward where they walk). */
   private heading = new Map<Actor, number>();
@@ -346,7 +347,11 @@ export class Stadium {
   }
   /** Players step 3: distance (m) of the bottom hand's grip socket from its handle point after the CCD solve. */
   bottomGripError = 0;
-  private poseBatterClipAt(shot: BatClipKey, progress: number): boolean {
+  private poseLeave(seconds:number) {
+    return this.poseBatterClipAt('backdefend',.18*leaveWeight(seconds),true);
+  }
+
+  private poseBatterClipAt(shot: BatClipKey, progress: number, leaving=false): boolean {
     if (this.hand !== 'right' || !this.batter || !this.batMixer) return false;
     const inStance = progress <= 0;
     const key = inStance ? 'Stance' : shot;
@@ -356,7 +361,13 @@ export class Stadium {
     const duration = action.getClip().duration;
     sampleClip(rig, this.batMixer, action, inStance ? this.idleClock : progress * duration, inStance);
     if(inStance) trigger(rig,THREE.MathUtils.euclideanModulo(this.idleClock,duration)/duration);
-    this.batter.blend.apply(key, this.lastDt, !!this.debug);
+    else if(leaving) {
+      const lift=progress/.18;
+      turn(rig,'spine_01',-.15*lift,.23*lift,-.13*lift,true);
+      turn(rig,'upperarm_l',-.19*lift);
+      turn(rig,'hand_l',.67*lift);
+    } else if(shot!=='Stance') strokePose(rig,shot,progress);
+    this.batter.blend.apply(leaving?'leave':key, this.lastDt, !!this.debug);
     const modern = this.batActions.has('Stance');
     const batQuat = this.batQuatFromSockets(this.batter, 'l', modern);
     if (!batQuat) return false;
@@ -1380,7 +1391,9 @@ export class Stadium {
         const advance=this.debug?0:s.manualBatting?.advance??0;
         const z=9.5-advance;
         if(this.wasLive||Math.abs(root.position.z-z)>0.001||root.rotation.y!==Math.PI){this.wasLive=false;this.liveLift=0;root.position.set(this.hand==='left'?.65:-.65,0,z);root.rotation.y=Math.PI;}
-        if(!this.poseBatterClipAt((this.debug?undefined:s.manualBatting?.clip)??shot,progress)){
+        const left=this.debug?.leaveT!==undefined ? this.poseLeave(this.debug.leaveT)
+          : !this.debug&&s.manualBatting?.leftBall&&this.poseLeave(s.time-s.contactTime+.36);
+        if(!left&&!this.poseBatterClipAt((this.debug?undefined:s.manualBatting?.clip)??shot,progress)){
           const {batQuat,batOrigin}=poseBatter(this.batter.rig,shot,progress,this.hand,this.idleClock);
           this.batter.blend.apply('bat-procedural', this.lastDt, true);
           this.placeBat(this.batter,this.batPivot,batQuat,batOrigin);
