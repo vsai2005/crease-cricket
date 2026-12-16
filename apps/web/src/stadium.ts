@@ -565,17 +565,31 @@ export class Stadium {
     this.scene.add(this.ballStreak.mesh); // Graphics V3 step 8
     this.contactShadows = new ContactShadows(this.scene, 46); // ball + 15 actors x (2 feet + body)
     if (new URLSearchParams(location.search).get('physdiag') === '1') { this.diag = new PhysicsDiagnostics(); this.scene.add(this.diag.group); }
-    this.ready = Promise.all([this.load(), this.addSky()]).then(() => { if (new URLSearchParams(location.search).get('kit') === 'coloured') this.setKit('coloured'); });
+    this.ready = Promise.all([this.load(), this.addSky()])
+      .then(() => { if (new URLSearchParams(location.search).get('kit') === 'coloured') this.setKit('coloured'); })
+      .then(() => this.precompile());
+    // Pass 9: the crowd and runtime LODs stream in once the lobby has painted, then their shaders compile off the
+    // main thread. Nothing in play waits for them (the crowd is optional and LODs swap in when installed).
+    this.extrasReady = this.ready
+      .then(() => new Promise<void>(resolve => setTimeout(resolve, 1200)))
+      .then(() => this.disposed ? undefined : this.pendingCrowd?.())
+      .then(() => this.disposed ? undefined : this.precompile())
+      .finally(() => { this.pendingCrowd = undefined; this.ktx?.dispose(); });
+    this.extrasReady.catch(e => console.warn('crowd not loaded', e));
     this.observer = new ResizeObserver(()=>this.resize()); this.observer.observe(host); this.resize();
   }
   private async load() {
     // Graphics V2: assets may be meshopt-compressed with KTX2 (Basis) textures (built on Colab, docs/GRAPHICS_PLAN.md).
-    const textures = new KTX2Loader().setTranscoderPath('/basis/').setWorkerLimit(2).detectSupport(this.renderer);
-    try {
-      await this.loadModels(new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(textures));
-    } finally {
-      textures.dispose();
-    }
+    const textures = this.ktx = new KTX2Loader().setTranscoderPath('/basis/').setWorkerLimit(2).detectSupport(this.renderer);
+    await this.loadModels(new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(textures));
+  }
+  private ktx?: KTX2Loader;
+  private pendingCrowd?: () => Promise<void>;
+  /** Compile every shader the scene needs without blocking the main thread (KHR_parallel_shader_compile when the
+   *  driver has it). Without this the first draw links ~34 programs synchronously: 9 s of a 13 s freeze measured
+   *  under 4x CPU throttle on a phone viewport. */
+  private async precompile() {
+    try { await this.renderer.compileAsync(this.scene, this.camera); } catch (e) { console.warn('shader precompile skipped', e); }
   }
   private async loadModels(loader: GLTFLoader) {
     const [stadium, batterGltf, bowlerGltf, fielderGltf, fielderLod, equipment] = await Promise.all(['/assets/stadium.glb','/assets/batter.glb','/assets/bowler.glb','/assets/fielder.glb','/assets/fielder_lod.glb','/assets/equipment.glb'].map(p=>loader.loadAsync(assetUrl(p))));
@@ -808,6 +822,15 @@ export class Stadium {
       if (actor) this.shadowActors.push(actor);
     }
     this.ball.castShadow=true;
+    // Pass 9: the crowd streams in after the match is playable; it never blocks the lobby or the first ball.
+    // Player LODs (and the phone path) are part of the match, so their materials are what precompile() sees.
+    this.lods = await installMatchLods(this.scene, this.shadowActors.map(a => a.root), ()=>this.quality==='low',()=>this.phonePerformance);
+    this.disposeLods = this.lods?.dispose;
+    if (this.disposed) { this.disposeLods?.(); return; }
+    this.pendingCrowd=()=>this.loadCrowd(loader,stadium.scene);
+  }
+  extrasReady:Promise<void>;
+  private async loadCrowd(loader:GLTFLoader,stadiumScene:THREE.Object3D){
     // Spectators (Stage 8A): torso + head figures in varied clothing, seated on the stand tiers found by ray casts (one
     // ray per section and row; seats along the row share its height). Placed in a shuffled order so the tier's count
     // (Performance 1152 / Balanced 2880 / Ultra 5760) thins the crowd evenly instead of emptying whole stands.
@@ -829,7 +852,7 @@ export class Stadium {
     {const vat=geo.getAttribute('uv')&&mat instanceof THREE.MeshStandardMaterial&&mat.vertexColors?await loadCrowdVat():null;
      const channel=vat?vatIndexChannel(geo,vat.meta.vertices):null;if(vat&&channel&&!this.disposed){if(channel==='uv1')geo.setAttribute('uv',geo.getAttribute('uv1')); /* the shader reads uv */const {anim,look}=crowdInstanceAttributes(MAX);geo.setAttribute('crowdAnim',anim);geo.setAttribute('crowdLook',look);this.crowdVat=applyCrowdVat(mat as THREE.MeshStandardMaterial,vat);this.crowdVatTexture=vat.texture;}}
     const crowdColors=['#1f4f9a','#2a63b8','#e06a1c','#f0f0ea','#d9d4c7','#1b1f27','#b8302a','#e8c13a','#5d6670','#2f7a4a','#8a5a3c','#c8d6e8'].map(c=>new THREE.Color(c));
-    const stands:THREE.Object3D[]=[stadium.scene];
+    const stands:THREE.Object3D[]=[stadiumScene];
     this.scene.updateMatrixWorld(true);
     const ray=new THREE.Raycaster(),down=new THREE.Vector3(0,-1,0),from=new THREE.Vector3();
     let seed=1234567;const rnd=()=>{seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;return ((seed>>>0)%100000)/100000;};
@@ -861,8 +884,8 @@ export class Stadium {
         crowd.setMatrixAt(idx,dummy.matrix);crowd.setColorAt(idx,crowdColors[Math.floor(rnd()*crowdColors.length)]);if(!empty)placed++;
       }
     }
-    this.disposeLods = await installMatchLods(this.scene, this.shadowActors.map(a => a.root), crowd,()=>this.quality==='low',()=>this.phonePerformance);
-    if (this.disposed) { this.disposeLods?.(); return; }
+    if (this.disposed) return;
+    this.lods?.setCrowd(crowd);
     crowd.frustumCulled=false;crowd.visible=!this.budget||this.tierCrowd;this.crowd=crowd;this.scene.add(crowd);
     // Real seats (Graphics V3 step 4): 22.6k seats x 186 triangles; ultra fills 36 % (shuffled order: an even spread
     // through the bowl), balanced 3500. At 80 % ultra measured 124 ms vs 72 ms per frame on the Intel UHD.
@@ -921,6 +944,7 @@ export class Stadium {
   get renderScale(){return this.dynamicScale;}
   setRenderTier(t:{scale:number;shadows:boolean;crowd:boolean}){this.renderKnobs={...this.renderKnobs,scale:t.scale,shadow:t.shadows};this.tierCrowd=t.crowd;this.setQuality(this.quality);}
   private disposeLods?: () => void;
+  private lods?: Awaited<ReturnType<typeof installMatchLods>>;
   private crowd?:THREE.InstancedMesh;
   /** Graphics V3 step 7: crowd VAT uniforms (clock, reaction) and the shared reaction to boundaries and wickets. */
   private crowdVat?:{crowdTime:{value:number};crowdReaction:{value:number}};

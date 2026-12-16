@@ -1,0 +1,50 @@
+import { chromium } from '@playwright/test';
+// Throttled phone probe: node tools/phone_probe.mjs [url] [seconds]
+// Reports load time, GPU renderer (to catch SwiftShader software rendering) and draws/s.
+const url = process.argv[2] ?? 'http://127.0.0.1:4173/';
+const seconds = Number(process.argv[3] ?? 12);
+const gpu = process.env.PROBE_SWIFTSHADER === '1' ? ['--enable-unsafe-swiftshader'] : ['--use-angle=d3d11', '--ignore-gpu-blocklist'];
+const browser = await chromium.launch({ channel: 'chrome', args: gpu });
+try {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 });
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  const t0 = Date.now();
+  await page.goto(url);
+  const marks = page.evaluate(async () => {
+    while (!window.__arena) await new Promise(r => setTimeout(r, 20));
+    const a = window.__arena, out = { arena: Math.round(performance.now()) };
+    await a.ready; out.ready = Math.round(performance.now());
+    await a.extrasReady; out.extras = Math.round(performance.now());
+    return out;
+  });
+  await page.getByRole('button', { name: 'Quick match' }).waitFor({ state: 'visible', timeout: 150000 });
+  const lobbyMs = Date.now() - t0;
+  await page.getByRole('button', { name: 'Quick match' }).tap();
+  const start = page.getByRole('button', { name: 'Start the over' });
+  await start.waitFor({ state: 'visible', timeout: 150000 });
+  while (!(await start.isEnabled())) await page.waitForTimeout(100);
+  const playableMs = Date.now() - t0;
+  const renderer = await page.evaluate(() => {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    const ext = gl?.getExtension('WEBGL_debug_renderer_info');
+    return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : 'unknown';
+  });
+  const assets = await page.evaluate(() => performance.getEntriesByType('resource').filter(e => e.name.includes('/assets/')).map(e => e.name.split('/assets/')[1].split('?')[0] + ' ' + Math.round(e.startTime) + '-' + Math.round(e.responseEnd) + 'ms ' + Math.round(e.transferSize/1024) + 'KB'));
+  const t1 = Date.now();
+  await start.tap();
+  await page.locator('.score-hud').waitFor({ timeout: 150000 });
+  const matchMs = Date.now() - t1;
+  await page.waitForTimeout(1500);
+  const sample = await page.evaluate(async (s) => {
+    const a = window.__arena; const draw = a.draw; const frames = [];
+    const start = performance.now();
+    a.draw = function (...args) { draw.apply(a, args); frames.push(performance.now() - start); };
+    await new Promise(r => setTimeout(r, s * 1000));
+    a.draw = draw;
+    const windows = Array.from({ length: s }, (_, i) => frames.filter(ms => ms >= i * 1000 && ms < (i + 1) * 1000).length);
+    return { programs: a.renderer.info.programs?.length, fps: +(frames.length * 1000 / (performance.now() - start)).toFixed(2), minWindow: Math.min(...windows), calls: a.renderer.info.render.calls, tris: a.renderer.info.render.triangles, geometries: a.renderer.info.memory.geometries, textures: a.renderer.info.memory.textures };
+  }, seconds);
+  const heap = await cdp.send('Runtime.getHeapUsage');
+  console.log(JSON.stringify({ url, renderer, marks: await marks, lobbyMs, playableMs, lobbyAssets: assets, matchMs, ...sample, heapMB: +(heap.usedSize / 1048576).toFixed(1) }, null, 1));
+} finally { await browser.close(); }

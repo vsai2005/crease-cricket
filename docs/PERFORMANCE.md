@@ -103,3 +103,22 @@ The [test logs](hq/pass7-verification.json) include both runs. The four-second p
 The generated worker still hashes the built assets, reloads them on installation, replaces previous game caches and matches versioned requests by pathname. The dynamic camera chunk, worker, lite model and vision WASM remain available offline. Excluding ten unused stadium source PNGs removes 12,084,655 bytes from the install list. The sources remain in the asset inventory. The offline tests exercise generated worker handlers with a simulated cache and offline network.
 
 The full two-worker Vitest run passed 977 tests with nine skipped. The Python asset suite passed 11. The three standalone graphics-budget samples recorded 182, 223 and 230 calls at adaptive scales 0.8, 0.9 and 0.9. These samples are separate from the fixed-scale table above. Clearance, grip, camera and portrait specs passed sequentially on the existing server. The largest sampled socket error was 0.759 mm. Vite still warns about large game and physics chunks.
+
+# Pass 9 streaming and start-up (Claude)
+
+Measured with `node tools/phone_probe.mjs "http://127.0.0.1:4173/?probe=1"` on the **production build** (`npm run build`, `vite preview`), real GPU (ANGLE D3D11 on the Intel UHD, not SwiftShader), 390 x 844 touch, DPR 3, 4x CPU throttle. Earlier pass 8 figures came from the Vite dev server (development JSX cost) with SwiftShader in the Playwright config, so they understate a phone build. Runs on this loaded laptop vary by several seconds; figures are single runs.
+
+| Production, 4x throttle | Before pass 9 | After pass 9 |
+| --- | ---: | ---: |
+| Lobby interactive (Quick match) | 26.1 to 28.9 s | **4.1 s** |
+| Start button ready (stadium and players loaded, shaders compiled) | about 26 to 29 s (same gate) | 22.4 to 28.6 s |
+| Main-thread time inside the first draws (CPU profile, dev server) | 12.8 s, 9.2 s of it blocking shader links | 5.5 s, 2.3 s blocking |
+| Gameplay draws/s (12 s window) | 19.2 (worst second 9) | 17.3 to 20.8 (worst second 8 to 13) |
+
+Changes:
+
+* The lobby no longer waits for the 3D world. Quick match opens setup straight away; only the start button waits (labelled "Preparing the stadium…").
+* Shaders compile with `renderer.compileAsync` before the world is shown, so the driver links programs in parallel instead of freezing the first draw. The profile showed 34 to 36 programs and `onFirstUse` as the largest single cost.
+* The crowd (crowd.glb, seats, VAT) streams in 1.2 s after the match world is ready and attaches to the LOD system through `setCrowd`; play never waits for it. Player LODs and the phone path still install before the first draw so phones do not compile and then discard the full materials.
+
+Not done: the phone flat material and shadow variants still link on first draw (about 2.3 s main-thread under throttle); runtime meshopt simplification of player LODs (about 2 s throttled) could move offline into the GLBs; a phone texture tier; GPU-resource disposal when leaving a match (the game keeps one world for the session). The 30 fps / 20 fps-minimum phone target is still unmet in this emulation and needs a real phone to judge.

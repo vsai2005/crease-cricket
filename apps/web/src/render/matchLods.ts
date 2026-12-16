@@ -64,8 +64,9 @@ function visibleSeats(crowd: THREE.InstancedMesh) {
   };
 }
 
-export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D[], crowd: THREE.InstancedMesh, performanceTier=()=>false, phoneTier=()=>false) {
-  if (!MeshoptSimplifier.supported) return;
+/** Player LODs install with the match; the crowd attaches later through `setCrowd` once it has streamed in. */
+export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D[], performanceTier=()=>false, phoneTier=()=>false) {
+  if (!MeshoptSimplifier.supported) return undefined;
   await MeshoptSimplifier.ready;
   const cache = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
   const distant = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
@@ -87,11 +88,12 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
     distant.set(near,longShot);
     return [{root,mesh,near,far,longShot,materials:mesh.material,phone:null as ReturnType<typeof phonePlayer>|null}];
   });
-  const cullSeats = visibleSeats(crowd);
-  const full = crowd.geometry;
-  const seats = full.index ? reduce(full, .44) : full;
-  // Keep seat count and animation addresses intact at broadcast distances.
-  const distantSeats = full.index ? reduce(full,.24) : full;
+  let crowdLods:{crowd:THREE.InstancedMesh,cull:(camera:THREE.Camera)=>void,full:THREE.BufferGeometry,seats:THREE.BufferGeometry,distantSeats:THREE.BufferGeometry}|undefined;
+  const setCrowd=(crowd:THREE.InstancedMesh)=>{
+    const full = crowd.geometry;
+    // Keep seat count and animation addresses intact at broadcast distances.
+    crowdLods={crowd,cull:visibleSeats(crowd),full,seats:full.index ? reduce(full, .44) : full,distantSeats:full.index ? reduce(full,.24) : full};
+  };
   const eye = new THREE.Vector3();
   // Skinning reads bone matrices even when the render-list walk skips a
   // bone-only subtree. Keep any branches with props (notably HandBall).
@@ -118,7 +120,7 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
     }
     wickets?.draw(phone);
     ground?.(phone);
-    if(crowd.visible)cullSeats(camera);
+    if(crowdLods?.crowd.visible)crowdLods.cull(camera);
     eye.setFromMatrixPosition(camera.matrixWorld);
     const low=performanceTier();
     for (const player of players) {
@@ -133,14 +135,16 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
       const d2=root.position.distanceToSquared(eye);
       mesh.geometry = low && d2>24*24 ? longShot : d2>16*16 ? far : near;
     }
-    const radius2=eye.x*eye.x + eye.z*eye.z;
-    crowd.geometry = radius2>=45*45 ? full : low ? distantSeats : seats;
+    if(crowdLods){
+      const radius2=eye.x*eye.x + eye.z*eye.z;
+      crowdLods.crowd.geometry = radius2>=45*45 ? crowdLods.full : low ? crowdLods.distantSeats : crowdLods.seats;
+    }
   };
   // Kit changes and tier transitions must see the authored materials.
   scene.onAfterRender=()=>{
     if(lastPhone)for(const p of players)if(p.mesh.material===flat)p.mesh.material=p.materials;
   };
-  return () => {
+  const dispose = () => {
     scene.onBeforeRender=()=>{};
     scene.onAfterRender=()=>{};
     wickets?.dispose();
@@ -148,7 +152,11 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
     for(const p of players)p.phone?.geometry.dispose();
     for (const [near,far] of cache) { near.dispose(); far.dispose(); }
     for (const lod of distant.values()) lod.dispose();
-    if (distantSeats !== full) distantSeats.dispose();
-    if (seats !== full) { seats.dispose(); full.dispose(); }
+    if (crowdLods) {
+      const {full,seats,distantSeats}=crowdLods;
+      if (distantSeats !== full) distantSeats.dispose();
+      if (seats !== full) { seats.dispose(); full.dispose(); }
+    }
   };
+  return { dispose, setCrowd };
 }
