@@ -1,3 +1,4 @@
+import { phoneGround, phonePlayer, phoneWickets } from './phoneLods';
 import * as THREE from 'three';
 import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
 
@@ -63,7 +64,7 @@ function visibleSeats(crowd: THREE.InstancedMesh) {
   };
 }
 
-export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D[], crowd: THREE.InstancedMesh, performanceTier=()=>false) {
+export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D[], crowd: THREE.InstancedMesh, performanceTier=()=>false, phoneTier=()=>false) {
   if (!MeshoptSimplifier.supported) return;
   await MeshoptSimplifier.ready;
   const cache = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
@@ -84,7 +85,7 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
     if (proxy instanceof THREE.Mesh) proxy.geometry.setIndex(far.index);
     const longShot = distant.get(near) ?? reduce(far,.54,mesh.material);
     distant.set(near,longShot);
-    return [{root,mesh,near,far,longShot}];
+    return [{root,mesh,near,far,longShot,materials:mesh.material,phone:null as ReturnType<typeof phonePlayer>|null}];
   });
   const cullSeats = visibleSeats(crowd);
   const full = crowd.geometry;
@@ -92,19 +93,59 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
   // Keep seat count and animation addresses intact at broadcast distances.
   const distantSeats = full.index ? reduce(full,.24) : full;
   const eye = new THREE.Vector3();
+  // Skinning reads bone matrices even when the render-list walk skips a
+  // bone-only subtree. Keep any branches with props (notably HandBall).
+  const boneOnly:THREE.Bone[]=[];
+  for(const root of roots)root.traverse(o=>{
+    if(!(o instanceof THREE.Bone)||o.parent instanceof THREE.Bone)return;
+    let prop=false;
+    o.traverse(child=>{if(child instanceof THREE.Mesh)prop=true;});
+    if(!prop&&o.visible)boneOnly.push(o);
+  });
+  let wickets:ReturnType<typeof phoneWickets>|undefined;
+  let lastPhone=false;
+  const flat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
+  let ground:ReturnType<typeof phoneGround>|undefined;
   scene.onBeforeRender = (_renderer, _scene, camera) => {
-    cullSeats(camera);
+    const phone=phoneTier();
+    if(phone&&!ground){
+      ground=phoneGround(scene);
+      wickets=phoneWickets(scene);
+    }
+    if(phone!==lastPhone){
+      for(const bone of boneOnly)bone.visible=!phone;
+      lastPhone=phone;
+    }
+    wickets?.draw(phone);
+    ground?.(phone);
+    if(crowd.visible)cullSeats(camera);
     eye.setFromMatrixPosition(camera.matrixWorld);
     const low=performanceTier();
-    for (const {root,mesh,near,far,longShot} of players) {
+    for (const player of players) {
+      const {root,mesh,near,far,longShot,materials}=player;
+      if(phone&&root.visible){
+        player.phone??=phonePlayer(longShot,materials);
+        player.phone.refresh();
+        mesh.geometry=player.phone.geometry;
+        mesh.material=flat;
+        continue;
+      }
       const d2=root.position.distanceToSquared(eye);
       mesh.geometry = low && d2>24*24 ? longShot : d2>16*16 ? far : near;
     }
     const radius2=eye.x*eye.x + eye.z*eye.z;
     crowd.geometry = radius2>=45*45 ? full : low ? distantSeats : seats;
   };
+  // Kit changes and tier transitions must see the authored materials.
+  scene.onAfterRender=()=>{
+    if(lastPhone)for(const p of players)if(p.mesh.material===flat)p.mesh.material=p.materials;
+  };
   return () => {
-    scene.onBeforeRender = () => {};
+    scene.onBeforeRender=()=>{};
+    scene.onAfterRender=()=>{};
+    wickets?.dispose();
+    flat.dispose();
+    for(const p of players)p.phone?.geometry.dispose();
     for (const [near,far] of cache) { near.dispose(); far.dispose(); }
     for (const lod of distant.values()) lod.dispose();
     if (distantSeats !== full) distantSeats.dispose();

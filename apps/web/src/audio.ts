@@ -163,9 +163,10 @@ export class GameAudio {
   }
 
   /** Rolling applause: many short hand claps, dense at first and thinning out. */
+  leanCrowd=false;
   private applause(dur: number, level: number) {
     const ctx = this.context(); if (!ctx) return;
-    const n = Math.round(dur * 60 * Math.min(1, level * 4 + 0.2));
+    const n = Math.round(dur * (this.leanCrowd ? 10 : 60) * Math.min(1, level * 4 + 0.2));
     for (let i = 0; i < n; i++) {
       const at = Math.pow(Math.random(), 1.6) * dur;
       const fade = 1 - at / dur;

@@ -861,12 +861,12 @@ export class Stadium {
         crowd.setMatrixAt(idx,dummy.matrix);crowd.setColorAt(idx,crowdColors[Math.floor(rnd()*crowdColors.length)]);if(!empty)placed++;
       }
     }
-    this.disposeLods = await installMatchLods(this.scene, this.shadowActors.map(a => a.root), crowd,()=>this.quality==='low');
+    this.disposeLods = await installMatchLods(this.scene, this.shadowActors.map(a => a.root), crowd,()=>this.quality==='low',()=>this.phonePerformance);
     if (this.disposed) { this.disposeLods?.(); return; }
     crowd.frustumCulled=false;crowd.visible=!this.budget||this.tierCrowd;this.crowd=crowd;this.scene.add(crowd);
     // Real seats (Graphics V3 step 4): 22.6k seats x 186 triangles; ultra fills 36 % (shuffled order: an even spread
     // through the bowl), balanced 3500. At 80 % ultra measured 124 ms vs 72 ms per frame on the Intel UHD.
-    this.onQuality=q=>{crowd.count=crowd.userData.seatCount=seatData?(q==='ultra'?Math.round(MAX*.36):q==='low'?Math.min(MAX,750):Math.min(MAX,3500)):(q==='ultra'?MAX:q==='low'?900:2400);};this.onQuality(this.quality);
+    this.onQuality=q=>{crowd.count=crowd.userData.fullCount=crowd.userData.seatCount=seatData?(q==='ultra'?Math.round(MAX*.36):q==='low'?Math.min(MAX,750):Math.min(MAX,3500)):(q==='ultra'?MAX:q==='low'?900:2400);};this.onQuality(this.quality);
     if(import.meta.env.DEV)(window as unknown as {__crowdPlaced:number}).__crowdPlaced=placed;
   }
   private readonly coarse=matchMedia('(pointer: coarse)').matches;
@@ -874,6 +874,11 @@ export class Stadium {
   private readonly phoneFrustum=new THREE.Frustum();
   private readonly phoneVP=new THREE.Matrix4();
   private readonly playerBounds=new THREE.Sphere(new THREE.Vector3(),2.9);
+  private stanceHand='';
+  private runnerHand='';
+  private phoneFrame=0;
+  private phonePressure=0;
+  private leanPhone=false;
   private shadowElapsed=0;
   backdropVersion = 0;
   private quality='balanced';private budget=false;private cameraActive=false;private sun!:THREE.DirectionalLight;
@@ -1167,7 +1172,7 @@ export class Stadium {
       const lift = Math.max(0, p.y - .95);
       shadows.add(p.x, p.z, .95 + .5 * lift, .8 + .5 * lift, (sunShadows ? .24 : .3) / (1 + 2.5 * lift));
       // Retain local occlusion beneath nearby soles even with filtered sun shadows.
-      if (root.position.distanceToSquared(this.camera.position) > 35 ** 2) continue;
+      if (root.position.distanceToSquared(this.camera.position) > (this.phonePerformance?8:35) ** 2) continue;
       for (const foot of ['foot_l', 'foot_r']) {
         const sole = rig.b(foot).getWorldPosition(this.shadowFoot);
         const fade = 1 - Math.max(0, sole.y - .1) / .28;
@@ -1184,8 +1189,19 @@ export class Stadium {
     shadows.end();
   }
 
-  draw(s:GameSnapshot,dt:number,lobby:boolean){
-    this.elapsed+=dt;this.frame++;if(this.elapsed>=1){this.fps=Math.round(this.frame/this.elapsed);this.elapsed=0;this.frame=0;}
+  draw(s:GameSnapshot,dt:number,lobby:boolean,wallMs=dt*1000){
+    if(this.phonePerformance&&!lobby){
+      this.phoneFrame++;
+      // Hysteresis keeps a single long frame from changing detail.
+      this.phonePressure=THREE.MathUtils.clamp(this.phonePressure+(wallMs>41?2:wallMs<36?-1:0),0,36);
+      if(this.phonePressure>=24)this.leanPhone=true;
+      if(this.phonePressure<=4)this.leanPhone=false;
+    }else{this.leanPhone=false;this.phonePressure=0;}
+    if(this.crowd){
+      this.crowd.visible=(!this.budget||this.tierCrowd)&&!this.leanPhone;
+      this.crowd.userData.seatCount=this.phonePerformance?Math.min(180,this.crowd.userData.fullCount):this.crowd.userData.fullCount;
+    }
+    this.elapsed+=wallMs/1000;this.frame++;if(this.elapsed>=1){this.fps=Math.round(this.frame/this.elapsed);this.elapsed=0;this.frame=0;}
     const inHand=!this.debug&&(s.phase==='ready'||s.stage==='runup');
     if(this.handBall)this.handBall.visible=(inHand&&s.officialDecision!=='NewBall')||(!!this.debug&&this.debug.outcome===undefined);
     this.ball.visible=!inHand&&!lobby;
@@ -1285,7 +1301,6 @@ export class Stadium {
   }
 
   private attachBat(actor:Actor,pivot:THREE.Group,batQuat:THREE.Quaternion,topSide:'l'|'r'){
-    actor.root.updateMatrixWorld(true);
     const socket=actor.root.getObjectByName(topSide==='l'?'Socket_BatGrip_L':'Socket_BatGrip');
     const q=actor.rig.toWorldQuat(batQuat);pivot.quaternion.copy(q);
     if(socket){socket.getWorldPosition(pivot.position);pivot.position.sub(new THREE.Vector3(0,BATTING_GRIP.physicsGripY,0).applyQuaternion(q));}
@@ -1362,10 +1377,10 @@ export class Stadium {
       this.batter.look.update(target?this.reflectedGaze:null,dt);
       root.scale.x=-root.scale.x;
     }else this.batter?.look.update(target, dt);
-    this.nonStriker?.look.update(target, dt);
-    for (const actor of this.fielders) if (actor.root.visible)
+    if(!this.phonePerformance)this.nonStriker?.look.update(target, dt);
+    for (const actor of this.fielders) if (actor.root.visible&&!this.phonePerformance)
       actor.look.update(live || s.stage==='dead' || s.phase==='result' || (s.phase==='ready' && actor.poseSource==='field-walk') ? this.ball.position : target, dt);
-    for (const umpire of this.umpires) umpire.look.update(target, dt);
+    if(!this.phonePerformance)for (const umpire of this.umpires) umpire.look.update(target, dt);
     // The bowler sights the batter through the release, then hands gaze back to the follow-through pose.
     this.bowler?.look.update(s.stage==='in-play'?this.ball.position:beforeRelease && this.batter
       ? this.batter.rig.b('Head').getWorldPosition(this.tmpB) : null, dt);
@@ -1386,8 +1401,17 @@ export class Stadium {
   }
 
   private poseAll(shot:Shot,progress:number,s:GameSnapshot){
-    if(this.mirrorClip){this.reflectStriker();this.mirrorClip=false;}
-    this.batter?.restorePose();
+    // Reuse a complete solved stance, including both sockets and foot locks.
+    // Never reuse it across a stroke, live tracking, movement or a hand change.
+    const idle=!this.replaying&&this.phonePerformance&&!this.liveBat&&progress<=0&&!s.manualBatting?.advance
+      &&!s.manualBatting?.leftBall&&(s.phase==='ready'||s.stage==='runup')&&this.dismissBlend===0
+      &&!s.runners?.some(r=>r.id===0&&r.state!=='set');
+    const reuse=idle&&this.stanceHand===this.hand&&this.phoneFrame%(this.leanPhone?4:2)!==0;
+    this.stanceHand=idle?this.hand:'';
+    if(!reuse){
+      if(this.mirrorClip){this.reflectStriker();this.mirrorClip=false;}
+      this.batter?.restorePose();
+    }
     this.nonStriker?.restorePose();
     this.bowler?.restorePose();
     for (const actor of this.fielders) {
@@ -1401,7 +1425,7 @@ export class Stadium {
     const runners=s.runners??[];
     const striker=runners.find(r=>r.id===0),non=runners.find(r=>r.id===1);
     const strikerRunning=!!striker&&striker.state!=='set'&&striker.state!=='backing-up'&&striker.state!=='out';
-    if(this.batter){
+    if(this.batter&&!reuse){
       const runs=this.debug?.runT!==undefined;
       const lr=s.lastResult;
       const strikerOut=s.phase==='result'&&!!lr?.wicket&&!(lr.dismissal==='run-out'&&striker?.state!=='out');
@@ -1485,8 +1509,12 @@ export class Stadium {
       if (this.debug) for (const { lock } of this.batter.legs) lock.reset();
       else this.lockBatterFeet(this.batter, this.dismissBlend <= 0.001 && !strikerRunning && !s.manualBatting?.advance);
     }
-    if(this.mirrorClip)this.reflectStriker();
-    if(this.nonStriker&&!this.debug)this.poseRunner(this.nonStriker,this.batPivot2,non,true);
+    if(this.mirrorClip&&!reuse)this.reflectStriker();
+    const stationary=this.phonePerformance&&non&&non.state==='set'&&this.nonStriker
+      &&Math.abs(non.x-this.nonStriker.root.position.x)<.001&&non.z===this.nonStriker.root.position.z;
+    if(this.nonStriker&&!this.debug&&(!stationary||this.runnerHand!==this.hand))
+      this.poseRunner(this.nonStriker,this.batPivot2,non,true);
+    this.runnerHand=stationary?this.hand:'';
     // Bowler: run-up/delivery clip with the hand placed at the engine's release point; then the engine's bowler agent.
     const fielders=s.fielders??[];
     const out=this.debug?.outcome??(s.phase==='result'?s.lastResult?.outcome:undefined);
@@ -1585,6 +1613,8 @@ export class Stadium {
       const st=this.umpState[i]??(this.umpState[i]={clip:'Ump_Stand',clock:0});
       if(st.clip!==wantClip){st.clip=wantClip;st.clock=0;}
       else st.clock+=this.lastDt;
+      if(this.phonePerformance&&st.clock>0&&(wantClip==='Ump_Stand'||wantClip==='Ump_Watch')
+        &&this.phoneFrame%4!==i&&s.phase!=='complete')return;
       const clipTime=this.debug?.ump&&i===0
         ?(this.debug.k??0)*this.umpClipDuration(u,wantClip,1.2)
         :wantClip==='Ump_Stand'?this.idleClock+i*1.7:st.clock;
@@ -1592,7 +1622,7 @@ export class Stadium {
         poseUmpire(u.rig,this.idleClock+i*1.7,i===0?watching:0);
       }
       u.blend.apply(wantClip,this.lastDt,!!this.debug);
-      if(!this.debug)u.lockGroundedFeet(this.lastDt,true);
+      if(!this.debug&&!this.phonePerformance)u.lockGroundedFeet(this.lastDt,true);
       if(i===0)this.coat?.pose(u.rig,this.bowler?.rig,this.coatClock);
     });
     this.fielders.forEach((actor,i)=>{
@@ -1631,6 +1661,13 @@ export class Stadium {
           return;
         }
       }
+      if(this.phoneFrame>1&&this.phonePerformance&&agent&&actor.root.visible&&actor.root.parent&&!agent.hasBall
+        &&(i>0||s.phase==='ready'||s.stage==='runup')
+        &&(i===0||actor.root.position.distanceToSquared(this.camera.position)>12**2)
+        &&(this.phoneFrame+i)%(this.leanPhone?4:2)!==0){
+        actor.root.position.set(agent.x,actor.root.position.y,agent.z);
+        return;
+      }
       if(!actor.root.parent)this.scene.add(actor.root);
       actor.root.visible=!!agent;
       if(!agent){for (const { lock } of actor.legs) lock.reset();return;}
@@ -1660,7 +1697,7 @@ export class Stadium {
     actor.lockFeet=true;
     this.sampleFielderActor(actor,a,s,i,isBowler);
     actor.blend.apply(actor.poseSource,this.lastDt);
-    actor.lockGroundedFeet(this.lastDt,actor.lockFeet);
+    if(!this.phonePerformance||isBowler||i===0)actor.lockGroundedFeet(this.lastDt,actor.lockFeet);
   }
 
   private sampleFielderActor(actor:Actor,a:FielderView,s:GameSnapshot,i:number,isBowler:boolean){

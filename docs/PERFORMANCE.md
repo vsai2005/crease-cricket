@@ -28,6 +28,22 @@ The same 20 s probe recorded **7.53 fps** over 153 draws (6.50, 7.75, 7.25, 7.75
 
 The scoreboard and controls now reuse unchanged views. Phone Performance updates quiet manual HUD states every 400 ms, with immediate phase, stage and run availability changes. Delivery and flight keep the 80 ms cadence. Input, timing cursor, physics and replay stay on the simulation loop. Phone fielders outside a padded current-camera frustum skip posing and scene traversal unless carrying the ball. Static stadium batches keep their local matrices.
 
+## Coarse-pointer Performance
+
+Auto on touch and explicit Performance with a coarse pointer use the phone path. Balanced, Ultra and the inspection camera retain the existing LODs. Phone caps draws at 30 Hz and keeps the 120 Hz physics step, 250 ms catch-up clamp, input polling and scoring. The existing camera workload controller can cap lower. The phone pressure counter rises by two above 41 ms per draw and falls by one below 36 ms. At 24 it hides the 180-seat crowd and halves secondary animation sampling again. At four it restores normal phone detail. Wall time drives this independently of game slow motion.
+
+The shell uses one vertex-coloured batch without individual seats or fine steelwork. The pitch and turf retain textures. The phone skin uses the long-shot index buffer and a single lit vertex-colour material per character. This loses cloth, facial and helmet detail even close up. Stumps and bails use two instanced draws. Bone-only branches skip render-list traversal but still animate. No sun map or composer runs on Performance. Outfielders beyond 12 m update poses every second or fourth draw while positions follow play. Ball carriers bypass the skip. Secondary gaze, foot locking, applause density and idle umpire sampling are reduced. Reused guard poses keep both hand sockets and bat together. Active shots, live tracking and the delivery action keep their solves. Quiet HUD updates are less frequent, with stage changes and the timing cursor still following play.
+
+| 4x profile | Draws | Overall fps | Consecutive 4 s windows (fps) | Peak calls | Peak triangles |
+| --- | ---: | ---: | --- | ---: | ---: |
+| Baseline | 81 | 4.02 | 3.25 / 3 / 4.5 / 4.75 / 4.5 | 137 | 503,450 |
+| HUD and culling | 153 | 7.53 | 6.5 / 7.75 / 7.25 / 7.75 / 8.75 | 137 | 503,424 |
+| Phone materials and animation cadence | 240 | 11.89 | 9 / 10.25 / 12 / 13.25 / 15.25 | 41 | 115,966 |
+| Pose reuse | 264 | 13.16 | 10.5 / 7.25 / 13.75 / 18.25 / 16 | 41 | 115,966 |
+| With instanced wickets and bone culling | 346 | 17.22 | 13.75 / 15.5 / 17.5 / 22 / 17.5 | 33 | 115,966 |
+
+[Profile summaries](hq/pass8-profiles.json) include stage counts, sample counts and the top 50 locations per run. The final 12,818 samples put JSX at 6.32 ms/draw, unattributed program time at 5.83, matrix multiplication at 2.66, updateMatrixWorld at 2.00, updateWorldMatrix at 1.97, rotation conversion at 1.44, setProgram at 1.23 and projectObject at 0.73. Windows count draw starts, so a draw after 20 s but before the timer fires contributes only to the overall rate. These are successive runs on a loaded laptop with different stage mixes. The changes together reduced work, but the timings cannot isolate each change. **The 30 fps target and 20 fps minimum remain unmet.** No physical phone or human camera validation was performed.
+
 # Pass 7 performance and camera audit
 
 ## Laptop measurements

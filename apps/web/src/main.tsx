@@ -357,7 +357,7 @@ function App(){
     if(cap){const interval=1000/cap;nextDraw=nextDraw?Math.max(nextDraw+interval,now+interval/2):now+interval;}
     const ms=lastDraw?now-lastDraw:0;
     lastDraw=now;
-    stadium.draw(s,drawDt,lobby);drawDt=0;
+    stadium.draw(s,drawDt,lobby,ms);drawDt=0;
     if(scale&&dscaleOn){
      scaler.budgetMs=1000/(cap||60);
      const value=scaler.update(ms,now);
@@ -503,12 +503,13 @@ function App(){
         if(t){arena.current?.setRenderTier(t);renderFps=t.fps;logEvent({type:'render-tier',tier:t.name});}}
       adaptResults=st.results;adaptAcc=0;}}
     else{adaptAcc=0;adaptResults=-1;}
+    gameAudio.current.leanCrowd=stadium.phonePerformance;
     gameAudio.current.setAmbience(screenRef.current==='play'); // crowd bed during play only
     let drawSnap=s;
     if(player.current.active&&arena.current){const fr=player.current.step(dt);if(fr){drawSnap=fr.snap;arena.current.replaying=true;arena.current.setLiveBat(fr.bat);}else{arena.current.replaying=false;setReplaying(false);}}
     else if(arena.current)arena.current.replaying=false;
     const menuOpen=settingsRef.current||s.phase==='paused';
-    const limit=batterySaverRef.current||menuOpen?30:0;
+    const limit=stadium.phonePerformance||batterySaverRef.current||menuOpen?30:0;
     const cap=cameraSetup?8:camPlay?Math.min(renderFps,limit||Infinity):limit;
     draw(drawSnap,now,cameraSetup?realDt:dt,cap,cameraSetup,!cameraSetup&&!menuOpen);
     // Playability V4 swing-now ring (camera Beginner / Easy): closes on the ball as it reaches the bat.
@@ -524,7 +525,7 @@ function App(){
     }
     ui+=realDt;
     const changed=hudStage!==s.stage||hudPhase!==s.phase||hudCanRun!==s.manualBatting?.canRun;
-    const hudInterval=leanHud&&s.stage!=='delivery'&&s.phase!=='flight' ? .4 : .08;
+    const hudInterval=!leanHud ? .08 : s.phase==='flight' ? .16 : s.phase==='ready' ? .4 : 1;
     if(ui>hudInterval||changed){
      hudStage=s.stage;hudPhase=s.phase;hudCanRun=s.manualBatting?.canRun;
      setPrepLeft(s.phase==='ready'&&view==='play'&&!freeBat()?{walk:!atMarkRef.current,left:Math.max(0,atMarkRef.current?settle-auto.current:walkT-readyFor.current)}:null);setSnap(s);setFps(arena.current?.fps??0);if(physDiag){const a=[...physMs.current].sort((x,y)=>x-y);setPhysP95(a.length?a[Math.floor(a.length*.95)]:0);}ui=0;}
