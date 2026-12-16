@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties, type PointerEvent, type ReactNode, type Ref } from 'react';
+import { memo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode, type Ref } from 'react';
 import { LOFT_CONFIDENCE } from '../../../packages/cricket/confidence';
 import type { GameSnapshot } from '../../../packages/cricket';
 import { canLeave } from '../../../packages/cricket/manualStroke';
@@ -133,8 +133,9 @@ export function BattingMeters({ snapshot, marker }: { snapshot: GameSnapshot; ma
   </section>;
 }
 
-export function BattingControls({ input, layout, canRun, runRisk }: {
-  input: BattingInput; layout: BattingLayout; canRun: boolean; runRisk: ReactNode;
+export const BattingControls = memo(function BattingControls({ input, layout, canRun, runRisk }: {
+  // BattingInput mutates in place. Compare a snapshot of its visible values too.
+  controlsKey?: string; input: BattingInput; layout: BattingLayout; canRun: boolean; runRisk: ReactNode;
 }) {
   const shots = SHOTS.filter(id => id !== 'leave' || canLeave(input.format));
   return <div className="bat-control-layer" data-batting-controls role="group" aria-label="Manual batting controls">
@@ -142,7 +143,7 @@ export function BattingControls({ input, layout, canRun, runRisk }: {
     {[...shots, ...(canRun ? RUNNING : [])].map(id => <ShotControl key={id} id={id} input={input} layout={layout} />)}
     {canRun && runRisk}
   </div>;
-}
+});
 
 export function BattingLayoutEditor({ layout, onChange, onClose }: {
   layout: BattingLayout; onChange: (layout: BattingLayout) => void; onClose: () => void;

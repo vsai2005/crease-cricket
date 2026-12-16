@@ -22,6 +22,12 @@ Chrome headless on the existing Vite server, Quick match, default automatic deli
 
 Summed CDP timeDeltas by leaf function and source location divided by measured draws. Excluded the first delta (8.33 s profiler startup). The profiler brackets the timer so includes some extra work at both edges. Sampling under throttle includes scheduling delays and cannot measure GPU time. App accounted for 56.93 ms/draw directly in development JSX creation. That cost is specific to development builds. Raw local evidence in test-results/hq/pass8/before.cpuprofile and before.json (the latter includes startup in the program bucket).
 
+## HUD and scene traversal
+
+The same 20 s probe recorded **7.53 fps** over 153 draws (6.50, 7.75, 7.25, 7.75, 8.75). JSX creation fell to 16.78 ms/draw, updateWorldMatrix to 4.56 and multiplyMatrices to 4.61. Run-up still submitted 128 to 134 calls. See local culled.cpuprofile and culled.json. This intermediate run preceded a correction to invalidate memoized controls when mutable input values change.
+
+The scoreboard and controls now reuse unchanged views. Phone Performance updates quiet manual HUD states every 400 ms, with immediate phase, stage and run availability changes. Delivery and flight keep the 80 ms cadence. Input, timing cursor, physics and replay stay on the simulation loop. Phone fielders outside a padded current-camera frustum skip posing and scene traversal unless carrying the ball. Static stadium batches keep their local matrices.
+
 # Pass 7 performance and camera audit
 
 ## Laptop measurements
