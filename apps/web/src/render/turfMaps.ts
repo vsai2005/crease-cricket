@@ -4,10 +4,9 @@
  *   R  brightness variation (watering, shade, wear: broad patches 8-40 m across)
  *   G  dryness (yellower patches, mostly toward the rope where it gets less water)
  *   B  roughness offset (worn, dry patches are rougher; lush patches slightly glossier), 0.5 = none
- *   A  approach to the oval boundary
+ *   A  unused (1)
  */
 import * as THREE from 'three';
-import { BOUNDARY } from '../../../../packages/cricket/config';
 
 export const FIELD_SPAN = 160;
 const SIZE = 256;
@@ -52,8 +51,7 @@ export function turfVariationData(size = SIZE): Uint8Array {
     data[k] = Math.round(255 * (0.35 + 0.45 * patches + 0.2 * clumps));
     data[k + 1] = Math.round(255 * dry);
     data[k + 2] = Math.round(255 * Math.min(1, Math.max(0, 0.5 + 0.35 * dry - 0.2 * (patches - 0.5))));
-    const oval = FIELD_SPAN * Math.hypot((u - .5) / BOUNDARY.rx, (v - .5) / BOUNDARY.rz);
-    data[k + 3] = Math.round(255 * Math.min(1, Math.max(0, (oval - .945) / .055)));
+    data[k + 3] = 255;
   }
   return data;
 }

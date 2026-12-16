@@ -61,15 +61,12 @@ export function setMowingDetail(material: THREE.MeshStandardMaterial, opts: Turf
         vec2 turf = vec2(turfWorld.x, -turfWorld.z);
         vec3 turfView = cameraPosition - turfWorld;
         float detailFade = 1. - smoothstep(16., 60., length(turfView));
-        // Offset adjacent patches continuously so identical clumps never form a two-metre grid.
+        // Keep the fine scan from repeating over the baked mowing pattern.
         vec2 bladeUV = turf * .5 + .24 * sin(turf.yx * vec2(.47,.39));
         vec3 blades = texture2D(grassDetail, bladeUV).rgb;
         #ifdef TURF_VARIATION
           vec4 turfVar = texture2D(turfVariation, turfWorld.xz / ${FIELD_SPAN.toFixed(1)} + .5);
-          diffuseColor.rgb *= mix(vec3(1.), .65 + .7 * blades, detailFade) * mix(.76, 1.22, turfVar.r);
-          diffuseColor.rgb *= vec3(.83,1.035,.84);
-          // Soften the last mower pass into the darker collar beside the rope.
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.077,.165,.054) * (.7 + .6*turfVar.r), turfVar.a*.54);
+          diffuseColor.rgb *= mix(vec3(1.), .65 + .7 * blades, detailFade) * mix(.9, 1.08, turfVar.r);
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.1, 1.04, .76), turfVar.g * .4);
         #else
           float turfPatch = sd_n(turf * .045);
@@ -192,15 +189,9 @@ export function addPitchWear(material: THREE.MeshStandardMaterial, marks: readon
         float pwCrease = (1. - smoothstep(.35, 1.1, pwAx)) * (1. - smoothstep(.0, .75, abs(pwAz - ${creaseZ.toFixed(3)})));
         pwCrease *= .55 + .45 * sd_fbm(pwWorld.xz * vec2(5., 2.5));
         float pwGrain = sd_n(pwWorld.xz * 38.);
-        // Eroded clay fissures follow warped contours, strongest in dry patches.
-        vec2 clay = pwWorld.xz * vec2(3.6,1.75);
-        float contour = sd_n(clay + .23 * sd_n(clay*4.)) + .055*(pwGrain-.5);
-        float width = max(.009, fwidth(contour));
-        float crack = (1.-smoothstep(.004,.004+width,abs(contour-.47))) * .009/width;
-        crack *= smoothstep(.45,.66,sd_n(pwWorld.xz*1.3));
-        vec3 pwC = diffuseColor.rgb * vec3(1.12,1.015,.84) * (1.-.52*crack);
+        vec3 pwC = diffuseColor.rgb;
         pwC = mix(pwC, pwC * vec3(1.12, 1.08, 1.02) + vec3(.03), pwCrease * .6);       // dusty, paler bare soil
-        pwC = mix(pwC, pwC * vec3(.66, .6, .54) * (.85 + .3 * pwGrain), pwFoot * .92); // dug-out footmark
+        pwC = mix(pwC, pwC * vec3(.66, .6, .54) * (.85 + .3 * pwGrain), pwFoot * .75); // dug-out footmark
         pwC = mix(pwC, pwC * 1.12, pwRim * .35);                                       // spoil thrown up at the rim
         diffuseColor.rgb = mix(diffuseColor.rgb, pwC, pwStrength);`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=min(1.,roughnessFactor+pwStrength*(.12*pwCrease+.22*pwFoot));');

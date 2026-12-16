@@ -83,3 +83,14 @@ The four HQ characters use the [MakeHuman Community system pack](https://files.m
 - fielder.glb SHA-256 `9fc3de6d8b744c1792e801db7c89228a402a07a82a8dc9d0cd89ff6bc87c7822`. Keeper gloves and gussets, short pads and studded shoes. Thirteen clips shared with the unchanged unpadded outfield LOD.
 - bowler.glb SHA-256 `c3b689c9819eceefdafca1962f8cd4a3e20a2a7acf23e9880ccdcf07f02700a4`. Athletic build, wristband, sole, lacing and spikes. Run-up and both deliveries rebaked.
 - umpire.glb SHA-256 `35b5b45eb7c17dfa3bd55b450152c2e26ba084839cde314a4ba6d090ef53600c`. Mature build, hat, breast pockets, front buttons and handheld counter. Seven signal and idle clips.
+
+HQ ground uses the same two ambientCG CC0 archive hashes recorded above. The installer checks both against the manifest before writing the surface maps. The V3 shell and lightmap remain in place.
+
+- stadium.glb SHA-256 `4bc62605443359b2aaaf32cf1c22cbdd2dd82e44806ef42236f3686f0698ba88`
+- stadium_grass_color.png SHA-256 `ac52876427108c625f477ecdc51ba1ac218fe232b91dc987399e407c51c98dcf`
+- stadium_grass_normal.png SHA-256 `df94705c0f537de0b67f50c309208cade6459fa9597e31105d9259839647e7e5`
+- stadium_pitch_color.png SHA-256 `6d238cf963cf3b8cd3880cc2f67eb78aeb783086782cbd3b7545548c56fb6763`
+- stadium_pitch_normal.png SHA-256 `77da958c19d1cb8d32efd15183ec1445a8c22dbb729d3104e267176d3115b38e`
+- stadium_apron_color.png SHA-256 `a6fc64a31dd4f97b0d6d88d30e92b7cfd6c5582be3d72e4692a874356bfaeb4a`
+- stadium_grass_detail_color.png SHA-256 `2c91e577f2c7030106cf96b0bf11ecb76636fa31c545fe27b19f4d321691bd8c`
+- stadium_pitch_roughness.png SHA-256 `c9735c20343d4fe73cbbae44033dc9e1c48d3dcee0ee4d53e2a742e901bbd210`
