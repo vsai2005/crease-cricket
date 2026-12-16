@@ -1,0 +1,598 @@
+{
+  "equipment": {
+    "bytes": 912648,
+    "sha256": "fd139cb1b0487ae76453d623be5ee59dd3559ff24f52780f6f49659630418e84",
+    "extensions": [
+      "KHR_texture_basisu",
+      "EXT_meshopt_compression"
+    ],
+    "triangles": 17178,
+    "meshes": {
+      "Bails": 432,
+      "Ball": 6528,
+      "Bat": 5210,
+      "Helmet": 1980,
+      "Pads": 2464,
+      "Stumps": 564
+    },
+    "textures": [
+      [
+        "Equipment_BallLeather_n",
+        512,
+        512,
+        44773
+      ],
+      [
+        "Equipment_BallLeather_c",
+        512,
+        512,
+        57514
+      ],
+      [
+        "Equipment_BallLeather_r",
+        512,
+        512,
+        56725
+      ],
+      [
+        "Equipment_BatGrip_n",
+        512,
+        512,
+        52354
+      ],
+      [
+        "Equipment_BatGrip_r",
+        512,
+        512,
+        23003
+      ],
+      [
+        "Equipment_BatWillow_n",
+        1024,
+        1024,
+        78986
+      ],
+      [
+        "Equipment_BatWillow_c",
+        1024,
+        1024,
+        169680
+      ],
+      [
+        "Equipment_BatWillow_r",
+        1024,
+        1024,
+        85309
+      ]
+    ],
+    "clips": []
+  },
+  "batter": {
+    "bytes": 5987472,
+    "sha256": "19612b35f918f92333554c6ba8232ac3d0a0c0cb60fc4cd7f28445109a2ccbfa",
+    "extensions": [
+      "KHR_texture_basisu",
+      "EXT_meshopt_compression"
+    ],
+    "triangles": 60140,
+    "meshes": {
+      "male_generic": 15728,
+      "eyebrow001": 192,
+      "eyelashes01": 368,
+      "high-poly": 1060,
+      "male_casualsuit01": 16672,
+      "shoes05": 3064,
+      "Cylinder": 1168,
+      "BatterGloves": 6372,
+      "Sphere": 1632,
+      "Cylinder.098": 1208,
+      "Cylinder.052": 1208,
+      "Cube": 11468
+    },
+    "textures": [
+      [
+        "Batter_Skin_n",
+        1024,
+        1024,
+        952742
+      ],
+      [
+        "young_lightskinned_male_diffuse3",
+        2048,
+        2048,
+        459763
+      ],
+      [
+        "Batter_Skin_r",
+        512,
+        512,
+        223380
+      ],
+      [
+        "eyebrow001",
+        512,
+        512,
+        29172
+      ],
+      [
+        "eyelashes01",
+        512,
+        512,
+        39129
+      ],
+      [
+        "brown_eye",
+        1024,
+        1024,
+        89076
+      ],
+      [
+        "male_casualsuit01_normal",
+        2048,
+        2048,
+        1860405
+      ],
+      [
+        "Batter_KitWhite_cream",
+        2048,
+        2048,
+        212165
+      ],
+      [
+        "shoes05_diffuse",
+        1024,
+        1024,
+        140894
+      ]
+    ],
+    "clips": [
+      "Shot_backdefend",
+      "Shot_cover",
+      "Shot_cut",
+      "Shot_defend",
+      "Shot_loft",
+      "Shot_pull",
+      "Shot_straight",
+      "Shot_sweep",
+      "Stance"
+    ]
+  },
+  "bowler": {
+    "bytes": 5704972,
+    "sha256": "c3b689c9819eceefdafca1962f8cd4a3e20a2a7acf23e9880ccdcf07f02700a4",
+    "extensions": [
+      "KHR_texture_basisu",
+      "EXT_meshopt_compression"
+    ],
+    "triangles": 46444,
+    "meshes": {
+      "male_generic": 15728,
+      "eyebrow001": 192,
+      "eyelashes01": 368,
+      "high-poly": 1060,
+      "male_casualsuit01": 16672,
+      "shoes05": 3064,
+      "short02": 3344,
+      "Cube": 6016
+    },
+    "textures": [
+      [
+        "Batter_Skin_n",
+        1024,
+        1024,
+        952742
+      ],
+      [
+        "young_lightskinned_male_diffuse3",
+        2048,
+        2048,
+        459763
+      ],
+      [
+        "Batter_Skin_r",
+        512,
+        512,
+        223380
+      ],
+      [
+        "eyebrow001",
+        512,
+        512,
+        29172
+      ],
+      [
+        "eyelashes01",
+        512,
+        512,
+        39129
+      ],
+      [
+        "brown_eye",
+        1024,
+        1024,
+        89076
+      ],
+      [
+        "male_casualsuit01_normal",
+        2048,
+        2048,
+        1860405
+      ],
+      [
+        "Batter_KitWhite_cream",
+        2048,
+        2048,
+        212165
+      ],
+      [
+        "shoes05_diffuse",
+        1024,
+        1024,
+        140894
+      ],
+      [
+        "short02_diffuse",
+        2048,
+        2048,
+        407530
+      ]
+    ],
+    "clips": [
+      "Bowl",
+      "Bowl_Spin",
+      "RunUp"
+    ]
+  },
+  "fielder": {
+    "bytes": 5926776,
+    "sha256": "bf46a5c6be27ce205f6d236ab8be11bb3455a051ab85ca7b8973c0afa29b093f",
+    "extensions": [
+      "KHR_texture_basisu",
+      "EXT_meshopt_compression"
+    ],
+    "triangles": 62748,
+    "meshes": {
+      "male_generic": 15728,
+      "eyebrow001": 192,
+      "eyelashes01": 368,
+      "high-poly": 1060,
+      "male_casualsuit01": 16672,
+      "shoes05": 3064,
+      "short02": 1488,
+      "Cylinder.001": 1168,
+      "BatterGloves": 6372,
+      "Sphere": 280,
+      "Cube": 16356
+    },
+    "textures": [
+      [
+        "Batter_Skin_n",
+        512,
+        512,
+        215705
+      ],
+      [
+        "young_lightskinned_male_diffuse3",
+        2048,
+        2048,
+        459763
+      ],
+      [
+        "Batter_Skin_r",
+        512,
+        512,
+        223380
+      ],
+      [
+        "eyebrow001",
+        512,
+        512,
+        29172
+      ],
+      [
+        "eyelashes01",
+        512,
+        512,
+        39129
+      ],
+      [
+        "brown_eye",
+        1024,
+        1024,
+        89076
+      ],
+      [
+        "male_casualsuit01_normal",
+        2048,
+        2048,
+        1860405
+      ],
+      [
+        "Batter_KitWhite_cream",
+        2048,
+        2048,
+        212165
+      ],
+      [
+        "shoes05_diffuse",
+        1024,
+        1024,
+        140894
+      ],
+      [
+        "short02_diffuse",
+        2048,
+        2048,
+        407530
+      ]
+    ],
+    "clips": [
+      "Field_Catch",
+      "Field_Dive",
+      "Field_Pickup",
+      "Field_Ready",
+      "Field_Run",
+      "Field_Throw",
+      "Field_Walk",
+      "Keep_Crouch",
+      "Keep_DiveL",
+      "Keep_DiveR",
+      "Keep_Rise",
+      "Keep_Stump",
+      "Keep_Take"
+    ]
+  },
+  "fielder_lod": {
+    "bytes": 3628128,
+    "sha256": "ac6f2575586b027358755a0661aa02140889788bac607b9490103826bbd57fa8",
+    "extensions": [
+      "KHR_texture_basisu",
+      "EXT_meshopt_compression"
+    ],
+    "triangles": 14995,
+    "meshes": {
+      "male_generic": 4717,
+      "eyebrow001": 192,
+      "eyelashes01": 368,
+      "high-poly": 2040,
+      "male_casualsuit01": 5001,
+      "shoes05": 919,
+      "short02": 1478,
+      "Sphere": 280
+    },
+    "textures": [
+      [
+        "young_lightskinned_male_diffuse3",
+        2048,
+        2048,
+        459763
+      ],
+      [
+        "eyebrow001",
+        512,
+        512,
+        29172
+      ],
+      [
+        "eyelashes01",
+        512,
+        512,
+        39129
+      ],
+      [
+        "brown_eye",
+        1024,
+        1024,
+        89076
+      ],
+      [
+        "male_casualsuit01_normal",
+        2048,
+        2048,
+        1860405
+      ],
+      [
+        "Batter_KitWhite_cream",
+        2048,
+        2048,
+        212165
+      ],
+      [
+        "shoes05_diffuse",
+        1024,
+        1024,
+        140894
+      ],
+      [
+        "short02_diffuse",
+        2048,
+        2048,
+        407530
+      ]
+    ],
+    "clips": []
+  },
+  "umpire": {
+    "bytes": 5707392,
+    "sha256": "35b5b45eb7c17dfa3bd55b450152c2e26ba084839cde314a4ba6d090ef53600c",
+    "extensions": [
+      "KHR_texture_basisu",
+      "EXT_meshopt_compression"
+    ],
+    "triangles": 45760,
+    "meshes": {
+      "male_generic": 15728,
+      "eyebrow001": 192,
+      "eyelashes01": 368,
+      "high-poly": 1060,
+      "male_casualsuit01": 16672,
+      "shoes05": 3064,
+      "short02": 3344,
+      "UmpireHat": 3264,
+      "Cube": 2068
+    },
+    "textures": [
+      [
+        "Batter_Skin_n",
+        1024,
+        1024,
+        952742
+      ],
+      [
+        "young_lightskinned_male_diffuse3",
+        2048,
+        2048,
+        459763
+      ],
+      [
+        "Batter_Skin_r",
+        512,
+        512,
+        223380
+      ],
+      [
+        "eyebrow001",
+        512,
+        512,
+        29172
+      ],
+      [
+        "eyelashes01",
+        512,
+        512,
+        39129
+      ],
+      [
+        "brown_eye",
+        1024,
+        1024,
+        89076
+      ],
+      [
+        "male_casualsuit01_normal",
+        2048,
+        2048,
+        1860405
+      ],
+      [
+        "Batter_KitWhite_cream",
+        2048,
+        2048,
+        212165
+      ],
+      [
+        "shoes05_diffuse",
+        1024,
+        1024,
+        140894
+      ],
+      [
+        "short02_diffuse",
+        2048,
+        2048,
+        407530
+      ]
+    ],
+    "clips": [
+      "Ump_Four",
+      "Ump_NoBall",
+      "Ump_Out",
+      "Ump_Six",
+      "Ump_Stand",
+      "Ump_Watch",
+      "Ump_Wide"
+    ]
+  },
+  "stadium": {
+    "bytes": 15548132,
+    "sha256": "4bc62605443359b2aaaf32cf1c22cbdd2dd82e44806ef42236f3686f0698ba88",
+    "extensions": [
+      "EXT_meshopt_compression",
+      "KHR_mesh_quantization",
+      "KHR_texture_basisu"
+    ],
+    "triangles": 309059,
+    "meshes": {
+      "AdBoards": 5220,
+      "Boundary": 2176,
+      "Floodlights": 6176,
+      "Outfield": 2296,
+      "Pavilion": 5061,
+      "Pitch": 2,
+      "PitchShoulders": 4,
+      "Scoreboard": 160,
+      "Seats": 226560,
+      "SightScreen": 1288,
+      "Stands": 60116
+    },
+    "textures": [
+      [
+        "StadiumLight",
+        4096,
+        4096,
+        7202635
+      ],
+      [
+        "Stadium_AdBoardLED",
+        2048,
+        1024,
+        110028
+      ],
+      [
+        "stadium_boundary_color",
+        512,
+        512,
+        34500
+      ],
+      [
+        "stadium_concrete_normal",
+        512,
+        512,
+        257957
+      ],
+      [
+        "stadium_concrete_color",
+        512,
+        512,
+        61325
+      ],
+      [
+        "stadium_grass_normal",
+        512,
+        512,
+        69864
+      ],
+      [
+        "stadium_grass_color",
+        2048,
+        2048,
+        173645
+      ],
+      [
+        "stadium_apron_color",
+        512,
+        512,
+        30160
+      ],
+      [
+        "stadium_pitch_normal",
+        1024,
+        2048,
+        249040
+      ],
+      [
+        "stadium_pitch_color",
+        1024,
+        2048,
+        370941
+      ],
+      [
+        "stadium_pitch_roughness",
+        1024,
+        2048,
+        124164
+      ]
+    ],
+    "clips": []
+  }
+}

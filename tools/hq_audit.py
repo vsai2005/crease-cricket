@@ -1,4 +1,5 @@
 """Inspect GLB JSON without decoding meshopt buffers or KTX2 mip chains."""
+import hashlib
 import json
 import struct
 from pathlib import Path
@@ -19,10 +20,26 @@ def inspect(path):
         kind = im["mimeType"]
         size = struct.unpack_from("<II", raw, offset + 20) if kind == "image/ktx2" else struct.unpack_from(">II", raw, offset + 16)
         textures.append([im.get("name", kind), *size, view["byteLength"]])
-    return dict(bytes=len(raw), triangles=sum(counts.values()), meshes=counts, textures=textures,
+    return dict(bytes=len(raw), sha256=hashlib.sha256(raw).hexdigest(),
+                extensions=doc.get("extensionsRequired", []),
+                triangles=sum(counts.values()), meshes=counts, textures=textures,
                 clips=[a["name"] for a in doc.get("animations", [])])
 
 
 if __name__ == "__main__":
-    print(json.dumps({name: inspect(Path("public/assets") / (name + ".glb"))
-                      for name in ("equipment", "batter", "bowler", "fielder", "fielder_lod", "umpire", "stadium")}, indent=2))
+    manifest = {e["path"]: e for e in json.loads(Path("assets/manifest.json").read_bytes())}
+    report = {}
+    for name in ("equipment", "batter", "bowler", "fielder", "fielder_lod", "umpire", "stadium"):
+        path = Path("public/assets") / (name + ".glb")
+        entry = manifest[path.as_posix()]
+        item = report[name] = inspect(path)
+        if any(item[k] != entry[k] for k in ("bytes", "sha256")):
+            raise ValueError(f"Manifest mismatch for {name}")
+        if not {"KHR_texture_basisu", "EXT_meshopt_compression"}.issubset(item["extensions"]):
+            raise ValueError(f"Missing compression on {name}")
+        limit = {"equipment": 2_000_000, "stadium": 40_000_000}.get(name, 12_000_000)
+        if item["bytes"] > limit:
+            raise ValueError(f"{name} exceeds {limit} bytes")
+    if not 2000 <= report["equipment"]["meshes"]["Bat"] <= 6000:
+        raise ValueError("Bat outside triangle budget")
+    print(json.dumps(report, indent=2))
