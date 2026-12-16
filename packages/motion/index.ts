@@ -126,8 +126,7 @@ export class MotionController {
     const signal = session.abort.signal;
     window.addEventListener('pagehide', () => this.stop(), { signal });
     document.addEventListener('visibilitychange', () => {
-      if (!session.engine || document.visibilityState !== 'hidden') return;
-      this.loseTracking(session, 'Camera tracking paused while this page was hidden.');
+      if (document.visibilityState === 'hidden') this.stop();
     }, { signal });
 
     try {

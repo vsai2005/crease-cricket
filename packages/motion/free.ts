@@ -125,7 +125,7 @@ export class FreeMotionController {
     if (!navigator.mediaDevices?.getUserMedia) { this.fail('Camera access requires a secure page (HTTPS or localhost).'); return; }
     const signal = abort.signal;
     window.addEventListener('pagehide', () => this.stop(), { signal });
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && this.engine) this.lose('Camera paused while the page was hidden.'); }, { signal });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') this.stop(); }, { signal });
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: {
         width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 60 }, // Playability V4: 60 where the webcam can (less blur); no minimum
@@ -138,22 +138,25 @@ export class FreeMotionController {
       if (signal.aborted) return;
       for (const track of stream.getVideoTracks()) track.addEventListener('ended', () => this.fail('The camera disconnected. Reconnect it and start again.'), { signal });
       video.muted = true; video.playsInline = true; video.srcObject = stream; await video.play();
-    } catch (error) { this.fail(cameraError(error)); return; }
+    } catch (error) { if (!signal.aborted) this.fail(cameraError(error)); return; }
     if (signal.aborted) return;
     const began = performance.now();
     let stage = 'Loading the pose model.';
     this.report('loading', stage);
     const tick = setInterval(() => this.report('loading', `${stage} ${Math.round((performance.now() - began) / 1000)} s`), 1000);
     try {
-      this.engine = await createPoseEngine(signal, (m) => { stage = m; this.report('loading', m); });
+      signal.addEventListener('abort', () => clearInterval(tick), { once: true });
+      const engine = await createPoseEngine(signal, (m) => { if (signal.aborted) return; stage = m; this.report('loading', m); });
+      if (signal.aborted) { engine.close(); return; }
+      this.engine = engine;
     } catch (error) {
       clearInterval(tick);
+      if (signal.aborted) return;
       const cause = modelErrorCause(error);
       this.fail(`The local pose model could not load.${cause ? ` Cause: ${cause}` : ''}`);
       return;
     }
     clearInterval(tick);
-    if (signal.aborted) { this.engine.close(); return; }
     this.tracker.reset();
     this.lastGood = performance.now();
     this.report('calibrating', 'Stand comfortably with your hands visible.');
@@ -169,7 +172,7 @@ export class FreeMotionController {
     clearInterval(this.watchdog);
     this.stream?.getTracks().forEach(t => t.stop());
     if (this.video && this.stream && this.video.srcObject === this.stream) { this.video.pause(); this.video.srcObject = null; }
-    this.stream = undefined;
+    this.video = undefined; this.stream = undefined;
     this.engine?.close(); this.engine = undefined;
     this.lastMediaTime = -Infinity; this.clock = new FrameClock(); this.ages = []; this.intervals = []; this.lastArrival = -Infinity;
     FreeMotionController.release(this.gate.reset());
