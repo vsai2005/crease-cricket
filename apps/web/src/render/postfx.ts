@@ -2,7 +2,7 @@
 // later WebGPU renderer can supply its own implementation.
 //   off      : no composer (low tier, camera play). BallVisibility's own MSAA / display pass draws as before.
 //   balanced : RenderPass -> EffectPass(bloom, AgX tone mapping, LUT grade, ball aid) -> EffectPass(SMAA)
-//   ultra    : as balanced + N8AO (half resolution) after the RenderPass, composer multisampling 4.
+//   ultra    : as balanced + N8AO (half resolution) after the RenderPass, SMAA without a second AA stage.
 //   replays (balanced / ultra, Graphics V3 step 8): camera motion blur and depth of field (focused on the ball), in
 //   their own passes before the grade, enabled only while a replay plays.
 // The renderer itself stays at NoToneMapping while the chain is on (tone mapping happens in the chain).
@@ -186,7 +186,7 @@ export class WebGLPostChain implements PostChain {
 
   private build(scene: THREE.Scene, camera: THREE.Camera) {
     const ultra = this.tier === 'ultra';
-    const composer = new EffectComposer(this.renderer, { frameBufferType: THREE.HalfFloatType, multisampling: ultra ? 4 : 0, stencilBuffer: false });
+    const composer = new EffectComposer(this.renderer, { frameBufferType: THREE.HalfFloatType, multisampling: 0, stencilBuffer: false });
     this.renderPass = new RenderPass(scene, camera);
     composer.addPass(this.renderPass);
     if (ultra) {
@@ -212,7 +212,7 @@ export class WebGLPostChain implements PostChain {
     this.lut = gradeLut();
     const lut = new LUT3DEffect(this.lut, { blendFunction: BlendFunction.NORMAL });
     composer.addPass(new EffectPass(camera, bloom, tone, lut, new BallAidEffect(this.aid)));
-    composer.addPass(new EffectPass(camera, new SMAAEffect({ preset: SMAAPreset.HIGH })));
+    composer.addPass(new EffectPass(camera, new SMAAEffect({ preset: ultra ? SMAAPreset.HIGH : SMAAPreset.MEDIUM })));
     composer.setSize(this.size.width, this.size.height, false);
     this.composer = composer;
     this.scene = scene;

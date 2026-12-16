@@ -136,7 +136,7 @@ describe('local settings and telemetry', () => {
     setLarge(true);
     setQuality('low');
     setAutoBowl(false);
-    expect(JSON.parse(values.get('crease-settings')!).state).toEqual({ sound: false, large: true, quality: 'low', autoBowl: false, commentary: true, autoRun: true });
+    expect(JSON.parse(values.get('crease-settings')!).state).toEqual({ sound: false, large: true, quality: 'low', batterySaver: false, autoBowl: false, commentary: true, autoRun: true });
     values.set('crease-settings', JSON.stringify({ state: { sound: true, quality: 'broken', setLarge: null }, version: 0 }));
     await useSettingsStore.persist.rehydrate();
     expect(useSettingsStore.getState()).toMatchObject({ sound: true, large: true, quality: 'low', setLarge });

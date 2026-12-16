@@ -1,0 +1,40 @@
+# Pass 7 performance and camera audit
+
+## Laptop measurements
+
+| Tier | Lobby draws in 6 s, before → after | Inspection frames in 24 s, before → after | Change | Triangles before → after | Calls after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Performance | 189 → 1 | 1,342 → 1,387 | +3.35% | 424,896 → 415,909 | 155 |
+| Balanced | 149 → 1 | 1,026 → 1,123 | +9.45% | 647,160 → 608,948 | 196 |
+| Ultra | 90 → 2 | 606 → 779 | +28.55% | 773,693 → 727,691 | 203 |
+
+The [raw log](hq/pass7-paired.log) records Chrome on this laptop, 1280 by 720, daylight, fixed scale 0.7 and the broadcast inspection camera at [0, 7.5, -34] looking at [0, 0.8, 9]. Each tier ran pass 6 (`92f1dc0`), candidate, candidate, pass 6, one page at a time. Each page sampled lobby draw calls for three seconds after a 1.8-second settling delay, then warmed the inspection camera for three seconds and recorded four three-second windows. A late resize or initial draw can land in the idle window. The timing loop counts animation frame intervals. Both inspection paths draw every frame and force shadow updates. The normal lobby draws on change. Timing is sensitive to laptop load, thermal state and display refresh. This test does not measure real match throughput, pose inference, power or GPU execution time.
+
+To repeat on the existing Vite server at port 45173, run in PowerShell
+
+```powershell
+$env:HQ_WINDOWS='4'
+$env:HQ_BENCH_DIR='test-results/hq/pass7/repeat'
+node tools/hq_bench.mjs pass6 candidate candidate pass6
+```
+
+## Where the work went
+
+* The lobby used to run the match loop, snapshot the engine and redraw animated players and stands at display rate. Lobby and setup now draw once on entry and on backdrop changes such as resize, handedness or quality. A lightweight visible frame callback checks for changes. Results animate at 15 fps for the jacket handover. Connected camera setup caps stadium draws at 8 fps. Hiding the page cancels the loop, pauses play and releases capture. Returning resets elapsed time and requires explicit camera reconnection.
+* React used to construct a throwaway game and initial snapshot on every HUD render. Both initialize once. Full physics initializes at match start. The loop skips menu physics, replay capture and gamepad scanning. Physics timing arrays and percentile sorting run only with `?physdiag=1`. Active play keeps the fixed 1/120-second simulation step and the 250 ms frame clamp. The optional 30 fps battery saver gates draws independently of input and simulation.
+* High DPI multiplies pixel work in both dimensions. The current tier limits are below. Auto chooses Performance on coarse pointers and Balanced on other devices. Explicit saved settings and the graphics URL override take precedence. Sustained overruns lower scale in 0.05 steps. Recovery waits for headroom and backs off after a failed increase. The camera workload controller can reduce resolution further, turn off spectators or shadows, and cap rendering at 24 fps.
+
+| Tier | DPR cap | Adaptive scale | Sun map and live refresh | Crowd before frustum culling |
+| --- | ---: | ---: | --- | ---: |
+| Performance | 1 | 0.60 to 1, starts at 0.85 | Off | 750 |
+| Balanced | 1.25 | 0.60 to 1 | 1024 squared, about 20 Hz | 3,500 |
+| Ultra | 1.5 | 0.70 to 1 | 2048 squared, about 30 Hz | 36% of seats |
+
+* Camera cuts that change the shadow box refresh it immediately. Ultra previously allocated 4096 squared shadows. Reducing seat counts cuts vertex animation texture fetches and per-camera seat filtering while retaining the existing instancing and distance meshes. Performance and camera play bypass the postprocessing composer. Balanced uses medium SMAA. Ultra keeps high SMAA and half-resolution ambient occlusion, dropping the additional 4x multisample buffer. These choices trade spectator density, shadow sharpness and edge quality for less work.
+* The [asset audit](../tools/hq_audit.py) checks KTX2 headers and complete mip counts on all 66 surface textures across the seven HQ GLBs. The grass shader reuses the packed normal map for blade luminance, changing the fine colour treatment. The renderer still needs the HDR environment, generated data textures, VAT and render targets. Compressed file bytes cannot predict resident GPU memory.
+
+## Camera ownership
+
+The game creates the preview only in camera setup and camera play. Enable and Reconnect dynamically load `packages/motion/free.ts`. Its start method owns the video-only media request, attachment, playback, pose engine and frame callbacks. Manual begin, navigation out of camera mode, control changes, completion, hide and unmount invalidate outstanding requests. A late grant stops every track. The separate Motion Lab creates a controller and enumerates devices on its own page. Only its Start button calls `packages/motion/index.ts`, the second media request and playback site. Both controllers release tracks, pause and detach video, and close inference on hide or stop. The pose engine runs MediaPipe in a worker or local fallback after capture starts. The phone bat link carries motion samples without opening a camera.
+
+The camera browser test instruments Chromium fake media, checks manual play over three deliveries, then tests lobby, settings, hidden tab and page hide exits. Unit tests mock capture and inference to check late grants and cleanup. A downloaded offline model does not imply a running camera. Human webcam accuracy and permission behaviour on physical phones still need validation.

@@ -4,9 +4,9 @@ import {mkdirSync} from 'node:fs';
 
 // node tools/hq_bench.mjs main candidate   (one page at a time on the existing Vite server)
 const dir=process.env.HQ_BENCH_DIR??'test-results/hq/pass4';
-const previous=process.argv.slice(2).includes('pass4');
-const reference=previous?'pass4':'main';
-const ref=previous?'ea84feb':'eb1e2c275e2ffaf70c0150181ffe3fd3396583e7';
+const previous=process.argv.slice(2).some(v=>v==='pass4'||v==='pass6');
+const reference=process.argv.includes('pass6')?'pass6':previous?'pass4':'main';
+const ref=reference==='pass6'?'92f1dc0':previous?'ea84feb':'eb1e2c275e2ffaf70c0150181ffe3fd3396583e7';
 mkdirSync(dir,{recursive:true});
 if(process.argv.slice(2).includes(reference)){
  const archive=execFileSync('git',['archive',ref,'apps/web/src','packages','tools/cricket/batting_grip.json','tools/cricket/bowling_timing.json'],{maxBuffer:16000000});
@@ -34,7 +34,9 @@ for(const tier of process.env.HQ_PERFORMANCE_ONLY ? ['performance'] : ['performa
  });
  await page.goto(origin+'/?gfx='+tier+'&dscale=0&tod=day',{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.__arena?.umpires?.length,null,{timeout:180000});
- await page.evaluate(async()=>{const a=window.__arena;await a.ready;a.debug={pos:[0,7.5,-34],look:[0,.8,9]};a.setDynamicScale(.7)});
+ await page.evaluate(async()=>{const a=window.__arena;await a.ready;});
+ if(reference==='pass6'){await page.waitForTimeout(1800);console.log(version,tier,'idle',await page.evaluate(async()=>{const a=window.__arena;let draws=0;const draw=a.draw.bind(a);a.draw=(...args)=>{draws++;return draw(...args)};await new Promise(r=>setTimeout(r,3000));a.draw=draw;return draws;}));}
+ await page.evaluate(()=>{const a=window.__arena;a.debug={pos:[0,7.5,-34],look:[0,.8,9]};a.setDynamicScale(.7)});
  console.log(version,tier,refs.join(','),await page.evaluate(()=>performance.getEntriesByType('resource').find(e=>e.name.includes('stadium.ts'))?.name));
  if(version===reference && ((!previous&&new Set(refs.filter(p=>p.endsWith('.glb'))).size!==7) ||
     !await page.evaluate(dir=>performance.getEntriesByType('resource').some(e=>e.name.includes('/'+dir+'/apps/web/src/stadium.ts')),dir)))

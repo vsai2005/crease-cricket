@@ -70,7 +70,8 @@ export function setMowingDetail(material: THREE.MeshStandardMaterial, opts: Turf
         float detailFade = 1. - smoothstep(16., 60., length(turfView));
         // Keep the fine scan from repeating over the baked mowing pattern.
         vec2 bladeUV = turf * .5 + .24 * sin(turf.yx * vec2(.47,.39));
-        vec3 blades = texture2D(grassDetail, bladeUV).rgb;
+        // Reuse the mipmapped KTX2 grass normal for fine luminance. Preserve the atlas hue.
+        vec3 blades = vec3(texture2D(grassDetail, bladeUV).g);
         #ifdef TURF_VARIATION
           vec4 turfVar = texture2D(turfVariation, turfWorld.xz / ${FIELD_SPAN.toFixed(1)} + .5);
           diffuseColor.rgb *= mix(vec3(1.), .65 + .7 * blades, detailFade) * mix(.9, 1.08, turfVar.r);

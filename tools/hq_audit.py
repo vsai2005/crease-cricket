@@ -18,7 +18,12 @@ def inspect(path):
         view = doc["bufferViews"][im["bufferView"]]
         offset = 28 + length + view.get("byteOffset", 0)
         kind = im["mimeType"]
-        size = struct.unpack_from("<II", raw, offset + 20) if kind == "image/ktx2" else struct.unpack_from(">II", raw, offset + 16)
+        if kind != "image/ktx2" or raw[offset:offset + 12] != b"\xabKTX 20\xbb\r\n\x1a\n":
+            raise ValueError(f"{path}: expected a KTX2 surface map")
+        size = struct.unpack_from("<II", raw, offset + 20)
+        levels = struct.unpack_from("<I", raw, offset + 40)[0]
+        if levels != max(size).bit_length():
+            raise ValueError(f"{path}: incomplete mip chain for {size} ({levels} levels)")
         textures.append([im.get("name", kind), *size, view["byteLength"]])
     return dict(bytes=len(raw), sha256=hashlib.sha256(raw).hexdigest(),
                 extensions=doc.get("extensionsRequired", []),

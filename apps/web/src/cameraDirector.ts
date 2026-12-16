@@ -131,7 +131,7 @@ export class CameraDirector {
     let fov = 47, cut = false;
     if (this.state === 'replay' && previous !== 'replay') { this.replayShot = 'side'; cut = true; }
     switch (this.state) {
-      case 'lobby': this.wantPos.set(15, 9, 26); this.wantLook.set(0, 0.4, -7); fov = 47; break;
+      case 'lobby': this.wantPos.set(15, 9, 26); this.wantLook.set(0, 0.4, -7); fov = 47; cut = true; break;
       case 'batting': case 'delivery': {
         // Leave room at the striker's side for the batter and bat on narrow screens.
         const portrait = 1 - THREE.MathUtils.smoothstep(this.battingAspect, .46, .9);

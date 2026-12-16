@@ -73,7 +73,7 @@ export class AdaptiveRender {
  */
 /** `onBudget`: a vsync-locked display never shows frames shorter than its interval, so "within 4 % of the budget" is
  * the headroom signal; a step up that overshoots (a step down within `bounceMs`) doubles the wait before the next one. */
-export const DYNAMIC_SCALE = { min: 0.7, max: 1, step: 0.05, over: 1.12, onBudget: 1.04, downAfterMs: 1000, upAfterMs: 4000, maxUpAfterMs: 64000, bounceMs: 3000, smoothing: 0.1 } as const;
+export const DYNAMIC_SCALE = { min: SCALE_FLOOR, max: 1, step: 0.05, over: 1.12, onBudget: 1.04, downAfterMs: 1000, upAfterMs: 4000, maxUpAfterMs: 64000, bounceMs: 3000, smoothing: 0.1 } as const;
 
 export class FrameScaler {
   scale: number = DYNAMIC_SCALE.max;
@@ -84,8 +84,8 @@ export class FrameScaler {
   private upAfterMs: number = DYNAMIC_SCALE.upAfterMs;
   private lastUpAt = -Infinity;
   /** budgetMs: the frame time to hold (1000 / target fps). */
-  constructor(public budgetMs = 1000 / 60) {}
-  get atFloor() { return this.scale <= DYNAMIC_SCALE.min + 1e-6; }
+  constructor(public budgetMs = 1000 / 60, public minScale: number = DYNAMIC_SCALE.min) {}
+  get atFloor() { return this.scale <= this.minScale + 1e-6; }
   reset() { this.scale = DYNAMIC_SCALE.max; this.frameMs = 0; this.overSince = this.underSince = this.lastUpAt = -Infinity; this.upAfterMs = DYNAMIC_SCALE.upAfterMs; }
 
   /** One frame's duration (ms). Returns the new scale when it changed, else null. Frames over 250 ms (tab switch,
@@ -116,7 +116,7 @@ export class FrameScaler {
   }
 
   private set(v: number): number {
-    this.scale = Math.round(Math.min(DYNAMIC_SCALE.max, Math.max(DYNAMIC_SCALE.min, v)) * 100) / 100;
+    this.scale = Math.round(Math.min(DYNAMIC_SCALE.max, Math.max(this.minScale, v)) * 100) / 100;
     return this.scale;
   }
 }
