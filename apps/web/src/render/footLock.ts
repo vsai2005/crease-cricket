@@ -64,7 +64,11 @@ export class FootLock {
     // When releasing into a run, taper the correction at the old anchor.
     // Otherwise a trailing foot is pulled backwards as the root accelerates.
     if (plant && !this.planted) {
-      this.anchor.copy(this.ankle);
+      // The low-speed test already observed two contact samples. Pin the first
+      // one immediately instead of letting the foot skate through an 80 ms fade.
+      const quiet = contact === undefined && this.previous.y <= groundAnkle + PLANT_HEIGHT;
+      this.anchor.copy(quiet ? this.previous : this.ankle);
+      if (quiet) this.blend = 1;
       this.lastPole.set(0,0,0);
     }
     this.planted = plant;

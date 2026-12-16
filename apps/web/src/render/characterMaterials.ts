@@ -74,6 +74,11 @@ function gloveLeather(m: THREE.MeshPhysicalMaterial) {
       float closeUp = 1. - smoothstep(1.,3.,length(fwidth(grainUV)));
       vec3 leather = mix(vec3(.29,.34,.40),vec3(.51,.49,.43),smoothstep(.72,.747,reach));
       leather *= (1.-.53*piping-.36*joint-.23*seam) * (1.+.055*grain*closeUp);
+      // Paired saddle stitches along the cuff, faded below pixel resolution.
+      float hem = abs(abs(reach-.682)-.006);
+      float thread = 1.-smoothstep(.0004,.0013+fwidth(hem),hem);
+      float dash = .5+.5*cos((leatherPos.z+leatherPos.y)*910.);
+      leather *= 1.-.31*thread*dash*closeUp;
       diffuseColor.rgb *= mix(vec3(.77),leather,mitt);`);
   };
 }

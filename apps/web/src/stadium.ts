@@ -3,6 +3,7 @@ import { fieldDetail, receive } from './render/fieldPose';
 import { leaveWeight, strokePose } from './render/strokePose';
 import { deliveryPose, deliverySample } from './render/deliveryPose';
 import { approach, keeperSet, officialSet, trigger, turn } from './render/cricketPoses';
+import { fitUnderKit } from './render/kitFit';
 import { fitGloves } from './render/gloves';
 import { flexKeeperPads } from './render/keeperPads';
 import { installMatchLods } from './render/matchLods';
@@ -411,7 +412,7 @@ export class Stadium {
       receive(actor.rig,time,target??new THREE.Vector3(0,1.08,.43),clip==='Keep_Take');
     } else fieldDetail(actor.rig,clip,time);
     actor.poseSource=clip;
-    actor.lockFeet=['Field_Walk','Field_Ready','Keep_Crouch','Field_Catch','Keep_Take','Keep_Rise','Keep_Stump','Field_Pickup'].includes(clip);
+    actor.lockFeet=['Field_Run','Field_Throw','Field_Walk','Field_Ready','Keep_Crouch','Field_Catch','Keep_Take','Keep_Rise','Keep_Stump','Field_Pickup'].includes(clip);
     return true;
   }
   private fieldClipDuration(actor:Actor,clip:FieldClipName,fallback:number):number{
@@ -634,6 +635,8 @@ export class Stadium {
     flexKeeperPads(fielderGltf.scene);
     fitGloves(batterGltf.scene);
     fitGloves(fielderGltf.scene);
+    fitUnderKit(batterGltf.scene);
+    fitUnderKit(fielderGltf.scene);
     [batterGltf,bowlerGltf,fielderGltf,fielderLod].forEach(g=>{mergeSkinned(g.scene);stripUnitScaleTracks(g.animations);}); // players step 2: scale tracks off (proportions in Actor)
     const padCentres=slimPads(batterGltf.scene); // players fix: slimmer pads (bind pose)
     const spawn=(gltf:typeof batterGltf)=>new Actor(clone(gltf.scene));
