@@ -26,6 +26,7 @@ try {
     ...Object.fromEntries(['straight','cover','cut','pull','sweep','defend','leave','loft'].map(k=>[k,['batter',k]])),
     ...Object.fromEntries(['Field_Ready','Field_Run','Field_Dive','Field_Pickup','Field_Throw','Field_Catch','Keep_Take','Keep_Stump','Keep_DiveL'].map(k=>[k,[k.startsWith('Keep')?'keeper':'slip',k]])),
     ...Object.fromEntries(['Four','Six','Out','Wide','NoBall','Bye','LegBye','DeadBall','ShortRun','NewBall','Cancel','TV'].map(k=>[k,['umpire','Ump_'+k]])),
+    ...Object.fromEntries(['NewBall','ShortRun','TV','DeadBall','Cancel'].map(k=>['decision'+k,['umpire','decision'+k]])),
     low:['slip','low'], overhead:['slip','overhead'], transition:['slip','transition']
   };
   for(const [key,row] of Object.entries(rows)){
@@ -47,7 +48,8 @@ try {
           if(clip==='runup')a.poseBowlerRunupAt(t*4.8);
           else a.poseBowlerAt(t,clip==='medium'?'pace':clip,clip==='medium');
         }else if(role==='umpire'||role==='square'){
-          if(!a.poseUmpClipAt(actor,clip,t,clip==='Ump_Stand'))a.poseUmpClipAt(actor,'Ump_Stand',t,true);
+          const actual=clip.startsWith('decision') ? a.umpireSignalClip({phase:'ready',officialDecision:clip.slice(8)},undefined,false)??'Ump_Stand' : clip;
+          if(!a.poseUmpClipAt(actor,actual,t,actual==='Ump_Stand'))a.poseUmpClipAt(actor,'Ump_Stand',t,true);
         }else if(clip==='low'||clip==='overhead'){
           const target=cam.position.clone().set(.12,clip==='low'?.56:1.95,.4);
           a.poseFielderClipAt(actor,'Field_Catch',t,false,false,target);

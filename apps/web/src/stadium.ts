@@ -471,6 +471,7 @@ export class Stadium {
       if(request.remaining<=0)this.requestedSignal=undefined;
       return `Ump_${request.name}`;
     }
+    if(s.officialDecision)return `Ump_${s.officialDecision}`;
     if(s.phase==='result'||this.debug?.outcome!==undefined){
       const lr=s.lastResult;
       if(out==='dead-ball')return 'Ump_DeadBall';
@@ -1187,7 +1188,7 @@ export class Stadium {
   draw(s:GameSnapshot,dt:number,lobby:boolean){
     this.elapsed+=dt;this.frame++;if(this.elapsed>=1){this.fps=Math.round(this.frame/this.elapsed);this.elapsed=0;this.frame=0;}
     const inHand=!this.debug&&(s.phase==='ready'||s.phase==='complete'||s.stage==='runup');
-    if(this.handBall)this.handBall.visible=inHand||(!!this.debug&&this.debug.outcome===undefined);
+    if(this.handBall)this.handBall.visible=(inHand&&s.officialDecision!=='NewBall')||(!!this.debug&&this.debug.outcome===undefined);
     this.ball.visible=!inHand&&!lobby;
     // Physics plan step 6: draw the render-interpolated ball (between fixed ticks, rotations slerped).
     {const bp=s.ballRender??s.ball,bq=s.ballOrientationRender??s.ballOrientation;this.ball.position.set(bp.x,bp.y,bp.z);
