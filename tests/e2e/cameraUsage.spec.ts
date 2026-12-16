@@ -38,7 +38,7 @@ async function openGround(page: Page) {
         log.workers.push(String(url));
       }
     };
-    localStorage.setItem('crease.ballGap', 'quick');
+    localStorage.setItem('crease.ballGap.v2', 'quick');
     localStorage.setItem('crease-settings', JSON.stringify({ state: { sound: false, commentary: false }, version: 0 }));
   });
   await page.goto('/?gfx=performance');

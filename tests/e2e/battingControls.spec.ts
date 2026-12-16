@@ -11,6 +11,7 @@ async function openMatch(page: Page) {
   await page.getByRole('button', { name: 'Open settings' }).click();
   await page.getByLabel('Automatic next delivery').uncheck();
   await page.getByLabel('Auto Running').uncheck();
+  await page.getByLabel('Show timing meter').check();
   await page.getByLabel('Voice commentary').uncheck();
   await page.getByLabel('Replays of boundaries and wickets').uncheck();
   await page.getByRole('button', { name: 'Save settings' }).click();
