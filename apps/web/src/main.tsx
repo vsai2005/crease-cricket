@@ -43,6 +43,10 @@ import { GameAudio } from './audio';
 import { Commentator } from './commentary';
 import { AdaptiveRender, FrameScaler } from './adaptive';
 import { EngineClock } from './engineClock';
+import { PerfOverlay } from './perfOverlay';
+
+/** Most game time one rendered frame may simulate: six 1/120 s physics steps. */
+const MAX_PLAY_DT=0.05;
 import { BatPlayout } from '../../../packages/cricket/playout';
 import { verdictLabel, type BatVerdict } from '../../../packages/cricket';
 import { ReplayRecorder, ReplayPlayer } from './replay';
@@ -243,7 +247,7 @@ function App(){
   if(intent.advance){game.charge();return;}
   if(intent.leave){game.leaveBall();return;}
   const {shot,clip,angle}=mapStroke(intent.direction,intent.foot,intent.loft);
-  const time=engineClock.current.pressAt(intent.pressTime,MAX_FRAME_DT);
+  const time=engineClock.current.pressAt(intent.pressTime,MAX_PLAY_DT);
   if(time!==null)game.swingManual(shot,clip,angle,time);
  }
  function pressPitch(pressTime:number){
@@ -325,6 +329,7 @@ function App(){
  useEffect(()=>{
    if(!host.current)return;
    let alive=true,id=0,last=0,ui=0,balls=0,wasCamPlay=false,worldReady=false;
+   const perf=new URLSearchParams(location.search).has('perf')?new PerfOverlay(document.body):null;
    let lastScreen:Screen|undefined,lastBackdrop=-1,lastDraw=0,nextDraw=0,drawCap=0,drawDt=0;
    // Events already handled this delivery, keyed by content: a latency rewind replaces the tail of the event list, and
    // the list is capped, so a running count would skip or repeat events.
@@ -346,7 +351,7 @@ function App(){
    let stadium:Stadium;
    try{stadium=new Stadium(host.current);}catch(e){setError(`WebGL is unavailable: ${String(e)}`);return;}
    arena.current=stadium;
-   if(import.meta.env.DEV||new URLSearchParams(location.search).has('probe'))(window as unknown as {__arena:Stadium}).__arena=stadium;
+   if(import.meta.env.DEV||new URLSearchParams(location.search).has('probe')){(window as unknown as {__arena:Stadium}).__arena=stadium;(window as unknown as {__engine:typeof engine}).__engine=engine;}
    stadium.ready.then(()=>{if(alive){worldReady=true;setLoaded(true);}}).catch(e=>{if(alive)setError(`3D asset load failed: ${e.message}`);});
    engineMounted.current=true;
    function resetDraw(){lastDraw=nextDraw=drawDt=0;lastBackdrop=-1;}
@@ -405,9 +410,12 @@ function App(){
     const dt=(import.meta.env.DEV&&(window as unknown as {__freeze?:boolean}).__freeze)||now<hitStopUntil.current?0:realDt*slowK;
     if(view==='play'){
      telemetry.current.recordFrame(elapsed);
-     const p0=physDiag?performance.now():0;
-     engine.current.update(dt);
+     const p0=physDiag||perf?performance.now():0;
+     // At most six 1/120 s physics steps per frame: a slow frame must not make the next one slower (on a phone the
+     // catch-up spiralled to 180 ms updates at the delivery). Longer frames lose time; EngineClock maps input exactly.
+     engine.current.update(Math.min(dt,MAX_PLAY_DT));
      if(physDiag){physMs.current.push(performance.now()-p0);if(physMs.current.length>240)physMs.current.shift();}
+     perf?.frame(elapsed,performance.now()-p0,stadium);
     }
     const s=engine.current.getSnapshot();engineClock.current.record(manualBatter()?now:performance.now(),s.time);
     if(manualBatter())batting.pollGamepad(standardGamepad(),performance.now(),manualEnabled()&&(s.phase==='ready'||s.phase==='bowling'||s.phase==='flight'));
