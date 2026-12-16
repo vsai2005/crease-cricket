@@ -1,3 +1,4 @@
+import { deliveryPose, deliverySample } from './render/deliveryPose';
 import { approach, keeperSet, officialSet, trigger } from './render/cricketPoses';
 import { fitGloves } from './render/gloves';
 import { flexKeeperPads } from './render/keeperPads';
@@ -311,9 +312,12 @@ export class Stadium {
     return true;
   }
 
-  private poseBowlerAt(t: number, style: BowlerStyle = 'pace') {
+  private poseBowlerAt(t: number, style: BowlerStyle = 'pace', medium=false) {
     const clip = style === 'pace' ? 'Bowl' : 'Bowl_Spin';
-    if (!this.sampleBowlerClip(clip, t) && this.bowler) poseBowler(this.bowler.rig, t, style);
+    if (this.bowler) {
+      if(this.sampleBowlerClip(clip,deliverySample(t,style,medium))) deliveryPose(this.bowler.rig,t,style,medium);
+      else poseBowler(this.bowler.rig,t,style);
+    }
     return clip;
   }
 
@@ -1447,7 +1451,7 @@ export class Stadium {
           const k=a.phase==='released'&&bowlerAgent?Math.min(1,(s.time-relT)/0.7):0,e=k*k*(3-2*k);
           b.position.set(relX+((bowlerAgent?.x??relX)-relX)*e,0,relZ+a.offset+((bowlerAgent?.z??relZ)-relZ)*e);b.rotation.y=0;
           const clipT=bowlClipTime(s.time-tl.runup,tl.action);
-          actor.blend.apply(this.poseBowlerAt(clipT,style),this.lastDt);
+          actor.blend.apply(this.poseBowlerAt(clipT,style,s.bowling?.pace==='medium'||s.bowling?.pace==='fast-medium'),this.lastDt);
           this.lockBowlerDelivery(actor,clipT,style,relX,relZ);
         }
       }else if(wicketCelebration&&s.phase==='result'){
