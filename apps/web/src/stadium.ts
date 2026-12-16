@@ -1,3 +1,4 @@
+import { fitGloves } from './render/gloves';
 import { flexKeeperPads } from './render/keeperPads';
 import { installMatchLods } from './render/matchLods';
 import { turnBody } from '../../../packages/cricket/fielding';
@@ -578,6 +579,8 @@ export class Stadium {
     this.applyGroundFiltering();
     this.bigScreen=new BigScreen(this.scene);
     flexKeeperPads(fielderGltf.scene);
+    fitGloves(batterGltf.scene);
+    fitGloves(fielderGltf.scene);
     [batterGltf,bowlerGltf,fielderGltf,fielderLod].forEach(g=>{mergeSkinned(g.scene);stripUnitScaleTracks(g.animations);}); // players step 2: scale tracks off (proportions in Actor)
     const padCentres=slimPads(batterGltf.scene); // players fix: slimmer pads (bind pose)
     const spawn=(gltf:typeof batterGltf)=>new Actor(clone(gltf.scene));
