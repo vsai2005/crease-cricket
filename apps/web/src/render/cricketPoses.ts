@@ -1,5 +1,5 @@
 ﻿import { Euler, MathUtils, Quaternion, Vector3 } from 'three';
-import { setWorldQuaternion, type HumanRig } from '../rig';
+import type { HumanRig } from '../rig';
 
 export const ease = MathUtils.smoothstep;
 export const pulse = (t:number, a:number, b:number, c:number, d:number) =>
@@ -13,8 +13,14 @@ export function turn(rig:HumanRig, name:string, pitch:number, yaw=0, roll=0, ste
   const frame=rig.root.getWorldQuaternion(new Quaternion());
   const delta=new Quaternion().setFromEuler(new Euler(pitch,yaw,roll,'YXZ'));
   const world=frame.clone().multiply(delta).multiply(frame.invert());
-  setWorldQuaternion(bone,world.multiply(bone.getWorldQuaternion(new Quaternion())));
-  if(head)setWorldQuaternion(rig.b('Head'),head);
+  // Only refresh ancestor chains here. Rendering (or the next IK query)
+  // updates descendants once, instead of traversing both hands on every turn.
+  const parent=bone.parent!.getWorldQuaternion(new Quaternion());
+  bone.quaternion.premultiply(parent.clone().invert().multiply(world).multiply(parent));
+  if(head){
+    const skull=rig.b('Head');
+    skull.quaternion.copy(skull.parent!.getWorldQuaternion(parent).invert().multiply(head));
+  }
 }
 
 export function trigger(rig:HumanRig, phase:number) {

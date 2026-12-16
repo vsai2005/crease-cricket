@@ -9,6 +9,74 @@
 
 These sources informed the motion design. No imagery, motion data or likenesses were imported.
 
+## What changed on feature/hq-models
+
+The starting point was `ea84feb`. The changes use the existing character meshes, clip timelines and named joints. Three.js applies the extra poses after sampling and before grip and ground correction. There was no Blender job, Colab VM or asset installation in this pass. All five packed files stayed below 6,000,000 bytes.
+
+| Character | Bytes before and after | Triangles before and after |
+|---|---:|---:|
+| Batter | 5,998,772 | 60,140 |
+| Bowler | 5,705,096 | 46,444 |
+| Keeper | 5,945,784 | 62,748 |
+| Outfield LOD | 3,628,176 | 14,015 |
+| Umpire | 5,707,464 | 45,760 |
+
+The [manifest](../assets/manifest.json) and [licence record](ASSET_MANIFEST.md) still apply. The MakeHuman Community system assets and Quaternius rig are CC0 1.0. The project owns the procedural kit details and animation adjustments. The new-ball signal reuses the match ball. The unchanged asset counts above exclude instances and shadow draws.
+
+### Matched views
+
+The [local gallery](../test-results/hq/pass5/index.html) contains 48 pairs. Each pair includes a still and a 16-frame sheet for each version. The [camera file](../test-results/hq/pass5/cameras.json) fixes the target and camera position. The [index](../test-results/hq/pass5/frames.json) records the two stages and four SHA-256 hashes for each view. All 192 files decoded and passed size and contrast checks. Run `node tools/hq_pass5.mjs review` to sample the current build on port 45173. The gallery builder uses the retained stage directories. The PNG buffer is 520 by 700 with a square projection. The gallery and comparison sheets restore the square aspect.
+
+![Batter face and grille, keeper pads, bowler, slip, umpire, boots and glove rolls. Before left and after right.](hq/pass5-models.jpg)
+
+The most visible portrait change is the darker steel grille. The shell has a sharper highlight. Glove tips end in flatter caps, and the upper keeper strap sits closer to the guard. Outfield sleeves lose their fabric normal map over exposed arms. Stubble varies by slot. The nape edge, lips, eye sockets, compressed folds near the knees and waist, and sole welts have small local adjustments. Shoulder and pad silhouettes are still angular. The fielders share one face mesh and short sleeves still use the tapered garment surface.
+
+![Seven motion comparisons. Each pair shows earlier frames above and revised frames below.](hq/pass5-motion.jpg)
+
+The pairs show the trigger, medium delivery, leave, high catch, leg-bye, TV referral and ready-to-run-to-pickup transition. Each column advances 80 ms. Full sheets run from 0 to 1,200 ms, so longer actions can continue beyond the sheet. The harness directly samples the render methods, without real-time playback, scoring, live camera input or a simulated match. The low and high targets are controlled pose probes. The movement comparisons use the preceding stage, with an idle stand for previously unavailable signals, a guard for leave and the pace clip for medium.
+
+### Motion decisions and remaining gaps
+
+1. **Stances.** Shoulder loading and a second lift overlay the existing side-on stance, bent knees and tap. The hand solve follows the trigger. The keeper presents both gloves and reaches farther forward for spin. The simulation still controls how close the keeper stands. Square leg scans across the crease. The end umpire leans in to watch. The run-up adds a stride-driven shoulder rhythm.
+2. **Bowling.** Fast and medium use different timing between back and front contacts, with less arm and trunk load at medium pace. Spin adds a stronger pivot and opposite wrist rolls. The adjustments return to the calibrated pose at release. Medium shares the pace base. The new tests sample the augmented arms at 240 Hz and check the baked knee at plant. They exclude the live world-space ankle correction.
+3. **Batting.** Forward or rearward trunk movement follows the existing stride. The head keeps its sampled orientation during the extra turn. The shoulder finish differs for drives, cut, pull, sweep, defence and loft. A manual leave lifts and withdraws the bat from a back-foot preparation. These are right-handed clip refinements. Left-handed procedural and camera-driven batting retain their existing paths.
+4. **Fielding.** The reach uses the incoming ball and then the recorded catch or collection location. The hands close and give once. A high take extends the legs. A held ball sits between the middle knuckles during a two-handed take and follows the throwing hand thereafter. The ready, chase, dive, pickup, throw and stumping poses have extra trunk movement or grip changes. Run-outs reuse the timed throw. Existing capped yaw, ball tracking and backpedal behaviour remain. Reach limits can still separate the ball and gloves, especially after a dive. The checks do not establish a clean take on every possible trajectory.
+5. **Officials.** Twelve signals use hand targets, finger shapes and timed holds. Match outcomes drive four, six, out, wide, no-ball, bye and leg-bye. Dead ball, short run, new ball, cancel and TV can be shown through `showUmpireSignal` or inspection. A routine end of play does not automatically warrant a dead-ball gesture. No new umpiring decisions or scoring rules were added. Idle gestures flex the counter thumb, smooth a shirt pocket and touch the brim. There is no separate coat, garment transfer or mechanical clicker simulation.
+6. **Transitions.** Takes and pickups blend over 65 ms, runs, bowling, dives and throws over 105 ms, umpire calls over 125 ms and returns to ready over 210 ms. Most other changes retain 160 ms. A near-straight knee borrows the previous bend plane. The lock eases off as a foot leaves its anchor. The blend sheet shows a fixed-root transition. It cannot prove zero sliding during every running stride. Human live-camera acceptance remains open.
+
+
+### Performance and verification
+
+| 1280 by 720 | Scale | Calls | Rendered triangles | Median frame time |
+|---|---:|---:|---:|---:|
+| Performance | 0.85 | 154 | 468,203 | 16.7 ms |
+| Balanced | 0.7 | 194 | 928,084 | 16.9 ms |
+| Ultra | 0.7 | 201 | 1,354,081 | 49.9 ms |
+
+The [graphics-budget spec](../test-results/hq/pass5/final-graphics-budget.log) measured 99 calls of Ultra headroom. In separate three-second windows at fixed scale 0.7 the [baseline](../test-results/hq/pass5/perf-before.log) measured 16.7 / 16.7 / 16.7 ms and 180 / 180 / 180 frames. The [first repeat](../test-results/hq/pass5/perf-after.log) measured 16.7 / 16.8 / 33.2 ms and 141 / 119 / 111 frames. The first repeat was slower.
+
+I ran both versions in the same headless Chrome session, one page at a time, with fixed scale 0.7, daylight and the same broadcast camera. The comparison reads the source snapshot at `ea84feb` through Vite and uses the same installed GLBs. All but one of the paired three-second windows had a 16.7 ms median. The middle Pass 5 window in the reverse run measured 16.8 ms. Counts show the variation that the median hides.
+
+| Trial | Order | Pass 4 frames | Pass 5 frames |
+|---|---|---|---|
+| [Initial](../test-results/hq/pass5/pair.log) | 5 then 4 | 150 / 144 / 147 | 128 / 123 / 131 |
+| [Bone updates and crowd](../test-results/hq/pass5/optimized.log) | 4 then 5 | 153 / 141 / 147 | 127 / 141 / 153 |
+| [Culling bounds](../test-results/hq/pass5/cull.log) | 5 then 4 | 156 / 157 / 173 | 149 / 153 / 176 |
+| [Final distance level](../test-results/hq/pass5/distance.log) | 4 then 5 | 150 / 143 / 173 | 124 / 128 / 172 |
+| [Final reverse](../test-results/hq/pass5/reverse.log) | 5 then 4 | 147 / 145 / 155 | 129 / 121 / 141 |
+
+**Performance throughput remains below the target.** Across the two final comparisons Pass 5 delivered 815 frames to Pass 4's 913, about 10.7% fewer. These are requestAnimationFrame counts on this laptop. They do not isolate CPU and GPU costs or predict other devices. A [discarded ready-pose cache experiment](../test-results/hq/pass5/cached.log) delivered 375 versus 441 frames and was removed. [Saved measurements and camera metadata](hq/pass5-evidence.json) accompany the images.
+
+The extra rotations now update ancestor chains on demand. Shared conservative culling bounds avoid recomputing bounds from posed vertices. Performance skips the new outfielder beard shader at load, uses a lower-index spectator mesh from field cameras and simplifies players beyond 24 m. Crowd density, pose frequency, near geometry and the broadcast camera stay the same. The extra level can visibly switch during zooms. The final fixed-scale scene submits 93,622 fewer triangles, with the same 154 calls.
+
+To repeat the comparison on the existing server, set `HQ_BENCH_DIR=test-results/hq/pass5` and `HQ_PERFORMANCE_ONLY=1` and run `node tools/hq_bench.mjs pass4 candidate`. Swap the arguments for the reverse order. The benchmark uses the lobby overlay and fixed camera. It does not measure a full rally.
+
+### Final checks
+
+TypeScript, lint, the production build, the packed asset audit and all 11 Python asset tests passed. Vite warned about minified chunks larger than 1,000 kB. Vitest with two workers passed 915 tests and skipped nine, including passing coverage for the original bowler limits, the four runtime delivery variants, foot locks, pose transitions, grip IK and seeded fielder facing. The three Playwright specs ran separately with one worker. All five tests passed. [Clearance](../test-results/hq/pass5/final-batClearance.log) included stance and [grip](../test-results/hq/pass5/final-grip.log) covered the same nine actions as clearance, with 31 samples each. Both now include cut, back-foot defence and leave. These tests cover sampled capsules and sockets. They cannot establish photorealism, zero surface intersections or live-camera accuracy. The [check status](../test-results/hq/pass5/status.txt) and logs are local.
+
+---
+
 # HQ cricket models · pass 4
 
 ## Broadcast performance

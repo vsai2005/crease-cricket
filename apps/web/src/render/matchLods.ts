@@ -27,33 +27,49 @@ function reduce(g: THREE.BufferGeometry, fraction: number, materials?: THREE.Mat
   return lod;
 }
 
-export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D[], crowd: THREE.InstancedMesh) {
+export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D[], crowd: THREE.InstancedMesh, performanceTier=()=>false) {
   if (!MeshoptSimplifier.supported) return;
   await MeshoptSimplifier.ready;
   const cache = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
+  const distant = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
   const players = roots.flatMap(root => {
     const mesh = root.getObjectByName('CharacterMerged');
     if (!(mesh instanceof THREE.SkinnedMesh) || !Array.isArray(mesh.material) || !mesh.geometry.index) return [];
+    // A static envelope covers a full stretch, jump and dive. Build it in
+    // mesh space once, avoiding a CPU skin of every vertex for bounds.
+    root.updateMatrixWorld(true);
+    const localFromRoot = mesh.matrixWorld.clone().invert().multiply(root.matrixWorld);
+    mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0,.94,0),2.85).applyMatrix4(localFromRoot);
+    mesh.frustumCulled = true;
     const near = mesh.geometry;
     const far = cache.get(near) ?? reduce(near, .28, mesh.material);
     cache.set(near, far);
     const proxy = mesh.getObjectByName('ShadowProxy');
     if (proxy instanceof THREE.Mesh) proxy.geometry.setIndex(far.index);
-    return [{root,mesh,near,far}];
+    const longShot = distant.get(near) ?? reduce(far,.54,mesh.material);
+    distant.set(near,longShot);
+    return [{root,mesh,near,far,longShot}];
   });
   const full = crowd.geometry;
   const seats = full.index ? reduce(full, .44) : full;
+  // Keep seat count and animation addresses intact at broadcast distances.
+  const distantSeats = full.index ? reduce(full,.24) : full;
   const eye = new THREE.Vector3();
   scene.onBeforeRender = (_renderer, _scene, camera) => {
     eye.setFromMatrixPosition(camera.matrixWorld);
-    for (const {root,mesh,near,far} of players) {
-      mesh.geometry = root.position.distanceToSquared(eye) > 16*16 ? far : near;
+    const low=performanceTier();
+    for (const {root,mesh,near,far,longShot} of players) {
+      const d2=root.position.distanceToSquared(eye);
+      mesh.geometry = low && d2>24*24 ? longShot : d2>16*16 ? far : near;
     }
-    crowd.geometry = eye.x*eye.x + eye.z*eye.z < 45*45 ? seats : full;
+    const radius2=eye.x*eye.x + eye.z*eye.z;
+    crowd.geometry = radius2>=45*45 ? full : low ? distantSeats : seats;
   };
   return () => {
     scene.onBeforeRender = () => {};
     for (const [near,far] of cache) { near.dispose(); far.dispose(); }
+    for (const lod of distant.values()) lod.dispose();
+    if (distantSeats !== full) distantSeats.dispose();
     if (seats !== full) { seats.dispose(); full.dispose(); }
   };
 }

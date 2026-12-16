@@ -27,8 +27,6 @@ export function receive(rig:HumanRig,t:number,point:Vector3,keeper:boolean) {
   turn(rig,'spine_01',reach*(.42*low-.14*high)*(1-give),0,-x*.54*reach,true);
   for(const side of ['l','r'] as const){
     const sign=side==='l'?1:-1;
-
-
     const chain=['upperarm_','lowerarm_','hand_'].map(prefix=>rig.b(prefix+side));
     const original=chain.map(bone=>bone.quaternion.clone());
     const span=(keeper?.102:.083)+.052*(1-close);

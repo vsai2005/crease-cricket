@@ -3,7 +3,7 @@ import { Bone, Group, Matrix4, Object3D } from 'three';
 import { HumanRig } from '../apps/web/src/rig';
 
 /** Read the delivered rig's rest nodes. Geometry, textures and a renderer are unnecessary for IK. */
-export function characterRig(asset: 'batter' | 'bowler') {
+export function characterRig(asset: 'batter' | 'bowler' | 'umpire' | 'fielder') {
   const bytes = readFileSync(`public/assets/${asset}.glb`);
   const gltf = JSON.parse(bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12)));
   const joints = new Set<number>(gltf.skins.flatMap((skin: { joints: number[] }) => skin.joints));

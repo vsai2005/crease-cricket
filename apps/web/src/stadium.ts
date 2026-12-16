@@ -411,7 +411,7 @@ export class Stadium {
       receive(actor.rig,time,target??new THREE.Vector3(0,1.08,.43),clip==='Keep_Take');
     } else fieldDetail(actor.rig,clip,time);
     actor.poseSource=clip;
-    actor.lockFeet=clip==='Field_Walk'||clip==='Field_Ready'||clip==='Keep_Crouch';
+    actor.lockFeet=['Field_Walk','Field_Ready','Keep_Crouch','Field_Catch','Keep_Take','Keep_Rise','Keep_Stump','Field_Pickup'].includes(clip);
     return true;
   }
   private fieldClipDuration(actor:Actor,clip:FieldClipName,fallback:number):number{
@@ -776,7 +776,7 @@ export class Stadium {
     for (let i=0; i<10; i++) {
       const keeper = i === 0, f = spawn(keeper ? fielderGltf : fielderLod);
       if (!keeper) {
-        personaliseFielder(f.root,i-1);
+        personaliseFielder(f.root,i-1,this.quality!=='low');
         f.root.traverse(o => { if (o instanceof THREE.Mesh) o.castShadow=false; });
       }
       fieldingTrim(f.root,i,this.characterMaterials);
@@ -851,7 +851,7 @@ export class Stadium {
         crowd.setMatrixAt(idx,dummy.matrix);crowd.setColorAt(idx,crowdColors[Math.floor(rnd()*crowdColors.length)]);if(!empty)placed++;
       }
     }
-    this.disposeLods = await installMatchLods(this.scene, this.shadowActors.map(a => a.root), crowd);
+    this.disposeLods = await installMatchLods(this.scene, this.shadowActors.map(a => a.root), crowd,()=>this.quality==='low');
     if (this.disposed) { this.disposeLods?.(); return; }
     crowd.frustumCulled=false;crowd.visible=!this.budget||this.tierCrowd;this.crowd=crowd;this.scene.add(crowd);
     // Real seats (Graphics V3 step 4): 22.6k seats x 186 triangles; ultra fills 45 % (shuffled order: an even spread
@@ -1539,6 +1539,8 @@ export class Stadium {
       if(!this.poseUmpClipAt(u,wantClip,clipTime,wantClip==='Ump_Stand')){
         poseUmpire(u.rig,this.idleClock+i*1.7,i===0?watching:0);
       }
+      u.blend.apply(wantClip,this.lastDt,!!this.debug);
+      if(!this.debug)u.lockGroundedFeet(this.lastDt,true);
     });
     this.fielders.forEach((actor,i)=>{
       if(this.debug){

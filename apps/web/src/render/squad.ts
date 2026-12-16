@@ -19,7 +19,7 @@ const fits = [
   [1.04,1,.76,.7,true], [.98,1.04,.38,.1,false], [1.08,.985,.53,1,false],
 ] as const;
 
-export function personaliseFielder(root: THREE.Object3D, slot: number) {
+export function personaliseFielder(root: THREE.Object3D, slot: number, detailed=true) {
   const [r,g,b,width,height] = squad[slot];
   const [build,stature,,hairLength] = fits[slot];
   root.scale.multiply(new THREE.Vector3(build,stature,build));
@@ -46,7 +46,7 @@ export function personaliseFielder(root: THREE.Object3D, slot: number) {
       if (!(m instanceof THREE.MeshPhysicalMaterial) || m.name !== 'Fielder_Skin') return m;
       const skin = m.clone();
       skin.color.multiply(new THREE.Color(r,g,b));
-      skinFinish(skin, .12 + .19*(slot%5));
+      if(detailed)skinFinish(skin, .12 + .19*(slot%5));
       return skin;
     });
   });
