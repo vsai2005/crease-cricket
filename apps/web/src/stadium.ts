@@ -1,3 +1,4 @@
+import { fieldDetail, receive } from './render/fieldPose';
 import { leaveWeight, strokePose } from './render/strokePose';
 import { deliveryPose, deliverySample } from './render/deliveryPose';
 import { approach, keeperSet, officialSet, trigger, turn } from './render/cricketPoses';
@@ -398,13 +399,16 @@ export class Stadium {
     this.fieldMixers.set(actor,{mixer,actions});
   }
   /** Pose a fielder actor from fielder.glb's clips (?fieldclip=0 = procedural fallback). */
-  private poseFielderClipAt(actor:Actor,clip:FieldClipName,time:number,loop=false,up=false):boolean{
+  private poseFielderClipAt(actor:Actor,clip:FieldClipName,time:number,loop=false,up=false,target?:THREE.Vector3):boolean{
     const entry=this.fieldMixers.get(actor);
     if(!entry)return false;
     const action=entry.actions.get(clip);
     if(!action)return false;
     sampleClip(actor.rig,entry.mixer,action,time,loop);
     if(clip==='Keep_Crouch')keeperSet(actor.rig,up);
+    if(clip==='Field_Catch'||clip==='Keep_Take'){
+      receive(actor.rig,time,target??new THREE.Vector3(0,1.08,.43),clip==='Keep_Take');
+    } else fieldDetail(actor.rig,clip,time);
     actor.poseSource=clip;
     actor.lockFeet=clip==='Field_Walk'||clip==='Field_Ready'||clip==='Keep_Crouch';
     return true;
@@ -1158,7 +1162,11 @@ export class Stadium {
     // socket, as for the bowler), not at the engine's fixed carry point 0.3 m in front at 1.05 / 1.7 m (37-46 cm from
     // the drawn hand through the throw wind-up). It stays in the hand as the fielder walks back after the ball.
     const heldNow=!this.debug&&(s.ballHeld??-1)>=0&&!!s.fielders?.[s.ballHeld!];
-    if(heldNow){const holder=this.actorFor(s.fielders![s.ballHeld!],s);if(holder&&holder.root.visible){holder.root.updateMatrixWorld(true);holder.rig.b('middle_01_r').getWorldPosition(this.ball.position);this.releaseOffset.set(this.ball.position.x-s.ball.x,this.ball.position.y-s.ball.y,this.ball.position.z-s.ball.z);this.releaseOffsetK=1;this.releaseFresh=true;}}
+    if(heldNow){const holder=this.actorFor(s.fielders![s.ballHeld!],s);if(holder&&holder.root.visible){holder.root.updateMatrixWorld(true);holder.rig.b('middle_01_r').getWorldPosition(this.ball.position);
+      if(holder.poseSource==='Field_Catch'||holder.poseSource==='Keep_Take'){
+        this.ball.position.lerp(holder.rig.b('middle_01_l').getWorldPosition(this.tmpA),.5);
+      }
+      this.releaseOffset.set(this.ball.position.x-s.ball.x,this.ball.position.y-s.ball.y,this.ball.position.z-s.ball.z);this.releaseOffsetK=1;this.releaseFresh=true;}}
     else if(this.releaseOffsetK>0.01&&s.phase!=='result'){
       // Just thrown: the throw starts from the engine's carry point; blend the drawn ball from the hand to it (~50 ms).
       // Bug pass: the first free frame keeps the whole offset (the ball leaves the drawn hand, not a point halfway to
@@ -1607,6 +1615,17 @@ export class Stadium {
     const speed=Math.hypot(a.vx,a.vz);
     const ballDist=Math.hypot(s.ball.x-a.x,s.ball.z-a.z);
     const ballNear=ballDist<2.2;
+    const takePoint=()=>{
+      const events=s.events??[];
+      let point=s.ball;
+      if(a.hasBall)for(let j=events.length-1;j>=0;j--){
+        const e=events[j];
+        if(e.fielder===a.id&&(e.type==='catch'||e.type==='collect')&&e.x!==undefined&&e.y!==undefined&&e.z!==undefined){
+          point={x:e.x,y:e.y,z:e.z};break;
+        }
+      }
+      return root.worldToLocal(new THREE.Vector3(point.x,point.y,point.z));
+    };
     const out=s.phase==='result'?s.lastResult?.outcome:undefined;
     if(hasKeeperClips){
       const stumped=out==='stumped'||(s.phase==='result'&&s.lastResult?.dismissal==='stumped')||!!s.events?.some(e=>e.type==='dismissal'&&e.detail==='stumped');
@@ -1619,12 +1638,13 @@ export class Stadium {
       }
       if(a.state==='dive'&&this.poseFielderClipAt(actor,this.keeperDiveClip,a.stateTime??0))return;
       if(a.state==='recover'&&a.action==='dived'&&this.poseFielderClipAt(actor,this.keeperDiveClip,0.45+(a.stateTime??0)))return;
-      if((a.state==='catch'||a.state==='collect')&&this.poseFielderClipAt(actor,'Keep_Take',0.12+(a.stateTime??0)*1.2))return;
+      if((a.state==='catch'||a.state==='collect')&&this.poseFielderClipAt(actor,'Keep_Take',.16+stateTime,false,false,takePoint()))return;
       if(s.phase==='result'&&(a.action==='caught'||(a.action==='collected'&&this.resultClock<0.6))&&speed<0.8&&this.poseFielderClipAt(actor,'Keep_Take',0.26+this.resultClock))return;
       if(speed>2.2&&this.poseFielderClipAt(actor,'Field_Run',(stride/1.8)*this.fieldClipDuration(actor,'Field_Run',0.7667),true))return;
       if(speed>0.6&&a.state!=='keep'&&this.poseFielderClipAt(actor,'Field_Walk',(stride/1.32)*this.fieldClipDuration(actor,'Field_Walk',0.9),true))return;
       const ballIncoming=(s.stage==='delivery'||(s.stage==='in-play'&&s.ball.z<=a.z+0.5))&&!a.hasBall&&(s.ballHeld??-1)<0&&s.phase!=='result';
       if(ballIncoming){
+        if(ballDist<1.65&&this.poseFielderClipAt(actor,'Keep_Take',.16*(1-ballDist/1.65),false,false,takePoint()))return;
         const startZ=THREE.MathUtils.clamp(s.delivery?.pitch?.z??s.pitchPrediction?.z??2.0,-2.0,7.0);
         if(s.ball.z>=startZ){
           const riseK=THREE.MathUtils.clamp((s.ball.z-startZ)/Math.max(2.5,a.z-0.5-startZ),0,1);
@@ -1650,11 +1670,11 @@ export class Stadium {
     }
     if(useClip&&a.state==='dive'&&this.poseFielderClipAt(actor,'Field_Dive',a.stateTime??0))return;
     if(useClip&&a.state==='recover'&&a.action==='dived'&&this.poseFielderClipAt(actor,'Field_Dive',0.45+(a.stateTime??0)))return;
-    if(useClip&&a.state==='catch'&&this.poseFielderClipAt(actor,'Field_Catch',0.16+(a.stateTime??0)*1.4))return;
+    if(useClip&&a.state==='catch'&&this.poseFielderClipAt(actor,'Field_Catch',.16+stateTime,false,false,takePoint()))return;
     if(useClip&&a.state==='collect'&&this.poseFielderClipAt(actor,'Field_Pickup',0.28+(a.stateTime??0)*1.68))return;
     if(useClip&&ballNear&&!a.hasBall&&(s.ballHeld??-1)<0&&s.phase!=='result'){
       const approach=THREE.MathUtils.clamp(1-ballDist/2.2,0,1);
-      if(s.ball.y>0.55){if(this.poseFielderClipAt(actor,'Field_Catch',approach*0.16))return;}
+      if(s.ball.y>0.55){if(this.poseFielderClipAt(actor,'Field_Catch',approach*.16,false,false,takePoint()))return;}
       else if(this.poseFielderClipAt(actor,'Field_Pickup',approach*0.30))return;
     }
     if(a.state==='catch'||a.state==='collect'||a.state==='dive'||(ballNear&&!a.hasBall&&(s.ballHeld??-1)<0&&s.phase!=='result')||(a.role==='keeper'&&(s.stage==='delivery'||s.stage==='in-play')&&s.ball.z>2&&!a.hasBall&&speed<1.5)){
