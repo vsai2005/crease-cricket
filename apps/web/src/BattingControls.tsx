@@ -109,13 +109,15 @@ export function battingMeter(snapshot: GameSnapshot) {
   return { ...bar, press, marker: manual.arrival && snapshot.phase === 'bowling' && !manual.timing ? bar.marker : null };
 }
 
-export function BattingMeters({ snapshot, marker }: { snapshot: GameSnapshot; marker: Ref<HTMLElement> }) {
+/** `showTiming` false (the default since Sai found the bar distracting) keeps only the confidence meter. */
+export function BattingMeters({ snapshot, marker, showTiming = true }: { snapshot: GameSnapshot; marker: Ref<HTMLElement>; showTiming?: boolean }) {
   const meter = battingMeter(snapshot);
   const manual = snapshot.manualBatting;
   if (!meter || !manual) return null;
   const confidence = Math.round(manual.confidence * 100);
   const batter = (snapshot.strikerId ?? 0) + 1;
   return <section className="bat-meters" aria-label="Batting meters">
+    {showTiming && <>
     <div className="bat-meter-label"><span>Timing</span><span>{snapshot.stage === 'delivery' ? `${Math.round(snapshot.deliverySpeed * 3.6)} km/h` : ''}</span></div>
     <div className="bat-timing-track" role="img" aria-label={`Shot timing: green centre, yellow on either side, red at the ends${meter.press === null ? '' : ', shot marked'}`}>
       <span className="bat-timing-edge" style={{ left: percent(meter.edge[0]), right: percent(1 - meter.edge[1]) }} />
@@ -124,6 +126,7 @@ export function BattingMeters({ snapshot, marker }: { snapshot: GameSnapshot; ma
       <i ref={marker} className="bat-timing-cursor" />
       {meter.press !== null && <i className="bat-timing-press" style={{ left: percent(meter.press) }} />}
     </div>
+    </>}
     <div className="bat-meter-label"><span>Batter {batter} confidence</span><span>{confidence}%</span></div>
     <div className="bat-confidence-track" role="meter" aria-label={`Batter ${batter} confidence`}
       aria-valuemin={0} aria-valuemax={100} aria-valuenow={confidence}>
