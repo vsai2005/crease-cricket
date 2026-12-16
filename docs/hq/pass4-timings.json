@@ -1,0 +1,413 @@
+{
+  "camera": {
+    "pos": [
+      0,
+      7.5,
+      -34
+    ],
+    "look": [
+      0,
+      0.8,
+      9
+    ]
+  },
+  "viewport": [
+    1280,
+    720
+  ],
+  "timeOfDay": "day",
+  "windowSeconds": 3,
+  "main": "eb1e2c2",
+  "before": "7ddf6ef",
+  "after": "85e4c4d",
+  "runs": {
+    "base": {
+      "main": {
+        "performance": [
+          {
+            "calls": 205,
+            "triangles": 997274,
+            "scale": 0.7,
+            "median": 16.7,
+            "frames": 180
+          },
+          {
+            "calls": 205,
+            "triangles": 997274,
+            "scale": 0.7,
+            "median": 16.7,
+            "frames": 180
+          },
+          {
+            "calls": 205,
+            "triangles": 997274,
+            "scale": 0.7,
+            "median": 16.7,
+            "frames": 180
+          }
+        ],
+        "balanced": [
+          {
+            "calls": 250,
+            "triangles": 1878044,
+            "scale": 0.7,
+            "median": 16.7,
+            "frames": 158
+          },
+          {
+            "calls": 250,
+            "triangles": 1878044,
+            "scale": 0.7,
+            "median": 16.7,
+            "frames": 159
+          },
+          {
+            "calls": 250,
+            "triangles": 1878044,
+            "scale": 0.7,
+            "median": 16.7,
+            "frames": 156
+          }
+        ],
+        "ultra": [
+          {
+            "calls": 257,
+            "triangles": 2844321,
+            "scale": 0.7,
+            "median": 50,
+            "frames": 63
+          },
+          {
+            "calls": 257,
+            "triangles": 2844321,
+            "scale": 0.7,
+            "median": 50,
+            "frames": 61
+          },
+          {
+            "calls": 257,
+            "triangles": 2844321,
+            "scale": 0.7,
+            "median": 50,
+            "frames": 63
+          }
+        ]
+      },
+      "before": {
+        "performance": [
+          {
+            "calls": 215,
+            "triangles": 1054176,
+            "scale": 0.7,
+            "median": 16.7,
+            "frames": 180
+          },
+          {
+            "calls": 215,
+            "triangles": 1054176,
+            "scale": 0.7,
+            "median": 16.7,
+            "frames": 180
+          },
+          {
+            "calls": 215,
+            "triangles": 1054176,
+            "scale": 0.7,
+            "median": 16.7,
+            "frames": 180
+          }
+        ],
+        "balanced": [
+          {
+            "calls": 255,
+            "triangles": 1993512,
+            "scale": 0.7,
+            "median": 16.7,
+            "frames": 155
+          },
+          {
+            "calls": 255,
+            "triangles": 1993512,
+            "scale": 0.7,
+            "median": 16.8,
+            "frames": 117
+          },
+          {
+            "calls": 255,
+            "triangles": 1993512,
+            "scale": 0.7,
+            "median": 33.3,
+            "frames": 102
+          }
+        ],
+        "ultra": [
+          {
+            "calls": 262,
+            "triangles": 2959789,
+            "scale": 0.7,
+            "median": 66.7,
+            "frames": 43
+          },
+          {
+            "calls": 262,
+            "triangles": 2959789,
+            "scale": 0.7,
+            "median": 66.7,
+            "frames": 46
+          },
+          {
+            "calls": 262,
+            "triangles": 2959789,
+            "scale": 0.7,
+            "median": 66.7,
+            "frames": 47
+          }
+        ]
+      }
+    },
+    "lod": {
+      "lod": {
+        "performance": [
+          {
+            "calls": 154,
+            "triangles": 561829,
+            "scale": 0.7,
+            "median": 16.7,
+            "frames": 175
+          },
+          {
+            "calls": 154,
+            "triangles": 561829,
+            "scale": 0.7,
+            "median": 16.7,
+            "frames": 139
+          },
+          {
+            "calls": 154,
+            "triangles": 561829,
+            "scale": 0.7,
+            "median": 16.7,
+            "frames": 151
+          }
+        ],
+        "balanced": [
+          {
+            "calls": 194,
+            "triangles": 928092,
+            "scale": 0.7,
+            "median": 33.3,
+            "frames": 102
+          },
+          {
+            "calls": 194,
+            "triangles": 928092,
+            "scale": 0.7,
+            "median": 16.7,
+            "frames": 126
+          },
+          {
+            "calls": 194,
+            "triangles": 928092,
+            "scale": 0.7,
+            "median": 16.7,
+            "frames": 142
+          }
+        ],
+        "ultra": [
+          {
+            "calls": 201,
+            "triangles": 1354089,
+            "scale": 0.7,
+            "median": 50,
+            "frames": 66
+          },
+          {
+            "calls": 201,
+            "triangles": 1354089,
+            "scale": 0.7,
+            "median": 33.5,
+            "frames": 76
+          },
+          {
+            "calls": 201,
+            "triangles": 1354089,
+            "scale": 0.7,
+            "median": 33.5,
+            "frames": 74
+          }
+        ]
+      }
+    },
+    "after": {
+      "after": {
+        "performance": [
+          {
+            "calls": 154,
+            "triangles": 561825,
+            "scale": 0.7,
+            "median": 16.7,
+            "frames": 179
+          },
+          {
+            "calls": 154,
+            "triangles": 561825,
+            "scale": 0.7,
+            "median": 16.7,
+            "frames": 180
+          },
+          {
+            "calls": 154,
+            "triangles": 561825,
+            "scale": 0.7,
+            "median": 16.7,
+            "frames": 180
+          }
+        ],
+        "balanced": [
+          {
+            "calls": 194,
+            "triangles": 928084,
+            "scale": 0.7,
+            "median": 16.8,
+            "frames": 120
+          },
+          {
+            "calls": 194,
+            "triangles": 928084,
+            "scale": 0.7,
+            "median": 16.8,
+            "frames": 125
+          },
+          {
+            "calls": 194,
+            "triangles": 928084,
+            "scale": 0.7,
+            "median": 16.7,
+            "frames": 134
+          }
+        ],
+        "ultra": [
+          {
+            "calls": 201,
+            "triangles": 1354081,
+            "scale": 0.7,
+            "median": 50,
+            "frames": 67
+          },
+          {
+            "calls": 201,
+            "triangles": 1354081,
+            "scale": 0.7,
+            "median": 33.5,
+            "frames": 67
+          },
+          {
+            "calls": 201,
+            "triangles": 1354081,
+            "scale": 0.7,
+            "median": 33.5,
+            "frames": 74
+          }
+        ]
+      }
+    },
+    "pair": {
+      "candidate": {
+        "balanced": [
+          {
+            "calls": 194,
+            "triangles": 928084,
+            "scale": 0.7,
+            "median": 16.7,
+            "frames": 135
+          },
+          {
+            "calls": 194,
+            "triangles": 928084,
+            "scale": 0.7,
+            "median": 16.7,
+            "frames": 139
+          },
+          {
+            "calls": 194,
+            "triangles": 928084,
+            "scale": 0.7,
+            "median": 16.7,
+            "frames": 143
+          }
+        ],
+        "ultra": [
+          {
+            "calls": 201,
+            "triangles": 1354081,
+            "scale": 0.7,
+            "median": 33.4,
+            "frames": 75
+          },
+          {
+            "calls": 201,
+            "triangles": 1354081,
+            "scale": 0.7,
+            "median": 33.4,
+            "frames": 78
+          },
+          {
+            "calls": 201,
+            "triangles": 1354081,
+            "scale": 0.7,
+            "median": 33.4,
+            "frames": 82
+          }
+        ]
+      },
+      "main": {
+        "balanced": [
+          {
+            "calls": 250,
+            "triangles": 1878044,
+            "scale": 0.7,
+            "median": 33.3,
+            "frames": 110
+          },
+          {
+            "calls": 250,
+            "triangles": 1878044,
+            "scale": 0.7,
+            "median": 16.8,
+            "frames": 120
+          },
+          {
+            "calls": 250,
+            "triangles": 1878044,
+            "scale": 0.7,
+            "median": 16.9,
+            "frames": 117
+          }
+        ],
+        "ultra": [
+          {
+            "calls": 257,
+            "triangles": 2844321,
+            "scale": 0.7,
+            "median": 50,
+            "frames": 58
+          },
+          {
+            "calls": 257,
+            "triangles": 2844321,
+            "scale": 0.7,
+            "median": 50,
+            "frames": 63
+          },
+          {
+            "calls": 257,
+            "triangles": 2844321,
+            "scale": 0.7,
+            "median": 50,
+            "frames": 61
+          }
+        ]
+      }
+    }
+  }
+}

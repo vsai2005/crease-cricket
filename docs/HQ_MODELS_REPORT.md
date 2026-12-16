@@ -1,3 +1,53 @@
+# HQ cricket models · pass 4
+
+## Broadcast performance
+
+The comparison uses the same laptop, headless Chrome, daylight, 1280 × 720 viewport, fixed 0.7 render scale and the graphics-budget camera at (0, 7.5, −34) looking at (0, 0.8, 9). Each entry contains three consecutive three-second requestAnimationFrame medians in milliseconds. Frame counts are in parentheses. A 60 Hz display rounds many different workloads to 16.7 ms.
+
+| Tier | main · eb1e2c2 | Pass 3 · 7ddf6ef | Pass 4 · 85e4c4d |
+|---|---|---|---|
+| Performance | 16.7 / 16.7 / 16.7 (180 / 180 / 180) | 16.7 / 16.7 / 16.7 (180 / 180 / 180) | 16.7 / 16.7 / 16.7 (179 / 180 / 180) |
+| Balanced | 16.7 / 16.7 / 16.7 (158 / 159 / 156) | 16.7 / 16.8 / 33.3 (155 / 117 / 102) | 16.8 / 16.8 / 16.7 (120 / 125 / 134) |
+| Ultra | 50.0 / 50.0 / 50.0 (63 / 61 / 63) | 66.7 / 66.7 / 66.7 (43 / 46 / 47) | 50.0 / 33.5 / 33.5 (67 / 67 / 74) |
+| Balanced repeat | 33.3 / 16.8 / 16.9 (110 / 120 / 117) | — | 16.7 / 16.7 / 16.7 (135 / 139 / 143) |
+| Ultra repeat | 50.0 / 50.0 / 50.0 (58 / 63 / 61) | — | 33.4 / 33.4 / 33.4 (75 / 78 / 82) |
+
+**Ultra improved consistently.** The median of the three window medians fell from 66.7 to 33.5 ms, then measured 33.4 ms against 50.0 ms on main in the paired repeat. Calls fell from 262 to 201 and triangles from 2,959,789 to 1,354,081.
+
+**Balanced met the median target in the paired repeat.** The initial pass 4 run measured 16.8 ms against the earlier 16.7 ms reference. In the paired repeat it measured 16.7 ms against 16.9 ms on main. Across both sets of three windows the branch delivered 796 frames against 820 on main. The repeat supports median parity, but sustained throughput parity is uncertain. Balanced fell from 255 to 194 calls and from 1,993,512 to 928,084 triangles. Performance held 16.7 ms throughout and dropped from 215 to 154 calls and from 1,054,176 to 561,825 triangles.
+
+The baseline paired main and pass 3 in tier order. The finished branch ran separately with the same harness. A final paired repeat reversed the order, running the candidate first and main second in one Chrome session. [All 48 windows](hq/pass4-timings.json) include scale, calls, triangles and frame counts. Run `node tools/hq_bench.mjs main candidate` on the 45173 dev server to repeat the comparison. It reads the pinned Git tree into an ignored folder, loads the reference modules through Vite and intercepts all seven changed GLBs. No branch switch is involved. [Baseline](../test-results/hq/pass4/base.log), [LOD trial](../test-results/hq/pass4/lod.log), [final](../test-results/hq/pass4/after.log) and [packed mesh survey](../test-results/hq/pass4/survey.log) are local.
+
+### Where the work went
+
+The full keeper grew from 39,822 to 62,748 triangles and from nine to fourteen material groups. Each of two batters gained 10,488 triangles. Counting the bowler, both umpires and the nine slightly lighter outfielders, that adds 42,294 skinned triangles before shadows. The HQ branch submitted 56,902 more rendered triangles on Performance and 115,468 more on the shadowed tiers in the reference view. The extra passes amplify geometry cost. The character textures still peak at 2048 px, with about 4 MB more compressed image data across the five files. The matches already used merged meshes, shared clips, a single shadow proxy per caster and no outfielder sun shadows.
+
+The new distance levels reuse vertex buffers, skin weights and crowd animation coordinates. Meshoptimizer from the installed Three.js package builds smaller index lists once per shared model. Beyond 16 m the renderer skips eye, trim and strap groups and simplifies the remaining surfaces. The sun uses the simplified indices even for near actors. Inside a 45 m ground radius the spectators use fewer triangles at the same seating density. The number of fielders and animation updates is unchanged. Two Basis workers handle texture loading and are released when loading ends. No change to dynamic resolution or frame sampling drives the comparison.
+
+With only the geometry changes, the three Balanced windows were 33.3, 16.7 and 16.7 ms. Ultra measured 50.0, 33.5 and 33.5 ms. These results support reducing geometry and material submissions. They do not isolate GPU time per shader or distinguish thermal throttling from other system load. The crowd reduction offsets costs shared with main.
+
+## Protection and fit
+
+![Keeper pad, keeper gloves and batting grip, pass 3 left and pass 4 right](hq/pass4-guards.jpg)
+
+The lower guard stays pinned to the calf. Between 405 and 570 mm bind height a smooth blend moves the crown, straps and buckles toward the thigh, up to 72% thigh influence. A decoded Keep_Rise test compares the left and right crowns to rigid attachment at both endpoints. Glove fitting narrows the rolls around each finger axis and shortens and tapers the cuffs on both rigs. Middle-finger thickness drops by 24% and cuff height by 16% in the sampled sections. Grip joints and bat geometry are unchanged.
+
+## Outfielders
+
+![Slip pair and close view of the reshaped hat, before on the left](hq/pass4-squad.jpg)
+
+Nine stable slots vary stature from 95.5% to 106.5% and build from 93% to 109%. The existing skin tints also drive the forearm colour. Three sleeve lengths, longer or shorter hair at the nape and three banded sun hats distinguish the silhouettes. The hat uses the cap crown and a widened lower ring. The sleeve tapers into an exposed forearm because the LOD has no arm beneath it. These variations use the existing material groups. In the fixed view the LOD trial and final squad both submitted 154, 194 and 201 draws respectively.
+
+The [saved cameras](../test-results/hq/pass4/cameras.json) and [25 frame hashes](../test-results/hq/pass4/frames.json) cover the local [baseline](../test-results/hq/pass4/baseline/), intermediate [pads](../test-results/hq/pass4/pads/) and [hands](../test-results/hq/pass4/hands/), and [final views](../test-results/hq/pass4/final/). Each paired crop uses identical camera coordinates and bounds. Idle motion can shift the pose. All model edits happen on the existing licensed meshes at load or draw time. No new sources, packed file changes, Blender runs or Colab sessions were needed.
+
+## Verification and limitations
+
+TypeScript, ESLint, the production build, 11 Python asset tests and the GLB audit passed. Vitest with two workers passed 905 tests and skipped nine. Vite warned about minified chunks over 1,000 kB. All five Playwright tests passed, one spec at a time with one worker. The standard graphics-budget run recorded Performance at 16.7 ms (scale 0.9), Balanced at 16.7 ms and Ultra at 33.5 ms (both scale 0.7). The bat-clearance and grip specs passed their sampled tolerances. See [verification logs](../test-results/hq/pass4/verify/) and the [paired repeat](../test-results/hq/pass4/pair.log).
+
+The strap edge can look sharp in a deep crouch. Fingertips remain rounded, and sampled grip sockets cannot rule out surface intersections. Close-ups still reveal cloth detail on the exposed forearms and a squared hairline. The slips share the ready animation. Hard LOD transitions can pop, especially during camera cuts, and distant eyes lose detail. Human live-camera acceptance remains open.
+
+---
+
 # HQ cricket models · pass 3
 
 The clearest close-up changes are the visible eyes on the umpire and slip fielder, cleaner cap edges and more distinct glove fingers. From the match camera the differences are smaller. The fielders share a team palette, with different caps, shoulder panels and sleeve bands. The boot shadows and highlights are easiest to see in the detail views.
