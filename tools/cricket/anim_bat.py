@@ -5,7 +5,7 @@ using tools/colab/job_batclips.py.
 Stance is a 1.6 s idle loop with planted feet, a weight shift, a knee dip and a bat tap.
 Shots (all 1.0 s at 50 fps, identical stance at t = 0.0 s, backlift and trigger step around 0.17 s, ball contact at
 exactly 0.42 s / frame 21, athletic follow-through ending near a balanced finish):
-  "Shot_straight"  front-foot straight drive (long 0.7 m stride, head over the ball, bat vertical, high finish)
+  "Shot_straight"  front-foot straight drive (0.56 m stride, head over the ball, bat vertical, high finish)
   "Shot_cover"     front-foot cover drive (stride toward off side, bat angled to cover, high finish)
   "Shot_pull"      back-foot pull (weight back, horizontal bat across the body, finish over the front shoulder)
   "Shot_sweep"     sweep (low front/back knee near the ground, horizontal bat, finish round to leg)
@@ -72,10 +72,10 @@ SHOTS: dict[str, dict[str, list[float]]] = {
         "drop":  [STANCE["drop"], 0.08, 0.16, 0.22, 0.18, 0.14, 0.15],
         "shift": [STANCE["shift"], 0.02, 0.22, 0.40, 0.42, 0.42, 0.40],
         "px":    [STANCE["px"],  -0.02, -0.04, -0.05, -0.04, -0.02, -0.02],
-        # Long front-foot stride; back foot anchored after the trigger, heel lifts slightly in follow-through
+        # Compact front-foot stride; back foot anchored after the trigger, heel lifts slightly in follow-through
         "lx":    [STANCE["lx"],  -0.02, -0.05, -0.05, -0.05, -0.05, -0.05],
         "ly":    [0.0,            0.08,  0.00,  0.00,  0.00,  0.00,  0.00],
-        "lz":    [STANCE["lz"],   0.36,  0.81,  0.88,  0.88,  0.88,  0.87],
+        "lz":    [STANCE["lz"],   0.34,  0.73,  0.78,  0.78,  0.78,  0.77],
         "lyaw":  [STANCE["lyaw"],  -52,   -28,   -26,   -24,   -22,   -24],
         "rx":    [STANCE["rx"],  -0.05, -0.05, -0.05, -0.05, -0.05, -0.05],
         "ry":    [0.0,            0.00,  0.00,  0.01,  0.03,  0.03,  0.02],
@@ -103,7 +103,7 @@ SHOTS: dict[str, dict[str, list[float]]] = {
         # Stride out toward the off side (-X) toward the pitch of the cover drive
         "lx":    [STANCE["lx"],  -0.10, -0.28, -0.34, -0.34, -0.34, -0.32],
         "ly":    [0.0,            0.08,  0.00,  0.00,  0.00,  0.00,  0.00],
-        "lz":    [STANCE["lz"],   0.40,  0.88,  0.92,  0.92,  0.92,  0.90],
+        "lz":    [STANCE["lz"],   0.37,  0.79,  0.82,  0.82,  0.82,  0.80],
         "lyaw":  [STANCE["lyaw"],  -56,   -46,   -46,   -44,   -42,   -44],
         "rx":    [STANCE["rx"],  -0.05, -0.05, -0.05, -0.05, -0.05, -0.05],
         "ry":    [0.0,            0.00,  0.00,  0.01,  0.03,  0.03,  0.02],
@@ -185,7 +185,7 @@ SHOTS: dict[str, dict[str, list[float]]] = {
         # Controlled forward stride; held still after contact
         "lx":    [STANCE["lx"],  -0.02, -0.04, -0.04, -0.04, -0.04, -0.04],
         "ly":    [0.0,            0.06,  0.00,  0.00,  0.00,  0.00,  0.00],
-        "lz":    [STANCE["lz"],   0.42,  0.88,  0.92,  0.92,  0.92,  0.92],
+        "lz":    [STANCE["lz"],   0.38,  0.77,  0.80,  0.80,  0.80,  0.80],
         "lyaw":  [STANCE["lyaw"],  -52,   -36,   -34,   -34,   -34,   -34],
         "rx":    [STANCE["rx"],  -0.05, -0.05, -0.05, -0.05, -0.05, -0.05],
         "ry":    [0.0,            0.00,  0.00,  0.01,  0.01,  0.01,  0.01],

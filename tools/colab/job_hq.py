@@ -37,7 +37,7 @@ def proof(role):
 def people():
     ensure_mpfb()
     blender('rig',"import build_all; build_all.run_all(['characters','rig','animations'])")
-    for role in ("batter","bowler","umpire","fielder"):
+    for role in roles:
         module=BAKERS[role]
         def character():
             expr='import human_batter; human_batter.build()' if role=='batter' else f"import human_players; human_players._build_role('{role}')"
@@ -68,10 +68,14 @@ bpy.ops.export_scene.gltf(filepath='/content/ground.glb',export_format='GLB')
 """)
     subprocess.run([GLTF_TRANSFORM,'etc1s','/content/ground.glb',OUT/'ground.glb','--quality','215'],check=True)
 
-attempt('equipment',lambda: (blender('equipment','import equipment; equipment.build()'),encode('equipment')))
+stride_only = Path('/content/stride-only').exists()
+roles = ('batter',) if stride_only else tuple(BAKERS)
+if not stride_only:
+    attempt('equipment',lambda: (blender('equipment','import equipment; equipment.build()'),encode('equipment')))
 attempt('people',people)
-attempt('ground',surface)
-for role in ('bat','ball','white',*BAKERS,'ground'):
+if not stride_only:
+    attempt('ground',surface)
+for role in (roles if stride_only else ('bat','ball','white',*roles,'ground')):
     attempt('render-'+role,lambda: proof(role))
 (OUT/'errors.json').write_text(json.dumps(errors,indent=2))
 shutil.copy('/content/job.log',OUT/'build.log')
