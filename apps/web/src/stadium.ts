@@ -356,7 +356,7 @@ export class Stadium {
   }
 
   private poseBatterClipAt(shot: BatClipKey, progress: number, leaving=false): boolean {
-    if (this.hand !== 'right' || !this.batter || !this.batMixer) return false;
+    if (!this.batter || !this.batMixer) return false;
     const inStance = progress <= 0;
     const key = inStance ? 'Stance' : shot;
     const action = this.batActions.get(key);
@@ -389,6 +389,7 @@ export class Stadium {
       this.bottomGripError = this.bottomIk.solve(target);
     }
     this.placeBat(this.batter, this.batPivot, batQuat, origin);
+    this.mirrorClip=this.hand==='left';
     return true;
   }
   /** Hand-keyed fielding clips "Field_*" (tools/cricket/anim_field.py, built in Blender on Colab): one AnimationMixer per
@@ -1351,7 +1352,13 @@ export class Stadium {
     const beforeRelease = s.stage === 'runup' || s.phase === 'ready';
     const target = live ? this.ball.position : beforeRelease && this.bowler
       ? this.bowler.rig.b('Head').getWorldPosition(this.tmpA) : null;
-    this.batter?.look.update(target, dt);
+    if(this.mirrorClip && this.batter){
+      const root=this.batter.root;
+      root.scale.x=-root.scale.x;
+      if(target)this.reflectedGaze.copy(target).x=2*root.position.x-target.x;
+      this.batter.look.update(target?this.reflectedGaze:null,dt);
+      root.scale.x=-root.scale.x;
+    }else this.batter?.look.update(target, dt);
     this.nonStriker?.look.update(target, dt);
     for (const actor of this.fielders) if (actor.root.visible)
       actor.look.update(live || s.stage==='dead' || s.phase==='result' || (s.phase==='ready' && actor.poseSource==='field-walk') ? this.ball.position : target, dt);
@@ -1361,7 +1368,22 @@ export class Stadium {
       ? this.batter.rig.b('Head').getWorldPosition(this.tmpB) : null, dt);
   }
 
+  private mirrorClip=false;
+  private readonly reflectedGaze=new THREE.Vector3();
+
+  // Solve in the authored frame. Reflect the whole skin and bat together after
+  // contact correction, keeping local bone and socket names in the clip frame.
+  private reflectStriker(){
+    const root=this.batter!.root,pivot=this.batPivot;
+    root.scale.x=-root.scale.x;
+    pivot.position.x=2*root.position.x-pivot.position.x;
+    pivot.scale.x=-pivot.scale.x;
+    const q=pivot.quaternion;
+    q.set(q.x,-q.y,-q.z,q.w);
+  }
+
   private poseAll(shot:Shot,progress:number,s:GameSnapshot){
+    if(this.mirrorClip){this.reflectStriker();this.mirrorClip=false;}
     this.batter?.restorePose();
     this.nonStriker?.restorePose();
     this.bowler?.restorePose();
@@ -1457,6 +1479,7 @@ export class Stadium {
       if (this.debug) for (const { lock } of this.batter.legs) lock.reset();
       else this.lockBatterFeet(this.batter, this.dismissBlend <= 0.001 && !strikerRunning && !s.manualBatting?.advance);
     }
+    if(this.mirrorClip)this.reflectStriker();
     if(this.nonStriker&&!this.debug)this.poseRunner(this.nonStriker,this.batPivot2,non,true);
     // Bowler: run-up/delivery clip with the hand placed at the engine's release point; then the engine's bowler agent.
     const fielders=s.fielders??[];

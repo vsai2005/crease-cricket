@@ -1,4 +1,60 @@
-# HQ cricket models | Pass 5
+# HQ cricket models | Pass 6
+
+## Throughput
+
+The [integrated run](hq/pass6-integrated.log) includes all five items. It uses **16 three-second windows per version per tier**, eight in each order, with the same settings as the earlier runs. Throughput beat pass 4 on all three aggregate totals. Performance ran near the refresh ceiling and the reverse block was three frames behind. The [evidence index](hq/pass6-evidence.json) preserves block totals, per-clip measurements, cameras and hashes. The six broadcast PNGs are in [integrated](../test-results/hq/pass6/integrated/).
+
+| Tier | Pass 4 frames | Final frames | Change | Pass 4 ? final triangles | Final calls |
+|---|---:|---:|---:|---:|---:|
+| Performance | 2,813 | 2,880 | +2.38% | 561,825 ? 424,896 | 155 |
+| Balanced | 2,135 | 2,537 | +18.83% | 928,084 ? 647,160 | 196 |
+| Ultra | 1,227 | 1,463 | +19.23% | 1,354,081 ? 773,693 | 203 |
+
+The first run tested the resumed crowd and matrix changes at `a0d39d3`. The second added direct single-track sampling at `17b178e`. Both compared with `ea84feb` in Chrome on this laptop. Each cell gives total frames in twelve three-second windows at 1280 by 720, fixed render scale 0.7, daylight, camera [0, 7.5, -34] looking at [0, 0.8, 9]. Each tier ran six windows per page in the order reference, candidate, candidate, reference.
+
+| Tier | First run, pass 4 → candidate | Second run, pass 4 → candidate | Second change |
+|---|---:|---:|---:|
+| Performance | 1,592 → 1,472 | 1,969 → 2,151 | +9.24% |
+| Balanced | 1,246 → 1,481 | 1,369 → 1,424 | +4.02% |
+| Ultra | 782 → 1,008 | 833 → 936 | +12.36% |
+
+The [first run](hq/pass6-paired6.log) still missed Performance by 7.54%. In the [second run](hq/pass6-sampled.log) all totals cleared the reference. Balanced lost the reverse block 675 to 685. Load and refresh rate affect these results. The fixed inspection view exercises the lobby, animation and shadow pass. It skips normal foot locking and does not establish rally or webcam throughput.
+
+The [CPU profile](../test-results/hq/pass6/profile.log) showed 982 candidate versus 742 reference self samples in updateMatrixWorld and 405 versus 174 in updateWorldMatrix. PoseBlend.apply had 44 candidate hits. Mixer activation and deactivation also appeared among the main costs. The changes skip redundant rest and scene traversals, avoid refreshing fingers for each arm adjustment, and compact off-camera seat instances. Single-action fielding and official tracks reuse their interpolants and write all transforms on each sample. Twenty clip comparisons cover forward, reverse and repeated samples against the mixer. No pose rate, shadow cadence or key data was reduced. The profile cannot assign precise GPU time to skinning or shadows, and the fixed camera does not measure switching LODs.
+
+To repeat on the existing server, set `HQ_BENCH_DIR=test-results/hq/pass6/repeat` and `HQ_WINDOWS=8`. Redirect `node tools/hq_bench.mjs pass4 candidate candidate pass4` to a log. Run `node tools/hq_compare.mjs <log-path>` to validate the order, sample count, scale and frame totals.
+
+## Contact and kit
+
+For each of 32 packed clips, the [foot tests](../tests/packedPose.test.ts) sample both ankles at about 60 Hz. The run, walk and approach cycles advance 1.8, 1.32 and 1.9 m respectively. A quiet pair is within 40 mm of ankle rest height or lower and slower than 0.25 m/s. Across 2,596 such intervals the summed horizontal travel after correction fell from 263.62 to 84.79 mm. Worst single-frame drift fell from 3.87 to 2.73 mm. The lock now anchors the first quiet sample immediately, with the existing eased release. The batting pull still accumulates 28.16 mm. Full extension limits reach. Only two running intervals met this definition. The measurement excludes airborne motion, toe pivots, runtime overlays, collisions and direction changes. See the per-clip [before](../test-results/hq/pass6/contacts-before.json) and [after](../test-results/hq/pass6/contacts-after.json) arrays of sample count, raw travel, corrected travel and peak step in millimetres.
+
+At load a 10 mm grid samples the outer leather in bind space. It tucks the trouser fronts and backs of hands below the sampled surface. The batter had 38 cloth and 75 skin violations among 1,669 samples. The keeper had 34 and 71 among 1,633. Both returned zero on recheck before merging and pad slimming. This directional test cannot exclude intersections after skinning or between adjacent fingers. The cuff has paired stitch lines and the knee roll has a darker welt.
+
+## Decisions, coat and handedness
+
+- The first approach presents the new ball. A successful hold before commitment signals dead ball without scoring. A timeout also signals dead ball. A manual second call with one runner home and the other less than 18 cm short can force an early turn. The scorer discounts that leg and preserves physical changes of end. Run-outs and stumpings show the TV check before out. A disallowed dismissal shows TV followed by cancellation. These use the simulator's decision, with no video adjudication or player challenge interface. The tests use controlled match states for rare events.
+- An original sleeveless jacket follows the pelvis and neck. It has an open front, bound edges and armholes. At innings end the bowler approaches, the umpire gathers the panel, holds it and hands it over. The jacket follows the receiving hand. The sequence depends on the complete phase remaining visible. It uses keyed folds and IK, with no cloth simulation. Arms, pockets and hem may still intersect in extreme poses.
+- The left-handed batter uses the same sampled stance, trigger, weight transfer, leave, clearance correction and hand solve. Reflection happens after foot correction and includes the whole bat. The gaze target is reflected for the solve. Bone names remain in the authored frame. Live tracked and running poses retain their separate handed controls.
+
+The [camera and hash index](../test-results/hq/pass6/frames.json) covers 16 matching pairs of stills and motion sheets. The [local evidence folder](../test-results/hq/pass6/) contains `before` and `fitted` for kit, `decisions-before` and `decisions-after` for signal routing, `plain` and `final` for the handoff, and `jacket` and `final` for left-handed strokes. The decision images inject snapshot decisions. The handoff camera places the recipient in reach. These are controlled render probes. The coat sequence advances 240 ms per cell, the other sheets 80 ms. Earlier coat labels used the ordinary 80 ms interval.
+
+| Installed GLB | Bytes before and after | Triangles before and after |
+|---|---:|---:|
+| Batter | 5,998,772 | 60,140 |
+| Bowler | 5,705,096 | 46,444 |
+| Keeper | 5,945,784 | 62,748 |
+| Outfield LOD | 3,628,176 | 14,015 |
+| Umpire | 5,707,464 | 45,760 |
+| Equipment | 912,648 | 17,178 |
+| Stadium | 15,548,132 | 309,059 |
+
+The jacket adds 1,972 runtime triangles. No GLBs changed and no Blender or Colab job ran. The [manifest](../assets/manifest.json) and [licence record](ASSET_MANIFEST.md) cover the existing MakeHuman Community, Quaternius, ambientCG and Poly Haven CC0 assets. All additions are original code and geometry. Human live-camera acceptance remains open.
+
+## Pass 6 verification
+
+TypeScript, lint, production build, asset audit, 11 Python asset tests and all four focused bowler action tests passed. Vitest ran with two workers and passed 974 tests with nine skipped. Vite warned about large chunks. The graphics, clearance and grip specs ran individually with one worker. The [graphics run](../test-results/hq/pass6/graphics-budget.log) recorded 155, 196 and 203 calls at scales 0.8, 0.7 and 0.7. [Clearance](../test-results/hq/pass6/batClearance-final.log) and [grip](../test-results/hq/pass6/grip-final.log) sampled 31 positions per hand for stance, eight shots and leave. The worst socket error was 0.759 mm on the pull. Minimum sampled blade clearance was 0.068 mm right and 0.085 mm left, using simplified leg capsules. The mirrored stroke comparison covers pelvis, spine, head, feet, hands and bat toe within 0.1 mm, excluding free-running idle frames. An initial JSON import error and a dev-server reload interrupted the first two spec attempts. Both reruns passed.
+
+## Pass 5 archive
 
 ## Movement references studied before implementation
 
