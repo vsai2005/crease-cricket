@@ -608,13 +608,24 @@ export class Stadium {
         skinFinish(mm, g === bowlerGltf ? .86 : g === fielderGltf ? .56 : .18);
       }
       else if(/Pads|PadWhite/.test(mm.name)){mm.roughness=.55;addSurfaceDetail(mm,'cloth',.6);}
-      else if (/Helmet$|HelmetShell|Cap$/.test(mm.name)) {
+      else if (/HelmetGrille$/.test(mm.name)) {
+        mm.color.set('#596370'); mm.metalness=.76; mm.roughness=.34;
+      } else if (/Shoes$/.test(mm.name)) {
+        mm.roughness=.61;
+        mm.onBeforeCompile=shader=>{
+          shader.vertexShader='varying vec3 boot;\n'+shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nboot=position;');
+          shader.fragmentShader='varying vec3 boot;\n'+shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+            float welt = boot.y-.022-.12*max(boot.z-.09,0.);
+            float line = 1.-smoothstep(.001,.002+fwidth(welt),abs(welt-.009));
+            diffuseColor.rgb *= mix(vec3(.16,.20,.28),vec3(1.),smoothstep(-.002,.003,welt))*(1.-.55*line);`);
+        };
+      } else if (/Helmet$|HelmetShell|Cap$/.test(mm.name)) {
         const cap = mm.name.endsWith('Cap');
         mm.color.set(cap ? '#121a2b' : '#14213d');
         mm.roughness = cap ? .85 : .23;
         mm.metalness = cap ? 0 : .09;
         if (detailed && !cap && mm instanceof THREE.MeshPhysicalMaterial) {
-          mm.clearcoat = .46;
+          mm.clearcoat = .64;
           mm.clearcoatRoughness = .19;
         }
       }

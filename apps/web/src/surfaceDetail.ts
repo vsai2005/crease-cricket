@@ -31,7 +31,8 @@ const SHIRT_FOLDS = `
   float sdThreadFade = 1.-smoothstep(1.,3.,max(fwidth(sdThread.x),fwidth(sdThread.y)));
   float sdYarn = sin(sdThread.x)*sin(sdThread.y+.7*cos(sdThread.x));
   float sdWeave = sdYarn*sdThreadFade;
-  float sdFoldHeight = .0035 * (sdFold - .5) + .003 * sdShoulder - .003 * sdCrease;
+  float sdTension = sin(146.*sdBind.y+55.*sdAx+8.*sdFold);
+  float sdFoldHeight = .0016*sdTension*max(sdKnee,sdWaist) + .0042 * (sdFold - .5) + .003 * sdShoulder - .003 * sdCrease;
 `;
 
 export type SurfaceKind = 'grass' | 'pitch' | 'apron' | 'cloth';

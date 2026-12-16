@@ -15,7 +15,11 @@ export function flexKeeperPads(root: THREE.Object3D) {
       for (let i=0; i<position.count; i++) {
         if (skinIndex.getX(i) !== calf || position.getY(i) < .405) continue;
         const t = THREE.MathUtils.smoothstep(position.getY(i), .405, .57);
+        // Ease the upper strap into the roll instead of hinging at the shin.
         const bend = .72*t;
+        if (mesh.material.name.endsWith('PadStraps')) {
+          position.setZ(i, position.getZ(i) * (1 - .055*t));
+        }
         skinIndex.setXYZW(i, calf, thigh, 0, 0);
         skinWeight.setXYZW(i, 1-bend, bend, 0, 0);
       }

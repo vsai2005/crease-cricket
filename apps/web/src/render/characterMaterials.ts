@@ -33,15 +33,17 @@ export function skinFinish(m: THREE.MeshPhysicalMaterial, stubble: number) {
       vec2 follicles = vec2(skinPos.x+sp.z*.69,sp.y-sp.z*.36)*650.;
       float speck = fract(sin(dot(floor(follicles),vec2(41.3,73.7)))*43758.54);
       float resolved = 1.-smoothstep(.45,1.4,length(fwidth(follicles)));
-      diffuseColor.rgb *= mix(vec3(1.),vec3(.46,.52,.57),beard*(1.+(speck-.5)*resolved));
+      diffuseColor.rgb *= mix(vec3(1.),vec3(.54,.59,.63),beard*(1.+(speck-.5)*resolved));
       float flush = smoothstep(.73,.84,sp.x) + cheek*smoothstep(.055,.088,sp.z)
         *(1.-smoothstep(.008,.031,abs(sp.y-1.6)));
       diffuseColor.rgb *= mix(vec3(1.),vec3(1.06,.93,.89),flush);
       float ear = smoothstep(.064,.079,sp.x)*(1.-smoothstep(.022,.046,abs(sp.z-.01)))
         *smoothstep(1.55,1.58,sp.y)*(1.-smoothstep(1.62,1.65,sp.y));
       diffuseColor.rgb *= mix(vec3(1.),vec3(1.12,.79,.71),ear);
+      float mouth = lip*(1.-smoothstep(.015,.031,sp.x))*smoothstep(.075,.09,sp.z);
+      diffuseColor.rgb *= mix(vec3(1.),vec3(.92,.66,.68),mouth);
       float socket = length((sp.xy-vec2(.032,1.628))/vec2(.024,.012));
-      diffuseColor.rgb *= 1.-.21*(1.-smoothstep(.55,1.45,socket))*smoothstep(.07,.095,sp.z);`)
+      diffuseColor.rgb *= 1.-.29*(1.-smoothstep(.55,1.45,socket))*smoothstep(.07,.095,sp.z);`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor=clamp(roughnessFactor+.14*beard-.065*flush,.38,.92);`);
   };

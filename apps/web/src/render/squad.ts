@@ -1,3 +1,4 @@
+import { skinFinish } from './characterMaterials';
 import * as THREE from 'three';
 
 // Stable by fielding slot, independent of the seeded delivery simulation.
@@ -35,15 +36,17 @@ export function personaliseFielder(root: THREE.Object3D, slot: number) {
           shader.vertexShader = 'uniform float growth;\n' + shader.vertexShader.replace(
             '#include <begin_vertex>', `#include <begin_vertex>
             float nape = (1.-smoothstep(-.07,.01,position.z))*(1.-smoothstep(1.59,1.66,position.y));
-            transformed.y -= .045*growth*nape;
+            float edge = .004*sin(position.x*186.+position.z*85.);
+            transformed.y -= (.038*growth+edge)*nape;
             transformed.z -= .013*growth*nape;
             transformed.z -= .007*growth*(1.-smoothstep(-.085,-.055,position.z));`);
         };
         return hair;
       }
-      if (m.name !== 'Fielder_Skin') return m;
+      if (!(m instanceof THREE.MeshPhysicalMaterial) || m.name !== 'Fielder_Skin') return m;
       const skin = m.clone();
       skin.color.multiply(new THREE.Color(r,g,b));
+      skinFinish(skin, .12 + .19*(slot%5));
       return skin;
     });
   });
@@ -114,7 +117,11 @@ export function fieldingTrim(root: THREE.Object3D, slot: number, cache: Map<THRE
           float yoke = smoothstep(1.458,1.48,kitPoint.y+.11*arm)*smoothstep(.065,.132,arm);
           float trim = max(cuff,cut<.5 ? hoop : cut<1.5 ? .88*yoke : 0.);
           diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.018,.039,.083),trim*.92);
-          diffuseColor.rgb = mix(diffuseColor.rgb,armTint,smoothstep(hem-aa,hem+aa,arm));`);
+          diffuseColor.rgb = mix(diffuseColor.rgb,armTint,smoothstep(hem-aa,hem+aa,arm));`)
+          .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+            float exposed = smoothstep(hem-aa,hem+aa,arm);
+            normal = normalize(mix(normal,nonPerturbedNormal,exposed));
+            roughnessFactor = mix(roughnessFactor,.62,exposed);`);
       };
       cache.set(shirt,shirt);
       return shirt;

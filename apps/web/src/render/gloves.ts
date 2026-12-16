@@ -17,7 +17,11 @@ export function fitGloves(root: THREE.Object3D) {
       } else if (bone in centres) {
         const centre = centres[bone];
         const roll = THREE.MathUtils.smoothstep(reach,.798,.841);
-        p.setXYZ(i, x, 1.44+(y-1.44)*(.88-.12*roll), centre+(z-centre)*(1-.15*roll));
+        // Compress the dome of each roll into a flatter leather end cap.
+        const end = bone === 'pinky' ? .864 : bone === 'middle' ? .895 : .884;
+        const tip = Math.max(0, reach-end);
+        p.setX(i, Math.sign(x)*(reach-.48*tip));
+        p.setXYZ(i, p.getX(i), 1.44+(y-1.44)*(.88-.12*roll), centre+(z-centre)*(1-.15*roll));
       } else if (bone === 'hand' || bone === 'thumb') {
         const axis = bone === 'hand' ? 1.441 : 1.415-(reach-.75)*.55;
         p.setY(i, axis+(y-axis)*.86);
