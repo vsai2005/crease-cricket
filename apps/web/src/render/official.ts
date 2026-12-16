@@ -6,7 +6,7 @@ export const signals=['Four','Six','Out','Wide','NoBall','Bye','LegBye','DeadBal
 export type Signal = typeof signals[number];
 type XYZ=[number,number,number];
 
-function arm(rig:HumanRig,side:Side,target:XYZ,fingers:XYZ,palm:XYZ,weight:number,curl=0,index=false) {
+export function arm(rig:HumanRig,side:Side,target:XYZ,fingers:XYZ,palm:XYZ,weight:number,curl=0,index=false) {
   const sign=side==='l'?1:-1;
   const chain=['upperarm_','lowerarm_','hand_'].map(n=>rig.b(n+side));
   const from=chain.map(b=>b.quaternion.clone());

@@ -1,3 +1,4 @@
+import { UmpireCoat } from './render/umpireCoat';
 import { accessories, signal, type Signal } from './render/official';
 import { fieldDetail, receive } from './render/fieldPose';
 import { leaveWeight, strokePose } from './render/strokePose';
@@ -423,6 +424,8 @@ export class Stadium {
   private keeperWasDiving=false;
   /** Hand-keyed umpire clips "Ump_*" (tools/cricket/anim_umpire.py, built in Blender on Colab): one mixer per umpire. */
   private umpMixers=new Map<Actor,{mixer:THREE.AnimationMixer;actions:Map<UmpClipName,THREE.AnimationAction>}>();
+  private coat?:UmpireCoat;
+  private coatClock=0;
   private raisedBall?:THREE.Mesh;
   private umpState:Array<{clip:UmpClipName;clock:number}>=[];
   private bindUmpClips(actor:Actor,clips:readonly (readonly [UmpClipName,THREE.AnimationClip])[]){
@@ -761,6 +764,8 @@ export class Stadium {
         const u=spawn(ug);
         u.root.traverse(o=>{if(o instanceof THREE.Mesh){if(i===1)o.castShadow=false;(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{const mm=m as THREE.MeshStandardMaterial;if(mm.name==='Umpire_Trousers')mm.color.set('#2b2f38');else if(mm.name==='Umpire_Shirt')mm.color.set('#cfe1f5');});}});
         if(i===0){
+          this.coat=new UmpireCoat();
+          this.scene.add(this.coat.mesh);
           this.raisedBall=this.ball.clone();
           this.raisedBall.visible=false;
           this.raisedBall.position.set(0,0,0);
@@ -1187,7 +1192,7 @@ export class Stadium {
 
   draw(s:GameSnapshot,dt:number,lobby:boolean){
     this.elapsed+=dt;this.frame++;if(this.elapsed>=1){this.fps=Math.round(this.frame/this.elapsed);this.elapsed=0;this.frame=0;}
-    const inHand=!this.debug&&(s.phase==='ready'||s.phase==='complete'||s.stage==='runup');
+    const inHand=!this.debug&&(s.phase==='ready'||s.stage==='runup');
     if(this.handBall)this.handBall.visible=(inHand&&s.officialDecision!=='NewBall')||(!!this.debug&&this.debug.outcome===undefined);
     this.ball.visible=!inHand&&!lobby;
     // Physics plan step 6: draw the render-interpolated ball (between fixed ticks, rotations slerped).
@@ -1458,6 +1463,7 @@ export class Stadium {
     const out=this.debug?.outcome??(s.phase==='result'?s.lastResult?.outcome:undefined);
     const wicketCelebration=out==='bowled'||out==='caught'||out==='lbw'||out==='stumped'||out==='hit-wicket'||out==='run-out';
     const bowlerAgent=fielders.find(x=>x.role==='bowler');
+    if(s.phase!=='complete'||this.debug)this.coatClock=0;
     if(this.bowler){
       const actor=this.bowler;
       const tl=s.bowling?.timeline,relT=s.releaseTime??RELEASE_TIME,rel=s.delivery?.release,b=this.bowler.root;
@@ -1474,7 +1480,20 @@ export class Stadium {
         for (const { lock } of actor.legs) lock.reset();
       }
       else if(s.phase==='complete'){
-        poseBowler(actor.rig,0); // over finished: stay where the bowler is
+        // Walk to the official after the innings. Never reach across the pitch.
+        const dx=-.45-b.position.x,dz=BOWLER_CREASE_Z-2.39-b.position.z;
+        const distance=Math.hypot(dx,dz);
+        if(distance>.035){
+          const step=Math.min(distance,1.65*this.lastDt);
+          b.position.x+=dx*step/distance;b.position.z+=dz*step/distance;
+          b.rotation.y=Math.atan2(dx,dz);
+          this.bowlerStride+=step;
+          poseFielderWalk(actor.rig,this.bowlerStride/3.43);
+        }else{
+          b.rotation.y=Math.PI;
+          poseBowler(actor.rig,0);
+          this.coatClock+=this.lastDt;
+        }
         actor.blend.apply('bowl-mark',this.lastDt);
         actor.lockGroundedFeet(this.lastDt,true);
       }
@@ -1545,6 +1564,7 @@ export class Stadium {
       }
       u.blend.apply(wantClip,this.lastDt,!!this.debug);
       if(!this.debug)u.lockGroundedFeet(this.lastDt,true);
+      if(i===0)this.coat?.pose(u.rig,this.bowler?.rig,this.coatClock);
     });
     this.fielders.forEach((actor,i)=>{
       if(this.debug){

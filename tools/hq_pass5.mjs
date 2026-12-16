@@ -21,7 +21,8 @@ try {
     umpire:['umpire','Ump_Stand','Head',[.4,-.18,.71]], boots:['batter','stance','foot_r',[1,.3,-.35]],
     hands:['keeper','Keep_Crouch','hand_l',[.25,.08,-.77]],
     stance:['batter','stance'], crouch:['keeper','Keep_Crouch'], runup:['bowler','runup'],
-    watch:['umpire','Ump_Watch'],square:['square','Ump_Stand'],
+    leftStance:['batter','leftStance'],leftDrive:['batter','leftDrive'],leftSweep:['batter','leftSweep'],
+    coat:['umpire','coat'],watch:['umpire','Ump_Watch'],square:['square','Ump_Stand'],
     ...Object.fromEntries(['pace','medium','finger-spin','wrist-spin'].map(k=>[k,['bowler',k]])),
     ...Object.fromEntries(['straight','cover','cut','pull','sweep','defend','leave','loft'].map(k=>[k,['batter',k]])),
     ...Object.fromEntries(['Field_Ready','Field_Run','Field_Dive','Field_Pickup','Field_Throw','Field_Catch','Keep_Take','Keep_Stump','Keep_DiveL'].map(k=>[k,[k.startsWith('Keep')?'keeper':'slip',k]])),
@@ -40,7 +41,11 @@ try {
       let view=saved,still;
       for(let i=0;i<16;i++){
         const t=i*.08;a.idleClock=t;
-        if(role==='batter'){
+        if(clip.startsWith('left')){
+          a.setHandedness('left');
+          const shot=clip==='leftSweep'?'sweep':'straight';
+          a.poseAll(shot,clip==='leftStance'?0:Math.min(1,t/a.batActions.get(shot).getClip().duration),{phase:'ready',time:0,swingProgress:0});
+        }else if(role==='batter'){
           const k=clip==='leave'&&!a.batActions.has('leave')&&!a.poseLeave?'stance':clip;
           if(k==='leave')a.poseLeave(t);
           else a.poseBatterClipAt(k==='stance'?'straight':k,k==='stance'?0:Math.min(1,t/a.batActions.get(k).getClip().duration));
@@ -48,8 +53,14 @@ try {
           if(clip==='runup')a.poseBowlerRunupAt(t*4.8);
           else a.poseBowlerAt(t,clip==='medium'?'pace':clip,clip==='medium');
         }else if(role==='umpire'||role==='square'){
-          const actual=clip.startsWith('decision') ? a.umpireSignalClip({phase:'ready',officialDecision:clip.slice(8)},undefined,false)??'Ump_Stand' : clip;
+          if(clip==='coat'){
+            a.bowler.root.position.copy(actor.root.position);a.bowler.root.position.z+=1.01;a.bowler.root.rotation.y=Math.PI;
+            a.poseBowlerAt(0);
+            if(a.handBall)a.handBall.visible=false;
+          }
+          const actual=clip==='coat'?'Ump_Stand':clip.startsWith('decision') ? a.umpireSignalClip({phase:'ready',officialDecision:clip.slice(8)},undefined,false)??'Ump_Stand' : clip;
           if(!a.poseUmpClipAt(actor,actual,t,actual==='Ump_Stand'))a.poseUmpClipAt(actor,'Ump_Stand',t,true);
+          if(role==='umpire')a.coat?.pose(actor.rig,a.bowler.rig,clip==='coat'?t*3:0);
         }else if(clip==='low'||clip==='overhead'){
           const target=cam.position.clone().set(.12,clip==='low'?.56:1.95,.4);
           a.poseFielderClipAt(actor,'Field_Catch',t,false,false,target);
@@ -62,7 +73,7 @@ try {
         if(!view){
           const center=at(bone?actor.rig.b(bone):actor.root);
           if(!bone)center.y=1.02;
-          const delta=offset??({batter:[3.85,.28,-1.55],bowler:[3.55,.22,2.65],keeper:[1.2,.27,-3.6],slip:[1,.25,-4.1],square:[-3.8,.1,0],umpire:[0,.1,3.95]})[role];
+          const delta=clip.startsWith('left')?[-3.85,.28,-1.55]:clip==='coat'?[3.85,.25,1.8]:offset??({batter:[3.85,.28,-1.55],bowler:[3.55,.22,2.65],keeper:[1.2,.27,-3.6],slip:[1,.25,-4.1],square:[-3.8,.1,0],umpire:[0,.1,3.95]})[role];
           view={target:center.toArray(),pos:center.toArray().map((v,j)=>v+delta[j])};
         }
         cam.position.fromArray(view.pos);cam.lookAt(...view.target);cam.near=.005;cam.fov=36;cam.aspect=1;cam.updateProjectionMatrix();
@@ -70,7 +81,7 @@ try {
         if(i===(bone?0:8))still=r.domElement.toDataURL().split(',')[1];
         const x=i%8*196,y=Math.floor(i/8)*220;
         ctx.drawImage(r.domElement,x,y,196,196);ctx.fillStyle='#172230';ctx.fillRect(x,y+196,196,24);
-        ctx.fillStyle='#fff';ctx.font='13px sans-serif';ctx.fillText(clip+'   '+i*80+' ms',x+6,y+212);
+        ctx.fillStyle='#fff';ctx.font='13px sans-serif';ctx.fillText(clip+'   '+i*(clip==='coat'?240:80)+' ms',x+6,y+212);
       }
       return {view,still,sheet:canvas.toDataURL('image/jpeg',.91).split(',')[1]};
     },{row,saved:cameras[key]});
