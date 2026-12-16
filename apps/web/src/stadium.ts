@@ -1,3 +1,4 @@
+import { installMatchLods } from './render/matchLods';
 import { turnBody } from '../../../packages/cricket/fielding';
 import * as THREE from 'three';
 import { assetUrl } from './assetUrl';
@@ -508,7 +509,14 @@ export class Stadium {
   }
   private async load() {
     // Graphics V2: assets may be meshopt-compressed with KTX2 (Basis) textures (built on Colab, docs/GRAPHICS_PLAN.md).
-    const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(new KTX2Loader().setTranscoderPath('/basis/').detectSupport(this.renderer));
+    const textures = new KTX2Loader().setTranscoderPath('/basis/').setWorkerLimit(2).detectSupport(this.renderer);
+    try {
+      await this.loadModels(new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(textures));
+    } finally {
+      textures.dispose();
+    }
+  }
+  private async loadModels(loader: GLTFLoader) {
     const [stadium, batterGltf, bowlerGltf, fielderGltf, fielderLod, equipment] = await Promise.all(['/assets/stadium.glb','/assets/batter.glb','/assets/bowler.glb','/assets/fielder.glb','/assets/fielder_lod.glb','/assets/equipment.glb'].map(p=>loader.loadAsync(assetUrl(p))));
     stadium.scene.updateMatrixWorld(true);
     const batches=new Map<string,{material:THREE.Material,geometries:THREE.BufferGeometry[],canopy:boolean}>();
@@ -766,6 +774,8 @@ export class Stadium {
         crowd.setMatrixAt(idx,dummy.matrix);crowd.setColorAt(idx,crowdColors[Math.floor(rnd()*crowdColors.length)]);if(!empty)placed++;
       }
     }
+    this.disposeLods = await installMatchLods(this.scene, this.shadowActors.map(a => a.root), crowd);
+    if (this.disposed) { this.disposeLods?.(); return; }
     crowd.frustumCulled=false;crowd.visible=!this.budget||this.tierCrowd;this.crowd=crowd;this.scene.add(crowd);
     // Real seats (Graphics V3 step 4): 22.6k seats x 186 triangles; ultra fills 45 % (shuffled order: an even spread
     // through the bowl), balanced 5000. At 80 % ultra measured 124 ms vs 72 ms per frame on the Intel UHD.
@@ -811,6 +821,7 @@ export class Stadium {
   setDynamicScale(scale:number){const v=Math.min(1,Math.max(.5,scale));if(v===this.dynamicScale)return;this.dynamicScale=v;this.resize();}
   get renderScale(){return this.dynamicScale;}
   setRenderTier(t:{scale:number;shadows:boolean;crowd:boolean}){this.renderKnobs={...this.renderKnobs,scale:t.scale,shadow:t.shadows};this.tierCrowd=t.crowd;this.setQuality(this.quality);}
+  private disposeLods?: () => void;
   private crowd?:THREE.InstancedMesh;
   /** Graphics V3 step 7: crowd VAT uniforms (clock, reaction) and the shared reaction to boundaries and wickets. */
   private crowdVat?:{crowdTime:{value:number};crowdReaction:{value:number}};
@@ -1641,7 +1652,7 @@ export class Stadium {
     if(isBowler||!actor.blend.settled(actor.poseSource)||(this.frame+i)%3===0)poseFielder(actor.rig,this.idleClock+i*.9,s.stage==='delivery'||a.role==='keeper'?1:0);
   }
 
-  dispose(){this.disposed=true;this.observer.disconnect();this.bowlMixer?.stopAllAction();this.batMixer?.stopAllAction();this.fieldMixers.forEach(e=>e.mixer.stopAllAction());this.fieldMixers.clear();this.umpMixers.forEach(e=>e.mixer.stopAllAction());this.umpMixers.clear();this.scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});this.contactShadows.mesh.dispose();(this.contactShadows.mesh.material as THREE.MeshBasicMaterial).map?.dispose();this.glowSprites[0]?.material.map?.dispose();for(const sprite of this.glowSprites)sprite.material.dispose();this.turfDetail?.dispose();this.turfVariation?.dispose();this.ballStreak.dispose();this.crowdVatTexture?.dispose();this.skyTexture?.dispose();this.environment?.dispose();this.sun.shadow.dispose();this.ballVisibility.dispose();this.renderer.dispose();this.renderer.domElement.remove();}
+  dispose(){this.disposed=true;this.disposeLods?.();this.observer.disconnect();this.bowlMixer?.stopAllAction();this.batMixer?.stopAllAction();this.fieldMixers.forEach(e=>e.mixer.stopAllAction());this.fieldMixers.clear();this.umpMixers.forEach(e=>e.mixer.stopAllAction());this.umpMixers.clear();this.scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});this.contactShadows.mesh.dispose();(this.contactShadows.mesh.material as THREE.MeshBasicMaterial).map?.dispose();this.glowSprites[0]?.material.map?.dispose();for(const sprite of this.glowSprites)sprite.material.dispose();this.turfDetail?.dispose();this.turfVariation?.dispose();this.ballStreak.dispose();this.crowdVatTexture?.dispose();this.skyTexture?.dispose();this.environment?.dispose();this.sun.shadow.dispose();this.ballVisibility.dispose();this.renderer.dispose();this.renderer.domElement.remove();}
 }
 
 /** Height of a spectator's origin (feet) relative to the seat pan's top (stadium_seats.bin y). */

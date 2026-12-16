@@ -1,0 +1,59 @@
+import * as THREE from 'three';
+import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
+
+// Keep the original vertex buffers (including skinning and crowd VAT addresses).
+// Only the index stream changes, so no second skeleton, pose update or material.
+function reduce(g: THREE.BufferGeometry, fraction: number, materials?: THREE.Material[]) {
+  const index = g.index!, pos = g.attributes.position;
+  const points = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    points[3*i] = pos.getX(i);
+    points[3*i+1] = pos.getY(i);
+    points[3*i+2] = pos.getZ(i);
+  }
+  const lod = new THREE.BufferGeometry();
+  for (const [name, a] of Object.entries(g.attributes)) lod.setAttribute(name, a);
+  const indices: number[] = [];
+  for (const group of materials ? g.groups : [{start:0, count:index.count, materialIndex:0}]) {
+    const name = materials?.[group.materialIndex ?? 0]?.name ?? '';
+    if (/eyebrow|eyelashes|high-poly|PadStraps|_Trim/.test(name)) continue;
+    const src = new Uint32Array(index.array.subarray(group.start, group.start + group.count));
+    const [out] = MeshoptSimplifier.simplify(src, points, 3, 3*Math.ceil(src.length*fraction/3),
+      materials ? .014 : .065, ['Sparse','Permissive']);
+    if (materials) lod.addGroup(indices.length, out.length, group.materialIndex);
+    for (const i of out) indices.push(i);
+  }
+  lod.setIndex(indices);
+  return lod;
+}
+
+export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D[], crowd: THREE.InstancedMesh) {
+  if (!MeshoptSimplifier.supported) return;
+  await MeshoptSimplifier.ready;
+  const cache = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
+  const players = roots.flatMap(root => {
+    const mesh = root.getObjectByName('CharacterMerged');
+    if (!(mesh instanceof THREE.SkinnedMesh) || !Array.isArray(mesh.material) || !mesh.geometry.index) return [];
+    const near = mesh.geometry;
+    const far = cache.get(near) ?? reduce(near, .28, mesh.material);
+    cache.set(near, far);
+    const proxy = mesh.getObjectByName('ShadowProxy');
+    if (proxy instanceof THREE.Mesh) proxy.geometry.setIndex(far.index);
+    return [{root,mesh,near,far}];
+  });
+  const full = crowd.geometry;
+  const seats = full.index ? reduce(full, .44) : full;
+  const eye = new THREE.Vector3();
+  scene.onBeforeRender = (_renderer, _scene, camera) => {
+    eye.setFromMatrixPosition(camera.matrixWorld);
+    for (const {root,mesh,near,far} of players) {
+      mesh.geometry = root.position.distanceToSquared(eye) > 16*16 ? far : near;
+    }
+    crowd.geometry = eye.x*eye.x + eye.z*eye.z < 45*45 ? seats : full;
+  };
+  return () => {
+    scene.onBeforeRender = () => {};
+    for (const [near,far] of cache) { near.dispose(); far.dispose(); }
+    if (seats !== full) { seats.dispose(); full.dispose(); }
+  };
+}
