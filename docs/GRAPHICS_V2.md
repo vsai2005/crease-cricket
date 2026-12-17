@@ -29,7 +29,9 @@ every fifth after it, Auto ignores the first second of play and measures through
   page load, because switching up mid-session compiled the Balanced shaders and froze play for 4-7 s on
   D3D (measured below).
 
-The result is stored locally (`cricket.graphics.auto.v2`). Settings take precedence over Auto, `?gfx=`
+The result is stored locally (`cricket.graphics.auto.v2`). Once Balanced has been measured too slow on a
+device, Auto never promotes that device again (`demoted`), so a borderline device cannot cycle Low ->
+Balanced -> Low with a shader stall each time. Settings can still choose Balanced. Settings take precedence over Auto, `?gfx=`
 over Settings, and Ultra needs an explicit choice. The camera renderer's adaptive tier also changes only
 in `ready`.
 
@@ -55,7 +57,7 @@ measurements, not a physical phone or a live camera.
 | C: step 1, Low remembered | 10.4, 12.6, 13.8 | 12.3 | 6, 7, 9 |
 
 Run-to-run spread (10.5-17.6 on the same build) is larger than the gap between builds. The baseline's
-earlier 22.1 / 29.8 came from a cooler laptop and cannot be compared with today's runs. The earlier step-1
+earlier 22.1 / 29.8 came from an earlier session and cannot be compared with today's runs. The earlier step-1
 runs with 0-draw seconds started fresh profiles on Balanced and switched to Low mid-match; that path is gone.
 
 **Final Auto flow** (fresh profile unless noted):
@@ -64,8 +66,13 @@ runs with 0-draw seconds started fresh profiles on Balanced and switched to Low 
 | --- | --- | ---: | ---: | ---: | --- | ---: |
 | 1x | fresh | 29.98 | 29 | 36.4 | Low | 34 / 128,569 |
 | 1x | Balanced remembered | 29.45 | 26 | 39.7 | Balanced | 54 / 130,500 |
+| 1x | Balanced, fifth-match re-measure | 29.59, 28.05 | 27, 25 | 39.5, 48.5 | Balanced | 54 / 130,500 |
 | 4x | fresh | 15.91 | 9 | 113.9 | Low | 33 / 126,462 |
 | 4x | fresh | 11.61 | 7 | 158.2 | Low | 33 / 126,462 |
+
+A fresh 1x run stored `{"matches":1,"tier":"balanced"}`, so the promotion is saved by the production build.
+Balanced on this laptop is borderline (full-window draw p95 39.5-48.5 ms; the decision window is seconds
+1-3), which is why the demotion is made final.
 
 Rejected variant: applying the Low-to-Balanced upgrade mid-session gave 0 draws for 4-7 s at 1x
 (windows `[22,0,0,0,0,0,0,0,21,30,...]`) before settling at 30 on Balanced.
@@ -84,7 +91,7 @@ characters, which is step 2's work. **The 4x target (steady 30) is not met, by b
 | Shots look like cricket | Medium | The guard and bat positions read clearly. Motion was unchanged. |
 | Grass and pitch look real | Medium | Mowing stripes and worn patches are visible. The square still looks flat. |
 | Daytime TV light | Low | Haze and muted contrast persist in the wide view. |
-| Phone holds 30 fps | Medium | Steady 30 at 1x (worst second 29); 12-16 at 4x, same as baseline, with no stalls. Fast phones now get Balanced at ~30. |
+| Phone holds 30 fps | Low | Unchanged from baseline: steady 30 at 1x (worst second 29), 12-16 at 4x with no zero-draw seconds. Fast phones now move to Balanced, which holds 28-30 here (worst second 25-27). |
 
 The fixed desktop views use Ultra and match baseline (this step changes speed, not looks). The phone views
 use Auto on a fresh profile, which is Low as in baseline, and match it too.

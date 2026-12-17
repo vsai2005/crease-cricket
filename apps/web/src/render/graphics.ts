@@ -5,14 +5,16 @@ export function pixelRatio(dpr: number, scale: number) {
 }
 
 type AutoTier = 'balanced' | 'low';
-type History = { matches: number; tier?: AutoTier };
+// demoted: Balanced was once measured too slow here, so Auto never promotes again (no Low/Balanced cycling).
+type History = { matches: number; tier?: AutoTier; demoted?: true };
 const key = 'cricket.graphics.auto.v2';
 
 export function readHistory(): History {
   try {
     const h = JSON.parse(localStorage.getItem(key) ?? 'null');
     if (Number.isSafeInteger(h?.matches) && h.matches >= 0 &&
-        (h.tier === 'low' || h.tier === 'balanced' || h.tier === undefined)) return h;
+        (h.tier === 'low' || h.tier === 'balanced' || h.tier === undefined) &&
+        (h.demoted === undefined || h.demoted === true)) return h;
   } catch { /* Storage can be blocked. */ }
   return { matches: 0 };
 }
@@ -61,7 +63,7 @@ export class AutoGraphics {
 
   begin() {
     const plan = matchPlan(this.history, this.fallback);
-    this.history = { matches: plan.matches, tier: this.history.tier };
+    this.history = { ...this.history, matches: plan.matches };
     save(this.history);
     this.callbacks = [];
     this.draws = [];
@@ -81,7 +83,9 @@ export class AutoGraphics {
     this.elapsed += callbackMs;
     if (this.elapsed < 3000 || !this.callbacks.length) return;
     this.sampling = false;
-    const measured = measuredTier(this.tier, this.callbacks, this.draws);
+    let measured = measuredTier(this.tier, this.callbacks, this.draws);
+    if (measured === 'balanced' && this.tier === 'low' && this.history.demoted) measured = 'low';
+    if (measured === 'low' && this.tier === 'balanced') this.history.demoted = true;
     this.history.tier = measured;
     save(this.history);
     // Switching up compiles the Balanced shaders, which froze play for 4-7 s on D3D. Apply an upgrade
