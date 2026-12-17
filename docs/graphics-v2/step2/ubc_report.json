@@ -1,0 +1,323 @@
+{
+ "batter": {
+  "removed": [
+   "male_generic",
+   "eyebrow001",
+   "eyelashes01",
+   "high-poly"
+  ],
+  "headScale": [
+   0.981,
+   1.003,
+   0.999
+  ],
+  "headOffset": [
+   0,
+   -0.0587,
+   -0.0059
+  ],
+  "oldHead": [
+   0.176,
+   0.232,
+   0.219
+  ],
+  "newHead": [
+   0.179,
+   0.231,
+   0.219
+  ],
+  "parts": [
+   {
+    "name": "UBC_Brows",
+    "kept": 984,
+    "of": 984,
+    "maxShift": 0.01690384202814696,
+    "shift": 0.0169
+   },
+   {
+    "name": "UBC_Eyes",
+    "kept": 768,
+    "of": 768,
+    "maxShift": 0.016965055979411753,
+    "shift": 0.017
+   },
+   {
+    "name": "UBC_Body",
+    "kept": 2922,
+    "of": 12566,
+    "maxShift": 0.019275837728125023,
+    "shift": 0.0193
+   }
+  ],
+  "tris": 47466,
+  "joints": 70,
+  "clips": 9,
+  "bytes": 7493704
+ },
+ "bowler": {
+  "removed": [
+   "male_generic",
+   "eyebrow001",
+   "eyelashes01",
+   "high-poly",
+   "short02"
+  ],
+  "headScale": [
+   1.05,
+   1.021,
+   0.996
+  ],
+  "headOffset": [
+   0,
+   -0.0575,
+   -0.0067
+  ],
+  "oldHead": [
+   0.194,
+   0.236,
+   0.218
+  ],
+  "newHead": [
+   0.179,
+   0.231,
+   0.219
+  ],
+  "parts": [
+   {
+    "name": "UBC_Brows",
+    "kept": 984,
+    "of": 984,
+    "maxShift": 0.01690384202814696,
+    "shift": 0.0169
+   },
+   {
+    "name": "UBC_Eyes",
+    "kept": 768,
+    "of": 768,
+    "maxShift": 0.016965055979411753,
+    "shift": 0.017
+   },
+   {
+    "name": "UBC_Body",
+    "kept": 6306,
+    "of": 12566,
+    "maxShift": 0.019275837728125023,
+    "shift": 0.0193
+   },
+   {
+    "name": "Hair_SimpleParted",
+    "kept": 1301,
+    "of": 1301,
+    "maxShift": 0.018680768669699893,
+    "shift": 0.0187
+   }
+  ],
+  "tris": 35111,
+  "joints": 70,
+  "clips": 3,
+  "bytes": 6249432
+ },
+ "fielder": {
+  "removed": [
+   "male_generic",
+   "eyebrow001",
+   "eyelashes01",
+   "high-poly",
+   "short02"
+  ],
+  "headScale": [
+   0.949,
+   1.038,
+   1.05
+  ],
+  "headOffset": [
+   0,
+   -0.0595,
+   -0.0031
+  ],
+  "oldHead": [
+   0.17,
+   0.24,
+   0.23
+  ],
+  "newHead": [
+   0.179,
+   0.231,
+   0.219
+  ],
+  "parts": [
+   {
+    "name": "UBC_Brows",
+    "kept": 984,
+    "of": 984,
+    "maxShift": 0.01690384202814696,
+    "shift": 0.0169
+   },
+   {
+    "name": "UBC_Eyes",
+    "kept": 768,
+    "of": 768,
+    "maxShift": 0.016965055979411753,
+    "shift": 0.017
+   },
+   {
+    "name": "UBC_Body",
+    "kept": 6306,
+    "of": 12566,
+    "maxShift": 0.019275837728125023,
+    "shift": 0.0193
+   },
+   {
+    "name": "Hair_Buzzed",
+    "kept": 830,
+    "of": 830,
+    "maxShift": 0.018679468763749152,
+    "shift": 0.0187
+   },
+   {
+    "name": "Hair_Beard",
+    "kept": 1034,
+    "of": 1034,
+    "maxShift": 0.0176037604415053,
+    "shift": 0.0176
+   }
+  ],
+  "tris": 53834,
+  "joints": 70,
+  "clips": 13,
+  "bytes": 8203216
+ },
+ "umpire": {
+  "removed": [
+   "male_generic",
+   "eyebrow001",
+   "eyelashes01",
+   "high-poly",
+   "short02"
+  ],
+  "headScale": [
+   1.05,
+   1.05,
+   1.05
+  ],
+  "headOffset": [
+   0,
+   -0.0609,
+   -0.0027
+  ],
+  "oldHead": [
+   0.194,
+   0.245,
+   0.231
+  ],
+  "newHead": [
+   0.179,
+   0.231,
+   0.219
+  ],
+  "parts": [
+   {
+    "name": "UBC_Brows",
+    "kept": 984,
+    "of": 984,
+    "maxShift": 0.01690384202814696,
+    "shift": 0.0169
+   },
+   {
+    "name": "UBC_Eyes",
+    "kept": 768,
+    "of": 768,
+    "maxShift": 0.016965055979411753,
+    "shift": 0.017
+   },
+   {
+    "name": "UBC_Body",
+    "kept": 6306,
+    "of": 12566,
+    "maxShift": 0.019275837728125023,
+    "shift": 0.0193
+   },
+   {
+    "name": "Hair_Buzzed",
+    "kept": 830,
+    "of": 830,
+    "maxShift": 0.018679468763749152,
+    "shift": 0.0187
+   }
+  ],
+  "tris": 33956,
+  "joints": 70,
+  "clips": 7,
+  "bytes": 6019072
+ },
+ "fielder_lod": {
+  "removed": [
+   "male_generic",
+   "eyebrow001",
+   "eyelashes01",
+   "high-poly",
+   "short02"
+  ],
+  "headScale": [
+   1.029,
+   1.05,
+   1.039
+  ],
+  "headOffset": [
+   0,
+   -0.061,
+   -0.0055
+  ],
+  "oldHead": [
+   0.184,
+   0.245,
+   0.227
+  ],
+  "newHead": [
+   0.179,
+   0.231,
+   0.219
+  ],
+  "parts": [
+   {
+    "name": "UBC_Brows",
+    "kept": 984,
+    "of": 984,
+    "maxShift": 0.01690384202814696,
+    "shift": 0.0169
+   },
+   {
+    "name": "UBC_Eyes",
+    "kept": 768,
+    "of": 768,
+    "maxShift": 0.016965055979411753,
+    "shift": 0.017
+   },
+   {
+    "name": "UBC_Body",
+    "kept": 1890,
+    "of": 12566,
+    "maxShift": 0.019275837728125023,
+    "shift": 0.0193
+   },
+   {
+    "name": "Hair_Buzzed",
+    "kept": 830,
+    "of": 830,
+    "maxShift": 0.018679468763749152,
+    "shift": 0.0187
+   },
+   {
+    "name": "Hair_Beard",
+    "kept": 1034,
+    "of": 1034,
+    "maxShift": 0.0176037604415053,
+    "shift": 0.0176
+   }
+  ],
+  "tris": 11706,
+  "joints": 70,
+  "clips": 0,
+  "bytes": 4820080
+ }
+}

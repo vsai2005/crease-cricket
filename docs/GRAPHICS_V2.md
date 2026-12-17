@@ -103,3 +103,82 @@ use Auto on a fresh profile, which is Low as in baseline, and match it too.
 [Dive](graphics-v2/step1/step1-5-fielder-dive.png) |
 [Landscape](graphics-v2/step1/step1-6-phone-landscape.png) |
 [Rotate notice](graphics-v2/step1/step1-6-phone-portrait.png)
+
+## Step 2: Quaternius players on one skeleton
+
+**What was there.** The players were not code-built. Since the HQ-models passes they were MakeHuman CC0 bodies in
+tailored cricket kit on a rig whose 65 joints match the Quaternius Universal Base Characters (UBC) skeleton in name
+and rest pose (0 of 65 joints differ by more than 5 degrees), plus `Root_Motion` and four sockets. Every player shared
+one MakeHuman face and head.
+
+**What changed.** `tools/colab/ubc_players.mjs` (Node and gltf-transform on a Colab CPU VM, no Blender) rebuilds all
+five player GLBs:
+
+- The MakeHuman body, eyes, brows, lashes and hair are removed.
+- The UBC Standard (free, CC0) male head, neck, eyes, brows and hands are merged in. Joints are remapped by name onto
+  each role's skin, and every vertex is re-expressed through `inverse(roleIBM) * ubcIBM` (a 1.7-1.9 cm root offset).
+- The UBC torso and arms are dropped. The superhero build poked through the kit, and `squad.ts` already paints the
+  bare forearm of short sleeves on the sleeve itself.
+- The UBC head sat 6 cm higher than the head the helmet, caps and hat were fitted to. It is scaled (0.95-1.05) and
+  moved onto the old head's bounds, weighted by each vertex's Head weight.
+- Hair from the pack: parted for the bowler, buzzed for capped and hatted players, a beard on every third outfielder
+  and on the keeper. The greyscale hair maps get a dark-brown factor, and `squad.ts` varies the shade per player.
+  UBC hair is a solid mesh, tagged `extras.crease = 'solid-hair'`, and drawn opaque.
+- Kit, sockets, the 29 hand-keyed cricket clips and all bone-name code are unchanged.
+
+Sources: UBC Standard from quaternius.itch.io (zip SHA-256 `fdbf1804...455f40`), Universal Animation Library 1 and 2
+Standard from OpenGameArt (`18ff1a72...3ac2`, `ec0e40d6...9217`), all CC0. UAL2's GLB and UAL1's Unreal FBX use the
+same joint names, and UAL2 `OverhandThrow` plays correctly on the new players. Swapping the hand-keyed run, walk and
+throw for UAL clips changes foot-lock stride constants and release timing, so it is the next step (real motion clips).
+
+| GLB | Triangles before | After | Bytes before | After |
+| --- | ---: | ---: | ---: | ---: |
+| Batter | 60,140 | 47,466 | 5,998,772 | 5,275,840 |
+| Bowler | 46,444 | 35,111 | 5,705,096 | 4,600,216 |
+| Keeper (`fielder.glb`) | 62,748 | 53,834 | 5,945,784 | 5,651,984 |
+| Outfield LOD | 14,015 | 11,706 | 3,628,176 | 3,852,476 |
+| Umpire | 45,760 | 33,956 | 5,707,464 | 4,605,424 |
+| **Total** | | | **27.0 MB** | **24.0 MB** |
+
+To save download, the UBC skin keeps its normal map but not its roughness map. Hair, brows and eyes have no normal
+maps. Meshopt is lossless here, because quantizing positions breaks skinned meshes. The outfield LOD grew 6% (UBC face
+textures); every other file shrank.
+
+### Production measurements (4x CPU)
+
+Same probe as step 1. Step 1 (`1117980`) and step 2 were built side by side and run in turn, three runs per tier.
+This session's laptop is slower than step 1's: compare only within the table.
+
+| Tier | Build | Draws/s | Mean | Worst seconds | Triangles | Time to playable |
+| --- | --- | --- | ---: | --- | ---: | --- |
+| Low | step 1 | 13.0, 10.4, 10.7 | 11.4 | 9, 6, 5 | 118-126k | 35.6-40.1 s |
+| Low | step 2 | 11.3, 11.2, 10.5 | 11.0 | 7, 7, 6 | 108-114k | 31.5-33.7 s |
+| Balanced | step 1 | 7.3, 7.2, 8.5 | 7.7 | 4, 4, 5 | 197-214k | 40.7-44.5 s |
+| Balanced | step 2 | 7.6, 8.5, 8.1 | 8.0 | 5, 5, 4 | 170-177k | 39.7-41.0 s |
+
+Frame rate is unchanged within run-to-run noise on both tiers (the bone count, the 4x limit found in step 1, is the
+same). Triangles fell 10-14% and a match became playable about 4 s sooner on Low. The graphics budget spec passes
+(Ultra 225 calls, limit 300). [Probe output](graphics-v2/step2/probes-4x-step1-vs-step2.jsonl) ·
+[assembly report](graphics-v2/step2/ubc_report.json) · [heads in kit](graphics-v2/step2/heads-in-kit.png)
+
+### Scorecard
+
+| Criterion | Rating | Observation |
+| --- | --- | --- |
+| Players look human | Low-medium | Close views (keeper, slips, dive) show distinct faces with brows, beards, hair and skin tones. The batter is unchanged behind the grille, and at broadcast distance players still read as identical white figures. |
+| Shots look like cricket | Medium | Unchanged: same clips. |
+| Grass and pitch look real | Medium | Unchanged. |
+| Daytime TV light | Low | Unchanged. |
+| Phone holds 30 fps | Low | Unchanged: 11 Low / 8 Balanced at 4x on this laptop. |
+
+[End-on](graphics-v2/step2/step2-1-end-on-bowler.png) |
+[Batter](graphics-v2/step2/step2-2-batter-closeup.png) |
+[Stadium](graphics-v2/step2/step2-3-wide-stadium.png) |
+[Slips](graphics-v2/step2/step2-4-slips.png) |
+[Dive](graphics-v2/step2/step2-5-fielder-dive.png) |
+[Landscape](graphics-v2/step2/step2-6-phone-landscape.png) |
+[Rotate notice](graphics-v2/step2/step2-6-phone-portrait.png)
+
+**Still off.** Every face is the same UBC male face (the free pack has one male head), varied only by hair, beard
+and tone. Small skin slivers show at the collar in close views. The superhero hands are broad. Kit silhouettes are
+unchanged (one cut of shirt and trousers), and all motion is still hand-keyed.

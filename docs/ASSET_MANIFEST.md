@@ -96,3 +96,19 @@ HQ ground uses the same two ambientCG CC0 archive hashes recorded above. The ins
 - stadium_apron_color.png SHA-256 `a6fc64a31dd4f97b0d6d88d30e92b7cfd6c5582be3d72e4692a874356bfaeb4a`
 - stadium_grass_detail_color.png SHA-256 `2c91e577f2c7030106cf96b0bf11ecb76636fa31c545fe27b19f4d321691bd8c`
 - stadium_pitch_roughness.png SHA-256 `c9735c20343d4fe73cbbae44033dc9e1c48d3dcee0ee4d53e2a742e901bbd210`
+
+## Quaternius UBC and UAL Standard packs (Graphics V2 step 2, 2026-12-17)
+
+All three are the free Standard versions, CC0 1.0 (licence text inside each zip, also `assets/licenses/cc0-1.0.txt`).
+The paid Pro and Source versions were not used. Originals are kept, untracked, in `assets/originals/ubc_standard`,
+`ual1_standard` and `ual2_standard`.
+
+| Pack | Source | Zip SHA-256 |
+| --- | --- | --- |
+| Universal Base Characters [Standard] | https://quaternius.itch.io/universal-base-characters (free download) | `fdbf1804c90dfc1ea03e992bff7da2dfd1a79318e13270a660180f9308455f40` |
+| Universal Animation Library [Standard] | https://opengameart.org/content/universal-animation-library | `18ff1a7215f4852b320203e8aaf02a1578b5c8eef9027fbaedfcedc7b85a3ac2` |
+| Universal Animation Library 2 [Standard] | https://opengameart.org/content/universal-animation-library-2 | `ec0e40d6d78fe9aaad59e322f40865a8675c22f0745e291622e54520391a9217` |
+
+The batter, bowler, fielder, fielder_lod and umpire GLBs use the UBC Superhero_Male head, neck, eyes, brows and hands,
+and the Hair_Buzzed, Hair_SimpleParted and Hair_Beard meshes (rigged to the head bone), assembled by
+`tools/colab/ubc_players.mjs`. The UAL packs are not shipped yet.
