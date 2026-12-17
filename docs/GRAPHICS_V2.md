@@ -163,7 +163,7 @@ other player).
 | Balanced | step 2 | 7.6, 8.5, 8.1 | 8.0 | 5, 5, 4 | 170-177k | 39.7-41.0 s |
 
 Frame rate is unchanged within run-to-run noise on both tiers (the bone count, the 4x limit found in step 1, is the
-same). Triangles fell 10-14%. Time to playable was 2-8 s shorter on Low in all three pairs; with three runs, treat that as
+same). Triangles fell 10-14%. Time to playable was 2-9 s shorter on Low in all three pairs; with three runs, treat that as
 tentative. The graphics budget spec passes
 (Ultra 225 calls, limit 300). [Probe output](graphics-v2/step2/probes-4x-step1-vs-step2.jsonl) ·
 [assembly report](graphics-v2/step2/ubc_report.json) · [heads in kit](graphics-v2/step2/heads-in-kit.png)
