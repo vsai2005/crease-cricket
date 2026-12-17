@@ -1,0 +1,4 @@
+{"cpu":1,"seed":"","fps":29.98,"min":29,"windows":[30,30,30,30,30,30,30,30,30,29,30,30,31,29,31],"raf":16.8,"draw":36.4,"tier":"low","ratio":0.95,"calls":34,"tris":128569,"playableMs":15180}
+{"cpu":1,"seed":"balanced","fps":29.45,"min":26,"windows":[30,30,30,30,28,29,28,30,30,30,30,26,30,30,30],"raf":16.8,"draw":39.7,"tier":"balanced","ratio":1,"calls":54,"tris":130500,"playableMs":18218}
+{"cpu":4,"seed":"","fps":15.91,"min":9,"windows":[13,12,18,21,16,9,13,10,10,16,18,21,21,22,18],"raf":116.6,"draw":113.9,"tier":"low","ratio":0.6,"calls":33,"tris":126462,"playableMs":41525}
+{"cpu":4,"seed":"","fps":11.61,"min":7,"windows":[9,7,11,10,11,15,14,11,10,9,11,11,15,15,14],"raf":150,"draw":158.2,"tier":"low","ratio":0.6,"calls":33,"tris":126462,"playableMs":31918}

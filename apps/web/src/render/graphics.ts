@@ -21,15 +21,22 @@ function save(history: History) {
   try { localStorage.setItem(key, JSON.stringify(history)); } catch { /* Session only. */ }
 }
 
-export function matchPlan(history: History) {
+// Measure on the first Auto match and every fifth one after, starting from the remembered tier.
+// A device with no history starts on its default (Low on touch screens), so slow phones never
+// pay for a Balanced trial; Low is promoted only when it shows clear headroom.
+export function matchPlan(history: History, fallback: AutoTier = 'balanced') {
   const matches = history.matches + 1;
   const measure = !history.tier || matches % 5 === 0;
-  return { matches, measure, start: measure ? 'balanced' as const : history.tier! };
+  return { matches, measure, start: history.tier ?? fallback };
 }
 
-export function measuredTier(intervals: readonly number[]): AutoTier {
-  const sorted = [...intervals].sort((a,b) => a-b);
-  return sorted[Math.floor(sorted.length * .95)] > 40 ? 'low' : 'balanced';
+const p95 = (values: readonly number[]) => [...values].sort((a,b) => a-b)[Math.floor(values.length * .95)];
+
+/** Balanced stays while draw p95 is at most 40 ms. Low moves up only when callback p95 is at most
+ *  20 ms: then even drawn frames fit one 60 Hz refresh, which the 30 fps phone cap would hide. */
+export function measuredTier(tier: AutoTier, callbacks: readonly number[], draws: readonly number[]): AutoTier {
+  if (tier === 'balanced') return draws.length && p95(draws) > 40 ? 'low' : 'balanced';
+  return callbacks.length && p95(callbacks) <= 20 ? 'balanced' : 'low';
 }
 
 export function graphicsChoice(gfx: string | null, preference: GraphicsQuality | 'auto') {
@@ -40,31 +47,47 @@ export function graphicsChoice(gfx: string | null, preference: GraphicsQuality |
 
 export class AutoGraphics {
   private history = readHistory();
-  private intervals: number[] = [];
+  private callbacks: number[] = [];
+  private draws: number[] = [];
   private elapsed = 0;
   private sampling = false;
-  tier: AutoTier = this.history.tier ?? 'balanced';
+  readonly fallback: AutoTier;
+  tier: AutoTier;
 
-  begin() {
-    const plan = matchPlan(this.history);
-    this.history = { matches: plan.matches, tier: plan.measure ? undefined : plan.start };
-    save(this.history);
-    this.intervals = [];
-    this.elapsed = 0;
-    this.sampling = plan.measure;
-    return this.tier = plan.start;
+  constructor(touch = false) {
+    this.fallback = touch ? 'low' : 'balanced';
+    this.tier = this.history.tier ?? this.fallback;
   }
 
-  sample(ms: number) {
-    if (!this.sampling || ms <= 0) return;
-    if (this.elapsed >= 1000) this.intervals.push(ms);
-    this.elapsed += ms;
-    if (this.elapsed < 3000 || !this.intervals.length) return;
-    this.sampling = false;
-    this.tier = measuredTier(this.intervals);
-    this.history.tier = this.tier;
+  begin() {
+    const plan = matchPlan(this.history, this.fallback);
+    this.history = { matches: plan.matches, tier: this.history.tier };
     save(this.history);
-    return this.tier;
+    this.callbacks = [];
+    this.draws = [];
+    this.elapsed = 0;
+    this.sampling = plan.measure;
+    // A remembered upgrade waits for the next page load (see sample).
+    return this.tier = plan.start === 'balanced' && this.tier === 'low' ? 'low' : plan.start;
+  }
+
+  /** One animation callback during play: its interval, and the draw interval when it drew. */
+  sample(callbackMs: number, drawMs?: number) {
+    if (!this.sampling || callbackMs <= 0) return;
+    if (this.elapsed >= 1000) {
+      this.callbacks.push(callbackMs);
+      if (drawMs && drawMs > 0) this.draws.push(drawMs);
+    }
+    this.elapsed += callbackMs;
+    if (this.elapsed < 3000 || !this.callbacks.length) return;
+    this.sampling = false;
+    const measured = measuredTier(this.tier, this.callbacks, this.draws);
+    this.history.tier = measured;
+    save(this.history);
+    // Switching up compiles the Balanced shaders, which froze play for 4-7 s on D3D. Apply an upgrade
+    // at the next page load, inside the loading screen; apply a downgrade now, at the next ball.
+    if (measured === this.tier || measured === 'balanced') return;
+    return this.tier = measured;
   }
 }
 

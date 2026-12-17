@@ -112,7 +112,7 @@ function App(){
  const [editingLayout,setEditingLayout]=useState(false),settingsRef=useRef(false);
  settingsRef.current=settings;
  const {sound,quality,batterySaver,large,autoBowl,commentary:commentaryOn,autoRun,setSound,setQuality,setBatterySaver,setLarge,setAutoBowl,setCommentary,setAutoRun}=useSettingsStore();
- const [graphics]=useState(()=>new AutoGraphics());
+ const [graphics]=useState(()=>new AutoGraphics(matchMedia('(pointer: coarse)').matches));
  const [autoQuality,setAutoQuality]=useState(graphics.tier);
  const choice=graphicsChoice(new URLSearchParams(location.search).get('gfx'),quality);
  const preference=useRef(choice);
@@ -336,7 +336,7 @@ function App(){
    if(!host.current)return;
    let alive=true,id=0,last=0,ui=0,balls=0,worldReady=false;
    const perf=new URLSearchParams(location.search).has('perf')?new PerfOverlay(document.body):null;
-   let lastScreen:Screen|undefined,lastBackdrop=-1,lastDraw=0,drawCap=0,drawDt=0;
+   let lastScreen:Screen|undefined,lastBackdrop=-1,lastDraw=0,lastCall=0,drawCap=0,drawDt=0;
    // Events already handled this delivery, keyed by content: a latency rewind replaces the tail of the event list, and
    // the list is capped, so a running count would skip or repeat events.
    const seen=new Set<string>();
@@ -363,18 +363,20 @@ function App(){
    const pacer=new RefreshPacer();
    let match:CricketGame|undefined;
    let appliedCameraTier:typeof adaptive.tier|undefined;
-   function resetDraw(){pacer.reset();lastDraw=drawDt=0;lastBackdrop=-1;}
+   function resetDraw(){pacer.reset();lastDraw=lastCall=drawDt=0;lastBackdrop=-1;}
    function draw(s:GameSnapshot,now:number,dt:number,cap:number,lobby:boolean,scale:boolean){
     drawDt+=dt;
     if(cap!==drawCap){drawCap=cap;lastDraw=0;pacer.reset();}
-    if(!pacer.due(cap))return;
+    const call=lastCall?now-lastCall:0;lastCall=now;
+    const measure=scale&&!lobby&&!stadium.replaying&&preference.current==='auto';
+    if(!pacer.due(cap)){
+     if(measure){const decision=graphics.sample(call);if(decision)setAutoQuality(decision);}
+     return;
+    }
     const ms=lastDraw?now-lastDraw:0;
     lastDraw=now;
     stadium.draw(s,drawDt,lobby,ms);drawDt=0;
-    if(scale&&!lobby&&!stadium.replaying&&preference.current==='auto'){
-     const decision=graphics.sample(ms);
-     if(decision)setAutoQuality(decision);
-    }
+    if(measure){const decision=graphics.sample(call,ms);if(decision)setAutoQuality(decision);}
     if(scale&&dscaleOn){
      scaler.budgetMs=1000/(cap||60);
      const value=scaler.update(ms,now);

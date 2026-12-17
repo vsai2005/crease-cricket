@@ -29,7 +29,7 @@ test('landscape touch controls, rendering budget and memory under 4x CPU throttl
   };
   await snapshot('lobby');
   await page.getByRole('button', { name: 'Open settings' }).tap();
-  await expect(page.getByLabel('Graphics').locator('option:checked')).toHaveText('Auto \u00b7 Balanced');
+  await expect(page.getByLabel('Graphics').locator('option:checked')).toHaveText('Auto \u00b7 Performance');
   await page.getByLabel('Battery saver').check();
   await page.getByLabel('Automatic next delivery').uncheck();
   await page.getByLabel('Voice commentary').uncheck();

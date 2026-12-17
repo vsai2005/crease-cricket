@@ -20,43 +20,61 @@ only without CPU throttle.
 
 ## Step 1: phone speed
 
-Auto starts on Balanced for a fresh browser profile. It ignores the first second of play, then samples
-draw intervals through the three-second mark. A p95 above 40 ms selects Performance (Low). The browser
-stores the choice locally and retries Balanced on every fifth Auto match. Settings take precedence over
-Auto, and `?gfx=` takes precedence over Settings. Ultra requires an explicit choice. The active tier
-changes only in `ready`, including the camera renderer's adaptive tier.
+Auto starts touch devices on Performance (Low) and desktops on Balanced. On the first Auto match, and on
+every fifth after it, Auto ignores the first second of play and measures through the three-second mark:
 
-The scene and ball display pass share `min(devicePixelRatio, 2) * scale`. Scale includes the tier's
-resolution budget, camera budget and dynamic scaling. Balanced retains the phone's actor culling and
-CSS-pixel resolution limit. The phone cap counts refreshes after measuring startup display intervals
-(two refreshes per draw at 60 Hz). Input and simulation still run on each animation callback. Low uses
-the direct path, with no composer, bloom, AO, SMAA or sun shadow map. Ground contact shading remains.
+- On Balanced, a draw-interval p95 above 40 ms moves to Low. The change applies at the next `ready`.
+- On Low, an animation-callback p95 of 20 ms or less moves to Balanced: drawn frames then fit one 60 Hz
+  refresh, which the 30 fps phone cap would otherwise hide. The upgrade is stored and applied at the next
+  page load, because switching up mid-session compiled the Balanced shaders and froze play for 4-7 s on
+  D3D (measured below).
+
+The result is stored locally (`cricket.graphics.auto.v2`). Settings take precedence over Auto, `?gfx=`
+over Settings, and Ultra needs an explicit choice. The camera renderer's adaptive tier also changes only
+in `ready`.
+
+The scene and ball display pass share `min(devicePixelRatio, 2) * scale`, where scale includes the tier's
+resolution budget, camera budget and dynamic scaling. Balanced keeps the phone's actor culling and CSS-pixel
+resolution limit. The 30 fps phone cap counts display refreshes (two per draw at 60 Hz); input and
+simulation still run on every callback. Low uses the direct path with no composer, bloom, AO, SMAA or sun
+shadow map. Ground contact shading remains.
 
 ### Production measurements
 
-Chrome emulated an 844 x 390 phone at DPR 3 on Intel UHD graphics (D3D11). Each run used a fresh
-profile, a 1.5 s settling period and 15 s of manual play at `/?probe=1`. The probe uses the perf
-overlay's percentile index on animation callback intervals over the full sample. Draw p95 measures
-intervals between completed draw calls. The last two columns report the final frame. These are laptop
-measurements, not physical phone or live camera validation.
+Chrome emulating an 844 x 390 phone at DPR 3 on Intel UHD graphics (D3D11), production build, fresh
+profile per run, 1.5 s settle, then 15 s of play at `/?probe=1` (`tools/phone_probe.mjs`). Draws/s is
+completed draws over the window; "worst second" is the fewest draws in any one second. These are laptop
+measurements, not a physical phone or a live camera.
 
-| CPU | Run | Draws/s | Worst second | rAF p95 ms | Draw p95 ms | Tier | Calls / triangles |
-| --- | --- | ---: | ---: | ---: | ---: | --- | ---: |
-| 1x | Baseline | 30 | unrecorded | - | - | Low | 33-34 / ~128k |
-| 1x | 1 | 29.92 | 29 | 16.8 | 36.2 | Balanced | 54 / 130,500 |
-| 1x | 2 | 29.97 | 29 | 16.8 | 36.0 | Balanced | 54 / 130,500 |
-| 1x | 3 | 30.00 | 30 | 16.8 | 35.7 | Balanced | 54 / 130,500 |
-| 4x | Baseline | 22.1, 29.8 | 15, 28 | - | - | Low | 33-34 / ~128k |
-| 4x | 1 | 16.78 | 11 | 100.1 | 105.8 | Low | 33 / 126,462 |
-| 4x | 2 | 19.41 | 0 | 83.4 | 90.9 | Low | 33 / 126,462 |
-| 4x | 3 | 11.32 | 0 | 116.8 | 118.5 | Low | 31 / 117,980 |
+**Is Low itself slower than baseline? No.** Interleaved at 4x CPU, three runs each (same probe, same hour):
 
-Normal speed held near the cap. **The 4x target was missed.** All three runs were slower than the
-recorded baseline, and two had a full second without a completed draw. The sample includes the first
-Balanced delivery and the switch to Low. It does not isolate the cost of that switch. Earlier trials
-varied substantially. Precompiling fallback shaders raised the program count and did not improve the
-throttled results, so that experiment was removed. [Probe output](graphics-v2/step1/probes.json)
-includes the final runs and both earlier trials.
+| Build | Runs (draws/s) | Mean | Worst seconds |
+| --- | --- | ---: | --- |
+| A: baseline a0d37d1 (touch = Low) | 17.6, 11.4, 10.5 | 13.2 | 13, 7, 6 |
+| B: step 1, `?gfx=performance` | 11.2, 10.9, 13.7 | 11.9 | 7, 6, 8 |
+| C: step 1, Low remembered | 10.4, 12.6, 13.8 | 12.3 | 6, 7, 9 |
+
+Run-to-run spread (10.5-17.6 on the same build) is larger than the gap between builds. The baseline's
+earlier 22.1 / 29.8 came from a cooler laptop and cannot be compared with today's runs. The earlier step-1
+runs with 0-draw seconds started fresh profiles on Balanced and switched to Low mid-match; that path is gone.
+
+**Final Auto flow** (fresh profile unless noted):
+
+| CPU | Profile | Draws/s | Worst second | Draw p95 ms | Tier | Calls / triangles |
+| --- | --- | ---: | ---: | ---: | --- | ---: |
+| 1x | fresh | 29.98 | 29 | 36.4 | Low | 34 / 128,569 |
+| 1x | Balanced remembered | 29.45 | 26 | 39.7 | Balanced | 54 / 130,500 |
+| 4x | fresh | 15.91 | 9 | 113.9 | Low | 33 / 126,462 |
+| 4x | fresh | 11.61 | 7 | 158.2 | Low | 33 / 126,462 |
+
+Rejected variant: applying the Low-to-Balanced upgrade mid-session gave 0 draws for 4-7 s at 1x
+(windows `[22,0,0,0,0,0,0,0,21,30,...]`) before settling at 30 on Balanced.
+
+**What limits 4x.** A CPU profile of Low at 4x (`tools/cpu_profile.mjs`) shows the main thread saturated
+(67 ms idle in 8 s): about 46% native GL/driver work, and most of the JavaScript in scene-graph matrix
+updates for 24 skinned players (841 bones, `tools/scene_census.mjs`). The phone path already culls
+off-screen fielders and animates distant ones at half rate. Getting closer to 30 at 4x means cheaper
+characters, which is step 2's work. **The 4x target (steady 30) is not met, by baseline or by step 1.**
 
 ### Scorecard
 
@@ -66,9 +84,10 @@ includes the final runs and both earlier trials.
 | Shots look like cricket | Medium | The guard and bat positions read clearly. Motion was unchanged. |
 | Grass and pitch look real | Medium | Mowing stripes and worn patches are visible. The square still looks flat. |
 | Daytime TV light | Low | Haze and muted contrast persist in the wide view. |
-| Phone holds 30 fps | Low | Near 30 at 1x, with long gaps at 4x. |
+| Phone holds 30 fps | Medium | Steady 30 at 1x (worst second 29); 12-16 at 4x, same as baseline, with no stalls. Fast phones now get Balanced at ~30. |
 
-The fixed desktop views use Ultra. The phone views use Auto, as captured by the scorecard tool.
+The fixed desktop views use Ultra and match baseline (this step changes speed, not looks). The phone views
+use Auto on a fresh profile, which is Low as in baseline, and match it too.
 
 [End-on](graphics-v2/step1/step1-1-end-on-bowler.png) |
 [Batter](graphics-v2/step1/step1-2-batter-closeup.png) |

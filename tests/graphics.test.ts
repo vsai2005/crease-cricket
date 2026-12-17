@@ -7,35 +7,53 @@ describe('graphics budget', () => {
     expect(pixelRatio(1.5, .8)).toBeCloseTo(1.2);
   });
 
-  it('uses the frame p95 and a strict 40 ms boundary', () => {
-    expect(measuredTier([...Array(96).fill(40), 45, 45, 45, 45])).toBe('balanced');
-    expect(measuredTier([...Array(95).fill(33), 41, 41, 41, 41, 41])).toBe('low');
+  it('drops Balanced on a draw p95 above 40 ms and lifts Low only at a callback p95 of 20 ms or less', () => {
+    expect(measuredTier('balanced', [], [...Array(96).fill(40), 45, 45, 45, 45])).toBe('balanced');
+    expect(measuredTier('balanced', [], [...Array(95).fill(33), 41, 41, 41, 41, 41])).toBe('low');
+    expect(measuredTier('low', Array(100).fill(16.7), Array(50).fill(33.3))).toBe('balanced');
+    expect(measuredTier('low', [...Array(90).fill(16.7), ...Array(10).fill(33.3)], [])).toBe('low');
   });
 
-  it('ignores startup, samples two seconds and rechecks every fifth match', () => {
+  it('starts touch devices on Low and desktops on Balanced, then rechecks every fifth match', () => {
+    expect(new AutoGraphics(true).begin()).toBe('low');
     const g = new AutoGraphics();
     expect(g.begin()).toBe('balanced');
-    for (let i=0;i<10;i++) g.sample(100);
-    for (let i=0;i<49;i++) expect(g.sample(40)).toBeUndefined();
-    expect(g.sample(40)).toBe('balanced');
+    for (let i=0;i<10;i++) g.sample(100, 100);
+    for (let i=0;i<50;i++) expect(g.sample(40, 40)).toBeUndefined();
+    expect(g.tier).toBe('balanced');
+    const slow = new AutoGraphics();
+    slow.begin();
+    for (let i=0;i<59;i++) expect(slow.sample(50, 50)).toBeUndefined();
+    expect(slow.sample(50, 50)).toBe('low');
     expect(matchPlan({ matches: 3, tier: 'low' })).toEqual({ matches: 4, measure: false, start: 'low' });
-    expect(matchPlan({ matches: 4, tier: 'low' })).toEqual({ matches: 5, measure: true, start: 'balanced' });
+    expect(matchPlan({ matches: 4, tier: 'low' })).toEqual({ matches: 5, measure: true, start: 'low' });
+    expect(matchPlan({ matches: 0 }, 'low')).toEqual({ matches: 1, measure: true, start: 'low' });
     expect(matchPlan({ matches: 9, tier: 'balanced' }).measure).toBe(true);
   });
 
-  it('persists a slow result and starts the fifth Auto match on Balanced', () => {
+  it('remembers the result: a slow desktop stays Low, a fast phone moves up', () => {
     const cache = new Map<string,string>();
     vi.stubGlobal('localStorage', {
       getItem: (key: string) => cache.get(key),
       setItem: (key: string, value: string) => cache.set(key, value),
     });
     try {
-      const first = new AutoGraphics();
-      first.begin();
-      for (let i=0;i<60;i++) first.sample(50);
-      expect(first.tier).toBe('low');
-      for (let i=2;i<5;i++) expect(new AutoGraphics().begin()).toBe('low');
-      expect(new AutoGraphics().begin()).toBe('balanced');
+      const desk = new AutoGraphics();
+      desk.begin();
+      for (let i=0;i<60;i++) desk.sample(50, 50);
+      expect(desk.tier).toBe('low');
+      for (let i=2;i<=5;i++) expect(new AutoGraphics().begin()).toBe('low');
+      cache.clear();
+      const phone = new AutoGraphics(true);
+      phone.begin();
+      // 30 fps cap at 60 Hz: every other callback draws; all fit one refresh.
+      const decisions = [];
+      for (let i=0;i<200;i++) decisions.push(phone.sample(16.7, i % 2 ? 33.4 : undefined));
+      // The upgrade is remembered but not applied mid-session, including at the next match.
+      expect(decisions.filter(Boolean)).toEqual([]);
+      expect(phone.tier).toBe('low');
+      expect(phone.begin()).toBe('low');
+      expect(new AutoGraphics(true).begin()).toBe('balanced');
     } finally { vi.unstubAllGlobals(); }
   });
 

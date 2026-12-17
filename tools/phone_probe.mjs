@@ -7,6 +7,8 @@ const gpu = process.env.PROBE_SWIFTSHADER === '1' ? ['--enable-unsafe-swiftshade
 const browser = await chromium.launch({ channel: 'chrome', args: gpu });
 try {
   const page = await browser.newPage({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 });
+  // PROBE_AUTO_TIER=low|balanced seeds Auto's remembered result (the second-match case).
+  if (process.env.PROBE_AUTO_TIER) await page.addInitScript(t => localStorage.setItem('cricket.graphics.auto.v2', JSON.stringify({ matches: 1, tier: t })), process.env.PROBE_AUTO_TIER);
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.PROBE_THROTTLE ?? 4) });
   const t0 = Date.now();
@@ -54,7 +56,7 @@ try {
     const p95 = values => +values.sort((a,b) => a-b)[Math.floor(values.length * .95)]?.toFixed(1);
     const drawP95 = p95(frames.slice(1).map((ms,i) => ms - frames[i]));
     const windows = Array.from({ length: s }, (_, i) => frames.filter(ms => ms >= i * 1000 && ms < (i + 1) * 1000).length);
-    return { rafP95: p95(raf), drawP95, tier: a.quality, ratio: a.renderer.getPixelRatio(), programs: a.renderer.info.programs?.length, fps: +(frames.length * 1000 / (performance.now() - start)).toFixed(2), minWindow: Math.min(...windows), calls: a.renderer.info.render.calls, tris: a.renderer.info.render.triangles, geometries: a.renderer.info.memory.geometries, textures: a.renderer.info.memory.textures };
+    return { rafP95: p95(raf), drawP95, tier: a.quality, ratio: a.renderer.getPixelRatio(), programs: a.renderer.info.programs?.length, fps: +(frames.length * 1000 / (performance.now() - start)).toFixed(2), minWindow: Math.min(...windows), windows, calls: a.renderer.info.render.calls, tris: a.renderer.info.render.triangles, geometries: a.renderer.info.memory.geometries, textures: a.renderer.info.memory.textures };
   }, seconds);
   const heap = await cdp.send('Runtime.getHeapUsage');
   console.log(JSON.stringify({ url, renderer, marks: await marks, lobbyMs, playableMs, lobbyAssets: assets, matchMs, ...sample, heapMB: +(heap.usedSize / 1048576).toFixed(1) }, null, 1));
