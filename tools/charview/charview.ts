@@ -6,7 +6,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const q = new URLSearchParams(location.search);
 const files = (q.get('f') ?? '/assets/batter.glb').split(',');
-const clipName = q.get('clip'), t = Number(q.get('t') ?? 0), cam = q.get('cam') ?? 'front';
+const animUrl = q.get('anim'), clipName = q.get('clip'), t = Number(q.get('t') ?? 0), cam = q.get('cam') ?? 'front';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(1); renderer.setSize(innerWidth, innerHeight);
@@ -29,11 +29,12 @@ const box = new THREE.Box3();
 const heads: THREE.Vector3[] = [];
 
 (async () => {
+  const extra = animUrl ? (await loader.loadAsync(animUrl)).animations : [];
   for (const [i, f] of files.entries()) {
     const g = await loader.loadAsync(f);
     const root = g.scene; root.position.x = (i - (files.length - 1) / 2) * 1.2; scene.add(root);
     let tris = 0; root.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = true; m.frustumCulled = false; const gi = m.geometry.index; tris += (gi ? gi.count : m.geometry.attributes.position.count) / 3; } });
-    const clip = clipName ? g.animations.find(a => a.name === clipName) : undefined;
+    const clip = clipName ? [...g.animations, ...extra].find(a => a.name === clipName) : undefined;
     if (clip) { const mix = new THREE.AnimationMixer(root); mix.clipAction(clip).play(); mix.setTime(t); }
     root.updateMatrixWorld(true);
     root.traverse(o => { if ((o as THREE.Bone).isBone) { const p = o.getWorldPosition(new THREE.Vector3()); box.expandByPoint(p); if (/^head$/i.test(o.name)) heads.push(p); } });
