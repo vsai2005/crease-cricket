@@ -159,7 +159,7 @@ function App(){
   return stored<BallVisibilityMode|''>('crease.ballVisibility',fallback,['','natural','enhanced','high']);
  });
  // Camera play defaults to High visibility (halo + thicker rims; the first human test could not follow the ball).
- const activeBallVisibility=ballVisibility||(input==='camera'?'high':'natural');
+ const activeBallVisibility=ballVisibility||(input==='camera'?'high':'enhanced'); // Graphics V2: the aid is on by default for every input
  // Playability V4: camera play defaults to the close batting view (the ball near the bat is ~2.4x larger on screen).
  const [battingView,setBattingView]=useState<BattingView|''>(()=>stored<BattingView|''>('crease.battingView','',['','close','broadcast']));
  const activeBattingView=battingView||(input==='camera'?'close':'broadcast');

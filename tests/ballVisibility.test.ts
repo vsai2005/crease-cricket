@@ -5,12 +5,14 @@ import { ballAid, ballCreaseDistance } from '../apps/web/src/ballVisibility';
 // was a ~1 px smudge while the aid was switched off there. The aid must stay drawn near the bat, at the TRUE size.
 describe('ball visibility aid', () => {
   const W = 1280;
-  it('within reach of the bat the ball is drawn crisply at its true size (never switched off)', () => {
+  // Graphics V2 (stadium-pitch-ball plan, part 2): near the bat the aid keeps a readable minimum (10 px across on a
+  // phone) instead of shrinking to the true size; a ball already larger than that is drawn at its size.
+  it('within reach of the bat the ball stays at least 10 px across (never switched off)', () => {
     for (const mode of ['enhanced', 'high'] as const) for (const crease of [0, 0.5, 1.5, 2.1]) for (const r of [1, 2.1, 3, 4.5]) {
       const a = ballAid(r, crease, mode, W);
       expect(a.fade).toBeGreaterThan(0.9);
-      expect(a.leatherRadius).toBeCloseTo(r, 6); // the leather is the real ball; only a thin rim lies outside
-      expect(a.radius - r).toBeLessThanOrEqual(1.6);
+      expect(a.radius).toBeGreaterThanOrEqual(5);
+      expect(a.leatherRadius).toBeGreaterThanOrEqual(Math.min(r, a.radius - a.rimDark - a.rimLight));
     }
   });
   it('far from the bat a small ball is enlarged to a readable minimum', () => {

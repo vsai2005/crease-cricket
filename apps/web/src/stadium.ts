@@ -561,7 +561,7 @@ export class Stadium {
     fill.position.set(30, 18, 20); this.scene.add(fill);
     this.glowSprites = addFloodlightGlow(this.scene, this.night);
     // The mesh, seam and shadow retain their physical scale in every graphics mode.
-    this.ball = new THREE.Mesh(new THREE.SphereGeometry(BALL_RADIUS, 20, 14), new THREE.MeshStandardMaterial({ color: '#d8261c', roughness: .38, emissive: '#ba2406', emissiveIntensity: .45 }));
+    this.ball = new THREE.Mesh(new THREE.SphereGeometry(BALL_RADIUS, 20, 14), new THREE.MeshStandardMaterial({ color: '#9a1418', roughness: .38, emissive: '#6e0d10', emissiveIntensity: .55 }));
     this.ball.castShadow = true; this.scene.add(this.ball);
     this.scene.add(this.ballStreak.mesh); // Graphics V3 step 8
     this.contactShadows = new ContactShadows(this.scene, 46); // ball + 15 actors x (2 feet + body)
@@ -736,9 +736,11 @@ export class Stadium {
         (this.ball.material as THREE.Material).dispose();
         this.ball.geometry=part.geometry;
         this.ball.material=material;
-        material.color.set('#d8261c');
-        material.emissive.set('#ba2406');
-        material.emissiveIntensity=.45;
+        // Graphics V2: a deep cherry leather, clearly darker than the straw pitch in brightness (motion is tracked by
+        // brightness contrast), lit from within enough that it never falls into shadow.
+        material.color.set('#9a1418');
+        material.emissive.set('#6e0d10');
+        material.emissiveIntensity=.55;
         // Multiply the roughness map, retaining the difference between hemispheres.
         material.roughness=.78;
         material.envMapIntensity=1.18;
@@ -962,8 +964,10 @@ export class Stadium {
   setKit(kind:KitKind){
     this.backdropVersion++;
     const leather=this.ball.material as THREE.MeshStandardMaterial;
-    leather.color.set(kind==='whites'?'#d8261c':'#fffaf0');
-    leather.emissive.set(kind==='whites'?'#ba2406':'#635f57');
+    // Graphics V2: deep cherry red ball (darker than the pitch in brightness); the aid follows the ball colour.
+    leather.color.set(kind==='whites'?'#9a1418':'#fffaf0');
+    leather.emissive.set(kind==='whites'?'#6e0d10':'#635f57');
+    this.ballVisibility.setBallColour(kind!=='whites');
     for(const a of [this.batter,this.nonStriker])if(a)setKit(a.root,kind,'batting');
     for(const a of [this.bowler,...this.fielders])if(a)setKit(a.root,kind,'fielding');
     for(const u of this.umpires)setKit(u.root,kind,'umpire');
@@ -1282,10 +1286,24 @@ export class Stadium {
     this.renderer.shadowMap.needsUpdate=lobby||this.sun.shadow.needsUpdate||this.shadowElapsed>=1/(this.quality==='ultra'?30:20)-.001;
     if(this.renderer.shadowMap.needsUpdate)this.shadowElapsed=0;
     const showAid = this.ball.visible && (s.ballHeld ?? -1) < 0 && (s.stage === 'delivery' || s.stage === 'in-play');
+    this.scaleBallForView(showAid);
     // Graphics V3 step 8: streak behind a fast ball (all tiers); replay look (motion blur + depth of field on the ball).
     this.ballStreak.update(this.ball.position, dt, showAid);
     this.ballVisibility.setReplay(this.replaying, this.ball.position);
     this.ballVisibility.draw(this.scene, this.camera, this.ball.position, this.ballVisibilityMode, showAid, s.stage === 'delivery');
+  }
+
+  /** Graphics V2 (plan part 2): draw the ball mesh larger than the physics ball (2x Low, 1.6x above), never past
+   * 3x, and back toward true size once it is big on screen (12 px radius) so close views keep a real-looking ball. */
+  private scaleBallForView(inFlight:boolean){
+    let k=1;
+    if(inFlight){
+      const d=this.ball.position.distanceTo(this.camera.position);
+      const px=BALL_RADIUS*this.camera.projectionMatrix.elements[5]*this.renderer.domElement.clientHeight/(2*Math.max(d,.1));
+      k=Math.min(3,Math.max(1,Math.min(this.quality==='low'?2:1.6,12/Math.max(px,1e-3))));
+    }
+    if(this.ball.scale.x!==k)this.ball.scale.setScalar(k);
+    this.ballVisibility.renderScale=k;
   }
 
   private updateBails(s:GameSnapshot,dt:number){

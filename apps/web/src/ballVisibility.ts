@@ -25,6 +25,7 @@ const displayFragment = /* glsl */`
   uniform float feather;
   uniform vec3 depth; // near, far, front of ball in view-space metres
   uniform float glow; // width (CSS px) of a soft warm halo outside the ball; 0 = none
+  uniform vec3 leatherBase, leatherSpec; // sRGB: cherry for the red ball, cream for the white ball
 
   void main() {
     gl_FragColor = texture2D(stadiumColor, screenUv);
@@ -47,8 +48,8 @@ const displayFragment = /* glsl */`
     float leatherRadius = ball.z - rimStyle.x - rimStyle.y;
     float leather = 1.0 - smoothstep(leatherRadius - edge, leatherRadius + edge, r);
     float lightRim = 1.0 - smoothstep(ball.z - rimStyle.y - edge, ball.z - rimStyle.y + edge, r);
-    float highlight = 1.0 - smoothstep(0.0, 1.4, length(delta / leatherRadius - vec2(-0.30, 0.40)));
-    vec3 red = mix(vec3(0.78, 0.05, 0.06), vec3(1.0, 0.34, 0.26), highlight);
+    float highlight = 1.0 - smoothstep(0.0, 0.55, length(delta / leatherRadius - vec2(-0.30, 0.40))); // Graphics V2: a small specular spot, not a lit disc
+    vec3 red = mix(leatherBase, leatherSpec, highlight);
     vec3 dark = mix(vec3(0.14, 0.047, 0.055), vec3(0.055, 0.018, 0.025), step(1.0, rimStyle.y));
     vec3 light = mix(vec3(0.99, 0.88, 0.76), vec3(1.0, 0.96, 0.86), step(1.0, rimStyle.y));
     vec3 rim = mix(dark, light, lightRim);
@@ -75,11 +76,14 @@ export function ballAid(physicalRadius: number, creaseDistance: number, mode: Ex
   const high = mode === 'high';
   const minimumRadius = high ? THREE.MathUtils.clamp(6.5 * viewportWidth / 828, 6, 7.5) : THREE.MathUtils.clamp(4.5 * viewportWidth / 828, 4, 5);
   const far = THREE.MathUtils.smoothstep(creaseDistance, 2.1, 4.4); // 0 within reach of the bat, 1 well before it
+  // Graphics V2 (stadium-pitch-ball plan, part 2): at least 10 px across at the batter on a phone. This replaces the
+  // Playability V4 rule that drew the ball at its true size within reach of the bat.
+  const nearMinimum = high ? 5.5 : 5;
   // Rims outside the leather (display shader: rimStyle.x = inner LIGHT ring, rimStyle.y = outer DARK ring; the palette
   // switches at an outer width of 1 px, so each mode keeps its outer width on one side of 1 throughout the flight).
   const rimLight = THREE.MathUtils.lerp(.6, high ? 1.3 : .8, far), rimDark = high ? THREE.MathUtils.lerp(1.0, 1.2, far) : .8;
   const trueRadius = physicalRadius + rimDark + rimLight;
-  const radius = trueRadius + (Math.max(minimumRadius, trueRadius) - trueRadius) * far;
+  const radius = Math.max(THREE.MathUtils.lerp(nearMinimum, minimumRadius, far), trueRadius);
   // Far: as before, fade out once the leather alone is large enough to show its seam. Near: keep the crisp true-size
   // ball until the 3D ball is big on screen (radius 7 px and up).
   // The two weights are complementary (far + near = 1), so they add: a max dipped to 0.5 between the zones.
@@ -109,6 +113,11 @@ export class BallVisibility {
   private readonly post: PostChain;
   private savedToneMapping: THREE.ToneMapping = THREE.AgXToneMapping;
   private lastDraw = 0;
+  /** Graphics V2: the stadium draws the ball mesh larger than the physics ball; the aid measures what is drawn. */
+  renderScale = 1;
+  /** sRGB leather colour of the aid and its highlight. */
+  private readonly leatherBase = new THREE.Vector3(.46, .018, .028);
+  private readonly leatherSpec = new THREE.Vector3(.86, .16, .12);
 
   constructor(private readonly renderer: THREE.WebGLRenderer) {
     const halfFloat = renderer.extensions.has('EXT_color_buffer_float');
@@ -132,6 +141,8 @@ export class BallVisibility {
         rimStyle: { value: this.rimStyle },
         feather: { value: .55 },
         glow: { value: 0 },
+        leatherBase: { value: this.leatherBase },
+        leatherSpec: { value: this.leatherSpec },
       },
       vertexShader: fullscreenVertex,
       fragmentShader: displayFragment,
@@ -146,8 +157,15 @@ export class BallVisibility {
     this.post = new WebGLPostChain(renderer, {
       viewport: this.viewport, ball: this.screenBall, rimStyle: this.rimStyle, depth: this.depth,
       glow: this.material.uniforms.glow, feather: this.material.uniforms.feather,
+      leatherBase: this.leatherBase, leatherSpec: this.leatherSpec,
     }, () => { this.savedToneMapping = renderer.toneMapping; renderer.toneMapping = THREE.NoToneMapping; },
     () => { renderer.toneMapping = this.savedToneMapping; });
+  }
+
+  /** The aid follows the match ball: deep cherry (red ball) or cream (white ball). */
+  setBallColour(white: boolean) {
+    if (white) { this.leatherBase.set(.94, .92, .86); this.leatherSpec.set(1, 1, .98); }
+    else { this.leatherBase.set(.46, .018, .028); this.leatherSpec.set(.86, .16, .12); }
   }
 
   /** Post tier (postfx.ts postTierFor). Call resize afterwards. */
@@ -212,7 +230,7 @@ export class BallVisibility {
     const distance = -p.z;
     if (distance <= camera.near + BALL_RADIUS || distance >= camera.far) return;
 
-    const physicalRadius = BALL_RADIUS * camera.projectionMatrix.elements[5] * this.viewport.y / (2 * distance);
+    const physicalRadius = this.renderScale * BALL_RADIUS * camera.projectionMatrix.elements[5] * this.viewport.y / (2 * distance);
     const aid = ballAid(physicalRadius, ballCreaseDistance(position, incoming), mode, this.viewport.x);
     if (aid.fade === 0) return;
     this.rimStyle.set(aid.rimLight, aid.rimDark);
