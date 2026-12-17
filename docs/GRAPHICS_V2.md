@@ -119,8 +119,11 @@ five player GLBs:
   each role's skin, and every vertex is re-expressed through `inverse(roleIBM) * ubcIBM` (a 1.7-1.9 cm root offset).
 - The UBC torso and arms are dropped. The superhero build poked through the kit, and `squad.ts` already paints the
   bare forearm of short sleeves on the sleeve itself.
-- The UBC head sat 6 cm higher than the head the helmet, caps and hat were fitted to. It is scaled (0.95-1.05) and
-  moved onto the old head's bounds, weighted by each vertex's Head weight.
+- The UBC head sat 6 cm higher than the head the helmet, caps and hat were fitted to. It is scaled uniformly
+  (0.99-1.05) and moved onto the old head's bounds, weighted by each vertex's Head weight. A per-axis fit made faces
+  long and narrow in game, so the scale is one number.
+- The neck is cut 1 cm above its joint and narrowed horizontally to the old neck (0.75-0.80, 20% more at the cut)
+  so it tucks into the collar. The keeper (`fielder.glb`, keeper only) has no UBC hands, because the gloves never come off.
 - Hair from the pack: parted for the bowler, buzzed for capped and hatted players, a beard on every third outfielder
   and on the keeper. The greyscale hair maps get a dark-brown factor, and `squad.ts` varies the shade per player.
   UBC hair is a solid mesh, tagged `extras.crease = 'solid-hair'`, and drawn opaque.
@@ -128,17 +131,18 @@ five player GLBs:
 
 Sources: UBC Standard from quaternius.itch.io (zip SHA-256 `fdbf1804...455f40`), Universal Animation Library 1 and 2
 Standard from OpenGameArt (`18ff1a72...3ac2`, `ec0e40d6...9217`), all CC0. UAL2's GLB and UAL1's Unreal FBX use the
-same joint names, and UAL2 `OverhandThrow` plays correctly on the new players. Swapping the hand-keyed run, walk and
+same joint names. UAL2 `OverhandThrow` played correctly on the raw UBC model and on the old `fielder.glb`, so it will
+play on this skeleton. **UAL is downloaded and verified but not shipped yet.** Swapping the hand-keyed run, walk and
 throw for UAL clips changes foot-lock stride constants and release timing, so it is the next step (real motion clips).
 
 | GLB | Triangles before | After | Bytes before | After |
 | --- | ---: | ---: | ---: | ---: |
-| Batter | 60,140 | 47,466 | 5,998,772 | 5,275,840 |
-| Bowler | 46,444 | 35,111 | 5,705,096 | 4,600,216 |
-| Keeper (`fielder.glb`) | 62,748 | 53,834 | 5,945,784 | 5,651,984 |
-| Outfield LOD | 14,015 | 11,706 | 3,628,176 | 3,852,476 |
-| Umpire | 45,760 | 33,956 | 5,707,464 | 4,605,424 |
-| **Total** | | | **27.0 MB** | **24.0 MB** |
+| Batter | 60,140 | 47,456 | 5,998,772 | 5,275,320 |
+| Bowler | 46,444 | 35,101 | 5,705,096 | 4,599,944 |
+| Keeper (`fielder.glb`) | 62,748 | 50,440 | 5,945,784 | 5,565,244 |
+| Outfield LOD | 14,015 | 11,704 | 3,628,176 | 3,852,132 |
+| Umpire | 45,760 | 33,946 | 5,707,464 | 4,605,120 |
+| **Total** | | | **27.0 MB** | **23.9 MB** |
 
 To save download, the UBC skin keeps its normal map but not its roughness map. Hair, brows and eyes have no normal
 maps. Meshopt is lossless here, because quantizing positions breaks skinned meshes. The outfield LOD grew 6% (UBC face
@@ -147,7 +151,9 @@ textures); every other file shrank.
 ### Production measurements (4x CPU)
 
 Same probe as step 1. Step 1 (`1117980`) and step 2 were built side by side and run in turn, three runs per tier.
-This session's laptop is slower than step 1's: compare only within the table.
+This session's laptop is slower than step 1's: compare only within the table. The A/B ran on the first step-2 build;
+the final neck and keeper-glove fit changed only the keeper and the neck edge (-3.4k keeper triangles, about 10 per
+other player).
 
 | Tier | Build | Draws/s | Mean | Worst seconds | Triangles | Time to playable |
 | --- | --- | --- | ---: | --- | ---: | --- |
@@ -157,7 +163,8 @@ This session's laptop is slower than step 1's: compare only within the table.
 | Balanced | step 2 | 7.6, 8.5, 8.1 | 8.0 | 5, 5, 4 | 170-177k | 39.7-41.0 s |
 
 Frame rate is unchanged within run-to-run noise on both tiers (the bone count, the 4x limit found in step 1, is the
-same). Triangles fell 10-14% and a match became playable about 4 s sooner on Low. The graphics budget spec passes
+same). Triangles fell 10-14%. Time to playable was 2-8 s shorter on Low in all three pairs; with three runs, treat that as
+tentative. The graphics budget spec passes
 (Ultra 225 calls, limit 300). [Probe output](graphics-v2/step2/probes-4x-step1-vs-step2.jsonl) ·
 [assembly report](graphics-v2/step2/ubc_report.json) · [heads in kit](graphics-v2/step2/heads-in-kit.png)
 
@@ -165,7 +172,7 @@ same). Triangles fell 10-14% and a match became playable about 4 s sooner on Low
 
 | Criterion | Rating | Observation |
 | --- | --- | --- |
-| Players look human | Low-medium | Close views (keeper, slips, dive) show distinct faces with brows, beards, hair and skin tones. The batter is unchanged behind the grille, and at broadcast distance players still read as identical white figures. |
+| Players look human | Low-medium | Close views (keeper, slips, dive) show distinct faces with brows, beards, hair and skin tones. The batter is barely visible behind the grille, and at broadcast distance the players still look the same. |
 | Shots look like cricket | Medium | Unchanged: same clips. |
 | Grass and pitch look real | Medium | Unchanged. |
 | Daytime TV light | Low | Unchanged. |
@@ -181,4 +188,17 @@ same). Triangles fell 10-14% and a match became playable about 4 s sooner on Low
 
 **Still off.** Every face is the same UBC male face (the free pack has one male head), varied only by hair, beard
 and tone. Small skin slivers show at the collar in close views. The superhero hands are broad. Kit silhouettes are
-unchanged (one cut of shirt and trousers), and all motion is still hand-keyed.
+unchanged (one cut of shirt and trousers), and all motion is still hand-keyed. At about 1 m the bowler's and umpires'
+collars still show small skin slivers at the neck cut. The neck fit reduced them but did not remove them.
+
+In-game close-ups through the game's own materials (`node tools/playerlook.mjs <tag> <gfx> <dir>`): Balanced
+[keeper](graphics-v2/step2/players-balanced-keeper.png) · [beard](graphics-v2/step2/players-balanced-beard.png) ·
+[plain](graphics-v2/step2/players-balanced-plain.png) · [sun hat](graphics-v2/step2/players-balanced-hat.png) ·
+[bowler](graphics-v2/step2/players-balanced-bowler.png) · [umpire](graphics-v2/step2/players-balanced-umpire.png);
+Low [beard](graphics-v2/step2/players-low-beard.png) · [bowler](graphics-v2/step2/players-low-bowler.png).
+
+**Not merged.** The faces are clearly better up close, but shots 1, 3 and 6 look like the baseline, the batter is
+behind his grille, and fps is flat, so step 2 is not yet "clearly better" overall. It stays on `graphics-v2` with step 1.
+
+Checks: vitest for the asset, squad, material, bowler and delivery-pose tests (45 passed), the Python asset tests (11),
+lint, and the graphics budget e2e (4 passed).

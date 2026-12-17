@@ -29,12 +29,12 @@ fs.mkdirSync(out, { recursive: true });
 const ROLES = {
   batter: { skin: 'Batter_Skin', hair: [], hands: false },
   bowler: { skin: 'Bowler_Skin', hair: ['Hair_SimpleParted'], hairMat: 'Bowler_Hair', hands: true },
-  fielder: { skin: 'Fielder_Skin', hair: ['Hair_Buzzed', 'Hair_Beard'], hairMat: 'Fielder_Hair', hands: true },
+  fielder: { skin: 'Fielder_Skin', hair: ['Hair_Buzzed', 'Hair_Beard'], hairMat: 'Fielder_Hair', hands: false }, // keeper only: gloves always on
   umpire: { skin: 'Umpire_Skin', hair: ['Hair_Buzzed'], hairMat: 'Umpire_Hair', hands: true },
   fielder_lod: { skin: 'Fielder_Skin', hair: ['Hair_Buzzed', 'Hair_Beard'], hairMat: 'Fielder_Hair', hands: true, lod: .3 },
 };
 const REMOVE = /^(male_generic|eyebrow001|eyelashes01|high-poly|short02)$/;
-const NECK_DROP = Number(process.env.NECK_DROP ?? .03); // m below the neck joint kept as skin (the collar hides the rest)
+const NECK_DROP = Number(process.env.NECK_DROP ?? -.01); // m below the neck joint kept as skin (the collar hides the rest)
 // Greyscale UBC hair maps are meant to be tinted. Dark brown; squad.ts varies it per player.
 const HAIR = [.13, .09, .065, 1], BROW = [.11, .075, .055, 1];
 
@@ -110,13 +110,13 @@ function rebind(doc, prim, ubcSkin, roleSkin, keep, lod) {
   return { kept: tris.length / 3, of: I.length / 3, maxShift };
 }
 
-/** Bind-space bounds of the vertices whose strongest joint is Head. */
-function headBox(prim, names) {
+/** Bind-space bounds of the vertices whose strongest joint is `joint`. */
+function headBox(prim, names, joint = 'Head') {
   const P = prim.getAttribute('POSITION').getArray(), J = prim.getAttribute('JOINTS_0').getArray(), W = prim.getAttribute('WEIGHTS_0').getArray();
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   for (let v = 0; v < P.length / 3; v++) {
     let b = 0; for (let k = 1; k < 4; k++) if (W[v*4+k] > W[v*4+b]) b = k;
-    if (names[J[v*4+b]] !== 'Head') continue;
+    if (names[J[v*4+b]] !== joint) continue;
     for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], P[v*3+a]); hi[a] = Math.max(hi[a], P[v*3+a]); }
   }
   return { lo, hi, size: hi.map((h, a) => h - lo[a]) };
@@ -130,6 +130,19 @@ function fitHead(prim, names, origin, scale, offset) {
     let w = 0, sum = 0; for (let k = 0; k < 4; k++) { sum += W[v*4+k]; if (J[v*4+k] === head) w += W[v*4+k]; }
     w /= sum || 1; if (!w) continue;
     for (let a = 0; a < 3; a++) P[v*3+a] += w * ((scale[a] - 1) * (P[v*3+a] - origin[a]) + offset[a]);
+  }
+  prim.getAttribute('POSITION').setArray(P);
+}
+/** Narrow neck-weighted vertices horizontally about the neck joint (the collar was cut for a slimmer neck). */
+function fitNeck(prim, names, origin, scale) {
+  const P = prim.getAttribute('POSITION').getArray(), J = prim.getAttribute('JOINTS_0').getArray(), W = prim.getAttribute('WEIGHTS_0').getArray();
+  const neck = names.indexOf('neck_01');
+  for (let v = 0; v < P.length / 3; v++) {
+    let w = 0, sum = 0; for (let k = 0; k < 4; k++) { sum += W[v*4+k]; if (J[v*4+k] === neck) w += W[v*4+k]; }
+    w /= sum || 1; if (!w) continue;
+    // Taper: the cut edge at the collar is pulled in 20% more than the top of the neck, so it tucks inside the collar.
+    const taper = .8 + .2 * Math.min(1, Math.max(0, (P[v*3+1] - origin[1]) / .08));
+    for (const a of [0, 2]) P[v*3+a] += w * (scale[a] * taper - 1) * (P[v*3+a] - origin[a]);
   }
   prim.getAttribute('POSITION').setArray(P);
 }
@@ -182,11 +195,19 @@ for (const [role, cfg] of Object.entries(ROLES)) {
   const bodyPrim = ubcPrims.find(p => p.getMaterial().getName() === cfg.skin);
   const newHead = headBox(bodyPrim, roleNames);
   const headJoint = inv(ibms(roleSkin)[roleNames.indexOf('Head')]).slice(12, 15);
-  const headScale = oldHead ? oldHead.size.map((o, a) => Math.min(1.05, Math.max(.8, o / newHead.size[a]))) : [1, 1, 1];
+  // One scale for all axes keeps the face's proportions (per-axis fitting made faces long and narrow).
+  const uniform = oldHead ? Math.min(1.05, Math.max(.85, oldHead.size.reduce((t, o, a) => t + o / newHead.size[a], 0) / 3)) : 1;
+  const headScale = [uniform, uniform, uniform];
   // Match the old head's bounds: scale about the joint, then line up the centres (the UBC skull sat higher).
   const centre = (b, sc) => b.lo.map((l, a) => headJoint[a] + sc[a] * ((l + b.hi[a]) / 2 - headJoint[a]));
   const headOffset = oldHead ? centre(oldHead, [1, 1, 1]).map((c, a) => c - centre(newHead, headScale)[a]) : [0, 0, 0];
   for (const p of ubcPrims) fitHead(p, roleNames, headJoint, headScale, headOffset);
+  const oldNeck = oldBody && headBox(oldBody, roleNames, 'neck_01'), newNeck = headBox(bodyPrim, roleNames, 'neck_01');
+  const neckJoint = inv(ibms(roleSkin)[roleNames.indexOf('neck_01')]).slice(12, 15);
+  // The tighter horizontal ratio for both axes: the old neck's x bounds include the trapezius, so x alone barely narrows.
+  const neckRatio = oldNeck && isFinite(newNeck.size[0]) ? Math.min(1, Math.max(.7, Math.min(oldNeck.size[0] / newNeck.size[0], oldNeck.size[2] / newNeck.size[2]))) : 1;
+  const neckScale = [neckRatio, 1, neckRatio];
+  fitNeck(bodyPrim, roleNames, neckJoint, neckScale);
   const live = root.listMeshes().flatMap(m => m.listPrimitives());
   const stale = live.filter(p => p.getMaterial() === oldSkin);
   if (oldSkin && stale.length) throw new Error(`${role}: old skin still used by ${stale.length} live primitives`);
@@ -201,7 +222,7 @@ for (const [role, cfg] of Object.entries(ROLES)) {
   if (root.listScenes().length > 1) throw new Error(`${role}: extra scenes`);
   await io.write(path.join(out, `${role}.glb`), doc);
   const tris = root.listMeshes().reduce((s, m) => s + m.listPrimitives().reduce((a, p) => a + (p.getIndices()?.getCount() ?? 0) / 3, 0), 0);
-  report[role] = { removed, headScale: headScale.map(v => +v.toFixed(3)), headOffset: headOffset.map(v => +v.toFixed(4)), oldHead: oldHead?.size.map(v => +v.toFixed(3)), newHead: newHead.size.map(v => +v.toFixed(3)), parts, tris, joints: roleSkin.listJoints().length, clips: root.listAnimations().length, bytes: fs.statSync(path.join(out, `${role}.glb`)).size };
+  report[role] = { removed, headScale: headScale.map(v => +v.toFixed(3)), headOffset: headOffset.map(v => +v.toFixed(4)), neckScale: neckScale.map(v => +v.toFixed(3)), oldHead: oldHead?.size.map(v => +v.toFixed(3)), newHead: newHead.size.map(v => +v.toFixed(3)), parts, tris, joints: roleSkin.listJoints().length, clips: root.listAnimations().length, bytes: fs.statSync(path.join(out, `${role}.glb`)).size };
   console.log(role, JSON.stringify(report[role]));
 }
 fs.writeFileSync(path.join(out, 'ubc_report.json'), JSON.stringify(report, null, 1));
