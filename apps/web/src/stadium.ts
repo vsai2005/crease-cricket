@@ -657,7 +657,10 @@ export class Stadium {
     fitGloves(fielderGltf.scene);
     fitUnderKit(batterGltf.scene);
     fitUnderKit(fielderGltf.scene);
-    [batterGltf,bowlerGltf,fielderGltf,fielderLod].forEach(g=>{mergeSkinned(g.scene);stripUnitScaleTracks(g.animations);}); // players step 2: scale tracks off (proportions in Actor)
+    // Graphics V2 step 2: the outfield LOD carries a UBC beard; a clone without it gives two faces in the field.
+    const fielderLodPlain={...fielderLod,scene:clone(fielderLod.scene) as THREE.Group};
+    fielderLodPlain.scene.getObjectByName('Hair_Beard')?.removeFromParent();
+    [batterGltf,bowlerGltf,fielderGltf,fielderLod,fielderLodPlain].forEach(g=>{mergeSkinned(g.scene);stripUnitScaleTracks(g.animations);}); // players step 2: scale tracks off (proportions in Actor)
     const padCentres=slimPads(batterGltf.scene); // players fix: slimmer pads (bind pose)
     const spawn=(gltf:typeof batterGltf)=>new Actor(clone(gltf.scene));
     batterGltf.scene.traverse(o=>{if(o instanceof THREE.Mesh){(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{const mm=m as THREE.MeshStandardMaterial;if(mm.name==='Batter_Pads')mm.color.set('#f7f7f4');else if(mm.name==='Batter_Gloves')mm.color.set('#f1f1ec');else if(mm.name==='Batter_Shoes'&&!mm.map)mm.color.set('#b9c0c8');});}});
@@ -666,13 +669,13 @@ export class Stadium {
     // Stage 8A kit: cricket whites are cream, matt fabric with weave and folds; helmets a lacquered navy shell; pads
     // off-white. Applied once per shared material (fielders / bowler share theirs).
     // Graphics V3 step 6: players in MeshPhysicalMaterial (kit sheen, skin specular, filtered hair coverage).
-    for(const g of [batterGltf,bowlerGltf,fielderGltf,fielderLod])upgradeCharacterMaterials(g.scene,this.characterMaterials);
+    for(const g of [batterGltf,bowlerGltf,fielderGltf,fielderLod,fielderLodPlain])upgradeCharacterMaterials(g.scene,this.characterMaterials);
     const kitDone=new Set<THREE.Material>();
-    for(const g of [batterGltf,bowlerGltf,fielderGltf,fielderLod,equipment])g.scene.traverse(o=>{if(!(o instanceof THREE.Mesh))return;(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{
+    for(const g of [batterGltf,bowlerGltf,fielderGltf,fielderLod,fielderLodPlain,equipment])g.scene.traverse(o=>{if(!(o instanceof THREE.Mesh))return;(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{
       const mm=m as THREE.MeshStandardMaterial;if(kitDone.has(mm)||!(mm instanceof THREE.MeshStandardMaterial))return;kitDone.add(mm);
       // Shirt, trousers and pads in distinct whites (they read as one body suit at the same cream): cream shirt, a
       // slightly darker trouser, bright synthetic pads with a little sheen.
-      const detailed = g !== fielderLod && this.quality !== 'low';
+      const detailed = g !== fielderLod && g !== fielderLodPlain && this.quality !== 'low';
       if (/KitWhite|Trousers|TeamKit/.test(mm.name)) {
         const trousers = mm.name.includes('Trousers');
         if (mm.map) mm.color.setScalar(trousers ? 1.06 : 1.16);
@@ -799,7 +802,7 @@ export class Stadium {
       :[];
     if(fieldClips.length&&this.bowler)this.bindFieldClips(this.bowler,fieldClips);
     for (let i=0; i<10; i++) {
-      const keeper = i === 0, f = spawn(keeper ? fielderGltf : fielderLod);
+      const keeper = i === 0, f = spawn(keeper ? fielderGltf : i % 3 === 2 ? fielderLod : fielderLodPlain);
       if (!keeper) {
         personaliseFielder(f.root,i-1,this.quality!=='low');
         f.root.traverse(o => { if (o instanceof THREE.Mesh) o.castShadow=false; });

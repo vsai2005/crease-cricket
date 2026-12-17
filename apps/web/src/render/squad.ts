@@ -1,4 +1,4 @@
-import { skinFinish } from './characterMaterials';
+import { skinFinish, solidHair } from './characterMaterials';
 import * as THREE from 'three';
 
 // Stable by fielding slot, independent of the seeded delivery simulation.
@@ -28,6 +28,12 @@ export function personaliseFielder(root: THREE.Object3D, slot: number, detailed=
     if (!(o instanceof THREE.SkinnedMesh) || !Array.isArray(o.material)) return;
     o.material = o.material.map(m => {
       if (!(m instanceof THREE.MeshStandardMaterial)) return m;
+      if (m.name === 'Fielder_Hair' && solidHair(m)) {
+        // UBC hair: shade varies by player (dark brown to light brown); the nape growth below fits the old mesh only.
+        const hair = m.clone();
+        hair.color.multiplyScalar(1 + hairLength*1.6);
+        return hair;
+      }
       if (m.name === 'Fielder_Hair') {
         const hair = m.clone();
         hair.color.multiplyScalar(1 + hairLength*1.6);

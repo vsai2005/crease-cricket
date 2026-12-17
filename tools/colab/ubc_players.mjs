@@ -162,8 +162,10 @@ for (const [role, cfg] of Object.entries(ROLES)) {
       for (const prim of mesh.listPrimitives()) {
         const mat = prim.getMaterial(), mname = mat.getName();
         let keep = () => true, name = hairName ?? 'UBC_Body';
+        // Download budget: only the skin keeps a normal map; the roughness map becomes a factor (UASTC maps are ~1 MB each).
+        if (mname !== 'MI_Superhero_Male') mat.setNormalTexture(null);
         if (hairName) { mat.setName(cfg.hairMat).setExtras({ crease: 'solid-hair' }).setBaseColorFactor(HAIR); }
-        else if (mname === 'MI_Superhero_Male') { mat.setName(cfg.skin); keep = visibleBody; }
+        else if (mname === 'MI_Superhero_Male') { mat.setName(cfg.skin).setMetallicRoughnessTexture(null).setRoughnessFactor(.6); keep = visibleBody; }
         else if (mname === 'MI_Eyes') { mat.setName('Batter.high-poly'); name = 'UBC_Eyes'; }
         else if (mname === 'MI_Hair_1') { mat.setName('Batter.eyebrow001').setExtras({ crease: 'solid-hair' }).setBaseColorFactor(BROW); name = 'UBC_Brows'; }
         const r = rebind(doc, prim, ubcSkin, roleSkin, keep, mname === 'MI_Superhero_Male' ? cfg.lod : undefined);

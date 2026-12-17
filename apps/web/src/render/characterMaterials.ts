@@ -90,6 +90,11 @@ export function characterPart(name: string): CharacterPart {
   return 'other';
 }
 
+/** Opaque UBC hair and brows (tools/colab/ubc_players.mjs tags them; GLTFLoader puts extras in userData). */
+export function solidHair(m: THREE.Material): boolean {
+  return m.userData?.crease === 'solid-hair';
+}
+
 /** Physical copy of a glTF standard material (maps, factors, name and alpha settings carried over). */
 export function toPhysical(source: THREE.MeshStandardMaterial): THREE.MeshPhysicalMaterial {
   const m = new THREE.MeshPhysicalMaterial();
@@ -106,6 +111,10 @@ export function toPhysical(source: THREE.MeshStandardMaterial): THREE.MeshPhysic
       m.color.set('#e2d8c7');
       m.roughness = .18;
     }
+  } else if (part === 'hair' && solidHair(source)) {
+    // Quaternius UBC hair and brows are solid meshes with opaque maps: draw them like skin, not as blended strands.
+    m.roughness = .82;
+    m.specularIntensity = .3;
   } else if (part === 'hair') {
     // The short cut is backed by opaque scalp geometry. Blend the mip-filtered
     // strand coverage once instead of drawing a frame-dependent stipple.
