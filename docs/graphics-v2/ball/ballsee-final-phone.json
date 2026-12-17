@@ -1,0 +1,165 @@
+{
+ "tag": "final-phone",
+ "device": "phone",
+ "gfx": "auto",
+ "vis": "",
+ "frames": 19,
+ "medianRadius": 0.91,
+ "medianContrast": 3.4,
+ "medianRgbDist": 164,
+ "lowContrastFrames": 1,
+ "rows": [
+  {
+   "z": -8.03,
+   "y": 2.1,
+   "radius": 0.58,
+   "contrast": 1.89,
+   "weber": -0.58,
+   "rgbDist": 81
+  },
+  {
+   "z": -6.64,
+   "y": 2.07,
+   "radius": 0.61,
+   "contrast": 2.36,
+   "weber": -0.69,
+   "rgbDist": 111
+  },
+  {
+   "z": -5.27,
+   "y": 1.99,
+   "radius": 0.64,
+   "contrast": 2.28,
+   "weber": -0.67,
+   "rgbDist": 104
+  },
+  {
+   "z": -3.92,
+   "y": 1.88,
+   "radius": 0.68,
+   "contrast": 2.06,
+   "weber": -0.63,
+   "rgbDist": 97
+  },
+  {
+   "z": -2.57,
+   "y": 1.72,
+   "radius": 0.72,
+   "contrast": 2.19,
+   "weber": -0.69,
+   "rgbDist": 113
+  },
+  {
+   "z": -1.57,
+   "y": 1.58,
+   "radius": 0.75,
+   "contrast": 2.15,
+   "weber": -0.66,
+   "rgbDist": 93
+  },
+  {
+   "z": -0.58,
+   "y": 1.42,
+   "radius": 0.78,
+   "contrast": 2.63,
+   "weber": -0.72,
+   "rgbDist": 129
+  },
+  {
+   "z": 0.41,
+   "y": 1.23,
+   "radius": 0.82,
+   "contrast": 4.23,
+   "weber": -0.85,
+   "rgbDist": 194
+  },
+  {
+   "z": 1.39,
+   "y": 1.02,
+   "radius": 0.86,
+   "contrast": 3.72,
+   "weber": -0.81,
+   "rgbDist": 178
+  },
+  {
+   "z": 2.36,
+   "y": 0.79,
+   "radius": 0.91,
+   "contrast": 4.56,
+   "weber": -0.86,
+   "rgbDist": 208
+  },
+  {
+   "z": 3.32,
+   "y": 0.54,
+   "radius": 0.95,
+   "contrast": 5.96,
+   "weber": -0.91,
+   "rgbDist": 241
+  },
+  {
+   "z": 4.6,
+   "y": 0.18,
+   "radius": 1.03,
+   "contrast": 3.4,
+   "weber": -0.78,
+   "rgbDist": 169
+  },
+  {
+   "z": 5.77,
+   "y": 0.17,
+   "radius": 1.11,
+   "contrast": 4.98,
+   "weber": -0.89,
+   "rgbDist": 213
+  },
+  {
+   "z": 6.6,
+   "y": 0.29,
+   "radius": 1.18,
+   "contrast": 5.37,
+   "weber": -0.9,
+   "rgbDist": 223
+  },
+  {
+   "z": 7.69,
+   "y": 0.42,
+   "radius": 1.28,
+   "contrast": 4.96,
+   "weber": -0.89,
+   "rgbDist": 210
+  },
+  {
+   "z": 8.78,
+   "y": 0.5,
+   "radius": 1.4,
+   "contrast": 3.64,
+   "weber": -0.85,
+   "rgbDist": 166
+  },
+  {
+   "z": 9.86,
+   "y": 0.54,
+   "radius": 1.54,
+   "contrast": 3.77,
+   "weber": -0.87,
+   "rgbDist": 164
+  },
+  {
+   "z": 10.67,
+   "y": 0.53,
+   "radius": 1.74,
+   "contrast": 3.2,
+   "weber": -0.86,
+   "rgbDist": 135
+  },
+  {
+   "z": 11.47,
+   "y": 0.5,
+   "radius": 2.16,
+   "contrast": 1.49,
+   "weber": 1.45,
+   "rgbDist": 57
+  }
+ ]
+}

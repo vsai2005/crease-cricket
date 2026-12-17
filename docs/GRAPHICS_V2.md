@@ -202,3 +202,106 @@ behind his grille, and fps is flat, so step 2 is not yet "clearly better" overal
 
 Checks: vitest for the asset, squad, material, bowler and delivery-pose tests (45 passed), the Python asset tests (11),
 lint, and the graphics budget e2e (4 passed).
+
+## Stadium, pitch and ball (overnight, 2026-12-17/18)
+
+Plan: [stadium-pitch-ball-plan.md](graphics-v2/stadium-pitch-ball-plan.md) (Sai's 9 parts, with a code check in
+section 0). Sai asked for one commit at the end instead of one per step; the ball step 1 commit (33e41d9) came
+before that request.
+
+### What changed, by plan step
+
+1. **Ball size and colour.** The Enhanced aid is now on by default for touch and keyboard play; it was the bare
+   ball, under 1 px in radius on a phone. The aid keeps a 5 px radius near the bat (10 px across); the old rule drew
+   the true size there. The ball mesh draws 2x (Low) / 1.6x (above) larger than the physics ball, capped at 3x and at
+   12 px radius. The leather is deep cherry (`#9a1418`), darker than the pitch in brightness, which is what the eye
+   tracks; the aid follows the white ball in coloured kit (it used to draw a red disc over it). On the phone the
+   "WATCH THE RELEASE" hint moved to the left edge and fades while the ball is bowled and in flight.
+2. **Trail, stretch, bounce.** A ring-buffer trail of the last 10 drawn positions (bends at the bounce, at most 5 m,
+   alpha 0.55 to 0, dark red behind the red ball, white behind the white ball), one draw call, above 10 m/s. The aid
+   stretches along its screen motion (capped 2.5x) instead of motion blur. A dust puff (8 points, 0.4 s) and a scuff
+   (2.5 s) mark where it pitched. The ground shadow under the ball already existed (contact shadows, every tier).
+3. **Colour.** Tone mapping is Khronos PBR Neutral at exposure 1.0 on every tier (was AgX 0.96); `?tm=agx|aces`
+   compares ([tone curves](graphics-v2/night/tone-curves.png)). The exponential fog that put 11-24 % grey on the
+   outfield is now linear from 220 m, so only the far stands haze. Sky fill rose (HDRI 0.77 -> 1.0, hemisphere
+   0.40 -> 0.62, ground bounce green-brown) because the fog had been lifting every shadow: without it, players lit
+   from behind turned grey ([before the fill fix](graphics-v2/night/before-fill-fix-compare.png)). Colour spaces were
+   already right (`tools/colorspace_audit.mjs`: 145 texture slots, none wrong).
+4. **Backdrop.** Red-ball sightscreens are plain matte off-white; the aid's light inner rim is wider while the ball is
+   far (it meets dark grass there); daytime LED boards glow at half strength.
+5. **Square.** The baked square was a flat straw-yellow plate with a hard edge. It is now finer-mown grass a little
+   lighter than the outfield, in faint 3.05 m strips, with a 1 m soft edge, on every tier including Low
+   ([Ultra / Low](graphics-v2/night/square-ultra-low.png)). The pitch, crease paint and footmarks were already built
+   (Graphics V3) and fit the plan.
+6. **Outfield.** A view-dependent stripe term (blades leaning away look lighter) now runs on every tier, so the
+   stripes swap when the camera turns round ([both ends, Low](graphics-v2/night/stripes-both-ends-low.png)). The
+   30-yard circle and the boundary rope were already there.
+7. **Phone stadium.** The phone path draws the stands as one unlit vertex-coloured shell. Textured materials had baked
+   to near-white (the pale band behind the bowler) and the seats were left out (empty grey tiers). Now: real mid
+   tones, a dark canopy underside, and a crowd painted in the shell's shader (half-metre cells, muted shirts, darker
+   and less saturated than the field), with no texture and no extra draw call. Phone players, which turned grey when
+   lit from behind (the batting camera faces the sun), self-light a third of their kit colour.
+8. **Not done.** Balanced billboard crowd (the existing VAT crowd is already one draw call), a pitch normal map,
+   baked stand shadows on the outfield, and a separate lofted-ball outline (the aid's dark outer rim covers it on
+   every tier).
+
+### Measurements
+
+**Ball readability** (`tools/ballsee.mjs`, one delivery, contrast = (L+0.05)/(L+0.05) of the ball disc against a
+ring of background, from the composited screenshot):
+
+| View | Median contrast | Low-contrast frames | Over the pitch (min / median) | In the air before pitching |
+| --- | ---: | ---: | --- | ---: |
+| Phone, before | 1.35 | 13 / 18 | 1.07 / 1.36 | 1.15 |
+| Phone, after | 3.40 | 1 / 19 | 3.40 / 4.56 | 2.19 |
+| Desktop Ultra, before | 1.51 | 5 / 17 | 1.40 / 1.56 | 1.19 |
+| Desktop Ultra, after | 3.39 | 0 / 16 | 3.33 / 4.28 | 2.01 |
+
+The plan's 3:1 target holds over the pitch. Before it pitches, the dark ball meets outfield grass and players (about
+2:1); the brighter rim, the trail and the colour difference carry it there. On screen the aid is about 9 px across at
+release and at least 10 px at the batter (it was 1-3 px).
+
+**Draw calls, phone view** (`tools/phonecalls.mjs`, mid-delivery): Low 38 (budget 60), Balanced 57 (budget 120).
+
+**Frame rate: not measured.** The 4x interleaved probe (step-2 build against tonight's, Low and Balanced) was stopped
+by Claude Code's memory guard after one run (reference, Low: 12.1 draws/s, [partial](graphics-v2/night/probe-partial.jsonl)).
+The laptop had 1 GB of 8 GB free; it was not restarted unattended. The reference build stays in the worktree
+`%TEMP%/claude/s/645360938953/scratchpad/gv2ref` (step-2 tip b1a5c50, node_modules junction: delete the junction
+with `[IO.Directory]::Delete` before removing the worktree).
+
+**Checks:** typecheck, lint, 53 focused tests (ball aid, trail, bounce mark, graphics, squad, materials, assets,
+post chain, lighting). The graphics-budget e2e was not run tonight (memory).
+
+### Scorecard
+
+| Criterion | Rating | Observation |
+| --- | --- | --- |
+| Players look human | Low-medium | Unchanged from step 2; whites now read white in shade. |
+| Shots look like cricket | Medium | Unchanged clips; the ball is now followable with a trail and a bounce mark. |
+| Grass and pitch look real | Medium-high | Clear greens, a soft lighter square instead of a yellow plate, stripes that respond to view. |
+| Daytime TV light | Medium | The grey haze is gone; neutral colour. No baked stand shadows yet. |
+| Phone holds 30 fps | Unmeasured | Draw calls well inside budget; 4x fps still to be measured. |
+
+[End-on](graphics-v2/night/night-1-end-on-bowler.png) |
+[Batter](graphics-v2/night/night-2-batter-closeup.png) |
+[Stadium](graphics-v2/night/night-3-wide-stadium.png) |
+[Slips](graphics-v2/night/night-4-slips.png) |
+[Dive](graphics-v2/night/night-5-fielder-dive.png) |
+[Landscape](graphics-v2/night/night-6-phone-landscape.png) |
+[Rotate notice](graphics-v2/night/night-6-phone-portrait.png) |
+[baseline vs final close-ups](graphics-v2/night/baseline-vs-final-closeups.png) |
+[phone crowd at release](graphics-v2/night/phone-crowd-release.png) |
+[phone trail and bounce](graphics-v2/night/phone-trail-bounce.png)
+
+## Morning summary (2026-12-18)
+
+- **Done tonight on `graphics-v2`:** the ball is easy to follow (contrast 1.35 -> 3.4 on the phone, at least 10 px at
+  the batter, trail, bounce mark, the hint off its path); the grey haze is gone (no field fog, neutral tone mapping,
+  more sky fill); the square looks like grass; outfield stripes respond to the view; the phone stadium has a crowd
+  instead of pale empty tiers; phone players stay white.
+- **Not merged:** step 1, step 2 and tonight's work stay on `graphics-v2`. The merge rule needs the 4x Low fps
+  check, and that probe was stopped for low memory. Next: rerun `ab3.sh`-style interleaved probes (reference
+  worktree ready), then merge if Low holds.
+- **Still to do from the plan:** baked stand shadows on the outfield, a Balanced billboard crowd (optional), a pitch
+  normal map, and the "real motion clips" step (UAL run, walk and throw).
+- **Worth a look on the phone:** the preview is rebuilt with all of this (https://localhost:45174/ on the laptop).

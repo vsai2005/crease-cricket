@@ -21,6 +21,17 @@ export function stadiumMSAA(quality: string, cameraActive: boolean, requested: b
 
 /** Keep exposure and the stadium light balance shared between the composer and direct renderer. */
 export const STADIUM_EXPOSURE = 0.96;
+
+/** Graphics V2 (stadium-pitch-ball plan, part 4): tone mapping for both the direct renderer and the post chain.
+ * Neutral (Khronos PBR Neutral) keeps true hues; AgX (Graphics V3) is flatter; ACES is punchier but drifts greens
+ * toward yellow. `?tm=agx|aces|neutral` overrides it for comparisons. */
+export type ToneCurve = 'neutral' | 'agx' | 'aces';
+export const TONE_EXPOSURE: Record<ToneCurve, number> = { neutral: 1.0, agx: STADIUM_EXPOSURE, aces: 0.9 };
+export function toneCurve(search = typeof location === 'undefined' ? '' : location.search): ToneCurve {
+  const q = new URLSearchParams(search).get('tm');
+  return q === 'agx' || q === 'aces' || q === 'neutral' ? q : DEFAULT_TONE;
+}
+export const DEFAULT_TONE: ToneCurve = 'neutral';
 export const DIRECTIONAL_LIGHT = {
   day: { key: 2.95, fill: 0.48 },
   night: { key: 2.65, fill: 0.63 },
@@ -28,18 +39,18 @@ export const DIRECTIONAL_LIGHT = {
 
 /** The HDRI provides ambient colour, with a broad hemisphere fill for shaded seating and players. */
 export const AMBIENT = {
-  day: { environment: 0.77, hemisphere: 0.40 },
+  // Graphics V2: the old exponential fog lifted every shadow toward light grey; without it, sky fill must keep whites
+  // white in shade (the batting and broadcast cameras often look toward the sun).
+  day: { environment: 1.0, hemisphere: 0.62 },
   night: { environment: 0.43, hemisphere: 0.40 },
 } as const;
 
 /** Graphics V3 step 9: sky backdrop brightness (scene.backgroundIntensity). Night is a dark sky under floodlights;
  * the environment lighting keeps AMBIENT's intensity. */
 export const SKY_BACKGROUND = { day: 0.9, night: 0.35 } as const;
-/** A little more distance haze keeps the far stands readable when the composer is off. */
-export const STADIUM_FOG_DENSITY = {
-  day: { composer: 0.0026, direct: 0.0035 },
-  night: { composer: 0.0032, direct: 0.0041 },
-} as const;
+/** Graphics V2 (plan part 4): linear haze for the far stands only; the field (boundary ~75 m) is never fogged.
+ * The old exponential fog put 11-24 % grey on the outfield at 100-150 m. */
+export const STADIUM_FOG = { day: { near: 220, far: 1100 }, night: { near: 200, far: 900 } } as const;
 
 /** Keep bloom concentrated at the floodlight lenses. */
 export const FLOODLIGHT_EMISSIVE = { day: 0.12, night: 7 } as const;

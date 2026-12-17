@@ -107,6 +107,10 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
   let wickets:ReturnType<typeof phoneWickets>|undefined;
   let lastPhone=false;
   const flat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
+  // Graphics V2: the phone path has no environment light, so players lit from behind (the batting camera faces the
+  // sun) turned grey. A third of the kit colour lights itself, so whites stay white in shade.
+  flat.onBeforeCompile=shader=>{shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * .35;');};
+  flat.customProgramCacheKey=()=>'phone-player-selflit';
   let ground:ReturnType<typeof phoneGround>|undefined;
   scene.onBeforeRender = (_renderer, _scene, camera) => {
     const phone=phoneTier();

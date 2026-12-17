@@ -25,6 +25,7 @@ const displayFragment = /* glsl */`
   uniform float feather;
   uniform vec3 depth; // near, far, front of ball in view-space metres
   uniform float glow; // width (CSS px) of a soft warm halo outside the ball; 0 = none
+  uniform vec2 smear;
   uniform vec3 leatherBase, leatherSpec; // sRGB: cherry for the red ball, cream for the white ball
 
   void main() {
@@ -34,8 +35,11 @@ const displayFragment = /* glsl */`
 
     if (ball.w <= 0.0) return;
     vec2 delta = screenUv * viewport - ball.xy;
-    if (max(abs(delta.x), abs(delta.y)) > ball.z + glow + 1.0) return;
-    float r = length(delta);
+    // Graphics V2: stretched along its on-screen motion (smear: head to tail, CSS px) instead of motion blur.
+    if (max(abs(delta.x), abs(delta.y)) > ball.z + glow + 1.0 + length(smear)) return;
+    float smearLength = dot(smear, smear);
+    float along = smearLength > 0.0 ? clamp(dot(delta, smear) / smearLength, 0.0, 1.0) : 0.0;
+    float r = length(delta - smear * along);
     float edge = feather;
     float outer = 1.0 - smoothstep(ball.z - edge, ball.z + edge, r);
     float halo = glow > 0.0 ? (1.0 - smoothstep(ball.z, ball.z + glow, r)) : 0.0;
@@ -81,7 +85,8 @@ export function ballAid(physicalRadius: number, creaseDistance: number, mode: Ex
   const nearMinimum = high ? 5.5 : 5;
   // Rims outside the leather (display shader: rimStyle.x = inner LIGHT ring, rimStyle.y = outer DARK ring; the palette
   // switches at an outer width of 1 px, so each mode keeps its outer width on one side of 1 throughout the flight).
-  const rimLight = THREE.MathUtils.lerp(.6, high ? 1.3 : .8, far), rimDark = high ? THREE.MathUtils.lerp(1.0, 1.2, far) : .8;
+  // Graphics V2 (plan part 3, red ball): a brighter, wider light rim while far, where the dark ball meets the grass.
+  const rimLight = THREE.MathUtils.lerp(.6, high ? 1.4 : 1.15, far), rimDark = high ? THREE.MathUtils.lerp(1.0, 1.2, far) : .8;
   const trueRadius = physicalRadius + rimDark + rimLight;
   const radius = Math.max(THREE.MathUtils.lerp(nearMinimum, minimumRadius, far), trueRadius);
   // Far: as before, fade out once the leather alone is large enough to show its seam. Near: keep the crisp true-size
@@ -118,6 +123,9 @@ export class BallVisibility {
   /** sRGB leather colour of the aid and its highlight. */
   private readonly leatherBase = new THREE.Vector3(.46, .018, .028);
   private readonly leatherSpec = new THREE.Vector3(.86, .16, .12);
+  /** Stretch: CSS px from the drawn ball back toward where it was last frame (capped at 1.5 radii). */
+  private readonly smear = new THREE.Vector2();
+  private readonly lastScreen = new THREE.Vector2(NaN, NaN);
 
   constructor(private readonly renderer: THREE.WebGLRenderer) {
     const halfFloat = renderer.extensions.has('EXT_color_buffer_float');
@@ -143,6 +151,7 @@ export class BallVisibility {
         glow: { value: 0 },
         leatherBase: { value: this.leatherBase },
         leatherSpec: { value: this.leatherSpec },
+        smear: { value: this.smear },
       },
       vertexShader: fullscreenVertex,
       fragmentShader: displayFragment,
@@ -157,7 +166,7 @@ export class BallVisibility {
     this.post = new WebGLPostChain(renderer, {
       viewport: this.viewport, ball: this.screenBall, rimStyle: this.rimStyle, depth: this.depth,
       glow: this.material.uniforms.glow, feather: this.material.uniforms.feather,
-      leatherBase: this.leatherBase, leatherSpec: this.leatherSpec,
+      leatherBase: this.leatherBase, leatherSpec: this.leatherSpec, smear: this.smear,
     }, () => { this.savedToneMapping = renderer.toneMapping; renderer.toneMapping = THREE.NoToneMapping; },
     () => { renderer.toneMapping = this.savedToneMapping; });
   }
@@ -202,7 +211,7 @@ export class BallVisibility {
     const renderer = this.renderer;
     if (this.post.tier !== 'off') {
       this.screenBall.w = 0;
-      if (showAid && mode !== 'natural') this.project(camera, ballPosition, mode, incoming);
+      if (showAid && mode !== 'natural') this.project(camera, ballPosition, mode, incoming); else this.lastScreen.set(NaN, NaN);
       const now = performance.now(), dt = this.lastDraw ? Math.min(.1, (now - this.lastDraw) / 1000) : 1 / 60;
       this.lastDraw = now;
       this.post.render(scene, camera, dt);
@@ -216,7 +225,7 @@ export class BallVisibility {
     renderer.setRenderTarget(this.target);
     renderer.render(scene, camera);
     this.screenBall.w = 0;
-    if (showAid && mode !== 'natural') this.project(camera, ballPosition, mode, incoming);
+    if (showAid && mode !== 'natural') this.project(camera, ballPosition, mode, incoming); else this.lastScreen.set(NaN, NaN);
     renderer.setRenderTarget(null);
     // Keep the stadium's draw statistics when the display pass adds its single triangle.
     const autoReset = renderer.info.autoReset;
@@ -238,6 +247,11 @@ export class BallVisibility {
 
     p.applyMatrix4(camera.projectionMatrix);
     this.screenBall.set((p.x + 1) * this.viewport.x / 2, (p.y + 1) * this.viewport.y / 2, aid.radius, aid.fade);
+    // Half of last frame's screen motion, capped at 1.5 radii (2.5x long in all); a cut (big jump) resets it.
+    this.smear.set(this.lastScreen.x - this.screenBall.x, this.lastScreen.y - this.screenBall.y).multiplyScalar(.5);
+    if (!(this.smear.length() < this.viewport.x * .25)) this.smear.set(0, 0);
+    if (this.smear.length() > 1.5 * aid.radius) this.smear.setLength(1.5 * aid.radius);
+    this.lastScreen.set(this.screenBall.x, this.screenBall.y);
     this.depth.set(camera.near, camera.far, distance - BALL_RADIUS);
   }
 

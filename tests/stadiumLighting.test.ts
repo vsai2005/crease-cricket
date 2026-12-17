@@ -29,7 +29,9 @@ describe('Graphics V3 ambient balance', () => {
     const { AMBIENT } = await import('../apps/web/src/stadiumLighting');
     expect(AMBIENT.day.environment).toBeGreaterThan(AMBIENT.day.hemisphere);
     expect(AMBIENT.night.environment).toBeLessThan(AMBIENT.day.environment);
-    expect(AMBIENT.day.environment + AMBIENT.day.hemisphere).toBeLessThan(0.48 + 0.65 + 0.05); // no brighter overall than before
+    // Graphics V2: the exponential fog that lifted every shadow toward grey is gone, so the sky fill rose to keep whites
+    // white in shade (was capped at 1.18 in V3); still bounded so the sun keeps its modelling.
+    expect(AMBIENT.day.environment + AMBIENT.day.hemisphere).toBeLessThanOrEqual(1.65);
   });
 });
 

@@ -47,15 +47,47 @@ export interface TurfDetail {
   detailNormal?: boolean;
 }
 
+/** Graphics V2 (stadium-pitch-ball plan, part 3.4): the square. The baked atlas drew it as a flat straw-yellow plate
+ * with a hard edge. Inside a soft-edged mask (blend over ~1 m) it becomes finer-mown grass a little lighter and drier
+ * than the outfield, in faint 3.05 m pitch strips. Needs `turf` (world x, -z) in scope. */
+export const SQUARE_GLSL = `
+  {
+    float squareMask = 1. - smoothstep(-1.1, 1.1, max(abs(turf.x) - 13.4, abs(turf.y) - 11.4));
+    float strip = step(.5, fract((turf.x + 1.525) / 6.1));
+    float sqNoise = fract(sin(dot(floor(turf * 1.7), vec2(12.9898, 78.233))) * 43758.5453);
+    vec3 squareGrass = vec3(.205, .30, .085) * mix(.95, 1.05, strip) * mix(.985, 1.015, sqNoise);
+    diffuseColor.rgb = mix(diffuseColor.rgb, squareGrass, squareMask * .88);
+    // Plan part 4.3: mowed blades lean along the pitch in alternate 2.8 m passes; a pass leaning away from the viewer
+    // looks lighter, toward the viewer darker, so turning the camera round swaps the stripes. Outside the square.
+    vec3 stripeView = cameraPosition - turfWorld;
+    float stripePhase = (turf.x + 76.5) * (3.14159265 / 2.8);
+    float stripeLean = smoothstep(-.28, .28, sin(stripePhase)) * 2. - 1.;
+    float stripeAlong = dot(normalize(stripeView), vec3(0., 0., -1.));
+    float stripeAa = 1. - smoothstep(.35, 1.7, fwidth(stripePhase));
+    diffuseColor.rgb *= 1. + .07 * stripeLean * stripeAlong * stripeAa * (1. - squareMask);
+  }`;
+
+/** Low tier: the base material plus the square only (no detail texture). */
+function squareOnly(shader: { vertexShader: string; fragmentShader: string }) {
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 turfWorld;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nturfWorld = (modelMatrix * vec4(transformed, 1.)).xyz;');
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 turfWorld;')
+    .replace('#include <map_fragment>', `#include <map_fragment>
+      vec2 turf = vec2(turfWorld.x, -turfWorld.z);
+      ${SQUARE_GLSL}`);
+}
+
 /** The macro atlas and tiled grass normal already work on the base material. Add colour and directional sheen on
  * the higher graphics tiers, where a second colour sample is affordable; Graphics V3 adds the large variation /
  * roughness map and, on Ultra, a detail normal. */
 export function setMowingDetail(material: THREE.MeshStandardMaterial, opts: TurfDetail = {}) {
   const { detail, variation } = opts;
   const detailNormal = !!(opts.detailNormal && detail && material.normalMap);
-  material.customProgramCacheKey = () => detail ? `mowing-detail${variation ? '-var' : ''}${detailNormal ? '-dn' : ''}` : 'mowing-base';
+  material.customProgramCacheKey = () => detail ? `mowing-detail${variation ? '-var' : ''}${detailNormal ? '-dn' : ''}` : 'mowing-base-square';
   material.onBeforeCompile = shader => {
-    if (!detail) return;
+    if (!detail) { squareOnly(shader); return; }
     shader.uniforms.grassDetail = { value: detail };
     if (variation) shader.uniforms.turfVariation = { value: variation };
     shader.vertexShader = shader.vertexShader
@@ -79,7 +111,8 @@ export function setMowingDetail(material: THREE.MeshStandardMaterial, opts: Turf
         #else
           float turfPatch = sd_n(turf * .045);
           diffuseColor.rgb *= mix(vec3(1.), .65 + .7 * blades, detailFade) * mix(.94, 1.06, turfPatch);
-        #endif`)
+        #endif
+        ${SQUARE_GLSL}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         // Successive passes lean the blades in opposite directions along the pitch.
         float phase = (turf.x + 76.5) * (3.14159265 / 2.8);
