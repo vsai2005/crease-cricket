@@ -35,6 +35,7 @@ import { turfVariationTexture } from './render/turfMaps';
 import { GrassCards } from './render/grassCards';
 import { addFloodlightGlow, BigScreen, ContactShadows } from './stadiumDressing';
 import { AMBIENT, DIRECTIONAL_LIGHT, FLOODLIGHT_EMISSIVE, NO_SHADOW_PROPS, shadowFrame, SKY_BACKGROUND, skyPeakAzimuth, skyYawToKey, STADIUM_EXPOSURE, STADIUM_FOG_DENSITY, stadiumMSAA } from './stadiumLighting';
+import { pixelRatio } from './render/graphics';
 import { postTierFor } from './render/postfx';
 import { BallVisibility, type BallVisibilityMode } from './ballVisibility';
 import { applyCrowdVat, CrowdReaction, crowdInstanceAttributes, loadCrowdVat, vatIndexChannel } from './render/crowdVat';
@@ -893,7 +894,8 @@ export class Stadium {
     if(import.meta.env.DEV)(window as unknown as {__crowdPlaced:number}).__crowdPlaced=placed;
   }
   private readonly coarse=matchMedia('(pointer: coarse)').matches;
-  get phonePerformance(){return this.coarse&&this.quality==='low'&&!this.debug;}
+  get phoneDisplay(){return this.coarse&&!this.debug;}
+  get phonePerformance(){return this.phoneDisplay&&this.quality!=='ultra';}
   private readonly phoneFrustum=new THREE.Frustum();
   private readonly phoneVP=new THREE.Matrix4();
   private readonly playerBounds=new THREE.Sphere(new THREE.Vector3(),2.9);
@@ -1162,9 +1164,11 @@ export class Stadium {
   private resize() {
     const { width, height } = this.host.getBoundingClientRect();
     if (!width || !height) return;
-    const base = this.quality === 'low' ? 1 : Math.min(devicePixelRatio, this.quality === 'ultra' ? 1.5 : 1.25);
-    const stadiumPixelRatio = (this.budget ? Math.max(.3, base * this.renderKnobs.scale) : base) * this.dynamicScale; // step 10
-    this.ballVisibility.resize(width, height, stadiumPixelRatio, this.ballVisibilityMode);
+    // Preserve desktop density and keep the touch playfield within its CSS pixel budget.
+    const maxDensity = this.quality === 'ultra' ? 1.5 : this.quality === 'low' || this.phonePerformance ? 1 : 1.25;
+    const tierScale = Math.min(1, maxDensity / pixelRatio(devicePixelRatio, 1));
+    const scale = tierScale * this.dynamicScale * (this.budget ? this.renderKnobs.scale : 1);
+    this.ballVisibility.resize(width, height, scale, this.ballVisibilityMode);
     this.backdropVersion++;
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();

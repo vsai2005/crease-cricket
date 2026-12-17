@@ -31,8 +31,35 @@ for (const gfx of ['performance', 'balanced', 'ultra'] as const) {
     }));
     testInfo.annotations.push({ type: 'gfx', description: `${gfx}: ${sample.calls} calls, ${sample.triangles} triangles, frame ${sample.medianMs} ms, render scale ${sample.scale}` });
     console.log(`[graphics-budget] ${gfx}`, JSON.stringify(sample));
+    if (gfx === 'performance') {
+      const low = await page.evaluate(() => {
+        const a = (window as any).__arena, post = a.ballVisibility.post;
+        return { tier: post.tier, composer: !!post.composer, ao: !!post.ao,
+          passes: post.replayPasses.length, shadows: a.renderer.shadowMap.enabled, map: !!a.sun.shadow.map };
+      });
+      expect(low).toEqual({ tier: 'off', composer: false, ao: false, passes: 0, shadows: false, map: false });
+    }
     expect(errors).toEqual([]);
     expect(sample.calls).toBeGreaterThan(50);
     expect(sample.calls).toBeLessThan(MAX_CALLS);
   });
 }
+
+test.describe('phone display pass', () => {
+  test.use({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true });
+  test('ball aids keep the low-tier drawing buffer at the scene resolution', async ({ page }) => {
+    await page.goto('/?gfx=performance');
+    await page.waitForFunction(() => (window as any).__arena);
+    const sizes = await page.evaluate(async () => {
+      const a = (window as any).__arena;
+      await a.ready;
+      a.setDynamicScale(.75);
+      return ['natural', 'enhanced', 'high', 'natural'].map(mode => {
+        a.setBallVisibility(mode);
+        const { width, height } = a.renderer.domElement;
+        return [a.renderer.getPixelRatio(), width, height];
+      });
+    });
+    expect(sizes).toEqual(Array(4).fill([.75, 633, 292]));
+  });
+});

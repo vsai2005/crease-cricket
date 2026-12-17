@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { pixelRatio } from './render/graphics';
 import { BALL_RADIUS, CONTACT_Z, LAST_CONTACT_Z } from '../../../packages/cricket/config';
 import { WebGLPostChain, type PostChain, type PostTier } from './render/postfx';
 
@@ -163,23 +164,20 @@ export class BallVisibility {
     this.target.samples = samples;
   }
 
-  resize(width: number, height: number, stadiumPixelRatio: number, mode: BallVisibilityMode) {
+  resize(width: number, height: number, scale: number, mode: BallVisibilityMode) {
+    const stadiumPixelRatio = pixelRatio(devicePixelRatio, scale);
     this.viewport.set(width, height);
+    // Stadium supplies the shared scale for both the scene and the display pass.
+    this.material.uniforms.feather.value = .55 / stadiumPixelRatio;
+    if (stadiumPixelRatio !== this.renderer.getPixelRatio()) this.renderer.setPixelRatio(stadiumPixelRatio);
+    this.renderer.setSize(width, height);
     if (this.post.tier !== 'off') {
-      // The chain renders everything at the stadium's pixel ratio; its SMAA (and MSAA on ultra) replaces this class's.
-      this.material.uniforms.feather.value = .55 / stadiumPixelRatio;
-      if (stadiumPixelRatio !== this.renderer.getPixelRatio()) this.renderer.setPixelRatio(stadiumPixelRatio);
-      this.renderer.setSize(width, height);
       this.post.setSize(width, height);
       return;
     }
     if (mode !== 'natural' || this.target.samples > 0) {
       this.target.setSize(Math.max(1, Math.floor(width * stadiumPixelRatio)), Math.max(1, Math.floor(height * stadiumPixelRatio)));
     }
-    const pixelRatio = mode === 'natural' ? stadiumPixelRatio : window.devicePixelRatio;
-    this.material.uniforms.feather.value = .55 / pixelRatio;
-    if (pixelRatio !== this.renderer.getPixelRatio()) this.renderer.setPixelRatio(pixelRatio);
-    this.renderer.setSize(width, height);
   }
 
   draw(scene: THREE.Scene, camera: THREE.PerspectiveCamera, ballPosition: THREE.Vector3, mode: BallVisibilityMode, showAid: boolean, incoming: boolean) {
