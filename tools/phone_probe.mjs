@@ -6,9 +6,9 @@ const seconds = Number(process.argv[3] ?? 12);
 const gpu = process.env.PROBE_SWIFTSHADER === '1' ? ['--enable-unsafe-swiftshader'] : ['--use-angle=d3d11', '--ignore-gpu-blocklist'];
 const browser = await chromium.launch({ channel: 'chrome', args: gpu });
 try {
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 });
+  const page = await browser.newPage({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 });
   const cdp = await page.context().newCDPSession(page);
-  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.PROBE_THROTTLE ?? 4) });
   const t0 = Date.now();
   await page.goto(url);
   const marks = page.evaluate(async () => {
