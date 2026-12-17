@@ -39,11 +39,22 @@ try {
   const sample = await page.evaluate(async (s) => {
     const a = window.__arena; const draw = a.draw; const frames = [];
     const start = performance.now();
+    const raf = [];
+    let last = 0, id;
+    const tick = now => {
+      if (last) raf.push(now - last);
+      last = now;
+      id = requestAnimationFrame(tick);
+    };
+    id = requestAnimationFrame(tick);
     a.draw = function (...args) { draw.apply(a, args); frames.push(performance.now() - start); };
     await new Promise(r => setTimeout(r, s * 1000));
     a.draw = draw;
+    cancelAnimationFrame(id);
+    const p95 = values => +values.sort((a,b) => a-b)[Math.floor(values.length * .95)]?.toFixed(1);
+    const drawP95 = p95(frames.slice(1).map((ms,i) => ms - frames[i]));
     const windows = Array.from({ length: s }, (_, i) => frames.filter(ms => ms >= i * 1000 && ms < (i + 1) * 1000).length);
-    return { programs: a.renderer.info.programs?.length, fps: +(frames.length * 1000 / (performance.now() - start)).toFixed(2), minWindow: Math.min(...windows), calls: a.renderer.info.render.calls, tris: a.renderer.info.render.triangles, geometries: a.renderer.info.memory.geometries, textures: a.renderer.info.memory.textures };
+    return { rafP95: p95(raf), drawP95, tier: a.quality, ratio: a.renderer.getPixelRatio(), programs: a.renderer.info.programs?.length, fps: +(frames.length * 1000 / (performance.now() - start)).toFixed(2), minWindow: Math.min(...windows), calls: a.renderer.info.render.calls, tris: a.renderer.info.render.triangles, geometries: a.renderer.info.memory.geometries, textures: a.renderer.info.memory.textures };
   }, seconds);
   const heap = await cdp.send('Runtime.getHeapUsage');
   console.log(JSON.stringify({ url, renderer, marks: await marks, lobbyMs, playableMs, lobbyAssets: assets, matchMs, ...sample, heapMB: +(heap.usedSize / 1048576).toFixed(1) }, null, 1));
