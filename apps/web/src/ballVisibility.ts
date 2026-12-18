@@ -63,6 +63,52 @@ const displayFragment = /* glsl */`
   }
 `;
 
+// Low (no post chain, no MSAA): the aid is a small quad over the ball, drawn after the stadium into the same framebuffer
+// and depth-tested by the hardware at the front of the drawn ball. It replaced a full-screen copy of every frame, which
+// cost Low about a fifth of its frame rate at 4x CPU throttle.
+const overlayVertex = /* glsl */`
+  uniform vec4 ball;
+  uniform vec2 viewport;
+  uniform float extent;
+  uniform float ndcZ;
+  varying vec2 delta;
+  void main() {
+    delta = position.xy * extent;
+    gl_Position = vec4((ball.xy + delta) / viewport * 2.0 - 1.0, ndcZ, 1.0);
+  }
+`;
+
+const overlayFragment = /* glsl */`
+  varying vec2 delta;
+  uniform vec4 ball;
+  uniform vec2 rimStyle;
+  uniform float feather;
+  uniform float glow;
+  uniform vec2 smear;
+  uniform vec3 leatherBase, leatherSpec;
+
+  void main() {
+    float smearLength = dot(smear, smear);
+    float along = smearLength > 0.0 ? clamp(dot(delta, smear) / smearLength, 0.0, 1.0) : 0.0;
+    float r = length(delta - smear * along);
+    float edge = feather;
+    float outer = 1.0 - smoothstep(ball.z - edge, ball.z + edge, r);
+    float halo = glow > 0.0 ? (1.0 - smoothstep(ball.z, ball.z + glow, r)) : 0.0;
+    if (outer <= 0.0 && halo <= 0.0) discard;
+    float leatherRadius = ball.z - rimStyle.x - rimStyle.y;
+    float leather = 1.0 - smoothstep(leatherRadius - edge, leatherRadius + edge, r);
+    float lightRim = 1.0 - smoothstep(ball.z - rimStyle.y - edge, ball.z - rimStyle.y + edge, r);
+    float highlight = 1.0 - smoothstep(0.0, 0.55, length(delta / leatherRadius - vec2(-0.30, 0.40)));
+    vec3 red = mix(leatherBase, leatherSpec, highlight);
+    vec3 dark = mix(vec3(0.14, 0.047, 0.055), vec3(0.055, 0.018, 0.025), step(1.0, rimStyle.y));
+    vec3 light = mix(vec3(0.99, 0.88, 0.76), vec3(1.0, 0.96, 0.86), step(1.0, rimStyle.y));
+    vec3 rim = mix(dark, light, lightRim);
+    // Same layering as the display pass (halo, then the ball), as premultiplied alpha.
+    float a1 = halo * halo * 0.65 * ball.w, a2 = outer * ball.w;
+    gl_FragColor = vec4(vec3(1.0, 0.92, 0.38) * a1 * (1.0 - a2) + mix(rim, red, leather) * a2, 1.0 - (1.0 - a1) * (1.0 - a2));
+  }
+`;
+
 /** Distance (m) of the ball from the striker's playable contact zone (CONTACT_Z..LAST_CONTACT_Z). */
 export function ballCreaseDistance(position: { x: number; z: number }, incoming: boolean): number {
   const creaseDistance = Math.abs(position.z - THREE.MathUtils.clamp(position.z, CONTACT_Z, LAST_CONTACT_Z));
@@ -113,6 +159,8 @@ export class BallVisibility {
   private readonly displayCamera = new THREE.Camera();
   private readonly triangle = new THREE.BufferGeometry();
   private readonly material: THREE.ShaderMaterial;
+  private readonly overlayScene = new THREE.Scene();
+  private readonly overlay: THREE.ShaderMaterial;
   /** Graphics V3: the post chain (balanced / ultra). While it is on, it replaces this class's MSAA target and display
    * pass; the ball aid is drawn by its BallAidEffect from the same uniforms. */
   private readonly post: PostChain;
@@ -163,6 +211,25 @@ export class BallVisibility {
     const screen = new THREE.Mesh(this.triangle, this.material);
     screen.frustumCulled = false;
     this.displayScene.add(screen);
+    const u = this.material.uniforms;
+    this.overlay = new THREE.ShaderMaterial({
+      name: 'Ball visibility overlay',
+      uniforms: {
+        ball: u.ball, viewport: u.viewport, rimStyle: u.rimStyle, feather: u.feather, glow: u.glow, smear: u.smear,
+        leatherBase: u.leatherBase, leatherSpec: u.leatherSpec, extent: { value: 0 }, ndcZ: { value: 0 },
+      },
+      vertexShader: overlayVertex,
+      fragmentShader: overlayFragment,
+      depthTest: true,
+      depthWrite: false,
+      transparent: true,
+      blending: THREE.CustomBlending,
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneMinusSrcAlphaFactor,
+    });
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.overlay);
+    quad.frustumCulled = false;
+    this.overlayScene.add(quad);
     this.post = new WebGLPostChain(renderer, {
       viewport: this.viewport, ball: this.screenBall, rimStyle: this.rimStyle, depth: this.depth,
       glow: this.material.uniforms.glow, feather: this.material.uniforms.feather,
@@ -202,7 +269,7 @@ export class BallVisibility {
       this.post.setSize(width, height);
       return;
     }
-    if (mode !== 'natural' || this.target.samples > 0) {
+    if (this.target.samples > 0) {
       this.target.setSize(Math.max(1, Math.floor(width * stadiumPixelRatio)), Math.max(1, Math.floor(height * stadiumPixelRatio)));
     }
   }
@@ -217,8 +284,11 @@ export class BallVisibility {
       this.post.render(scene, camera, dt);
       return;
     }
-    if (mode === 'natural' && this.target.samples === 0) {
+    if (this.target.samples === 0) {
       renderer.render(scene, camera);
+      this.screenBall.w = 0;
+      if (showAid && mode !== 'natural') this.project(camera, ballPosition, mode, incoming); else this.lastScreen.set(NaN, NaN);
+      if (this.screenBall.w > 0) this.drawOverlay(camera);
       return;
     }
 
@@ -231,6 +301,18 @@ export class BallVisibility {
     const autoReset = renderer.info.autoReset;
     renderer.info.autoReset = false;
     renderer.render(this.displayScene, this.displayCamera);
+    renderer.info.autoReset = autoReset;
+  }
+
+  private drawOverlay(camera: THREE.PerspectiveCamera) {
+    const u = this.overlay.uniforms, e = camera.projectionMatrix.elements, front = this.depth.z;
+    u.extent.value = this.screenBall.z + this.material.uniforms.glow.value + 1 + this.smear.length() + this.material.uniforms.feather.value;
+    u.ndcZ.value = (e[14] - e[10] * front) / front; // clip z / w of a point `front` metres ahead
+    const renderer = this.renderer, autoClear = renderer.autoClear, autoReset = renderer.info.autoReset;
+    renderer.autoClear = false;
+    renderer.info.autoReset = false;
+    renderer.render(this.overlayScene, this.displayCamera);
+    renderer.autoClear = autoClear;
     renderer.info.autoReset = autoReset;
   }
 
@@ -252,7 +334,9 @@ export class BallVisibility {
     if (!(this.smear.length() < this.viewport.x * .25)) this.smear.set(0, 0);
     if (this.smear.length() > 1.5 * aid.radius) this.smear.setLength(1.5 * aid.radius);
     this.lastScreen.set(this.screenBall.x, this.screenBall.y);
-    this.depth.set(camera.near, camera.far, distance - BALL_RADIUS);
+    // The front of the DRAWN ball (the stadium scales the mesh up to 3x), less 1 cm: at the physical radius the enlarged
+    // mesh itself occluded the aid.
+    this.depth.set(camera.near, camera.far, Math.max(camera.near, distance - this.renderScale * BALL_RADIUS - .01));
   }
 
   dispose() {
@@ -260,5 +344,7 @@ export class BallVisibility {
     this.target.dispose();
     this.triangle.dispose();
     this.material.dispose();
+    this.overlay.dispose();
+    (this.overlayScene.children[0] as THREE.Mesh).geometry.dispose();
   }
 }

@@ -305,3 +305,26 @@ post chain, lighting). The graphics-budget e2e was not run tonight (memory).
 - **Still to do from the plan:** baked stand shadows on the outfield, a Balanced billboard crowd (optional), a pitch
   normal map, and the "real motion clips" step (UAL run, walk and throw).
 - **Worth a look on the phone:** the preview is rebuilt with all of this (https://localhost:45174/ on the laptop).
+
+## Frame rate check after the overnight pass (2026-12-18)
+
+Interleaved 4x CPU probes, phone landscape, OneDrive sync paused (it had been using ~4 cores and made an earlier
+batch unusable). Reference: step 2 (b1a5c50). The order alternates each round so drift hits both builds equally.
+
+| Run | Low fps (step 2 → this) | Balanced fps (step 2 → this) |
+|---|---|---|
+| Overnight build, 4 pairs | median 14.5 → 11.8 | median 11.4 → 10.5 |
+| Same build, aid on vs off (Low, 4 pairs) | aid on 16.9, aid off 16.1 (mean) | - |
+| After the aid fix, 6 pairs (Low) | mean 16.2 → 16.0, median 16.6 → 15.1 | - |
+
+Run-to-run spread with identical settings is 10-24 fps on this laptop, so only the 6-pair result is used: **Low holds
+within noise (mean -1%)**. The new build was lower in 4 of the 6 pairs, so a cost of a few percent is possible.
+Draw calls 33 on both builds. [4 pairs](graphics-v2/night/probes-4x-step2-vs-night.jsonl) ·
+[aid on/off](graphics-v2/night/probes-4x-aid-on-off.jsonl) · [6 pairs](graphics-v2/night/probes-4x-low-step2-vs-fix.jsonl)
+
+**Bug found and fixed: the ball aid was invisible on every tier.** The overnight pass draws the ball mesh up to 3x
+larger, but the aid's occlusion test still used the physical radius, so the enlarged mesh hid the aid. The test now
+uses the front of the drawn ball. On Low the aid no longer copies every frame through a full-screen pass: it is a
+small depth-tested quad drawn after the stadium (one draw, only while the ball is in flight).
+[Low frame with the aid](graphics-v2/night/low-aid-fixed.png). The contrast numbers above were measured with the
+aid hidden, so they come from the larger ball mesh alone.

@@ -10,6 +10,8 @@ try {
   // PROBE_AUTO_TIER=low|balanced seeds Auto's remembered result (the second-match case).
   // PROBE_AUTO_MATCHES sets the stored match count (4 makes the probed match a fifth-match re-measure).
   if (process.env.PROBE_AUTO_TIER) await page.addInitScript(([t, m]) => { if (!sessionStorage.getItem('probe-seeded')) { sessionStorage.setItem('probe-seeded', '1'); localStorage.setItem('cricket.graphics.auto.v2', JSON.stringify({ matches: m, tier: t })); } }, [process.env.PROBE_AUTO_TIER, Number(process.env.PROBE_AUTO_MATCHES ?? 1)]);
+  // PROBE_LS='{"key":"value"}' seeds localStorage before the app starts (e.g. crease.ballVisibility=natural).
+  if (process.env.PROBE_LS) await page.addInitScript(e => { for (const [k, v] of Object.entries(e)) localStorage.setItem(k, v); }, JSON.parse(process.env.PROBE_LS));
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.PROBE_THROTTLE ?? 4) });
   const t0 = Date.now();
