@@ -20,6 +20,9 @@ export function phonePlayer(source: THREE.BufferGeometry, materials: THREE.Mater
       if (/skin/i.test(m.name)) tint.set('#ad7050');
       else if (/hair|brow/i.test(m.name)) tint.set('#32251f');
       else if (/shoes/i.test(m.name)) tint.set('#354357');
+      // The colour stream is 8-bit: kit colours above 1 (the textured whites are lifted to 1.06-1.16 on other tiers)
+      // wrapped round (1.16 * 255 = 296 -> 40), and every white shirt and trouser drew dark grey on the phone path.
+      tint.r=Math.min(1,tint.r);tint.g=Math.min(1,tint.g);tint.b=Math.min(1,tint.b);
       for (let j=g.start;j<g.start+g.count;j++) colors.setXYZ(source.index!.getX(j),tint.r,tint.g,tint.b);
       colors.needsUpdate=true;
     }
