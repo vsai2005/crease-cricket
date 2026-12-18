@@ -30,23 +30,47 @@ export function phonePlayer(source: THREE.BufferGeometry, materials: THREE.Mater
 /** Mid tones for textured (white base colour) or too-bright shell materials on the phone shell. */
 const PHONE_TINT:Record<string,string>={Stadium_Concrete:'#5f646d',Stadium_RoofCanopy:'#aeb5bd',Stadium_Soffit:'#5a5f66',Stadium_BoundaryRope:'#e8e8e4',Stadium_AdBoardLED:'#2b3550'};
 
-/** Phone crowd painted in the shell's shader (plan part 7.3, Low): half-metre cells on the tiers take a muted shirt
- * colour and brightness from a hash of their position. No texture and no extra draw call. */
+/** Phone crowd painted in the shell's shader (plan part 7.3, Low): one cell per seat takes a muted shirt colour from a
+ * hash of its position, over a darker seat back, with rows shaded light to dark. Seats smaller than a few pixels fade
+ * to the crowd's average tone, so the far stands never alias into a mosaic of coloured blocks. No texture, no extra
+ * draw call. */
 function paintCrowd(shader:{vertexShader:string;fragmentShader:string}){
   shader.vertexShader=shader.vertexShader
     .replace('#include <common>','#include <common>\nattribute float crowd;\nvarying float vCrowd;\nvarying vec3 vShell;')
     .replace('#include <begin_vertex>','#include <begin_vertex>\nvCrowd = crowd;\nvShell = (modelMatrix * vec4(transformed, 1.)).xyz;');
   shader.fragmentShader=shader.fragmentShader
-    .replace('#include <common>','#include <common>\nvarying float vCrowd;\nvarying vec3 vShell;')
+    .replace('#include <common>',`#include <common>
+varying float vCrowd;
+varying vec3 vShell;
+float crowdHash(vec2 p) { vec3 q = fract(p.xyx * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); } // no sin
+float crowdNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p), u = f * f * (3. - 2. * f);
+  return mix(mix(crowdHash(i), crowdHash(i + vec2(1, 0)), u.x), mix(crowdHash(i + vec2(0, 1)), crowdHash(i + vec2(1, 1)), u.x), u.y);
+}`)
     .replace('#include <color_fragment>',`#include <color_fragment>
       if (vCrowd > .5) {
-        vec3 cell = floor(vShell * vec3(2.1, 2.6, 2.1));
-        float h = fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+        // One cell per seat (0.48 m wide, 0.8 m rows). The upper ~60 % of a cell is the person, the rest the seat back.
+        vec3 q = vShell * vec3(2.1, 1.25, 2.1);
+        vec3 cell = floor(q);
+        float h = crowdHash(cell.xy + cell.z * 7.31);
         float v = fract(h * 13.7);
         vec3 shirt = h < .3 ? vec3(.10, .13, .22) : h < .5 ? vec3(.42, .42, .40) : h < .62 ? vec3(.45, .17, .07)
           : h < .74 ? vec3(.40, .33, .11) : h < .86 ? vec3(.20, .24, .30) : vec3(.30, .18, .14);
-        shirt = mix(vec3(dot(shirt, vec3(.3, .55, .15))), shirt, .62); // crowd: darker and less saturated than the field
-        diffuseColor.rgb = mix(diffuseColor.rgb * .8, shirt * (.62 + .45 * v), .9);
+        shirt = mix(vec3(dot(shirt, vec3(.3, .55, .15))), shirt, .5) * (.8 + .25 * v); // darker, less saturated than the field
+        float row = fract(q.y);
+        vec3 seat = vec3(.13, .15, .2);
+        vec3 person = mix(seat, shirt, smoothstep(.3, .45, row)); // seat back below, person above
+        // Anti-aliasing: where a seat covers under ~4 pixels the pattern would alias into blocks, so it fades to the
+        // crowd's average tone (a fine, even texture at the far stands).
+        float footprint = max(length(fwidth(q.xz)), fwidth(q.y));
+        // The far tone is not flat: soft patches of a few seats (warmer / cooler, lighter / darker), as a packed crowd reads.
+        vec2 along = vec2(q.x + q.z, q.y);
+        float n1 = crowdNoise(along * .3), n2 = fract(n1 * 7.3); // one noise lookup: hue patches, and a brightness ripple
+        vec3 average = mix(vec3(.17, .19, .26), vec3(.31, .22, .17), n1) * (.85 + .3 * n2);
+        person = mix(person, average, smoothstep(.22, .5, footprint));
+        float shade = mix(.78, 1., smoothstep(0., .9, row)); // rows: lighter at the top, darker toward the step below
+        shade = mix(shade, .89, smoothstep(.22, .5, fwidth(q.y)));
+        diffuseColor.rgb = mix(diffuseColor.rgb * .8, person * shade, .92);
       }`);
 }
 

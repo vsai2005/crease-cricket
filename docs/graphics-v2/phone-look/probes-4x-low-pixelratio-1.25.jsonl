@@ -1,0 +1,13 @@
+{"v":"NEW","tier":"performance","r":1,"fps":25.52,"min":15,"windows":[30,27,30,27,17,16,15,17,27,31,25,31,30,30,30],"raf":66.6,"draw":69.1,"q":"low","ratio":0.75,"calls":34,"tris":116059,"heapMB":38.6,"playableMs":9539}
+{"v":"REF","tier":"performance","r":1,"fps":28.15,"min":21,"windows":[29,30,30,30,21,22,24,27,30,30,29,30,30,30,30],"raf":50,"draw":56.5,"q":"low","ratio":0.65,"calls":34,"tris":116102,"heapMB":36.7,"playableMs":18754}
+{"v":"REF","tier":"performance","r":2,"fps":29.26,"min":23,"windows":[29,29,31,30,23,26,31,30,30,30,30,30,30,30,30],"raf":33.4,"draw":50.6,"q":"low","ratio":0.85,"calls":34,"tris":116059,"heapMB":47.6,"playableMs":17153}
+{"v":"NEW","tier":"performance","r":2,"fps":27.12,"min":17,"windows":[27,30,28,30,20,17,21,26,30,30,27,30,30,30,31],"raf":50,"draw":61.9,"q":"low","ratio":0.8125,"calls":34,"tris":116102,"heapMB":46.8,"playableMs":9749}
+{"v":"NEW","tier":"performance","r":3,"fps":29.22,"min":26,"windows":[29,28,31,30,26,26,30,30,29,31,29,29,30,30,30],"raf":33.4,"draw":55.2,"q":"low","ratio":1,"calls":34,"tris":116059,"heapMB":44.3,"playableMs":17370}
+{"v":"REF","tier":"performance","r":3,"fps":29.79,"min":28,"windows":[30,30,30,30,29,28,30,30,29,31,30,29,31,30,30],"raf":33.3,"draw":47.1,"q":"low","ratio":0.9,"calls":34,"tris":116102,"heapMB":43,"playableMs":14966}
+{"v":"REF","tier":"performance","r":4,"fps":29.71,"min":27,"windows":[30,27,30,30,28,31,30,30,30,29,31,29,31,30,29],"raf":33.3,"draw":46.8,"q":"low","ratio":0.95,"calls":34,"tris":116102,"heapMB":49,"playableMs":17602}
+{"v":"NEW","tier":"performance","r":4,"fps":28.05,"min":21,"windows":[29,28,30,30,24,27,21,29,31,30,25,29,29,28,31],"raf":50,"draw":55.9,"q":"low","ratio":0.9375,"calls":34,"tris":116059,"heapMB":52.2,"playableMs":12642}
+{"v":"NEW","tier":"performance","r":5,"fps":27.71,"min":19,"windows":[28,29,31,29,22,22,19,30,30,29,27,30,30,30,29],"raf":50,"draw":58.9,"q":"low","ratio":0.875,"calls":34,"tris":116059,"heapMB":54.9,"playableMs":15228}
+{"v":"REF","tier":"performance","r":5,"fps":29.94,"min":29,"windows":[30,30,30,30,29,30,30,30,30,30,30,30,30,30,30],"raf":16.8,"draw":45.6,"q":"low","ratio":0.9,"calls":34,"tris":116102,"heapMB":51.1,"playableMs":16169}
+{"v":"REF","tier":"performance","r":6,"fps":28.01,"min":20,"windows":[29,30,30,30,24,20,23,31,30,29,27,29,30,28,30],"raf":50,"draw":58.9,"q":"low","ratio":0.75,"calls":34,"tris":116059,"heapMB":37.4,"playableMs":15047}
+{"v":"NEW","tier":"performance","r":6,"fps":29.44,"min":27,"windows":[29,31,30,30,28,30,30,30,30,28,30,30,30,29,27],"raf":33.4,"draw":49.8,"q":"low","ratio":1.0625,"calls":34,"tris":116102,"heapMB":32.9,"playableMs":12073}
+done
