@@ -376,3 +376,39 @@ pair (cold start: 27.4 vs 22.9), the other five are level. Draw calls 34 on both
 
 Open: in 2 of ~10 automated phone captures the players were drawn grey (as before the overnight self-lit fix) while
 every check of the drawn material showed the correct one. Not reproduced on demand; worth a look on a real phone.
+
+## Grey players on iPhone (2026-12-19)
+
+Every phone player drew grey on Sai's iPhone (and in some Chrome captures). Cause: the phone path bakes each
+material's colour into an 8-bit vertex colour stream, and the kit shirt and trousers are lifted above white (1.16 and
+1.06) for the textured tiers. 1.16 × 255 = 296 wrapped round to 40 (0.16, dark grey). Whether it showed depended on
+load order: a bake before the lift cached "white" and never rewrote it, since the clamped hex looks the same. Colours
+are now clamped before the bake. Checked in WebKit, iPhone 13 profile: shirt and trousers 0.16 / 0.05 → 1.0.
+
+**Frame rate on iPhone.** Sai's screenshot showed 10 FPS. It was not reproducible here: WebKit on Windows renders in
+software and gives 8-10 fps for every build, including main from before #19 (`tools/wkfps.mjs`), so it cannot rank
+builds for a phone GPU. Nothing in #20/#21 adds per-frame CPU work or draw calls (34 on Low). Likely suspects on a real
+iPhone: the first load after a deploy (the offline cache downloads ~50 MB in the background), shader compilation in
+the first seconds, and thermal throttling. Next step: an on-device reading from the perf overlay after a match has
+been running for a minute.
+
+## Plan: a high-end look on iPhone
+
+Same limits: free/CC0 only, no Blender MCP, Blender only on Colab; Low must stay at least as fast.
+
+1. **A "High (phone)" tier for strong phones.** Auto promotes iPhone 13 and newer (measured, not by model name) to a
+   tier with pixel ratio 1.5-2, 4x MSAA, 1024 shadows and the Balanced crowd. Low stays for older phones. This alone
+   fixes most of "soft and low resolution".
+2. **A real stadium model with baked lighting.** Rebuild the bowl in Blender on Colab: tiered seat rows, roof trusses,
+   floodlight towers, a framed sightscreen and a scoreboard with a bezel. Bake sun, sky and ambient occlusion in
+   Cycles (Colab GPU) into a 2K lightmap atlas (KTX2, ~1 MB), so the phone draws it unlit for the cost of one texture.
+3. **Crowd sprites.** Render seated CC0 Quaternius characters (8 views × ~12 outfits, idle and cheer frames) into a
+   sprite atlas on Colab, and draw the crowd as one instanced quad batch with mipmaps. It replaces the painted shell
+   crowd on High, and on Low where it holds fps.
+4. **Better player art.** 2K kit, pad and glove textures with normal maps on High; Universal Animation Library clips
+   for run, walk and throw (the planned motion-clips step); per-player face and skin variety.
+5. **Light and colour.** A baked light probe grid for players (no grey in shade), screen-space ambient occlusion on
+   High only, and a broadcast colour grade (LUT) shared by every tier.
+
+Order: 1 (biggest visible gain, code only), then 2 and 3 (Colab assets), then 4 and 5. Each step: phone before/after
+shots, a WebKit check, and the 4x Low probe before merging.
