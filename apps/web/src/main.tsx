@@ -43,6 +43,7 @@ import { GameAudio } from './audio';
 import { Commentator } from './commentary';
 import { AdaptiveRender, FrameScaler } from './adaptive';
 import { EngineClock } from './engineClock';
+import { AutoGraphics, graphicsChoice, RefreshPacer } from './render/graphics';
 import { PerfOverlay } from './perfOverlay';
 
 /** Most game time one rendered frame may simulate: six 1/120 s physics steps. */
@@ -111,9 +112,12 @@ function App(){
  const [editingLayout,setEditingLayout]=useState(false),settingsRef=useRef(false);
  settingsRef.current=settings;
  const {sound,quality,batterySaver,large,autoBowl,commentary:commentaryOn,autoRun,setSound,setQuality,setBatterySaver,setLarge,setAutoBowl,setCommentary,setAutoRun}=useSettingsStore();
- const [autoQuality]=useState<GraphicsQuality>(()=>matchMedia('(pointer: coarse)').matches?'low':'balanced');
- const gfxOverride=new URLSearchParams(location.search).get('gfx');
- const effectiveQuality:GraphicsQuality=gfxOverride==='performance'?'low':gfxOverride==='high'?'balanced':gfxOverride==='balanced'||gfxOverride==='ultra'?gfxOverride:quality==='auto'?autoQuality:quality;
+ const [graphics]=useState(()=>new AutoGraphics(matchMedia('(pointer: coarse)').matches));
+ const [autoQuality,setAutoQuality]=useState(graphics.tier);
+ const choice=graphicsChoice(new URLSearchParams(location.search).get('gfx'),quality);
+ const preference=useRef(choice);
+ preference.current=choice;
+ const effectiveQuality=choice==='auto'?autoQuality:choice;
  const qualityRef=useRef(effectiveQuality),batterySaverRef=useRef(batterySaver);
  batterySaverRef.current=batterySaver;
  const autoRunRef=useRef(autoRun);
@@ -155,7 +159,7 @@ function App(){
   return stored<BallVisibilityMode|''>('crease.ballVisibility',fallback,['','natural','enhanced','high']);
  });
  // Camera play defaults to High visibility (halo + thicker rims; the first human test could not follow the ball).
- const activeBallVisibility=ballVisibility||(input==='camera'?'high':'natural');
+ const activeBallVisibility=ballVisibility||(input==='camera'?'high':'enhanced'); // Graphics V2: the aid is on by default for every input
  // Playability V4: camera play defaults to the close batting view (the ball near the bat is ~2.4x larger on screen).
  const [battingView,setBattingView]=useState<BattingView|''>(()=>stored<BattingView|''>('crease.battingView','',['','close','broadcast']));
  const activeBattingView=battingView||(input==='camera'?'close':'broadcast');
@@ -330,9 +334,9 @@ function App(){
  function skipReplay(){player.current.stop();setReplaying(false);if(arena.current)arena.current.replaying=false;}
  useEffect(()=>{
    if(!host.current)return;
-   let alive=true,id=0,last=0,ui=0,balls=0,wasCamPlay=false,worldReady=false;
+   let alive=true,id=0,last=0,ui=0,balls=0,worldReady=false;
    const perf=new URLSearchParams(location.search).has('perf')?new PerfOverlay(document.body):null;
-   let lastScreen:Screen|undefined,lastBackdrop=-1,lastDraw=0,nextDraw=0,drawCap=0,drawDt=0;
+   let lastScreen:Screen|undefined,lastBackdrop=-1,lastDraw=0,lastCall=0,drawCap=0,drawDt=0;
    // Events already handled this delivery, keyed by content: a latency rewind replaces the tail of the event list, and
    // the list is capped, so a running count would skip or repeat events.
    const seen=new Set<string>();
@@ -352,23 +356,44 @@ function App(){
    if(import.meta.env.DEV)(window as unknown as {__scaler:FrameScaler}).__scaler=scaler;if(import.meta.env.DEV)(window as unknown as {__adaptive:AdaptiveRender}).__adaptive=adaptive;
    let stadium:Stadium;
    try{stadium=new Stadium(host.current);}catch(e){setError(`WebGL is unavailable: ${String(e)}`);return;}
-   arena.current=stadium;
+   arena.current=stadium;stadium.setQuality(qualityRef.current);
    if(import.meta.env.DEV||new URLSearchParams(location.search).has('probe')){(window as unknown as {__arena:Stadium}).__arena=stadium;(window as unknown as {__engine:typeof engine}).__engine=engine;}
    stadium.ready.then(()=>{if(alive){worldReady=true;setLoaded(true);}}).catch(e=>{if(alive)setError(`3D asset load failed: ${e.message}`);});
    engineMounted.current=true;
-   function resetDraw(){lastDraw=nextDraw=drawDt=0;lastBackdrop=-1;}
+   const pacer=new RefreshPacer();
+   let match:CricketGame|undefined;
+   let appliedCameraTier:typeof adaptive.tier|undefined;
+   function resetDraw(){pacer.reset();lastDraw=lastCall=drawDt=0;lastBackdrop=-1;}
    function draw(s:GameSnapshot,now:number,dt:number,cap:number,lobby:boolean,scale:boolean){
     drawDt+=dt;
-    if(cap!==drawCap){drawCap=cap;lastDraw=nextDraw=0;}
-    if(cap&&now+1<nextDraw)return;
-    if(cap){const interval=1000/cap;nextDraw=nextDraw?Math.max(nextDraw+interval,now+interval/2):now+interval;}
+    if(cap!==drawCap){drawCap=cap;lastDraw=0;pacer.reset();}
+    const call=lastCall?now-lastCall:0;lastCall=now;
+    const measure=scale&&!lobby&&!stadium.replaying&&preference.current==='auto';
+    if(!pacer.due(cap)){
+     if(measure){const decision=graphics.sample(call);if(decision)setAutoQuality(decision);}
+     return;
+    }
     const ms=lastDraw?now-lastDraw:0;
     lastDraw=now;
     stadium.draw(s,drawDt,lobby,ms);drawDt=0;
+    if(measure){const decision=graphics.sample(call,ms);if(decision)setAutoQuality(decision);}
     if(scale&&dscaleOn){
      scaler.budgetMs=1000/(cap||60);
      const value=scaler.update(ms,now);
      if(value!==null){stadium.setDynamicScale(value);logEvent({type:'render-scale',scale:value});}
+    }
+   }
+   const requestedQuality=()=>preference.current==='auto'?graphics.tier:preference.current;
+   function applyGraphics(phase:GameSnapshot['phase'],view:Screen){
+    const requested=requestedQuality();
+    if(requested!==qualityRef.current&&phase==='ready'){
+     stadium.setQuality(requested);qualityRef.current=requested;
+    }
+    if(scaledQuality!==qualityRef.current){
+     scaledQuality=qualityRef.current;scaler.minScale=scaledQuality==='ultra'?0.7:0.6;
+     scaler.reset();
+     if(dscaleOn&&scaledQuality==='low')scaler.scale=0.85;
+     stadium.setDynamicScale(view==='play'?scaler.scale:1);
     }
    }
    // Dev-only __freeze: game time stops (dt 0) while frames keep drawing, so probes can inspect a moving ball.
@@ -383,13 +408,15 @@ function App(){
     id=requestAnimationFrame(frame);
     const elapsed=last?now-last:0,realDt=Math.min(elapsed/1000,MAX_FRAME_DT);
     last=now;
+    pacer.observe(elapsed);
     if(!worldReady)return;
     const view=screenRef.current;
-    if(scaledQuality!==qualityRef.current){
-     scaledQuality=qualityRef.current;scaler.minScale=scaledQuality==='ultra'?0.7:0.6;
-     scaler.reset();
-     if(dscaleOn&&scaledQuality==='low')scaler.scale=0.85;
-     stadium.setDynamicScale(view==='play'?scaler.scale:1);
+    if(view==='play'&&match!==engine.current){
+     match=engine.current;
+     if(preference.current==='auto')setAutoQuality(graphics.begin());
+    }
+    if(view!=='play'&&requestedQuality()!==qualityRef.current){
+     applyGraphics(engine.current.getSnapshot().phase,view);
     }
     if(view!==lastScreen){
      lastScreen=view;resetDraw();slowK=1;ui=0;
@@ -397,7 +424,7 @@ function App(){
     }
     const cameraSetup=view==='camera';
     if(view!=='play'&&!(cameraSetup&&video.current?.srcObject)){
-     wasCamPlay=false;adaptAcc=0;adaptResults=-1;
+     appliedCameraTier=undefined;adaptAcc=0;adaptResults=-1;
      stadium.setCameraBudget(false,cameraSetup);
      stadium.setLiveBat(null);stadium.setLiveBody(null);stadium.replaying=false;
      if(view==='results'||stadium.debug||lastBackdrop!==stadium.backdropVersion){
@@ -420,6 +447,7 @@ function App(){
      perf?.frame(elapsed,performance.now()-p0,stadium);
     }
     const s=engine.current.getSnapshot();engineClock.current.record(manualBatter()?now:performance.now(),s.time);
+    if(view==='play')applyGraphics(s.phase,view);
     if(manualBatter())batting.pollGamepad(standardGamepad(),performance.now(),manualEnabled()&&(s.phase==='ready'||s.phase==='bowling'||s.phase==='flight'));
     flushPhone();
     slowK=inputRef.current==='camera'&&controlRef.current==='beginner'&&screenRef.current==='play'&&!player.current.active?slowMoScale(s):1;engine.current.inputTimeScale=slowK;
@@ -501,25 +529,28 @@ function App(){
     const camPlay=inputRef.current==='camera'&&screenRef.current==='play'&&budgetOn;
     const cameraActive=inputRef.current==='camera'&&(cameraSetup||motion.current!==null);
     arena.current?.setCameraBudget(camPlay,cameraActive);
-    // Entering camera play: apply the controller's current tier at once (the stadium's own default is not a tier).
-    if(camPlay&&!wasCamPlay&&adaptOn){arena.current?.setRenderTier(adaptive.tier);renderFps=adaptive.tier.fps;}
-    wasCamPlay=camPlay;
+    if(!camPlay)appliedCameraTier=undefined;
     // Once a second: accepted poses and p95 sample age from the motion pipeline drive the render tier.
     // The graphics setting is the adaptive controller's ceiling (Ultra may reach 'full', Performance stays at 'lean' or below).
-    {const c=qualityRef.current==='low'?2:0;if(c!==adaptive.ceiling){const t=adaptive.setCeiling(c);if(t&&adaptOn){arena.current?.setRenderTier(t);renderFps=t.fps;}}}
+    adaptive.setCeiling(qualityRef.current==='low'?2:0);
     if(camPlay&&adaptOn&&motion.current){adaptAcc+=dt;if(adaptAcc>=1){const st=motion.current.stats;
       if(adaptResults>=0){const n=st.results-adaptResults,ages=st.ages.slice(-Math.max(3,n)).sort((x,y)=>x-y);
-        const t=adaptive.update({posesPerSec:n/adaptAcc,ageP95Ms:ages.length?ages[Math.floor(ages.length*.95)]:0},now);
-        if(t){arena.current?.setRenderTier(t);renderFps=t.fps;logEvent({type:'render-tier',tier:t.name});}}
+        adaptive.update({posesPerSec:n/adaptAcc,ageP95Ms:ages.length?ages[Math.floor(ages.length*.95)]:0},now);
+      }
       adaptResults=st.results;adaptAcc=0;}}
     else{adaptAcc=0;adaptResults=-1;}
+    if(camPlay&&adaptOn&&s.phase==='ready'&&appliedCameraTier!==adaptive.tier){
+     appliedCameraTier=adaptive.tier;
+     stadium.setRenderTier(appliedCameraTier);renderFps=appliedCameraTier.fps;
+     logEvent({type:'render-tier',tier:appliedCameraTier.name});
+    }
     gameAudio.current.leanCrowd=stadium.phonePerformance;
     gameAudio.current.setAmbience(screenRef.current==='play'); // crowd bed during play only
     let drawSnap=s;
     if(player.current.active&&arena.current){const fr=player.current.step(dt);if(fr){drawSnap=fr.snap;arena.current.replaying=true;arena.current.setLiveBat(fr.bat);}else{arena.current.replaying=false;setReplaying(false);}}
     else if(arena.current)arena.current.replaying=false;
     const menuOpen=settingsRef.current||s.phase==='paused';
-    const limit=stadium.phonePerformance||batterySaverRef.current||menuOpen?30:0;
+    const limit=stadium.phoneDisplay||batterySaverRef.current||menuOpen?30:0;
     const cap=cameraSetup?8:camPlay?Math.min(renderFps,limit||Infinity):limit;
     draw(drawSnap,now,cameraSetup?realDt:dt,cap,cameraSetup,!cameraSetup&&!menuOpen);
     // Playability V4 swing-now ring (camera Beginner / Easy): closes on the ball as it reaches the bat.
@@ -581,7 +612,6 @@ function App(){
    document.addEventListener('keyup',keyUp);document.addEventListener('visibilitychange',visibility);window.addEventListener('blur',clearInput);window.addEventListener('pagehide',pageHide);
    return()=>{alive=false;engineMounted.current=false;cameraRequest.current++;motion.current?.stop();motion.current=null;clearMotionDebug();engine.current.dispose();cancelAnimationFrame(id);arena.current?.dispose();phone.current?.close();document.removeEventListener('keydown',key);document.removeEventListener('keyup',keyUp);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('blur',clearInput);window.removeEventListener('pagehide',pageHide);window.removeEventListener('pageshow',visibility);};
  },[]);
- useEffect(()=>{arena.current?.setQuality(effectiveQuality);qualityRef.current=effectiveQuality;},[effectiveQuality]);
  useEffect(()=>{arena.current?.setHandedness(hand);},[hand,loaded]);
  async function begin(){
   const selectedInput=inputRef.current,request=++engineRequest.current;

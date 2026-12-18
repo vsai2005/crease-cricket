@@ -34,11 +34,13 @@ import { addPitchWear, addSurfaceDetail, setMowingDetail } from './surfaceDetail
 import { turfVariationTexture } from './render/turfMaps';
 import { GrassCards } from './render/grassCards';
 import { addFloodlightGlow, BigScreen, ContactShadows } from './stadiumDressing';
-import { AMBIENT, DIRECTIONAL_LIGHT, FLOODLIGHT_EMISSIVE, NO_SHADOW_PROPS, shadowFrame, SKY_BACKGROUND, skyPeakAzimuth, skyYawToKey, STADIUM_EXPOSURE, STADIUM_FOG_DENSITY, stadiumMSAA } from './stadiumLighting';
+import { AMBIENT, DIRECTIONAL_LIGHT, FLOODLIGHT_EMISSIVE, NO_SHADOW_PROPS, shadowFrame, SKY_BACKGROUND, skyPeakAzimuth, skyYawToKey, STADIUM_FOG, TONE_EXPOSURE, toneCurve, stadiumMSAA } from './stadiumLighting';
+import { pixelRatio } from './render/graphics';
 import { postTierFor } from './render/postfx';
 import { BallVisibility, type BallVisibilityMode } from './ballVisibility';
 import { applyCrowdVat, CrowdReaction, crowdInstanceAttributes, loadCrowdVat, vatIndexChannel } from './render/crowdVat';
 import { BallStreak } from './render/ballStreak';
+import { BounceDetector, BounceMark } from './render/bounceMark';
 import { fieldingTrim, personaliseFielder } from './render/squad';
 import { applyProportions, setKit, stripUnitScaleTracks, type KitKind } from './render/proportions';
 import { BottomHandIk } from './render/gripIk';
@@ -513,7 +515,7 @@ export class Stadium {
   releaseFit = { target: 0, hand: 0, scale: 1 };
   private renderKnobs: { aa: boolean; scale: number; shadow: boolean };
   private readonly night: boolean;
-  private readonly fog: THREE.FogExp2;
+  private readonly fog: THREE.Fog;
   private readonly glowSprites: THREE.Sprite[];
   private environment?: THREE.WebGLRenderTarget;
   private skyTexture?: THREE.Texture;
@@ -541,15 +543,16 @@ export class Stadium {
     this.renderer.shadowMap.autoUpdate = false; // refreshed on camera changes and at the tier cadence in draw()
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.AgXToneMapping;
-    this.renderer.toneMappingExposure = STADIUM_EXPOSURE;
+    const tone = toneCurve();
+    this.renderer.toneMapping = tone === 'neutral' ? THREE.NeutralToneMapping : tone === 'aces' ? THREE.ACESFilmicToneMapping : THREE.AgXToneMapping;
+    this.renderer.toneMappingExposure = TONE_EXPOSURE[tone];
     host.appendChild(this.renderer.domElement);
-    const fogDensity = STADIUM_FOG_DENSITY[this.night ? 'night' : 'day'];
-    this.scene.fog = this.fog = new THREE.FogExp2(this.night ? '#788ca9' : '#c9cdd0', fogDensity.composer);
+    const fogRange = STADIUM_FOG[this.night ? 'night' : 'day'];
+    this.scene.fog = this.fog = new THREE.Fog(this.night ? '#788ca9' : '#c9cdd0', fogRange.near, fogRange.far);
     this.scene.background = this.fog.color.clone();
     this.camera.position.set(2.4, 3.3, 15.5);
     this.camera.lookAt(0, 1.1, -4);
-    this.scene.add(new THREE.HemisphereLight(this.night ? '#c0d4ff' : '#d5e7ff', '#777777', AMBIENT[this.night ? 'night' : 'day'].hemisphere));
+    this.scene.add(new THREE.HemisphereLight(this.night ? '#c0d4ff' : '#d5e7ff', this.night ? '#777777' : '#8a8c6c' /* Graphics V2: green-brown ground bounce */, AMBIENT[this.night ? 'night' : 'day'].hemisphere));
     const directional = DIRECTIONAL_LIGHT[this.night ? 'night' : 'day'];
     const sun = this.sun = new THREE.DirectionalLight(this.night ? '#dce7ff' : '#fff0d6', directional.key);
     sun.position.set(-22, this.night ? 48 : 38, -25); sun.castShadow = true;
@@ -560,9 +563,10 @@ export class Stadium {
     fill.position.set(30, 18, 20); this.scene.add(fill);
     this.glowSprites = addFloodlightGlow(this.scene, this.night);
     // The mesh, seam and shadow retain their physical scale in every graphics mode.
-    this.ball = new THREE.Mesh(new THREE.SphereGeometry(BALL_RADIUS, 20, 14), new THREE.MeshStandardMaterial({ color: '#d8261c', roughness: .38, emissive: '#ba2406', emissiveIntensity: .45 }));
+    this.ball = new THREE.Mesh(new THREE.SphereGeometry(BALL_RADIUS, 20, 14), new THREE.MeshStandardMaterial({ color: '#9a1418', roughness: .38, emissive: '#6e0d10', emissiveIntensity: .55 }));
     this.ball.castShadow = true; this.scene.add(this.ball);
     this.scene.add(this.ballStreak.mesh); // Graphics V3 step 8
+    this.scene.add(this.bounceMark.group); // Graphics V2: puff and scuff where the ball pitched
     this.contactShadows = new ContactShadows(this.scene, 46); // ball + 15 actors x (2 feet + body)
     if (new URLSearchParams(location.search).get('physdiag') === '1') { this.diag = new PhysicsDiagnostics(); this.scene.add(this.diag.group); }
     this.ready = Promise.all([this.load(), this.addSky()])
@@ -636,10 +640,14 @@ export class Stadium {
         material.color.set('#26354a');
       } else if (material.name === 'Stadium_FloodlightLamp') {
         material.emissiveIntensity = FLOODLIGHT_EMISSIVE[this.night ? 'night' : 'day']; // Graphics V3 step 9: night panels bloom
+      } else if (material.name === 'Stadium_AdBoardLED') {
+        // Graphics V2 (plan part 8.6): boundary boards read mid-tone by day, not glowing panels behind the ends.
+        material.emissiveIntensity = this.night ? 1 : .5;
       } else if (material.name === 'Stadium_AdBoardPanel') {
         material.color.set('#1b2c52'); material.roughness = .5; // fascia: deep navy, not saturated royal blue
       } else if (material.name === 'Stadium_SightScreen') {
-        material.color.multiplyScalar(.82);
+        // Graphics V2 (plan part 8): red-ball sightscreens are plain matte off-white; no sheen, never glowing.
+        material.color.set('#e9e7df'); material.roughness = .95; material.metalness = 0; material.emissive?.set(0);
       } else if (material.name === 'Stadium_SeatGold' || material.name === 'Stadium_SeatOrange' || material.name === 'Stadium_SeatRoyal') {
         // Stage 8A: real seat plastics are less saturated and partly hidden by spectators; 35 % toward grey.
         const c = material.color, l = c.r * .2126 + c.g * .7152 + c.b * .0722;
@@ -656,7 +664,10 @@ export class Stadium {
     fitGloves(fielderGltf.scene);
     fitUnderKit(batterGltf.scene);
     fitUnderKit(fielderGltf.scene);
-    [batterGltf,bowlerGltf,fielderGltf,fielderLod].forEach(g=>{mergeSkinned(g.scene);stripUnitScaleTracks(g.animations);}); // players step 2: scale tracks off (proportions in Actor)
+    // Graphics V2 step 2: the outfield LOD carries a UBC beard; a clone without it gives two faces in the field.
+    const fielderLodPlain={...fielderLod,scene:clone(fielderLod.scene) as THREE.Group};
+    fielderLodPlain.scene.getObjectByName('Hair_Beard')?.removeFromParent();
+    [batterGltf,bowlerGltf,fielderGltf,fielderLod,fielderLodPlain].forEach(g=>{mergeSkinned(g.scene);stripUnitScaleTracks(g.animations);}); // players step 2: scale tracks off (proportions in Actor)
     const padCentres=slimPads(batterGltf.scene); // players fix: slimmer pads (bind pose)
     const spawn=(gltf:typeof batterGltf)=>new Actor(clone(gltf.scene));
     batterGltf.scene.traverse(o=>{if(o instanceof THREE.Mesh){(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{const mm=m as THREE.MeshStandardMaterial;if(mm.name==='Batter_Pads')mm.color.set('#f7f7f4');else if(mm.name==='Batter_Gloves')mm.color.set('#f1f1ec');else if(mm.name==='Batter_Shoes'&&!mm.map)mm.color.set('#b9c0c8');});}});
@@ -665,13 +676,13 @@ export class Stadium {
     // Stage 8A kit: cricket whites are cream, matt fabric with weave and folds; helmets a lacquered navy shell; pads
     // off-white. Applied once per shared material (fielders / bowler share theirs).
     // Graphics V3 step 6: players in MeshPhysicalMaterial (kit sheen, skin specular, filtered hair coverage).
-    for(const g of [batterGltf,bowlerGltf,fielderGltf,fielderLod])upgradeCharacterMaterials(g.scene,this.characterMaterials);
+    for(const g of [batterGltf,bowlerGltf,fielderGltf,fielderLod,fielderLodPlain])upgradeCharacterMaterials(g.scene,this.characterMaterials);
     const kitDone=new Set<THREE.Material>();
-    for(const g of [batterGltf,bowlerGltf,fielderGltf,fielderLod,equipment])g.scene.traverse(o=>{if(!(o instanceof THREE.Mesh))return;(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{
+    for(const g of [batterGltf,bowlerGltf,fielderGltf,fielderLod,fielderLodPlain,equipment])g.scene.traverse(o=>{if(!(o instanceof THREE.Mesh))return;(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{
       const mm=m as THREE.MeshStandardMaterial;if(kitDone.has(mm)||!(mm instanceof THREE.MeshStandardMaterial))return;kitDone.add(mm);
       // Shirt, trousers and pads in distinct whites (they read as one body suit at the same cream): cream shirt, a
       // slightly darker trouser, bright synthetic pads with a little sheen.
-      const detailed = g !== fielderLod && this.quality !== 'low';
+      const detailed = g !== fielderLod && g !== fielderLodPlain && this.quality !== 'low';
       if (/KitWhite|Trousers|TeamKit/.test(mm.name)) {
         const trousers = mm.name.includes('Trousers');
         if (mm.map) mm.color.setScalar(trousers ? 1.06 : 1.16);
@@ -732,9 +743,11 @@ export class Stadium {
         (this.ball.material as THREE.Material).dispose();
         this.ball.geometry=part.geometry;
         this.ball.material=material;
-        material.color.set('#d8261c');
-        material.emissive.set('#ba2406');
-        material.emissiveIntensity=.45;
+        // Graphics V2: a deep cherry leather, clearly darker than the straw pitch in brightness (motion is tracked by
+        // brightness contrast), lit from within enough that it never falls into shadow.
+        material.color.set('#9a1418');
+        material.emissive.set('#6e0d10');
+        material.emissiveIntensity=.55;
         // Multiply the roughness map, retaining the difference between hemispheres.
         material.roughness=.78;
         material.envMapIntensity=1.18;
@@ -798,7 +811,7 @@ export class Stadium {
       :[];
     if(fieldClips.length&&this.bowler)this.bindFieldClips(this.bowler,fieldClips);
     for (let i=0; i<10; i++) {
-      const keeper = i === 0, f = spawn(keeper ? fielderGltf : fielderLod);
+      const keeper = i === 0, f = spawn(keeper ? fielderGltf : i % 3 === 2 ? fielderLod : fielderLodPlain);
       if (!keeper) {
         personaliseFielder(f.root,i-1,this.quality!=='low');
         f.root.traverse(o => { if (o instanceof THREE.Mesh) o.castShadow=false; });
@@ -893,7 +906,8 @@ export class Stadium {
     if(import.meta.env.DEV)(window as unknown as {__crowdPlaced:number}).__crowdPlaced=placed;
   }
   private readonly coarse=matchMedia('(pointer: coarse)').matches;
-  get phonePerformance(){return this.coarse&&this.quality==='low'&&!this.debug;}
+  get phoneDisplay(){return this.coarse&&!this.debug;}
+  get phonePerformance(){return this.phoneDisplay&&this.quality!=='ultra';}
   private readonly phoneFrustum=new THREE.Frustum();
   private readonly phoneVP=new THREE.Matrix4();
   private readonly playerBounds=new THREE.Sphere(new THREE.Vector3(),2.9);
@@ -912,8 +926,7 @@ export class Stadium {
     this.ballVisibility.setAntialias(stadiumMSAA(quality, this.cameraActive, this.renderKnobs.aa));
     const postTier = postTierFor(quality, this.budget || this.cameraActive);
     this.ballVisibility.setPostTier(postTier);
-    const fogDensity = STADIUM_FOG_DENSITY[this.night ? 'night' : 'day'];
-    this.fog.density = postTier === 'off' ? fogDensity.direct : fogDensity.composer;
+
     this.renderer.shadowMap.enabled=quality!=='low'&&!(this.budget&&!this.renderKnobs.shadow);
     const ultra=quality==='ultra'&&!this.budget,size=ultra?2048:1024;
     if(this.sun&&(this.sun.shadow.mapSize.x!==size||(!this.renderer.shadowMap.enabled&&this.sun.shadow.map))){this.sun.shadow.mapSize.set(size,size);this.sun.shadow.map?.dispose();this.sun.shadow.map=null;}
@@ -951,14 +964,19 @@ export class Stadium {
   private crowdVatTexture?:THREE.DataTexture;
   private readonly crowdReaction=new CrowdReaction();
   private readonly ballStreak=new BallStreak(BALL_RADIUS);
+  private readonly bounceMark=new BounceMark();
+  private readonly bounceDetector=new BounceDetector();
   /** Make the crowd cheer (0..1); used by boundaries / wickets and by tools (gfxshot). */
   cheerCrowd(strength=1){this.crowdReaction.trigger(strength);}
   /** Players step 2: whites or coloured kit (batting side navy, fielding side orange; umpires unchanged). */
   setKit(kind:KitKind){
     this.backdropVersion++;
     const leather=this.ball.material as THREE.MeshStandardMaterial;
-    leather.color.set(kind==='whites'?'#d8261c':'#fffaf0');
-    leather.emissive.set(kind==='whites'?'#ba2406':'#635f57');
+    // Graphics V2: deep cherry red ball (darker than the pitch in brightness); the aid follows the ball colour.
+    leather.color.set(kind==='whites'?'#9a1418':'#fffaf0');
+    leather.emissive.set(kind==='whites'?'#6e0d10':'#635f57');
+    this.ballVisibility.setBallColour(kind!=='whites');
+    this.ballStreak.setColour(kind!=='whites');
     for(const a of [this.batter,this.nonStriker])if(a)setKit(a.root,kind,'batting');
     for(const a of [this.bowler,...this.fielders])if(a)setKit(a.root,kind,'fielding');
     for(const u of this.umpires)setKit(u.root,kind,'umpire');
@@ -1162,9 +1180,11 @@ export class Stadium {
   private resize() {
     const { width, height } = this.host.getBoundingClientRect();
     if (!width || !height) return;
-    const base = this.quality === 'low' ? 1 : Math.min(devicePixelRatio, this.quality === 'ultra' ? 1.5 : 1.25);
-    const stadiumPixelRatio = (this.budget ? Math.max(.3, base * this.renderKnobs.scale) : base) * this.dynamicScale; // step 10
-    this.ballVisibility.resize(width, height, stadiumPixelRatio, this.ballVisibilityMode);
+    // Preserve desktop density and keep the touch playfield within its CSS pixel budget.
+    const maxDensity = this.quality === 'ultra' ? 1.5 : this.quality === 'low' || this.phonePerformance ? 1 : 1.25;
+    const tierScale = Math.min(1, maxDensity / pixelRatio(devicePixelRatio, 1));
+    const scale = tierScale * this.dynamicScale * (this.budget ? this.renderKnobs.scale : 1);
+    this.ballVisibility.resize(width, height, scale, this.ballVisibilityMode);
     this.backdropVersion++;
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
@@ -1275,10 +1295,26 @@ export class Stadium {
     this.renderer.shadowMap.needsUpdate=lobby||this.sun.shadow.needsUpdate||this.shadowElapsed>=1/(this.quality==='ultra'?30:20)-.001;
     if(this.renderer.shadowMap.needsUpdate)this.shadowElapsed=0;
     const showAid = this.ball.visible && (s.ballHeld ?? -1) < 0 && (s.stage === 'delivery' || s.stage === 'in-play');
+    this.scaleBallForView(showAid);
     // Graphics V3 step 8: streak behind a fast ball (all tiers); replay look (motion blur + depth of field on the ball).
-    this.ballStreak.update(this.ball.position, dt, showAid);
+    this.ballStreak.update(this.ball.position, dt, showAid, this.camera, this.ball.scale.x);
+    if(this.bounceDetector.step(this.ball.position.y,showAid&&!this.replaying)&&Math.abs(this.ball.position.z)<11)this.bounceMark.trigger(this.ball.position);
+    this.bounceMark.update(dt);
     this.ballVisibility.setReplay(this.replaying, this.ball.position);
     this.ballVisibility.draw(this.scene, this.camera, this.ball.position, this.ballVisibilityMode, showAid, s.stage === 'delivery');
+  }
+
+  /** Graphics V2 (plan part 2): draw the ball mesh larger than the physics ball (2x Low, 1.6x above), never past
+   * 3x, and back toward true size once it is big on screen (12 px radius) so close views keep a real-looking ball. */
+  private scaleBallForView(inFlight:boolean){
+    let k=1;
+    if(inFlight){
+      const d=this.ball.position.distanceTo(this.camera.position);
+      const px=BALL_RADIUS*this.camera.projectionMatrix.elements[5]*this.renderer.domElement.clientHeight/(2*Math.max(d,.1));
+      k=Math.min(3,Math.max(1,Math.min(this.quality==='low'?2:1.6,12/Math.max(px,1e-3))));
+    }
+    if(this.ball.scale.x!==k)this.ball.scale.setScalar(k);
+    this.ballVisibility.renderScale=k;
   }
 
   private updateBails(s:GameSnapshot,dt:number){
@@ -1874,7 +1910,7 @@ export class Stadium {
     if(isBowler||!actor.blend.settled(actor.poseSource)||(this.frame+i)%3===0)poseFielder(actor.rig,this.idleClock+i*.9,s.stage==='delivery'||a.role==='keeper'?1:0);
   }
 
-  dispose(){for(const a of this.fielders)if(!a.root.parent)this.scene.add(a.root);this.disposed=true;this.disposeLods?.();this.observer.disconnect();this.bowlMixer?.stopAllAction();this.batMixer?.stopAllAction();this.fieldMixers.forEach(e=>e.mixer.stopAllAction());this.fieldMixers.clear();this.umpMixers.forEach(e=>e.mixer.stopAllAction());this.umpMixers.clear();this.scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});this.contactShadows.mesh.dispose();(this.contactShadows.mesh.material as THREE.MeshBasicMaterial).map?.dispose();this.glowSprites[0]?.material.map?.dispose();for(const sprite of this.glowSprites)sprite.material.dispose();this.turfVariation?.dispose();this.ballStreak.dispose();this.crowdVatTexture?.dispose();this.skyTexture?.dispose();this.environment?.dispose();this.sun.shadow.dispose();this.ballVisibility.dispose();this.renderer.dispose();this.renderer.domElement.remove();}
+  dispose(){for(const a of this.fielders)if(!a.root.parent)this.scene.add(a.root);this.disposed=true;this.disposeLods?.();this.observer.disconnect();this.bowlMixer?.stopAllAction();this.batMixer?.stopAllAction();this.fieldMixers.forEach(e=>e.mixer.stopAllAction());this.fieldMixers.clear();this.umpMixers.forEach(e=>e.mixer.stopAllAction());this.umpMixers.clear();this.scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});this.contactShadows.mesh.dispose();(this.contactShadows.mesh.material as THREE.MeshBasicMaterial).map?.dispose();this.glowSprites[0]?.material.map?.dispose();for(const sprite of this.glowSprites)sprite.material.dispose();this.turfVariation?.dispose();this.ballStreak.dispose();this.bounceMark.dispose();this.crowdVatTexture?.dispose();this.skyTexture?.dispose();this.environment?.dispose();this.sun.shadow.dispose();this.ballVisibility.dispose();this.renderer.dispose();this.renderer.domElement.remove();}
 }
 
 /** Height of a spectator's origin (feet) relative to the seat pan's top (stadium_seats.bin y). */

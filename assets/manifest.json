@@ -518,19 +518,19 @@
   {
     "asset_id": "batter",
     "category": "character",
-    "author": "MakeHuman Community, Quaternius and CREASE project",
+    "author": "Quaternius, MakeHuman Community and CREASE project",
     "license": "CC0-1.0",
     "source_url": "https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html",
     "format": "GLB",
-    "modifications": "Blender 5.3 MakeHuman rebuild on the Quaternius-derived rig with baked skin normals and roughness. Fitted thigh protection, fasteners, cuffs, insteps and stem guards. Nine clips including the revised straight drive. KTX2, meshopt and reduced animation keys. Removed opaque cornea shell and tucked lateral chest under the shirt during packing. Pass 3 adjusted facial geometry, skin tone and garment fit. Rebaked three shorter front-foot strokes. Curved the upper guards and blended thigh weights. Narrowed glove fingers and tapered the tips.",
+    "modifications": "Blender 5.3 MakeHuman rebuild on the Quaternius-derived rig with baked skin normals and roughness. Fitted thigh protection, fasteners, cuffs, insteps and stem guards. Nine clips including the revised straight drive. KTX2, meshopt and reduced animation keys. Removed opaque cornea shell and tucked lateral chest under the shirt during packing. Pass 3 adjusted facial geometry, skin tone and garment fit. Rebaked three shorter front-foot strokes. Curved the upper guards and blended thigh weights. Narrowed glove fingers and tapered the tips. Graphics V2 step 2 (2026-12-17): MakeHuman body, eyes, brows, lashes and hair replaced by the Quaternius Universal Base Characters Standard (CC0) head, neck, hands, eyes, brows and hairstyles on the same skeleton, fitted to the kit (tools/colab/ubc_players.mjs); kit, sockets and clips unchanged.",
     "status": "built by headless Blender harness (human_batter step), structurally verified",
     "path": "public/assets/batter.glb",
-    "bytes": 5998772,
-    "sha256": "f8231b28c959e8686dd469ab536d2c03444149325a7de0cda6e51ac8edbc86ca",
+    "bytes": 5275320,
+    "sha256": "88eae40d723f7a110ac0e7db27e71636ea87073798bf7d779f89e69f8a17461d",
     "acquired": "2026-12-02",
     "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
     "license_path": "assets/licenses/cc0-1.0.txt",
-    "attribution": "MakeHuman Community CC0 system pack, Quaternius CC0 rig and CREASE additions",
+    "attribution": "Quaternius Universal Base Characters (CC0), MakeHuman Community CC0 system pack (kit) and CREASE additions",
     "source_asset_id": "quaternius-original",
     "originals": [
       {
@@ -582,19 +582,54 @@
         "path": "assets/originals/quaternius/T_Superhero_Male_Roughness.png",
         "bytes": 3152049,
         "sha256": "c70dabf48574cda55644d556beae1ee7cf1bdcf68a50d259d20f2f2358f27991"
+      },
+      {
+        "path": "assets/originals/ubc_standard/Base Characters/Godot - UE/Superhero_Male_FullBody.gltf",
+        "bytes": 30989,
+        "sha256": "e7fcea214ecf8855afbf910b50de6f9c7d1decfb71ca28bad8a4481452dafeb4"
+      },
+      {
+        "path": "assets/originals/ubc_standard/Base Characters/Godot - UE/Superhero_Male_FullBody.bin",
+        "bytes": 720076,
+        "sha256": "459003f9745853ae562a85506a2b94dd56515c1f37728f9fa3d2ce1a3e4cd92f"
+      },
+      {
+        "path": "assets/originals/ubc_standard/Hairstyles/Rigged to Head Bone/glTF (Godot -Unreal)/Hair_Buzzed.gltf",
+        "bytes": 23108,
+        "sha256": "6e709c691d4feccda9788df917bf9604e751f02da21cee2bc81bcc3d26b3b580"
+      },
+      {
+        "path": "assets/originals/ubc_standard/Hairstyles/Rigged to Head Bone/glTF (Godot -Unreal)/Hair_Beard.gltf",
+        "bytes": 23104,
+        "sha256": "80013b9791ce12c65fbe693cf669b02ef5c38091c653bf13b9415d2d8380e0ce"
+      },
+      {
+        "path": "assets/originals/ubc_standard/Hairstyles/Rigged to Head Bone/glTF (Godot -Unreal)/Hair_SimpleParted.gltf",
+        "bytes": 23114,
+        "sha256": "fe0f354d7f95d83d38e15c60794dcc063fa4d60550706f3d7ba51491cdc07c56"
+      },
+      {
+        "path": "assets/originals/ubc_standard/License_Standard.txt",
+        "bytes": 806,
+        "sha256": "0f4beaf0fe360a7732e58bbe3dbf60a2422367fbea60cb9ea4add968f383268e"
+      },
+      {
+        "path": "assets/originals/ubc_standard/ZIP_SHA256.txt",
+        "bytes": 224,
+        "sha256": "4eb6fc0907789fb75ee43a02d2c5b3dbd38d1767f99f5b4db162cd3e77361d1e"
       }
     ],
     "statistics": {
-      "nodes": 84,
-      "meshes": 12,
-      "triangles": 60140,
-      "node_triangles": 60140,
-      "materials": 12,
-      "images": 9,
+      "nodes": 83,
+      "meshes": 11,
+      "triangles": 47456,
+      "node_triangles": 47456,
+      "materials": 11,
+      "images": 7,
       "skins": 1,
       "joints": 70,
-      "uv_primitives": 18,
-      "weighted_primitives": 18,
+      "uv_primitives": 17,
+      "weighted_primitives": 17,
       "animations": 9,
       "external_files": []
     },
@@ -612,24 +647,30 @@
         "source_url": "https://quaternius.com/packs/universalbasecharacters.html",
         "sha256": "e7fcea214ecf8855afbf910b50de6f9c7d1decfb71ca28bad8a4481452dafeb4"
       }
-    ]
+    ],
+    "ubc_source": {
+      "pack": "Universal Base Characters [Standard] (free)",
+      "url": "https://quaternius.itch.io/universal-base-characters",
+      "zip_sha256": "fdbf1804c90dfc1ea03e992bff7da2dfd1a79318e13270a660180f9308455f40",
+      "acquired": "2026-12-17"
+    }
   },
   {
     "asset_id": "bowler",
     "category": "character",
-    "author": "MakeHuman Community, Quaternius and CREASE project",
+    "author": "Quaternius, MakeHuman Community and CREASE project",
     "license": "CC0-1.0",
     "source_url": "https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html",
     "format": "GLB",
-    "modifications": "Blender 5.3 MakeHuman rebuild on the Quaternius-derived rig with baked skin normals and roughness. Athletic build, wristband, sole, lacing and spikes. Run-up and both deliveries rebaked. KTX2, meshopt and reduced animation keys. Removed opaque cornea shell and tucked lateral chest under the shirt during packing. Pass 3 adjusted facial geometry, skin tone and garment fit. Swept the hair crest and shaped the bare fingers.",
+    "modifications": "Blender 5.3 MakeHuman rebuild on the Quaternius-derived rig with baked skin normals and roughness. Athletic build, wristband, sole, lacing and spikes. Run-up and both deliveries rebaked. KTX2, meshopt and reduced animation keys. Removed opaque cornea shell and tucked lateral chest under the shirt during packing. Pass 3 adjusted facial geometry, skin tone and garment fit. Swept the hair crest and shaped the bare fingers. Graphics V2 step 2 (2026-12-17): MakeHuman body, eyes, brows, lashes and hair replaced by the Quaternius Universal Base Characters Standard (CC0) head, neck, hands, eyes, brows and hairstyles on the same skeleton, fitted to the kit (tools/colab/ubc_players.mjs); kit, sockets and clips unchanged.",
     "status": "built by headless Blender harness, structurally verified",
     "path": "public/assets/bowler.glb",
-    "bytes": 5705096,
-    "sha256": "4c950ecd5d643822e882b45254442f1dc43f13b7bce08250ea7152577e2b7d32",
+    "bytes": 4599944,
+    "sha256": "950de711fb3a1b0f62001b4ba960df45b131fd13587b0c76591b2e8d45f4a71c",
     "acquired": "2026-12-02",
     "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
     "license_path": "assets/licenses/cc0-1.0.txt",
-    "attribution": "MakeHuman Community CC0 system pack, Quaternius CC0 rig and CREASE additions",
+    "attribution": "Quaternius Universal Base Characters (CC0), MakeHuman Community CC0 system pack (kit) and CREASE additions",
     "source_asset_id": "quaternius-original",
     "originals": [
       {
@@ -681,19 +722,54 @@
         "path": "assets/originals/quaternius/T_Superhero_Male_Roughness.png",
         "bytes": 3152049,
         "sha256": "c70dabf48574cda55644d556beae1ee7cf1bdcf68a50d259d20f2f2358f27991"
+      },
+      {
+        "path": "assets/originals/ubc_standard/Base Characters/Godot - UE/Superhero_Male_FullBody.gltf",
+        "bytes": 30989,
+        "sha256": "e7fcea214ecf8855afbf910b50de6f9c7d1decfb71ca28bad8a4481452dafeb4"
+      },
+      {
+        "path": "assets/originals/ubc_standard/Base Characters/Godot - UE/Superhero_Male_FullBody.bin",
+        "bytes": 720076,
+        "sha256": "459003f9745853ae562a85506a2b94dd56515c1f37728f9fa3d2ce1a3e4cd92f"
+      },
+      {
+        "path": "assets/originals/ubc_standard/Hairstyles/Rigged to Head Bone/glTF (Godot -Unreal)/Hair_Buzzed.gltf",
+        "bytes": 23108,
+        "sha256": "6e709c691d4feccda9788df917bf9604e751f02da21cee2bc81bcc3d26b3b580"
+      },
+      {
+        "path": "assets/originals/ubc_standard/Hairstyles/Rigged to Head Bone/glTF (Godot -Unreal)/Hair_Beard.gltf",
+        "bytes": 23104,
+        "sha256": "80013b9791ce12c65fbe693cf669b02ef5c38091c653bf13b9415d2d8380e0ce"
+      },
+      {
+        "path": "assets/originals/ubc_standard/Hairstyles/Rigged to Head Bone/glTF (Godot -Unreal)/Hair_SimpleParted.gltf",
+        "bytes": 23114,
+        "sha256": "fe0f354d7f95d83d38e15c60794dcc063fa4d60550706f3d7ba51491cdc07c56"
+      },
+      {
+        "path": "assets/originals/ubc_standard/License_Standard.txt",
+        "bytes": 806,
+        "sha256": "0f4beaf0fe360a7732e58bbe3dbf60a2422367fbea60cb9ea4add968f383268e"
+      },
+      {
+        "path": "assets/originals/ubc_standard/ZIP_SHA256.txt",
+        "bytes": 224,
+        "sha256": "4eb6fc0907789fb75ee43a02d2c5b3dbd38d1767f99f5b4db162cd3e77361d1e"
       }
     ],
     "statistics": {
-      "nodes": 80,
-      "meshes": 8,
-      "triangles": 46444,
-      "node_triangles": 46444,
-      "materials": 10,
-      "images": 10,
+      "nodes": 79,
+      "meshes": 7,
+      "triangles": 35101,
+      "node_triangles": 35101,
+      "materials": 9,
+      "images": 7,
       "skins": 1,
       "joints": 70,
-      "uv_primitives": 10,
-      "weighted_primitives": 10,
+      "uv_primitives": 9,
+      "weighted_primitives": 9,
       "animations": 3,
       "external_files": []
     },
@@ -711,24 +787,30 @@
         "source_url": "https://quaternius.com/packs/universalbasecharacters.html",
         "sha256": "e7fcea214ecf8855afbf910b50de6f9c7d1decfb71ca28bad8a4481452dafeb4"
       }
-    ]
+    ],
+    "ubc_source": {
+      "pack": "Universal Base Characters [Standard] (free)",
+      "url": "https://quaternius.itch.io/universal-base-characters",
+      "zip_sha256": "fdbf1804c90dfc1ea03e992bff7da2dfd1a79318e13270a660180f9308455f40",
+      "acquired": "2026-12-17"
+    }
   },
   {
     "asset_id": "fielder",
     "category": "character",
-    "author": "MakeHuman Community, Quaternius and CREASE project",
+    "author": "Quaternius, MakeHuman Community and CREASE project",
     "license": "CC0-1.0",
     "source_url": "https://quaternius.com/packs/universalbasecharacters.html",
     "format": "GLB",
-    "modifications": "Blender 5.3 MakeHuman rebuild on the Quaternius-derived rig with baked skin normals and roughness. Keeper gloves and gussets, short pads and studded shoes. Relaxed clavicles in crouch and rise, filtered 512 px skin normal. Thirteen clips shared with the unpadded outfield LOD. KTX2, meshopt and reduced animation keys. Removed opaque cornea shell and tucked lateral chest under the shirt during packing. Pass 3 adjusted facial geometry, skin tone and garment fit. Curved and reweighted the short knee rolls. Extended cropped hair beneath the cap. Narrowed glove fingers and tapered the tips.",
+    "modifications": "Blender 5.3 MakeHuman rebuild on the Quaternius-derived rig with baked skin normals and roughness. Keeper gloves and gussets, short pads and studded shoes. Relaxed clavicles in crouch and rise, filtered 512 px skin normal. Thirteen clips shared with the unpadded outfield LOD. KTX2, meshopt and reduced animation keys. Removed opaque cornea shell and tucked lateral chest under the shirt during packing. Pass 3 adjusted facial geometry, skin tone and garment fit. Curved and reweighted the short knee rolls. Extended cropped hair beneath the cap. Narrowed glove fingers and tapered the tips. Graphics V2 step 2 (2026-12-17): MakeHuman body, eyes, brows, lashes and hair replaced by the Quaternius Universal Base Characters Standard (CC0) head, neck, hands, eyes, brows and hairstyles on the same skeleton, fitted to the kit (tools/colab/ubc_players.mjs); kit, sockets and clips unchanged.",
     "status": "built by headless Blender harness, structurally verified",
     "path": "public/assets/fielder.glb",
-    "bytes": 5945784,
-    "sha256": "71d637c9aab38153e9f620a10bed19c9e8af439b0ecd9fe87490768187ac4ed5",
+    "bytes": 5565244,
+    "sha256": "18755d8c569451b74a4fd2990717e376b4d03cb8b9f2af5bc0bd0de597748bbd",
     "acquired": "2026-12-02",
     "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
     "license_path": "assets/licenses/cc0-1.0.txt",
-    "attribution": "MakeHuman Community CC0 system pack, Quaternius CC0 rig and CREASE additions",
+    "attribution": "Quaternius Universal Base Characters (CC0), MakeHuman Community CC0 system pack (kit) and CREASE additions",
     "source_asset_id": "quaternius-original",
     "originals": [
       {
@@ -780,15 +862,50 @@
         "path": "assets/originals/quaternius/T_Superhero_Male_Roughness.png",
         "bytes": 3152049,
         "sha256": "c70dabf48574cda55644d556beae1ee7cf1bdcf68a50d259d20f2f2358f27991"
+      },
+      {
+        "path": "assets/originals/ubc_standard/Base Characters/Godot - UE/Superhero_Male_FullBody.gltf",
+        "bytes": 30989,
+        "sha256": "e7fcea214ecf8855afbf910b50de6f9c7d1decfb71ca28bad8a4481452dafeb4"
+      },
+      {
+        "path": "assets/originals/ubc_standard/Base Characters/Godot - UE/Superhero_Male_FullBody.bin",
+        "bytes": 720076,
+        "sha256": "459003f9745853ae562a85506a2b94dd56515c1f37728f9fa3d2ce1a3e4cd92f"
+      },
+      {
+        "path": "assets/originals/ubc_standard/Hairstyles/Rigged to Head Bone/glTF (Godot -Unreal)/Hair_Buzzed.gltf",
+        "bytes": 23108,
+        "sha256": "6e709c691d4feccda9788df917bf9604e751f02da21cee2bc81bcc3d26b3b580"
+      },
+      {
+        "path": "assets/originals/ubc_standard/Hairstyles/Rigged to Head Bone/glTF (Godot -Unreal)/Hair_Beard.gltf",
+        "bytes": 23104,
+        "sha256": "80013b9791ce12c65fbe693cf669b02ef5c38091c653bf13b9415d2d8380e0ce"
+      },
+      {
+        "path": "assets/originals/ubc_standard/Hairstyles/Rigged to Head Bone/glTF (Godot -Unreal)/Hair_SimpleParted.gltf",
+        "bytes": 23114,
+        "sha256": "fe0f354d7f95d83d38e15c60794dcc063fa4d60550706f3d7ba51491cdc07c56"
+      },
+      {
+        "path": "assets/originals/ubc_standard/License_Standard.txt",
+        "bytes": 806,
+        "sha256": "0f4beaf0fe360a7732e58bbe3dbf60a2422367fbea60cb9ea4add968f383268e"
+      },
+      {
+        "path": "assets/originals/ubc_standard/ZIP_SHA256.txt",
+        "bytes": 224,
+        "sha256": "4eb6fc0907789fb75ee43a02d2c5b3dbd38d1767f99f5b4db162cd3e77361d1e"
       }
     ],
     "statistics": {
       "nodes": 83,
       "meshes": 11,
-      "triangles": 62748,
-      "node_triangles": 62748,
+      "triangles": 50440,
+      "node_triangles": 50440,
       "materials": 11,
-      "images": 10,
+      "images": 7,
       "skins": 1,
       "joints": 70,
       "uv_primitives": 14,
@@ -810,7 +927,13 @@
         "source_url": "https://quaternius.com/packs/universalbasecharacters.html",
         "sha256": "e7fcea214ecf8855afbf910b50de6f9c7d1decfb71ca28bad8a4481452dafeb4"
       }
-    ]
+    ],
+    "ubc_source": {
+      "pack": "Universal Base Characters [Standard] (free)",
+      "url": "https://quaternius.itch.io/universal-base-characters",
+      "zip_sha256": "fdbf1804c90dfc1ea03e992bff7da2dfd1a79318e13270a660180f9308455f40",
+      "acquired": "2026-12-17"
+    }
   },
   {
     "asset_id": "stadium-grass-color",
@@ -995,27 +1118,27 @@
   {
     "asset_id": "fielder-lod",
     "category": "character",
-    "author": "MakeHuman Community, Quaternius and CREASE project",
+    "author": "Quaternius, MakeHuman Community and CREASE project",
     "license": "CC0-1.0",
     "source_url": "https://quaternius.com/packs/universalbasecharacters.html",
     "format": "GLB",
-    "modifications": "Decimated (collapse ratio 0.3) copy of fielder.glb for distant fielders; same 65-joint rig, no clips. Pass 3 adjusted facial geometry, skin tone and garment fit. Removed opaque eye shells. Extended hair under the cap and reshaped the bare fingers.",
+    "modifications": "Decimated (collapse ratio 0.3) copy of fielder.glb for distant fielders; same 65-joint rig, no clips. Pass 3 adjusted facial geometry, skin tone and garment fit. Removed opaque eye shells. Extended hair under the cap and reshaped the bare fingers. Graphics V2 step 2 (2026-12-17): MakeHuman body, eyes, brows, lashes and hair replaced by the Quaternius Universal Base Characters Standard (CC0) head, neck, hands, eyes, brows and hairstyles on the same skeleton, fitted to the kit (tools/colab/ubc_players.mjs); kit, sockets and clips unchanged.",
     "status": "built by headless Blender harness, structurally verified",
     "path": "public/assets/fielder_lod.glb",
-    "bytes": 3628176,
-    "sha256": "d588bbc86c3ecb09cc7acd6bc236958b3a56fe6df19bebf54753b5e1eb1b2d21",
+    "bytes": 3852132,
+    "sha256": "c3c24a7478ede85f94e2aacf7147d704f2c0919d18b53b31f213366f7558a990",
     "acquired": "2026-12-03",
     "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
     "license_path": "assets/licenses/cc0-1.0.txt",
-    "attribution": "MakeHuman Community CC0 system pack, Quaternius CC0 rig and CREASE additions",
+    "attribution": "Quaternius Universal Base Characters (CC0), MakeHuman Community CC0 system pack (kit) and CREASE additions",
     "source_asset_id": "quaternius-original",
     "statistics": {
       "nodes": 80,
       "meshes": 8,
-      "triangles": 14015,
-      "node_triangles": 14015,
+      "triangles": 11704,
+      "node_triangles": 11704,
       "materials": 9,
-      "images": 8,
+      "images": 7,
       "skins": 1,
       "joints": 70,
       "uv_primitives": 9,
@@ -1036,6 +1159,49 @@
         "license": "CC0-1.0",
         "source_url": "https://quaternius.com/packs/universalbasecharacters.html",
         "sha256": "e7fcea214ecf8855afbf910b50de6f9c7d1decfb71ca28bad8a4481452dafeb4"
+      }
+    ],
+    "ubc_source": {
+      "pack": "Universal Base Characters [Standard] (free)",
+      "url": "https://quaternius.itch.io/universal-base-characters",
+      "zip_sha256": "fdbf1804c90dfc1ea03e992bff7da2dfd1a79318e13270a660180f9308455f40",
+      "acquired": "2026-12-17"
+    },
+    "originals": [
+      {
+        "path": "assets/originals/ubc_standard/Base Characters/Godot - UE/Superhero_Male_FullBody.gltf",
+        "bytes": 30989,
+        "sha256": "e7fcea214ecf8855afbf910b50de6f9c7d1decfb71ca28bad8a4481452dafeb4"
+      },
+      {
+        "path": "assets/originals/ubc_standard/Base Characters/Godot - UE/Superhero_Male_FullBody.bin",
+        "bytes": 720076,
+        "sha256": "459003f9745853ae562a85506a2b94dd56515c1f37728f9fa3d2ce1a3e4cd92f"
+      },
+      {
+        "path": "assets/originals/ubc_standard/Hairstyles/Rigged to Head Bone/glTF (Godot -Unreal)/Hair_Buzzed.gltf",
+        "bytes": 23108,
+        "sha256": "6e709c691d4feccda9788df917bf9604e751f02da21cee2bc81bcc3d26b3b580"
+      },
+      {
+        "path": "assets/originals/ubc_standard/Hairstyles/Rigged to Head Bone/glTF (Godot -Unreal)/Hair_Beard.gltf",
+        "bytes": 23104,
+        "sha256": "80013b9791ce12c65fbe693cf669b02ef5c38091c653bf13b9415d2d8380e0ce"
+      },
+      {
+        "path": "assets/originals/ubc_standard/Hairstyles/Rigged to Head Bone/glTF (Godot -Unreal)/Hair_SimpleParted.gltf",
+        "bytes": 23114,
+        "sha256": "fe0f354d7f95d83d38e15c60794dcc063fa4d60550706f3d7ba51491cdc07c56"
+      },
+      {
+        "path": "assets/originals/ubc_standard/License_Standard.txt",
+        "bytes": 806,
+        "sha256": "0f4beaf0fe360a7732e58bbe3dbf60a2422367fbea60cb9ea4add968f383268e"
+      },
+      {
+        "path": "assets/originals/ubc_standard/ZIP_SHA256.txt",
+        "bytes": 224,
+        "sha256": "4eb6fc0907789fb75ee43a02d2c5b3dbd38d1767f99f5b4db162cd3e77361d1e"
       }
     ]
   },
@@ -1184,27 +1350,27 @@
   {
     "asset_id": "umpire",
     "category": "character",
-    "author": "MakeHuman Community, Quaternius and CREASE project",
+    "author": "Quaternius, MakeHuman Community and CREASE project",
     "license": "Original project modifications; MakeHuman and Quaternius inputs CC0-1.0",
     "format": "GLB",
     "path": "public/assets/umpire.glb",
     "source_asset_id": "fielder",
     "source_url": "tools/colab/job_people_v3.py",
-    "modifications": "Blender 5.3 MakeHuman rebuild on the Quaternius-derived rig with baked skin normals and roughness. Mature build, hat, breast pockets, front buttons and handheld counter. Seven signal and idle clips. KTX2, meshopt and reduced animation keys. Removed opaque cornea shell and tucked lateral chest under the shirt during packing. Pass 3 adjusted facial geometry, skin tone and garment fit. Shortened the hair under the hat and shaped the bare fingers.",
+    "modifications": "Blender 5.3 MakeHuman rebuild on the Quaternius-derived rig with baked skin normals and roughness. Mature build, hat, breast pockets, front buttons and handheld counter. Seven signal and idle clips. KTX2, meshopt and reduced animation keys. Removed opaque cornea shell and tucked lateral chest under the shirt during packing. Pass 3 adjusted facial geometry, skin tone and garment fit. Shortened the hair under the hat and shaped the bare fingers. Graphics V2 step 2 (2026-12-17): MakeHuman body, eyes, brows, lashes and hair replaced by the Quaternius Universal Base Characters Standard (CC0) head, neck, hands, eyes, brows and hairstyles on the same skeleton, fitted to the kit (tools/colab/ubc_players.mjs); kit, sockets and clips unchanged.",
     "status": "Runtime umpire model from the Graphics V3 people batch.",
-    "bytes": 5707464,
-    "sha256": "5b6e33688d2f98a69ed411e6dfc27bda0a8052b1142f20f1363ff0c207efe3e8",
+    "bytes": 4605120,
+    "sha256": "8daa8b01b686e87667d11332a0c4c628b53d94b3cf101f57484b6f72412af1d2",
     "statistics": {
-      "nodes": 81,
-      "meshes": 9,
-      "triangles": 45760,
-      "node_triangles": 45760,
-      "materials": 12,
-      "images": 10,
+      "nodes": 80,
+      "meshes": 8,
+      "triangles": 33946,
+      "node_triangles": 33946,
+      "materials": 11,
+      "images": 7,
       "skins": 1,
       "joints": 70,
-      "uv_primitives": 10,
-      "weighted_primitives": 12,
+      "uv_primitives": 9,
+      "weighted_primitives": 11,
       "animations": 7,
       "external_files": []
     },
@@ -1223,6 +1389,49 @@
         "sha256": "e7fcea214ecf8855afbf910b50de6f9c7d1decfb71ca28bad8a4481452dafeb4"
       }
     ],
-    "attribution": "MakeHuman Community CC0 system pack, Quaternius CC0 rig and CREASE additions"
+    "attribution": "Quaternius Universal Base Characters (CC0), MakeHuman Community CC0 system pack (kit) and CREASE additions",
+    "ubc_source": {
+      "pack": "Universal Base Characters [Standard] (free)",
+      "url": "https://quaternius.itch.io/universal-base-characters",
+      "zip_sha256": "fdbf1804c90dfc1ea03e992bff7da2dfd1a79318e13270a660180f9308455f40",
+      "acquired": "2026-12-17"
+    },
+    "originals": [
+      {
+        "path": "assets/originals/ubc_standard/Base Characters/Godot - UE/Superhero_Male_FullBody.gltf",
+        "bytes": 30989,
+        "sha256": "e7fcea214ecf8855afbf910b50de6f9c7d1decfb71ca28bad8a4481452dafeb4"
+      },
+      {
+        "path": "assets/originals/ubc_standard/Base Characters/Godot - UE/Superhero_Male_FullBody.bin",
+        "bytes": 720076,
+        "sha256": "459003f9745853ae562a85506a2b94dd56515c1f37728f9fa3d2ce1a3e4cd92f"
+      },
+      {
+        "path": "assets/originals/ubc_standard/Hairstyles/Rigged to Head Bone/glTF (Godot -Unreal)/Hair_Buzzed.gltf",
+        "bytes": 23108,
+        "sha256": "6e709c691d4feccda9788df917bf9604e751f02da21cee2bc81bcc3d26b3b580"
+      },
+      {
+        "path": "assets/originals/ubc_standard/Hairstyles/Rigged to Head Bone/glTF (Godot -Unreal)/Hair_Beard.gltf",
+        "bytes": 23104,
+        "sha256": "80013b9791ce12c65fbe693cf669b02ef5c38091c653bf13b9415d2d8380e0ce"
+      },
+      {
+        "path": "assets/originals/ubc_standard/Hairstyles/Rigged to Head Bone/glTF (Godot -Unreal)/Hair_SimpleParted.gltf",
+        "bytes": 23114,
+        "sha256": "fe0f354d7f95d83d38e15c60794dcc063fa4d60550706f3d7ba51491cdc07c56"
+      },
+      {
+        "path": "assets/originals/ubc_standard/License_Standard.txt",
+        "bytes": 806,
+        "sha256": "0f4beaf0fe360a7732e58bbe3dbf60a2422367fbea60cb9ea4add968f383268e"
+      },
+      {
+        "path": "assets/originals/ubc_standard/ZIP_SHA256.txt",
+        "bytes": 224,
+        "sha256": "4eb6fc0907789fb75ee43a02d2c5b3dbd38d1767f99f5b4db162cd3e77361d1e"
+      }
+    ]
   }
 ]

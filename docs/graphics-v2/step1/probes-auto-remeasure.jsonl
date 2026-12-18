@@ -1,0 +1,3 @@
+{"cpu":1,"seed":"/1","fps":29.26,"min":26,"windows":[30,30,29,30,30,26,27,30,30,27,30,30,30,30,30],"draw":39.6,"tier":"low","stored":"{\"matches\":1,\"tier\":\"balanced\"}"}
+{"cpu":1,"seed":"balanced/4","fps":29.59,"min":27,"windows":[29,31,28,30,30,28,27,31,30,30,30,30,30,30,30],"draw":39.5,"tier":"balanced","stored":"{\"matches\":5,\"tier\":\"balanced\"}"}
+{"cpu":1,"seed":"balanced/4","fps":28.05,"min":25,"windows":[26,26,30,30,27,26,25,31,30,26,26,28,29,30,30],"draw":48.5,"tier":"balanced","stored":"{\"matches\":5,\"tier\":\"balanced\"}"}

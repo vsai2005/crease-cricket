@@ -7,6 +7,7 @@
 //   their own passes before the grade, enabled only while a replay plays.
 // The renderer itself stays at NoToneMapping while the chain is on (tone mapping happens in the chain).
 import * as THREE from 'three';
+import { toneCurve } from '../stadiumLighting';
 import {
   BlendFunction, BloomEffect, DepthOfFieldEffect, Effect, EffectAttribute, EffectComposer, EffectPass, LookupTexture, LUT3DEffect,
   RenderPass, SMAAEffect, SMAAPreset, ToneMappingEffect, ToneMappingMode,
@@ -23,6 +24,9 @@ export interface BallAidUniforms {
   depth: THREE.Vector3;      // near, far, front of the ball (view-space m)
   glow: { value: number };   // halo width (CSS px)
   feather: { value: number };
+  leatherBase: THREE.Vector3; // sRGB leather colour and its highlight (red or white ball)
+  leatherSpec: THREE.Vector3;
+  smear: THREE.Vector2;      // CSS px from the ball back along its screen motion (stretch)
 }
 
 /** What the renderer needs from a post chain; implemented below for WebGLRenderer. */
@@ -47,6 +51,8 @@ uniform vec4 ball;
 uniform vec2 rimStyle;
 uniform vec3 ballDepth;
 uniform float glow;
+uniform vec3 leatherBase, leatherSpec;
+uniform vec2 smear;
 uniform float feather;
 
 vec3 toLinear(vec3 c) { return pow(c, vec3(2.2)); }
@@ -55,8 +61,11 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
   outputColor = inputColor;
   if (ball.w <= 0.0) return;
   vec2 delta = uv * viewport - ball.xy;
-  if (max(abs(delta.x), abs(delta.y)) > ball.z + glow + 1.0) return;
-  float r = length(delta);
+  // Graphics V2: stretched along its on-screen motion (smear: head to tail, CSS px) instead of motion blur.
+  if (max(abs(delta.x), abs(delta.y)) > ball.z + glow + 1.0 + length(smear)) return;
+  float smearLength = dot(smear, smear);
+  float along = smearLength > 0.0 ? clamp(dot(delta, smear) / smearLength, 0.0, 1.0) : 0.0;
+  float r = length(delta - smear * along);
   float edge = feather;
   float outer = 1.0 - smoothstep(ball.z - edge, ball.z + edge, r);
   float halo = glow > 0.0 ? (1.0 - smoothstep(ball.z, ball.z + glow, r)) : 0.0;
@@ -67,8 +76,8 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
   float leatherRadius = ball.z - rimStyle.x - rimStyle.y;
   float leather = 1.0 - smoothstep(leatherRadius - edge, leatherRadius + edge, r);
   float lightRim = 1.0 - smoothstep(ball.z - rimStyle.y - edge, ball.z - rimStyle.y + edge, r);
-  float highlight = 1.0 - smoothstep(0.0, 1.4, length(delta / leatherRadius - vec2(-0.30, 0.40)));
-  vec3 red = mix(vec3(0.78, 0.05, 0.06), vec3(1.0, 0.34, 0.26), highlight);
+  float highlight = 1.0 - smoothstep(0.0, 0.55, length(delta / leatherRadius - vec2(-0.30, 0.40))); // Graphics V2: a small specular spot, not a lit disc
+  vec3 red = mix(leatherBase, leatherSpec, highlight);
   vec3 dark = mix(vec3(0.14, 0.047, 0.055), vec3(0.055, 0.018, 0.025), step(1.0, rimStyle.y));
   vec3 light = mix(vec3(0.99, 0.88, 0.76), vec3(1.0, 0.96, 0.86), step(1.0, rimStyle.y));
   vec3 rim = mix(dark, light, lightRim);
@@ -87,6 +96,8 @@ class BallAidEffect extends Effect {
         ['viewport', new THREE.Uniform(u.viewport)], ['ball', new THREE.Uniform(u.ball)],
         ['rimStyle', new THREE.Uniform(u.rimStyle)], ['ballDepth', new THREE.Uniform(u.depth)],
         ['glow', u.glow as THREE.Uniform], ['feather', u.feather as THREE.Uniform],
+        ['leatherBase', new THREE.Uniform(u.leatherBase)], ['leatherSpec', new THREE.Uniform(u.leatherSpec)],
+        ['smear', new THREE.Uniform(u.smear)],
       ]),
     });
   }
@@ -208,7 +219,8 @@ export class WebGLPostChain implements PostChain {
     this.replayPasses = [new EffectPass(camera, this.motionBlur), new EffectPass(camera, this.dof)];
     for (const pass of this.replayPasses) { pass.enabled = this.replay; composer.addPass(pass); }
     const bloom = new BloomEffect({ luminanceThreshold: 1.05, luminanceSmoothing: 0.18, intensity: 0.25, mipmapBlur: true, radius: 0.42 });
-    const tone = new ToneMappingEffect({ mode: ToneMappingMode.AGX });
+    const curve = toneCurve();
+    const tone = new ToneMappingEffect({ mode: curve === 'neutral' ? ToneMappingMode.NEUTRAL : curve === 'aces' ? ToneMappingMode.ACES_FILMIC : ToneMappingMode.AGX });
     this.lut = gradeLut();
     const lut = new LUT3DEffect(this.lut, { blendFunction: BlendFunction.NORMAL });
     composer.addPass(new EffectPass(camera, bloom, tone, lut, new BallAidEffect(this.aid)));
