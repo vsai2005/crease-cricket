@@ -368,7 +368,9 @@ function App(){
     drawDt+=dt;
     if(cap!==drawCap){drawCap=cap;lastDraw=0;pacer.reset();}
     const call=lastCall?now-lastCall:0;lastCall=now;
-    const measure=scale&&!lobby&&!stadium.replaying&&preference.current==='auto';
+    // Webcam play is left out: pose inference shares the CPU/GPU, so its frame times would demote Auto to Low for every
+    // later match (and keyboard play too). Camera play has its own controller (adaptive.ts).
+    const measure=scale&&!lobby&&!stadium.replaying&&preference.current==='auto'&&inputRef.current!=='camera';
     if(!pacer.due(cap)){
      if(measure){const decision=graphics.sample(call);if(decision)setAutoQuality(decision);}
      return;

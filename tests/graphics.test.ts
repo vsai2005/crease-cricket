@@ -55,16 +55,16 @@ describe('graphics budget', () => {
       expect(phone.begin()).toBe('low');
       expect(new AutoGraphics(true).begin()).toBe('balanced');
       // A demotion is final for Auto: a later fast Low measurement does not promote again.
-      cache.set('cricket.graphics.auto.v2', JSON.stringify({ matches: 4, tier: 'balanced' }));
+      cache.set('cricket.graphics.auto.v3', JSON.stringify({ matches: 4, tier: 'balanced' }));
       const flaky = new AutoGraphics(true);
       expect(flaky.begin()).toBe('balanced');
       for (let i=0;i<60;i++) flaky.sample(50, 50);
       expect(flaky.tier).toBe('low');
-      cache.set('cricket.graphics.auto.v2', JSON.stringify({ ...JSON.parse(cache.get('cricket.graphics.auto.v2')!), matches: 9 }));
+      cache.set('cricket.graphics.auto.v3', JSON.stringify({ ...JSON.parse(cache.get('cricket.graphics.auto.v3')!), matches: 9 }));
       const again = new AutoGraphics(true);
       expect(again.begin()).toBe('low');
       for (let i=0;i<200;i++) again.sample(16.7, i % 2 ? 33.4 : undefined);
-      expect(JSON.parse(cache.get('cricket.graphics.auto.v2')!)).toEqual({ matches: 10, tier: 'low', demoted: true });
+      expect(JSON.parse(cache.get('cricket.graphics.auto.v3')!)).toEqual({ matches: 10, tier: 'low', demoted: true });
     } finally { vi.unstubAllGlobals(); }
   });
 

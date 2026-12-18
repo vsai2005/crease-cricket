@@ -37,6 +37,7 @@ import { addFloodlightGlow, BigScreen, ContactShadows } from './stadiumDressing'
 import { AMBIENT, DIRECTIONAL_LIGHT, FLOODLIGHT_EMISSIVE, NO_SHADOW_PROPS, shadowFrame, SKY_BACKGROUND, skyPeakAzimuth, skyYawToKey, STADIUM_FOG, TONE_EXPOSURE, toneCurve, stadiumMSAA } from './stadiumLighting';
 import { pixelRatio } from './render/graphics';
 import { postTierFor } from './render/postfx';
+import { SCALE_FLOOR } from './adaptive';
 import { BallVisibility, type BallVisibilityMode } from './ballVisibility';
 import { applyCrowdVat, CrowdReaction, crowdInstanceAttributes, loadCrowdVat, vatIndexChannel } from './render/crowdVat';
 import { BallStreak } from './render/ballStreak';
@@ -1183,7 +1184,9 @@ export class Stadium {
     // Preserve desktop density and keep the touch playfield within its CSS pixel budget.
     const maxDensity = this.quality === 'ultra' ? 1.5 : this.quality === 'low' || this.phonePerformance ? 1 : 1.25;
     const tierScale = Math.min(1, maxDensity / pixelRatio(devicePixelRatio, 1));
-    const scale = tierScale * this.dynamicScale * (this.budget ? this.renderKnobs.scale : 1);
+    // The dynamic scale and the camera-play tier scale both cut resolution; together they never go below SCALE_FLOOR
+    // (they multiplied to 0.42 in webcam play, a blocky stadium and ball).
+    const scale = tierScale * Math.max(Math.min(SCALE_FLOOR, this.dynamicScale), this.dynamicScale * (this.budget ? this.renderKnobs.scale : 1));
     this.ballVisibility.resize(width, height, scale, this.ballVisibilityMode);
     this.backdropVersion++;
     this.camera.aspect = width / height;
