@@ -7,7 +7,8 @@ export function pixelRatio(dpr: number, scale: number) {
 type AutoTier = 'balanced' | 'low';
 // demoted: Balanced was once measured too slow here, so Auto never promotes again (no Low/Balanced cycling).
 type History = { matches: number; tier?: AutoTier; demoted?: true };
-const key = 'cricket.graphics.auto.v2';
+// v3: v2 histories could hold a false demotion measured during webcam play (pose inference loading the GPU); re-measure.
+const key = 'cricket.graphics.auto.v3';
 
 export function readHistory(): History {
   try {

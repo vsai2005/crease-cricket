@@ -328,3 +328,16 @@ uses the front of the drawn ball. On Low the aid no longer copies every frame th
 small depth-tested quad drawn after the stadium (one draw, only while the ball is in flight).
 [Low frame with the aid](graphics-v2/night/low-aid-fixed.png). The contrast numbers above were measured with the
 aid hidden, so they come from the larger ball mesh alone.
+
+## Webcam play rendering fix (2026-12-18)
+
+Webcam play looked blocky and switched to Low mid-match. Two causes:
+- The dynamic render scale (floor 0.6) and the camera-play tier scale (0.6-0.8) multiplied, down to a pixel ratio of
+  0.42. Together they now never go below SCALE_FLOOR (0.6).
+- Auto graphics (step 1) measured frame times during webcam play, where pose inference shares the CPU/GPU, so it
+  demoted Balanced to Low and remembered that for every later match, keyboard play included. Auto no longer measures
+  in webcam play (it has its own controller, adaptive.ts), and the stored history moved to `cricket.graphics.auto.v3`
+  so a false demotion is re-measured.
+
+Same fake-camera run (tools/camplayshots.mjs): before, Balanced → Low and pixel ratio 0.42-0.66; after, Balanced
+throughout, 0.60-0.66, 30 fps, tracking ready. [Before](graphics-v2/webcam/before.png) · [after](graphics-v2/webcam/after.png)
