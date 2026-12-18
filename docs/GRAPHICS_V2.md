@@ -341,3 +341,38 @@ Webcam play looked blocky and switched to Low mid-match. Two causes:
 
 Same fake-camera run (tools/camplayshots.mjs): before, Balanced → Low and pixel ratio 0.42-0.66; after, Balanced
 throughout, 0.60-0.66, 30 fps, tracking ready. [Before](graphics-v2/webcam/before.png) · [after](graphics-v2/webcam/after.png)
+
+## Phone look and standing players (2026-12-19)
+
+Sai played the live build on a phone (Low, landscape): the stands were a coarse mosaic of coloured blocks, the frame
+looked low resolution, and the fielders, keeper and batter bobbed up and down while standing.
+
+**Stands.** The overnight phone crowd painted each half-metre cell a random strong colour; at stand distance each cell
+is 3-4 pixels, so it aliased into blocks. The crowd shader now draws a seat back under each person, shades every row
+light to dark, and fades seats smaller than a few pixels to a soft, patchy crowd tone (one noise lookup, no `sin`).
+Still no texture and no extra draw call. [Before](graphics-v2/phone-look/before.png) · [after](graphics-v2/phone-look/after.png)
+
+**Resolution.** Raising Low's pixel-ratio ceiling from 1 to 1.25 was tried and cost ~5 % at 4x (mean 29.1 → 27.8,
+worst second 20-29 → 15-27; [probe](graphics-v2/phone-look/probes-4x-low-pixelratio-1.25.jsonl)), so Low stays at 1,
+as the plan's rule says.
+
+**Bobbing.** `tools/bobprobe.mjs` measures each player's hip travel while standing between balls:
+
+| Player | Before | After |
+|---|---|---|
+| Fielders | 4.2-5.2 cm, ~2.3 bounces/s | 0.6-1.5 cm, no bounce |
+| Keeper | 3.9 cm | 0.5 cm |
+| Batter | 2.9-4.0 cm | 0.2 cm |
+| Umpires | 0.7-0.8 cm | unchanged |
+
+Cause: `Field_Ready` is a 0.8 s bounce on the toes (3 cm of hip travel), looped whenever a fielder stood still; the
+keeper's crouch and the batter's stance (with its trigger movement) also looped all the time. Between balls they are
+now held near their first key with slow breathing (0.21 Hz, own phase per player). The split-step bounce stays as the
+ball is bowled, and the batter's stance loop and trigger run from the bowler's run-up, starting from the held pose.
+
+**Frame rate (Low, 4x CPU, 6 alternating pairs vs main):** mean 28.5 → 27.6, median 28.7 → 28.2; the gap is the first
+pair (cold start: 27.4 vs 22.9), the other five are level. Draw calls 34 on both.
+[Probe](graphics-v2/phone-look/probes-4x-low-final.jsonl)
+
+Open: in 2 of ~10 automated phone captures the players were drawn grey (as before the overnight self-lit fix) while
+every check of the drawn material showed the correct one. Not reproduced on demand; worth a look on a real phone.

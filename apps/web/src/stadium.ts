@@ -366,8 +366,11 @@ export class Stadium {
     if (!action) return false;
     const { root, rig } = this.batter;
     const duration = action.getClip().duration;
-    sampleClip(rig, this.batMixer, action, inStance ? this.idleClock : progress * duration, inStance);
-    if(inStance) trigger(rig,THREE.MathUtils.euclideanModulo(this.idleClock,duration)/duration);
+    // Between balls the stance is held (calm breathing); the looping trigger movement plays only while the ball is bowled.
+    const calm = inStance && this.calmStance;
+    const stanceTime = calm ? this.calmClipTime(0) : this.idleClock - this.stanceStart;
+    sampleClip(rig, this.batMixer, action, inStance ? stanceTime : progress * duration, inStance);
+    if(inStance&&!calm) trigger(rig,THREE.MathUtils.euclideanModulo(stanceTime,duration)/duration);
     else if(leaving) {
       const lift=progress/.18;
       turn(rig,'spine_01',-.15*lift,.23*lift,-.13*lift,true);
@@ -420,6 +423,11 @@ export class Stadium {
     actor.lockFeet=['Field_Run','Field_Throw','Field_Walk','Field_Ready','Keep_Crouch','Field_Catch','Keep_Take','Keep_Rise','Keep_Stump','Field_Pickup'].includes(clip);
     return true;
   }
+  /** A standing loop held near its first key: the clip time drifts 0-0.06 s and back at ~0.2 Hz, so the hips move about
+   * 1 cm (breathing) instead of the loop's full bounce. Each player gets its own phase. */
+  private calmStance=false;
+  private stanceStart=0;
+  private calmClipTime(i:number){return .03*(1-Math.cos(2*Math.PI*.21*this.idleClock+i*1.7));}
   private fieldClipDuration(actor:Actor,clip:FieldClipName,fallback:number):number{
     return this.fieldMixers.get(actor)?.actions.get(clip)?.getClip().duration||fallback;
   }
@@ -1182,6 +1190,8 @@ export class Stadium {
     const { width, height } = this.host.getBoundingClientRect();
     if (!width || !height) return;
     // Preserve desktop density and keep the touch playfield within its CSS pixel budget.
+    // Low stays at 1 device px per CSS px: 1.25 was tried (Dec 2026) and cost ~5 % fps at 4x on Low (worst second 15-27
+    // vs 20-29), so per the plan's rule it was kept at 1.
     const maxDensity = this.quality === 'ultra' ? 1.5 : this.quality === 'low' || this.phonePerformance ? 1 : 1.25;
     const tierScale = Math.min(1, maxDensity / pixelRatio(devicePixelRatio, 1));
     // The dynamic scale and the camera-play tier scale both cut resolution; together they never go below SCALE_FLOOR
@@ -1237,6 +1247,9 @@ export class Stadium {
   }
 
   draw(s:GameSnapshot,dt:number,lobby:boolean,wallMs=dt*1000){
+    const calm=s.phase!=='bowling';
+    if(this.calmStance&&!calm)this.stanceStart=this.idleClock-this.calmClipTime(0); // continue from the held pose
+    this.calmStance=calm;
     if(this.phonePerformance&&!lobby){
       this.phoneFrame++;
       // Hysteresis keeps a single long frame from changing detail.
@@ -1855,7 +1868,7 @@ export class Stadium {
           if(this.poseFielderClipAt(actor,'Keep_Rise',riseK*this.fieldClipDuration(actor,'Keep_Rise',0.6)))return;
         }
       }
-      if(this.poseFielderClipAt(actor,'Keep_Crouch',this.idleClock,true,s.bowling?.style==='finger-spin'||s.bowling?.style==='wrist-spin'))return;
+      if(this.poseFielderClipAt(actor,'Keep_Crouch',this.calmClipTime(i),true,s.bowling?.style==='finger-spin'||s.bowling?.style==='wrist-spin'))return;
     }
     if(isKeeper&&s.phase==='result'&&out==='caught'&&a.hasBall===false&&a.action==='caught'){
       actor.poseSource='keeper-celebrate';actor.lockFeet=false;
@@ -1909,7 +1922,9 @@ export class Stadium {
       actor.poseSource='field-walk';
       poseFielderWalk(actor.rig,stride/3.43);return;
     }
-    if(useClip&&this.poseFielderClipAt(actor,'Field_Ready',this.idleClock+i*0.19,true))return;
+    // Field_Ready is a 0.8 s bounce on the toes (3 cm of hip travel): right for the split step as the ball is bowled,
+    // but looped while standing between balls it read as players bobbing (Sai). Elsewhere: calm breathing.
+    if(useClip&&this.poseFielderClipAt(actor,'Field_Ready',s.stage==='delivery'?this.idleClock+i*0.19:this.calmClipTime(i),true))return;
     if(isBowler||!actor.blend.settled(actor.poseSource)||(this.frame+i)%3===0)poseFielder(actor.rig,this.idleClock+i*.9,s.stage==='delivery'||a.role==='keeper'?1:0);
   }
 
