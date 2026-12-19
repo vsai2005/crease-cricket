@@ -204,3 +204,14 @@ kbd{font-family:inherit;font-size:9px;opacity:.7;border:1px solid currentColor;p
 .delivery-label,.over-history{text-shadow:0 1px 2px #040a16,0 0 8px #040a16cc}
 .delivery-label p{font-size:11px;letter-spacing:1.2px;color:#f4f7fa}
 .over-history .tiny{color:#f4f7fa}
+
+/* Loading: a picture of the ground at once, under the same shade, until the real one is drawn with its crowd. */
+.world-poster{position:absolute;inset:0;pointer-events:none;background:url('/assets/textures/lobby_poster.webp') center/cover no-repeat;transition:opacity .6s ease-out,visibility 0s .6s}
+.world-poster.gone{opacity:0;visibility:hidden}
+.load-bar{position:absolute;left:0;right:0;bottom:0;z-index:6;pointer-events:none;font-size:11px;letter-spacing:.6px;color:var(--text);text-shadow:0 1px 2px #040a16}
+.load-bar span{display:block;text-align:center;padding-bottom:44px}
+.load-bar>div{height:4px;background:#ffffff24}
+.load-bar i{display:block;height:100%;background:var(--accent);transition:width .25s ease-out}
+.load-bar i.busy{animation:loadPulse 1.1s ease-in-out infinite alternate}
+@keyframes loadPulse{from{opacity:1}to{opacity:.45}}
+@media (prefers-reduced-motion:reduce){.world-poster{transition:none}.load-bar i.busy{animation:none}}

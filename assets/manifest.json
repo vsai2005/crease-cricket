@@ -1809,5 +1809,19 @@
     "status": "Optional: Balanced on desktop, High and Ultra. Without it the instanced crowd.glb is drawn.",
     "bytes": 511070,
     "sha256": "4acd05e95ae081263b88b722de4f9eee3d860049af14978fad2104f5c8364dd5"
+  },
+  {
+    "license": "Original project work; CC0 1.0 inputs",
+    "author": "CREASE project",
+    "source_url": "tools/lobby_poster.mjs",
+    "acquired": "2026-12-19",
+    "asset_id": "lobby-poster",
+    "category": "texture",
+    "format": "WebP",
+    "path": "public/assets/textures/lobby_poster.webp",
+    "modifications": "Picture of the game's own lobby view, 1600 x 750, shown while the 3D files load. No real person or logo. Built by tools/lobby_poster.mjs.",
+    "status": "Every setting.",
+    "bytes": 169084,
+    "sha256": "5659806f365c0067aed12d0e3d6a5712eec691209168ae04fb9cb3b5564ed840"
   }
 ]

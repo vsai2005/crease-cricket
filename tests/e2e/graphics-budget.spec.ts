@@ -35,9 +35,9 @@ for (const gfx of ['performance', 'balanced', 'ultra'] as const) {
       const low = await page.evaluate(() => {
         const a = (window as any).__arena, post = a.ballVisibility.post;
         return { tier: post.tier, composer: !!post.composer, ao: !!post.ao,
-          passes: post.replayPasses.length, shadows: a.renderer.shadowMap.enabled, map: !!a.sun.shadow.map };
+          shadows: a.renderer.shadowMap.enabled, map: !!a.sun.shadow.map };
       });
-      expect(low).toEqual({ tier: 'off', composer: false, ao: false, passes: 0, shadows: false, map: false });
+      expect(low).toEqual({ tier: 'off', composer: false, ao: false, shadows: false, map: false });
     }
     expect(errors).toEqual([]);
     expect(sample.calls).toBeGreaterThan(50);

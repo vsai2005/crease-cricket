@@ -653,7 +653,7 @@ export class Stadium {
       .then(() => new Promise<void>(resolve => setTimeout(resolve, 1200)))
       .then(() => this.disposed ? undefined : this.pendingCrowd?.())
       .then(() => this.disposed ? undefined : this.precompile())
-      .finally(() => { this.pendingCrowd = undefined; this.ktx?.dispose(); });
+      .finally(() => { this.pendingCrowd = undefined; this.ktx?.dispose(); this.backdropVersion++; /* the lobby draws only on a change: show the crowd */ });
     this.extrasReady.catch(e => console.warn('crowd not loaded', e));
     this.observer = new ResizeObserver(()=>this.resizeSoon()); this.observer.observe(host); this.resize();
   }
@@ -662,16 +662,36 @@ export class Stadium {
     const textures = this.ktx = new PlayerTextures().setTranscoderPath('/basis/').setWorkerLimit(2).detectSupport(this.renderer);
     await this.loadModels(new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(textures));
   }
+  /** Download progress of the 3D files, 0 to 1. */
+  onProgress?: (fraction: number) => void;
   private ktx?: PlayerTextures;
   private pendingCrowd?: () => Promise<void>;
   /** Compile every shader the scene needs without blocking the main thread (KHR_parallel_shader_compile when the
    *  driver has it). Without this the first draw links ~34 programs synchronously: 9 s of a 13 s freeze measured
    *  under 4x CPU throttle on a phone viewport. */
   private async precompile() {
-    try { await this.renderer.compileAsync(this.scene, this.camera); } catch (e) { console.warn('shader precompile skipped', e); }
+    try {
+      await this.ballVisibility.precompile(this.scene, this.camera);
+      // Without that extension the driver finishes a program when it is first read. Read them one at a time, letting the
+      // page breathe in between, instead of all together in the first frame.
+      for (const program of [...this.renderer.info.programs ?? []]) {
+        if (this.disposed) return;
+        const t = performance.now();
+        program.getUniforms();
+        if (performance.now() - t > 4) await new Promise(resolve => setTimeout(resolve));
+      }
+    } catch (e) { console.warn('shader precompile skipped', e); }
   }
   private async loadModels(loader: GLTFLoader) {
-    const get=(p:string)=>loader.loadAsync(assetUrl(p));
+    // The bar counts bytes, weighted by rough file size (MB): the stadium is about half of it all.
+    const weight=(p:string)=>p.includes('stadium')?15:p===FULL_BATTER?4:p.includes('fielder.glb')||p===SQUAD?2:1;
+    const parts=new Map<string,[done:number,weight:number]>();
+    const report=()=>{let done=0,all=0;for(const [d,w] of parts.values()){done+=d*w;all+=w;}this.onProgress?.(all?done/all:0);};
+    const get=(p:string)=>{
+      parts.set(p,[0,weight(p)]);
+      return loader.loadAsync(assetUrl(p),e=>{if(e.lengthComputable&&e.total){parts.set(p,[Math.min(1,e.loaded/e.total),weight(p)]);report();}})
+        .finally(()=>{parts.set(p,[1,weight(p)]);report();});
+    };
     // Offline, the optional batter is there only if this device has used it before. The standard one is always saved.
     const batter=this.fullBatter?get(FULL_BATTER).catch(e=>{console.warn('full-detail batter unavailable, using the standard one',e);return get('/assets/batter.glb');}):get('/assets/batter.glb');
     // Optional too: without it the turf keeps its painted detail.
@@ -1464,11 +1484,10 @@ export class Stadium {
     if(this.renderer.shadowMap.needsUpdate)this.shadowElapsed=0;
     const showAid = this.ball.visible && (s.ballHeld ?? -1) < 0 && (s.stage === 'delivery' || s.stage === 'in-play');
     this.scaleBallForView(showAid);
-    // Graphics V3 step 8: streak behind a fast ball (all tiers); replay look (motion blur + depth of field on the ball).
+    // Graphics V3 step 8: streak behind a fast ball (all tiers).
     this.ballStreak.update(this.ball.position, dt, showAid, this.camera, this.ball.scale.x);
     if(this.bounceDetector.step(this.ball.position.y,showAid&&!this.replaying)&&Math.abs(this.ball.position.z)<11)this.bounceMark.trigger(this.ball.position);
     this.bounceMark.update(dt);
-    this.ballVisibility.setReplay(this.replaying, this.ball.position);
     this.ballVisibility.draw(this.scene, this.camera, this.ball.position, this.ballVisibilityMode, showAid, s.stage === 'delivery');
   }
 

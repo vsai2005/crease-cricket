@@ -96,7 +96,7 @@ function App(){
  const engineRequest=useRef(0), engineMounted=useRef(false);
  function replaceEngine(game:CricketGame){engine.current.dispose();engine.current=game;}
  const motion=useRef<FreeMotionController|null>(null), cameraRequest=useRef(0), screenRef=useRef<Screen>('lobby'), auto=useRef(0), soundRef=useRef(true), audio=useRef<AudioContext|null>(null);
- const [screen,setScreen]=useState<Screen>('lobby'),[loaded,setLoaded]=useState(false),[error,setError]=useState('');
+ const [screen,setScreen]=useState<Screen>('lobby'),[loaded,setLoaded]=useState(false),[progress,setProgress]=useState(0),[drawn,setDrawn]=useState(false),[crowdIn,setCrowdIn]=useState(false),[error,setError]=useState('');
  const [snap,setSnap]=useState(()=>engine.current.getSnapshot()),[difficulty,setDifficulty]=useState<Difficulty>('practice'),[hand,setHand]=useState<'right'|'left'>('right'),[mode,setMode]=useState<'compact'|'full'>('compact'),[input,setInput]=useState<'manual'|'camera'>('manual');
  // Round 3 player bowling: the player bowls to an AI batter (keyboard / pointer).
  const [role,setRole]=useState<'bat'|'bowl'>('bat'),roleRef=useRef<'bat'|'bowl'>('bat');roleRef.current=role;
@@ -364,6 +364,8 @@ function App(){
    try{stadium=new Stadium(host.current,qualityRef.current);}catch(e){setError(`WebGL is unavailable: ${String(e)}`);return;}
    arena.current=stadium;stadium.setQuality(qualityRef.current);
    if(import.meta.env.DEV||new URLSearchParams(location.search).has('probe')){(window as unknown as {__arena:Stadium}).__arena=stadium;(window as unknown as {__engine:typeof engine}).__engine=engine;}
+   stadium.onProgress=f=>{if(alive)setProgress(p=>Math.max(p,Math.round(f*20)*5));};
+   stadium.extrasReady.catch(()=>undefined).then(()=>{if(alive)setCrowdIn(true);window.dispatchEvent(new Event('crease:loaded'));});
    stadium.ready.then(()=>{if(alive){worldReady=true;setLoaded(true);}}).catch(e=>{if(alive)setError(`3D asset load failed: ${e.message}`);});
    engineMounted.current=true;
    const pacer=new RefreshPacer();
@@ -444,7 +446,7 @@ function App(){
       if(import.meta.env.DEV)(window as unknown as {__snap:GameSnapshot}).__snap=s;
       if(stadium.debug)draw(s,now,realDt,0,true,true);
       else if(view==='results')draw(s,now,realDt,15,false,false);
-      else{stadium.draw(s,0,true);lastBackdrop=stadium.backdropVersion;}
+      else{stadium.draw(s,0,true);lastBackdrop=stadium.backdropVersion;setDrawn(true);}
      }
      return;
     }
@@ -717,7 +719,8 @@ function App(){
  const runRisk=snap.phase==='flight'&&(input==='camera'||snap.manualBatting?.canRun)?engine.current.runRisk():null;
  const riskLabel=runRisk&&<span className={`run-risk ${runRisk.level}`} role="status" title="Fielders' time to the stumps minus yours">{runRisk.level==='safe'?'SAFE':runRisk.level==='risky'?'RISKY':'DANGER'} {runRisk.margin>=0?'+':''}{runRisk.margin.toFixed(1)} s</span>;
  return <main className={`${large?'large-type':''} ${playing?'is-playing':''} ${manualHud?'manual-batting':''}`}>
-  <div className="world" ref={host}/><div className="world-shade"/><output hidden id="game-state" data-phase={snap.phase} data-stage={snap.stage} data-time={snap.time} data-contact={snap.manualBatting?.arrival?.contact??snap.contactTime} data-frame-p95={telemetry.current.snapshot().frame.p95Ms} data-frame-samples={telemetry.current.snapshot().frame.samples}/>
+  <div className="world" ref={host}/><div className={`world-poster ${drawn&&(crowdIn||playing)?'gone':''}`} aria-hidden="true"/><div className="world-shade"/>
+  {!playing&&!drawn&&!error&&<div className="load-bar" role="progressbar" aria-label="Loading the stadium" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}><span>{progress<100?`Loading the stadium · ${progress}%`:'Getting the players ready…'}</span><div><i className={progress<100?'':'busy'} style={{width:`${progress}%`}}/></div></div>}<output hidden id="game-state" data-phase={snap.phase} data-stage={snap.stage} data-time={snap.time} data-contact={snap.manualBatting?.arrival?.contact??snap.contactTime} data-frame-p95={telemetry.current.snapshot().frame.p95Ms} data-frame-samples={telemetry.current.snapshot().frame.samples}/>
   <header className="masthead"><a className="wordmark" href="#" onClick={e=>{e.preventDefault();leave();}}><span className="brand-icon">C</span>CREASE<span className="brand-dot">.</span></a><span className="edition">MOTION CRICKET <i/> FIRST INNINGS / 01</span><div className="header-actions"><span className="local-indicator"><i/> LOCAL PLAY</span><button className="icon-button" aria-label="Open settings" onClick={()=>{if(playing)pause();setSettings(true);}}>⚙</button></div></header>
   {error&&<div role="alert" className="error-banner">{error}<button onClick={()=>setError('')}>Dismiss</button></div>}
   {screen==='lobby'&&<section className="lobby panel-enter"><div className="eyebrow"><span/> THE GAME MOVES WITH YOU</div><h1>Your movement.<br/>Your <em>moment.</em></h1><p className="intro">Step up. Find your timing. Own the over.<br/>Cricket, played with your whole body.</p><div className="lobby-actions"><button className="primary" onClick={()=>navigate('setup')}>Quick match <span>↗</span></button><button className="text-button" onClick={()=>{setDifficulty('practice');navigate('setup');}}>Practice mode <span>→</span></button></div><div className="lobby-detail"><span>01 <b>One over. Six opportunities.</b></span><span>02 <b>No controller required.</b></span><span>03 <b>Your camera stays private.</b></span></div></section>}
@@ -813,5 +816,8 @@ if('serviceWorker'in navigator&&import.meta.env.PROD){
   // A new deploy's worker takes over (skipWaiting in tools/build_pwa.mjs): reload once so the page runs the new game.
   const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload();}});
-  navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>undefined);
+  const register=()=>navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>undefined);
+  // On a first visit the worker downloads every file again for offline play: let the game finish loading first.
+  if(hadController)void register();
+  else{const late=setTimeout(register,60_000);addEventListener('crease:loaded',()=>{clearTimeout(late);void register();},{once:true});}
 }

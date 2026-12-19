@@ -839,5 +839,21 @@ Low, pushed version against this one, 4x CPU slowdown: 29.80, 29.86, 29.80, 29.7
 29.46, 29.79, 29.70, 29.72 (mean 29.69, median 29.71). These runs came just before the last small change to when a resize is applied.
 Balanced on the owner's 2015-class laptop: about 40 frames a second in play, 20 to 30 in close-ups.
 
-Start-up, measured and not changed: about 15 s on a first visit and 8 s on a second on that laptop; about 30 MB of files, then a 4 s freeze
-on the first draw. The version before the new graphics took 10.5 and 8.5 s.
+### Faster start and sharp replays · 2026-12-20
+
+- **The freeze before the first picture.** Shaders were compiled ahead for the canvas, but the post chain draws into a linear buffer
+  without tone mapping, so 35 of 64 programs were built again, one by one, in the first frame. `precompile` now uses the real target
+  and includes the pass shaders: 40 programs in all, 4 built late. Longest freeze, main against this, three runs each:
+  3.10, 2.97, 2.89 s and 0.73, 0.72, 0.73 s. Crowd in place after 8.6, 8.3, 8.2 s and 6.1, 6.4, 6.2 s.
+- **A picture at once.** `lobby_poster.webp` (169 KB, made from the game by `tools/lobby_poster.mjs`) and a progress bar show until the
+  real ground is drawn with its crowd. The lobby is also drawn again when the crowd arrives; its seats could stay empty.
+- **One download, not two.** On a first visit the offline worker fetched every file again while the game was loading. It now waits.
+- **Replays.** Depth of field followed the ball and left the batter and stumps soft. It and the replay motion blur are gone, by the
+  owner's wish; `tools/gfxreplay.mjs` and the replay-pass check in `graphics-budget.spec.ts` went with them.
+- **Performance on a phone.** The sightscreen was olive: its 8-bit colour went over 1 and wrapped round. Now capped.
+
+Low at 4x CPU slowdown, main 28.86, 22.22, 29.86, 29.78, 29.72, 29.86 (mean 28.38, median 29.75), this 29.09, 29.45, 28.85, 28.23, 29.78, 29.92
+(mean 29.22, median 29.27), 34 calls in both. Two earlier sets are not used: the owner was playing and another project's tests ran (load up to 113).
+
+The six-ball browser test failed once in the last full run, on ball six, at its 120 s limit, and 16 of 17 passed. A whole over takes
+117, 118, 118 s on main and 114, 98, 118 s here, so the limit is tight by itself; it was left as it is and the test was run again alone.

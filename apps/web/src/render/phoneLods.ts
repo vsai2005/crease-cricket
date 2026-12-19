@@ -100,6 +100,8 @@ export function phoneGround(scene: THREE.Scene) {
     // Graphics V2 (plan part 2.4 / 7.3): textured materials have a white base colour, which baked the concrete stands
     // into near-white slabs behind the bowler. Use their real mid tones; stands are the darkest, least saturated layer.
     const tint=(PHONE_TINT[m.name]?new THREE.Color(PHONE_TINT[m.name]):m.color.clone()).add(m.emissive);
+    // The colours are 8-bit: a sum above 1 wrapped round and drew the off-white sightscreen olive.
+    tint.setRGB(Math.min(1,tint.r),Math.min(1,tint.g),Math.min(1,tint.b));
     const stands=m.name==='Stadium_Concrete'||m.name==='Stadium_StandsNavy';
     for(let i=0;i<position.count;i++){
       positions.setXYZ(offset+i,position.getX(i),position.getY(i),position.getZ(i));

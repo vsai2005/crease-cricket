@@ -246,9 +246,17 @@ export class BallVisibility {
 
   /** Post tier (postfx.ts postTierFor). Call resize afterwards. */
   setPostTier(tier: PostTier) { this.post.setTier(tier); }
-  /** Replay look (post tiers only): camera motion blur + depth of field focused on `focus` (the ball). */
-  setReplay(on: boolean, focus?: THREE.Vector3) { this.post.setReplay(on, focus); }
   get postTier(): PostTier { return this.post.tier; }
+
+  /** Compile the scene's shaders for the target draw() will use, so the first frame does not build them again. */
+  async precompile(scene: THREE.Scene, camera: THREE.Camera) {
+    if (this.post.tier !== 'off') return this.post.precompile(scene, camera);
+    const renderer = this.renderer, before = renderer.getRenderTarget();
+    renderer.setRenderTarget(this.target.samples > 0 ? this.target : null);
+    const work = renderer.compileAsync(scene, camera);
+    renderer.setRenderTarget(before);
+    await work;
+  }
 
   setAntialias(enabled: boolean) {
     const samples = enabled ? this.maxSamples : 0;

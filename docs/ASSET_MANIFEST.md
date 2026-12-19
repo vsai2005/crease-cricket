@@ -184,6 +184,7 @@ All optional except the stadium: High (phone), Ultra and Balanced on desktop loa
 | --- | ---: | --- | --- |
 | `squad_premium.glb` | 1,543,132 | CC0 1.0 | `b5f920140648abd24ce799848e57fd9a7164cc7656f8067d1efb05cb50579fc6` |
 | `textures/crowd_people.ktx2` | 511,070 | CC0 1.0 | `4acd05e95ae081263b88b722de4f9eee3d860049af14978fad2104f5c8364dd5` |
+| `textures/lobby_poster.webp` (the game's own lobby view, `tools/lobby_poster.mjs`) | 169,084 | Original project work | `5659806f365c0067aed12d0e3d6a5712eec691209168ae04fb9cb3b5564ed840` |
 | `stadium_seats_light.bin` | 45,312 | Original project work | `6a5695fc2b551663a0a0b0a5e95248fe144bbd99359172bdb0a64a5d46656ed5` |
 | `stadium.glb` | 15,268,372 | As before | `8a7d7f9cbc1620160e81e20fcad25685216f78a4ded72985d55e8bd6639eb4ed` |
 
