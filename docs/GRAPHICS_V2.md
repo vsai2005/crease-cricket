@@ -478,3 +478,26 @@ by pelvis height) after converting the Unreal FBX in Blender on Colab (`tools/co
 
 Not done in this batch (next): a rebuilt stadium model and crowd sprites were not needed for this step, since the
 existing bowl already has baked light and a 3D crowd that phones now see on Balanced; faces and 2K kit textures; a light-probe grid and SSAO.
+
+## Keeper facing, no confidence bar, vivid grade and a brighter ball aid (2026-12-19)
+
+From Sai's playtest: the keeper looked the wrong way, the confidence bar covered the batter, and the ball should be as
+easy to see as in modern mobile cricket games. [Phone before / after](graphics-v2/keeper-hud-colour/phone-before-after.png)
+
+- **Keeper.** After returning the ball the simulation leaves him in 'return', still facing the side he threw from, until
+  the next delivery, so he crouched for the next ball side-on (chest-to-batter cosine 0.13, `tools/facing.mjs`). Back at
+  his mark, and while he throws (the clip supplies the side-on wind-up), he now faces the pitch: 0.98 between balls.
+- **Batter-confidence meter removed.** With the timing bar already off by default, no meter is drawn over the batter.
+- **Grade.** The Balanced / Ultra colour LUT was a reverse S-curve (lifting darks, lowering lights). It is now a firmer
+  contrast S-curve with 15 % more saturation; turf is 10 % more saturated on every tier (Low has no grade).
+- **Ball.** Glossier leather (roughness 0.78 → 0.55). Touch screens now default to the High aid (as camera play does):
+  a light and a dark rim and a warm halo.
+
+| Ball contrast, phone (`tools/ballsee.mjs`, median over one delivery) | Low | Balanced |
+|---|---|---|
+| Before | 2.97 | 3.40 ([sheet](graphics-v2/keeper-hud-colour/ball-phone-before.png)) |
+| Grade only | 2.99 | 3.31 (colour distance 164 → 173) |
+| Grade + High aid (new phone default) | 3.70 | 4.05 ([sheet](graphics-v2/keeper-hud-colour/ball-phone-default.png)) |
+
+Low, 4x CPU, 4 pairs vs main: 29.81 → 29.83 fps, 34 draw calls on both. Unit tests (988) and e2e (batting controls,
+phone, graphics budget, game: 10) pass.

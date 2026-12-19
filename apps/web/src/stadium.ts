@@ -797,8 +797,9 @@ export class Stadium {
         material.color.set('#9a1418');
         material.emissive.set('#6e0d10');
         material.emissiveIntensity=.55;
-        // Multiply the roughness map, retaining the difference between hemispheres.
-        material.roughness=.78;
+        // Multiply the roughness map, retaining the difference between hemispheres. 0.78 -> 0.55 (2026-12-19): a sharper
+        // gloss highlight catches the eye in flight.
+        material.roughness=.55;
         material.envMapIntensity=1.18;
       }else this.ball.add(part.clone());
     });
@@ -1833,7 +1834,12 @@ export class Stadium {
     const isKeeper=a.role==='keeper';
     // The simulation blends travel with the ball bearing. Preserve lateral keeper dives.
     const pitchFace=Math.atan2(-a.x,-a.z);
-    const keepFacingPitch=isKeeper&&(a.state==='keep'||a.state==='dive'||(a.state==='recover'&&a.action==='dived'));
+    // After returning the ball the simulation leaves the keeper in 'return', still facing the side he threw from, until
+    // the next delivery: he crouched for the next ball looking at the side (Sai). Back at his mark he faces the pitch.
+    const keepFacingPitch=isKeeper&&(a.state==='keep'||a.state==='dive'||(a.state==='recover'&&a.action==='dived')||(a.state==='return'&&!a.hasBall)
+      // His return to the bowler: the throw clip already turns the body side-on; the simulation's side-on facing on top
+      // of it pointed his chest away from the bowler.
+      ||a.state==='prepare-throw'||a.state==='throw');
     const want=keepFacingPitch?pitchFace:a.facing;
     const head=turnBody(this.heading.get(actor)??want,want,this.lastDt);
     this.heading.set(actor,head);root.rotation.y=head;
