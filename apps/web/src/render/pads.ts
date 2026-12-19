@@ -15,7 +15,10 @@ function padVertexSets(mesh: THREE.SkinnedMesh): Set<number>[] {
   const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
   const idx = mesh.geometry.index;
   if (!idx) return [];
-  return mesh.geometry.groups.filter(g => /(^|_)Pads$/.test(mats[g.materialIndex ?? 0]?.name ?? '')).map(g => {
+  return mesh.geometry.groups.filter(g => {
+    const m = mats[g.materialIndex ?? 0];
+    return /(^|_)Pads$/.test(m?.name ?? '') && m.userData.crease !== 'modelled'; // authored at its final size, canes and all
+  }).map(g => {
     const s = new Set<number>(); for (let i = g.start; i < g.start + g.count; i++) s.add(idx.getX(i)); return s;
   });
 }

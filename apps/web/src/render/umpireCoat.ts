@@ -34,7 +34,7 @@ export class UmpireCoat {
       this.worn.push(new Vector3(Math.sin(angle)*(width+ripple),v,Math.cos(angle)*(.166+ripple-.061*shoulder)+.025+.052*ease(Math.cos(angle),.2,.65)*ease(v,.21,.39)*(1-ease(v,.65,.85))));
       this.folded.push(new Vector3((u-.5)*(.32-.29*v),-.57*(1-v),.038*Math.sin(u*Math.PI*8)*(1.15-v)));
       const trim=edge===0||j===0||j===m;
-      const color=new Color(trim?'#c3b18a':edge<3||j===1?'#162636':'#304965');
+      const color=new Color(trim?'#4c5561':edge<3||j===1?'#10161f':'#1b2430');
       colors.push(...color.toArray());
       const side=Math.min(i,n-i);
       if(i<n&&j<m&&!(j>=15&&j<20&&side>=8&&side<=14)){

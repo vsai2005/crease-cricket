@@ -2,7 +2,7 @@
 Bakes the stance and eight shots into batter.glb. Run headless after human_batter
 using tools/colab/job_batclips.py.
 
-Stance is a 1.6 s idle loop with planted feet, a weight shift, a knee dip and a bat tap.
+Stance is a 1.6 s idle loop with planted feet, a weight shift, a knee dip and a small waggle of the raised bat.
 Shots (all 1.0 s at 50 fps, identical stance at t = 0.0 s, backlift and trigger step around 0.17 s, ball contact at
 exactly 0.42 s / frame 21, athletic follow-through ending near a balanced finish):
   "Shot_straight"  front-foot straight drive (0.56 m stride, head over the ball, bat vertical, high finish)
@@ -46,19 +46,19 @@ HANDLE_GAP = GRIP["spacing"]
 # Shared key times (s): stance, backlift, stride/downswing, contact (0.42 s), mid follow-through, peak finish, balanced finish.
 T = [0.0, 0.17, 0.30, 0.42, 0.56, 0.74, 1.0]
 
-# Shared stance (t = 0.0 s) matching poses.ts poseBatter(progress <= 0):
-# side-on (-62 deg), flexed knees (drop 0.11 m), hands together in front of thighs, bat tapped behind the back toe.
-# Players fix (2026-12-12, Sai): side-on (hips ~12 deg open, was 28), soft knees (drop 0.07, was 0.11: the knees came 16-28 cm
-# forward and the back shin crossed the bat), feet 40 cm apart (front 0.22, back -0.18), hands out in front of the front
-# thigh, blade toe resting just behind the back foot and clear of the legs (it was 12 cm inside the back pad).
+# Shared stance (t = 0.0 s), drawn from photographs of batters waiting for the ball (docs/GRAPHICS_V2.md): side-on, feet
+# 44 cm apart, knees soft, chest over the toes with a rounded back, hands together in front of the back thigh, and the bat
+# held up behind them, above the stumps. Until 2026-12-19 the batter stood upright with the toe of the bat on the turf.
 STANCE = {
-    "turn": -78, "sturn": -4, "lean": 14, "drop": 0.07, "shift": 0.0, "px": 0.0,
-    "lx": 0.0, "ly": 0.0, "lz": 0.22, "lyaw": -70,
-    "rx": 0.0, "ry": 0.0, "rz": -0.18, "ryaw": -90,
-    "gx": -0.30, "gy": 0.826, "gz": 0.0,  # toe taps the turf (bake check: lowest point within 5 mm)
-    "bx": 0.0, "by": -0.9533, "bz": -0.3021,
-    "fx": 0.0, "fy": -0.3021, "fz": 0.9533,
+    "turn": -80, "sturn": -6, "lean": 34, "drop": 0.095, "shift": 0.01, "px": 0.02,
+    "lx": 0.0, "ly": 0.0, "lz": 0.26, "lyaw": -72, "lheel": 0.0,
+    "rx": 0.0, "ry": 0.0, "rz": -0.18, "ryaw": -92, "rheel": 0.0,
+    "gx": -0.28, "gy": 0.84, "gz": 0.02,
+    "bx": -0.17, "by": 0.34, "bz": -0.92,
+    "fx": 0.60, "fy": -0.75, "fz": -0.39,  # wrists above the handle, on the body side
 }
+# The forward lean is shared down the back, so it curves like a spine instead of tipping over at the hips.
+LEAN_SHARE = {"pelvis": 0.50, "spine_02": 0.28, "spine_03": 0.22}
 
 # Per-shot channel tables aligned with T.
 # Angles in degrees; positions in metres (game character frame); ly/ry are height offsets above rest ankle height.
@@ -67,10 +67,10 @@ STANCE = {
 SHOTS: dict[str, dict[str, list[float]]] = {
     "straight": {
         "turn":  [STANCE["turn"], -68, -52, -32, -18,  -4,  -8],
-        "sturn": [STANCE["sturn"], -10, -10,   4,  10,  14,  10],
-        "lean":  [STANCE["lean"],  12,  22,  28,  20,  10,  12],
-        "drop":  [STANCE["drop"], 0.08, 0.16, 0.22, 0.18, 0.14, 0.15],
-        "shift": [STANCE["shift"], 0.02, 0.22, 0.40, 0.42, 0.42, 0.40],
+        "sturn": [STANCE["sturn"], -12, -12, 2, 10, 14, 10],
+        "lean": [STANCE["lean"], 24, 32, 36, 30, 20, 20],
+        "drop": [STANCE["drop"], 0.1, 0.2, 0.265, 0.24, 0.2, 0.2],
+        "shift": [STANCE["shift"], 0, 0.26, 0.46, 0.49, 0.49, 0.47],
         "px":    [STANCE["px"],  -0.02, -0.04, -0.05, -0.04, -0.02, -0.02],
         # Compact front-foot stride; back foot anchored after the trigger, heel lifts slightly in follow-through
         "lx":    [STANCE["lx"],  -0.02, -0.05, -0.05, -0.05, -0.05, -0.05],
@@ -78,7 +78,7 @@ SHOTS: dict[str, dict[str, list[float]]] = {
         "lz":    [STANCE["lz"],   0.34,  0.73,  0.78,  0.78,  0.78,  0.77],
         "lyaw":  [STANCE["lyaw"],  -52,   -28,   -26,   -24,   -22,   -24],
         "rx":    [STANCE["rx"],  -0.05, -0.05, -0.05, -0.05, -0.05, -0.05],
-        "ry":    [0.0,            0.00,  0.00,  0.01,  0.03,  0.03,  0.02],
+        "ry": [STANCE["ry"], 0, 0, 0, 0, 0, 0],
         "rz":    [STANCE["rz"],  -0.22, -0.22, -0.22, -0.22, -0.22, -0.22],
         "ryaw":  [STANCE["ryaw"],  -88,   -82,   -78,   -74,   -70,   -72],
         # Top-hand palm target (Socket_BatGrip_L)
@@ -92,13 +92,15 @@ SHOTS: dict[str, dict[str, list[float]]] = {
         "fx":    [STANCE["fx"],  -0.25,  0.00,  0.00,  0.00,  0.00,  0.00],
         "fy":    [STANCE["fy"],  -0.80, -0.78,  0.14,  1.00,  0.42,  0.52],
         "fz":    [STANCE["fz"],  -0.60,  0.62,  0.99, -0.05, -0.90, -0.85],
+        "rheel": [STANCE["rheel"], 0, 14, 44, 56, 58, 54],
+        "lheel": [STANCE["lheel"], 0, 0, 0, 0, 0, 0],
     },
     "cover": {
         "turn":  [STANCE["turn"], -68, -46, -26,  -8,   6,   2],
-        "sturn": [STANCE["sturn"], -10, -10,   4,  12,  16,  12],
-        "lean":  [STANCE["lean"],  12,  22,  26,  18,  10,  12],
-        "drop":  [STANCE["drop"], 0.08, 0.16, 0.22, 0.18, 0.14, 0.15],
-        "shift": [STANCE["shift"], 0.02, 0.22, 0.36, 0.38, 0.38, 0.36],
+        "sturn": [STANCE["sturn"], -12, -12, 2, 12, 16, 12],
+        "lean": [STANCE["lean"], 24, 32, 35, 28, 19, 20],
+        "drop": [STANCE["drop"], 0.1, 0.2, 0.262, 0.24, 0.2, 0.2],
+        "shift": [STANCE["shift"], 0, 0.26, 0.43, 0.46, 0.46, 0.44],
         "px":    [STANCE["px"],  -0.04, -0.12, -0.16, -0.16, -0.14, -0.14],
         # Stride out toward the off side (-X) toward the pitch of the cover drive
         "lx":    [STANCE["lx"],  -0.10, -0.28, -0.34, -0.34, -0.34, -0.32],
@@ -106,7 +108,7 @@ SHOTS: dict[str, dict[str, list[float]]] = {
         "lz":    [STANCE["lz"],   0.37,  0.79,  0.82,  0.82,  0.82,  0.80],
         "lyaw":  [STANCE["lyaw"],  -56,   -46,   -46,   -44,   -42,   -44],
         "rx":    [STANCE["rx"],  -0.05, -0.05, -0.05, -0.05, -0.05, -0.05],
-        "ry":    [0.0,            0.00,  0.00,  0.01,  0.03,  0.03,  0.02],
+        "ry": [STANCE["ry"], 0, 0, 0, 0, 0, 0],
         "rz":    [STANCE["rz"],  -0.22, -0.22, -0.22, -0.22, -0.22, -0.22],
         "ryaw":  [STANCE["ryaw"],  -88,   -86,   -84,   -80,   -76,   -78],
         "gx":    [STANCE["gx"],  -0.28, -0.26, -0.34, -0.34, -0.22, -0.22],
@@ -119,12 +121,14 @@ SHOTS: dict[str, dict[str, list[float]]] = {
         "fx":    [STANCE["fx"],  -0.14, -0.24, -0.52, -0.24, -0.26, -0.26],
         "fy":    [STANCE["fy"],  -0.90, -0.74,  0.22,  0.96,  0.44,  0.52],
         "fz":    [STANCE["fz"],  -0.42,  0.63,  0.83, -0.12, -0.86, -0.81],
+        "rheel": [STANCE["rheel"], 0, 14, 42, 56, 60, 56],
+        "lheel": [STANCE["lheel"], 0, 0, 0, 0, 0, 0],
     },
     "pull": {
         "turn":  [STANCE["turn"], -74, -40,   8,  34,  54,  46],
         "sturn": [STANCE["sturn"], -14, -16,  10,  18,  20,  14],
-        "lean":  [STANCE["lean"],   8,   4,   4,   2,  -2,   2],
-        "drop":  [STANCE["drop"], 0.08, 0.12, 0.12, 0.10, 0.08, 0.10],
+        "lean": [STANCE["lean"], 22, 14, 12, 8, 4, 8],
+        "drop": [STANCE["drop"], 0.1, 0.12, 0.13, 0.11, 0.09, 0.1],
         "shift": [STANCE["shift"], -0.06, -0.12, -0.14, -0.12, -0.10, -0.10],
         "px":    [STANCE["px"],   0.02,  0.04,  0.06,  0.08,  0.08,  0.06],
         # Weight shifts back onto back (right) foot; front foot opens toward leg side
@@ -147,18 +151,20 @@ SHOTS: dict[str, dict[str, list[float]]] = {
         "fx":    [STANCE["fx"],   0.04,  0.09,  0.78,  0.74, -0.63, -0.67],
         "fy":    [STANCE["fy"],  -0.89, -0.15, -0.08,  0.10,  0.35,  0.32],
         "fz":    [STANCE["fz"],  -0.44,  0.98,  0.62, -0.67, -0.69, -0.67],
+        "rheel": [STANCE["rheel"], 0, 0, 0, 0, 0, 0],
+        "lheel": [STANCE["lheel"], 6, 22, 30, 34, 30, 24],
     },
     "sweep": {
         "turn":  [STANCE["turn"], -66, -36,   0,  24,  42,  36],
         "sturn": [STANCE["sturn"], -10, -12,   8,  16,  18,  14],
-        "lean":  [STANCE["lean"],  20,  26,  28,  26,  22,  22],
-        "drop":  [STANCE["drop"], 0.18, 0.40, 0.46, 0.46, 0.42, 0.36],
-        "shift": [STANCE["shift"], 0.08, 0.20, 0.24, 0.24, 0.22, 0.20],
+        "lean": [STANCE["lean"], 28, 34, 36, 34, 30, 28],
+        "drop":  [STANCE["drop"], 0.18, 0.40, 0.46, 0.46, 0.43, 0.40],
+        "shift": [STANCE["shift"], 0.08, 0.20, 0.24, 0.24, 0.24, 0.24],
         "px":    [STANCE["px"],  -0.02, -0.04, -0.04,  0.00,  0.02,  0.02],
         # Deep kneeling sweep: front knee bent low near the turf, back knee dropped down behind
-        "lx":    [STANCE["lx"],  -0.06, -0.12, -0.12, -0.12, -0.12, -0.10],
+        "lx":    [STANCE["lx"],  -0.06, -0.12, -0.12, -0.12, -0.12, -0.12],
         "ly":    [0.0,            0.06,  0.00,  0.00,  0.00,  0.00,  0.00],
-        "lz":    [STANCE["lz"],   0.46,  0.78,  0.80,  0.80,  0.80,  0.78],
+        "lz":    [STANCE["lz"],   0.46,  0.78,  0.80,  0.80,  0.80,  0.80],
         "lyaw":  [STANCE["lyaw"],  -52,   -40,   -36,   -28,   -22,   -26],
         "rx":    [STANCE["rx"],  -0.05, -0.05, -0.05, -0.05, -0.05, -0.05],
         "ry":    [0.0,            0.02,  0.04,  0.04,  0.04,  0.04,  0.03],
@@ -174,13 +180,15 @@ SHOTS: dict[str, dict[str, list[float]]] = {
         "fx":    [STANCE["fx"],   0.04, -0.47,  0.80,  0.77, -0.51, -0.56],
         "fy":    [STANCE["fy"],  -0.93, -0.08, -0.12,  0.05,  0.20,  0.18],
         "fz":    [STANCE["fz"],  -0.36,  0.88,  0.58, -0.64, -0.84, -0.81],
+        "rheel": [STANCE["rheel"], 0, 0, 0, 0, 0, 0],
+        "lheel": [STANCE["lheel"], 0, 0, 0, 0, 0, 0],
     },
     "defend": {
         "turn":  [STANCE["turn"], -64, -54, -46, -48, -48, -48],
         "sturn": [STANCE["sturn"],  -6,  -4,  -2,  -2,  -2,  -2],
-        "lean":  [STANCE["lean"],  18,  26,  30,  30,  29,  28],
-        "drop":  [STANCE["drop"], 0.12, 0.18, 0.22, 0.21, 0.21, 0.20],
-        "shift": [STANCE["shift"], 0.04, 0.24, 0.34, 0.34, 0.34, 0.33],
+        "lean": [STANCE["lean"], 26, 34, 38, 38, 37, 36],
+        "drop": [STANCE["drop"], 0.11, 0.2, 0.255, 0.25, 0.25, 0.245],
+        "shift": [STANCE["shift"], 0, 0.26, 0.42, 0.42, 0.42, 0.41],
         "px":    [STANCE["px"],  -0.02, -0.04, -0.05, -0.05, -0.05, -0.05],
         # Controlled forward stride; held still after contact
         "lx":    [STANCE["lx"],  -0.02, -0.04, -0.04, -0.04, -0.04, -0.04],
@@ -188,7 +196,7 @@ SHOTS: dict[str, dict[str, list[float]]] = {
         "lz":    [STANCE["lz"],   0.38,  0.77,  0.80,  0.80,  0.80,  0.80],
         "lyaw":  [STANCE["lyaw"],  -52,   -36,   -34,   -34,   -34,   -34],
         "rx":    [STANCE["rx"],  -0.05, -0.05, -0.05, -0.05, -0.05, -0.05],
-        "ry":    [0.0,            0.00,  0.00,  0.01,  0.01,  0.01,  0.01],
+        "ry": [STANCE["ry"], 0, 0, 0, 0, 0, 0],
         "rz":    [STANCE["rz"],  -0.22, -0.22, -0.22, -0.22, -0.22, -0.22],
         "ryaw":  [STANCE["ryaw"],  -88,   -84,   -84,   -84,   -84,   -84],
         # Soft hands: slight give after contact, then held still beside front pad
@@ -202,26 +210,28 @@ SHOTS: dict[str, dict[str, list[float]]] = {
         "fx":    [STANCE["fx"],   0.00,  0.00,  0.00,  0.00,  0.00,  0.00],
         "fy":    [STANCE["fy"],  -0.99, -0.47, -0.28, -0.26, -0.26, -0.26],
         "fz":    [STANCE["fz"],   0.15,  0.88,  0.96,  0.96,  0.96,  0.96],
+        "rheel": [STANCE["rheel"], 0, 12, 34, 36, 36, 36],
+        "lheel": [STANCE["lheel"], 0, 0, 0, 0, 0, 0],
     },
     "loft": {
         "turn":  [STANCE["turn"], -72, -50, -24,   0,  16,  12],
         "sturn": [STANCE["sturn"], -14, -12,   8,  16,  20,  14],
-        "lean":  [STANCE["lean"],  10,  16,  10,   2,  -6,  -2],
-        "drop":  [STANCE["drop"], 0.08, 0.14, 0.12, 0.08, 0.05, 0.07],
-        "shift": [STANCE["shift"], -0.02, 0.16, 0.28, 0.28, 0.28, 0.26],
+        "lean": [STANCE["lean"], 22, 26, 20, 8, -2, 2],
+        "drop": [STANCE["drop"], 0.1, 0.17, 0.175, 0.17, 0.155, 0.15],
+        "shift": [STANCE["shift"], -0.02, 0.18, 0.32, 0.35, 0.37, 0.35],
         "px":    [STANCE["px"],  -0.02, -0.02, -0.02,  0.00,  0.02,  0.02],
         # Braced front stride to get under the ball and launch it
         "lx":    [STANCE["lx"],  -0.02, -0.02, -0.02, -0.02, -0.02, -0.02],
         "ly":    [0.0,            0.10,  0.00,  0.00,  0.00,  0.00,  0.00],
-        "lz":    [STANCE["lz"],   0.38,  0.76,  0.78,  0.78,  0.78,  0.76],
+        "lz":    [STANCE["lz"],   0.38,  0.70,  0.70,  0.70,  0.70,  0.70],
         "lyaw":  [STANCE["lyaw"],  -52,   -26,   -22,   -18,   -16,   -18],
         "rx":    [STANCE["rx"],  -0.05, -0.05, -0.05, -0.05, -0.05, -0.05],
-        "ry":    [0.0,            0.00,  0.00,  0.01,  0.02,  0.03,  0.02],
+        "ry": [STANCE["ry"], 0, 0, 0, 0, 0, 0],
         "rz":    [STANCE["rz"],  -0.22, -0.22, -0.22, -0.22, -0.22, -0.22],
         "ryaw":  [STANCE["ryaw"],  -88,   -80,   -74,   -66,   -60,   -64],
         # High backlift -> full upward swing -> very high finish
         "gx":    [STANCE["gx"],  -0.28, -0.18, -0.12, -0.04,  0.08,  0.06],
-        "gy":    [STANCE["gy"],   1.24,  0.98,  1.02,  1.44,  1.72,  1.64],
+        "gy":    [STANCE["gy"],   1.24,  0.98,  1.02,  1.41,  1.66,  1.59],
         "gz":    [STANCE["gz"],   0.12,  0.42,  0.56,  0.68,  0.42,  0.44],
         "bx":    [STANCE["bx"],  -0.10, -0.04,  0.00,  0.06,  0.18,  0.16],
         "by":    [STANCE["by"],   0.68, -0.68, -0.84,  0.48,  0.96,  0.97],
@@ -229,12 +239,14 @@ SHOTS: dict[str, dict[str, list[float]]] = {
         "fx":    [STANCE["fx"],   0.00,  0.00,  0.00,  0.00,  0.00,  0.00],
         "fy":    [STANCE["fy"],  -0.73, -0.73,  0.54,  0.88, -0.22, -0.14],
         "fz":    [STANCE["fz"],  -0.68,  0.68,  0.84, -0.48, -0.96, -0.98],
+        "rheel": [STANCE["rheel"], 0, 10, 30, 48, 58, 52],
+        "lheel": [STANCE["lheel"], 0, 0, 0, 0, 0, 0],
     },
     "cut": {
         "turn":  [STANCE["turn"], -76, -68, -49, -38, -32, -40],
         "sturn": [STANCE["sturn"], -12, -16,  -4,  10,  15,  10],
-        "lean":  [STANCE["lean"],   9,   6,   5,   4,   2,   4],
-        "drop":  [STANCE["drop"], 0.07, 0.09, 0.10, 0.08, 0.06, 0.07],
+        "lean": [STANCE["lean"], 22, 18, 18, 16, 12, 14],
+        "drop": [STANCE["drop"], 0.09, 0.12, 0.14, 0.12, 0.09, 0.1],
         "shift": [STANCE["shift"], -0.06, -0.19, -0.23, -0.21, -0.19, -0.19],
         "px":    [STANCE["px"],  -0.03, -0.13, -0.16, -0.16, -0.14, -0.14],
         # Back foot goes deep and across toward off; the front foot stays light.
@@ -257,11 +269,13 @@ SHOTS: dict[str, dict[str, list[float]]] = {
         "fx":    [STANCE["fx"],  -0.40, -0.98, -0.96, -0.21,  0.22,  0.24],
         "fy":    [STANCE["fy"],  -0.73, -0.14, -0.18, -0.24, -0.47, -0.49],
         "fz":    [STANCE["fz"],  -0.55,  0.14, -0.30, -0.94, -0.85, -0.84],
+        "rheel": [STANCE["rheel"], 0, 0, 0, 0, 0, 0],
+        "lheel": [STANCE["lheel"], 4, 16, 24, 24, 20, 18],
     },
     "backdefend": {
         "turn":  [STANCE["turn"], -76, -69, -65, -65, -65, -65],
         "sturn": [STANCE["sturn"],  -8,  -6,  -3,  -3,  -3,  -3],
-        "lean":  [STANCE["lean"],  10,   6,   5,   5,   5,   5],
+        "lean": [STANCE["lean"], 20, 15, 14, 14, 14, 14],
         "drop":  [STANCE["drop"], 0.06, 0.06, 0.07, 0.07, 0.07, 0.07],
         "shift": [STANCE["shift"], -0.06, -0.19, -0.23, -0.23, -0.23, -0.23],
         "px":    [STANCE["px"],  -0.03, -0.10, -0.13, -0.13, -0.13, -0.13],
@@ -284,6 +298,8 @@ SHOTS: dict[str, dict[str, list[float]]] = {
         "fx":    [STANCE["fx"],   0.00,  0.00,  0.00,  0.00,  0.00,  0.00],
         "fy":    [STANCE["fy"],  -0.98, -0.47,  0.00,  0.00,  0.00,  0.00],
         "fz":    [STANCE["fz"],  -0.18,  0.88,  1.00,  1.00,  1.00,  1.00],
+        "rheel": [STANCE["rheel"], 0, 0, 0, 0, 0, 0],
+        "lheel": [STANCE["lheel"], 4, 14, 18, 18, 18, 18],
     },
 }
 
@@ -390,14 +406,17 @@ def sample_channels(channels, t):
         phase = t * FPS / STANCE_END_FRAME
         shift = math.sin(phase * math.tau)
         lift = shift ** 2
-        tap = math.sin(phase * math.pi) ** 8
+        waggle = math.sin(phase * math.pi) ** 2 * math.sin(phase * math.tau * 2)
+        dip = math.sin(phase * math.pi) ** 8
         return {
             **STANCE,
-            "shift": STANCE["shift"] + 0.035 * shift,
-            "drop": STANCE["drop"] + 0.015 * tap,
-            "lean": STANCE["lean"] + 1.2 * tap,
-            "gy": STANCE["gy"] + 0.035 * lift - 0.020 * tap,
-            "gz": STANCE["gz"] + 0.012 * lift,
+            "shift": STANCE["shift"] + 0.018 * shift,
+            "drop": STANCE["drop"] + 0.014 * dip,
+            "lean": STANCE["lean"] + 1.2 * dip,
+            "gy": STANCE["gy"] + 0.014 * lift - 0.010 * dip,
+            "gz": STANCE["gz"] + 0.010 * lift,
+            "by": STANCE["by"] + 0.085 * waggle,
+            "bx": STANCE["bx"] + 0.035 * waggle,
         }
     hold_finish = channels is SHOTS["backdefend"]
     return {k: catmull(T, vals, t, preserve_holds=hold_finish or k in ("rx", "rz")) for k, vals in channels.items()}
@@ -419,16 +438,19 @@ def bat_target(v, t, shot):
     return origin, up, face
 
 
-def stance_toe_height(origin, up, face):
-    # The lowest edge of the equipment.glb toe, which has a 26 mm deep section.
-    return origin.y - 0.780 * up.y - 0.013 * abs(face.y)
+def stance_bat_heights(origin, up, face):
+    """Height of the blade's lowest edge at the toe, and where it passes over the stumps (0.56 m behind the batter)."""
+    toe = origin - up * 0.780
+    k = max(0.0, min(1.0, (origin.z + 0.56) / max(1e-6, origin.z - toe.z)))
+    return tuple((origin + (toe - origin) * q).y - 0.055 * abs(up.cross(face).y) - 0.02 for q in (1, k))
 
 
-def check_stance_toe(heights, tolerance=0):
-    low, high = min(heights), max(heights)
-    if not (-tolerance <= low <= .005 + tolerance and high - low >= .04):
-        raise RuntimeError(f"Stance toe does not lift and tap the turf: {low:.4f}..{high:.4f} m")
-    return {"min": low, "max": high}
+def check_stance_bat(heights):
+    """The bat waits above the bails (0.72 m) and never touches the stumps or the turf."""
+    toe, stumps = (min(column) for column in zip(*heights))
+    if toe < 0.85 or stumps < 0.80:
+        raise RuntimeError(f"The raised bat is too low in the stance: toe {toe:.3f} m, over the stumps {stumps:.3f} m")
+    return {"toe_min": toe, "over_stumps_min": stumps}
 
 
 def radial(vector, axis):
@@ -564,15 +586,22 @@ def _analytic_grip(rest, arm_lengths, v, t, shot):
     pelvis = rest["pelvis"]
 
     def torso(pos):
-        relative = (pos - pelvis).rotate(X, v["lean"] * D2R).rotate(Y, v["turn"] * D2R)
+        relative = (pos - pelvis).rotate(X, v["lean"] * LEAN_SHARE["pelvis"] * D2R).rotate(Y, v["turn"] * D2R)
         return pelvis + Vec(v["px"], -v["drop"], v["shift"]) + relative
 
     spine2 = torso(rest["spine_02"])
     half_turn = v["sturn"] * D2R / 2
-    spine3 = spine2 + (torso(rest["spine_03"]) - spine2).rotate(Y, half_turn)
+    across = X.rotate(Y, v["turn"] * D2R)
+    across3 = across.rotate(Y, half_turn)
+
+    def upper(name):
+        bent = (torso(rest[name]) - spine2).rotate(across, v["lean"] * LEAN_SHARE["spine_02"] * D2R)
+        return spine2 + bent.rotate(Y, half_turn)
+
+    spine3 = upper("spine_03")
     for side, top in (("l", True), ("r", False)):
-        shoulder = spine2 + (torso(rest[f"upperarm_{side}"]) - spine2).rotate(Y, half_turn)
-        shoulders[side] = spine3 + (shoulder - spine3).rotate(Y, half_turn)
+        bent = (upper(f"upperarm_{side}") - spine3).rotate(across3, v["lean"] * LEAN_SHARE["spine_03"] * D2R)
+        shoulders[side] = spine3 + bent.rotate(Y, half_turn)
         fwd, palm = hand_axes(rest, side)
         fingers, normal, offset = hand_frame(up, face, top)
         frames[side] = (fwd, palm, fingers, normal)
@@ -647,8 +676,8 @@ def selftest():
             if not grip_passes(m) or abs(m["spacing_m"] - HANDLE_GAP) >= .01:
                 raise RuntimeError(f"{clip_name}: analytic grip failed at {t:.3f} s: {json.dumps(m)}")
             if channels is None:
-                assert all(pose[k] == STANCE[k] for k in ("lx", "ly", "lz", "lyaw", "rx", "ry", "rz", "ryaw"))
-                toe_heights.append(stance_toe_height(*bat_target(pose, t, shot)))
+                assert all(pose[k] == STANCE[k] for k in ("lx", "ly", "lz", "lyaw", "lheel", "rx", "ry", "rz", "ryaw", "rheel"))
+                toe_heights.append(stance_bat_heights(*bat_target(pose, t, shot)))
             elif shot in ("straight", "cover", "sweep", "defend", "loft") and t >= T[1]:
                 assert all(pose[k] == channels[k][1] for k in ("rx", "rz"))
             elif shot == "backdefend" and t >= T[3]:
@@ -658,9 +687,7 @@ def selftest():
             if t == (0 if channels is None else T[3]):
                 contact_reach = reach["r"]
         if channels is None:
-            check_stance_toe(toe_heights)
-            print(f"Stance: planted feet and matching endpoints, toe {min(toe_heights) * 1000:.1f}"
-                  f"..{max(toe_heights) * 1000:.1f} mm above turf")
+            print("Stance: planted feet and matching endpoints", check_stance_bat(toe_heights))
         print(f"{clip_name}: {len(times)} samples passed, max seat error {max_seat * 1000:.3f} mm, "
               f"max unadjusted overreach {max_reach * 1000:.1f} mm, "
               f"bottom wrist excess at {'stance' if channels is None else 'contact'} {contact_reach * 1000:+.1f} mm")
@@ -724,6 +751,8 @@ def build(preview_dir: str | None = None):
     foot_y = 0.5 * (rest["foot_l"].to_translation().z + rest["foot_r"].to_translation().z)
     rest_pos = {name: m.translation for name, m in rest.items()}
     arm_lengths = limb_lengths(rest_pos)
+    leg_lengths = {side: (rest_pos[f"calf_{side}"] - rest_pos[f"thigh_{side}"]).length
+                   + (rest_pos[f"foot_{side}"] - rest_pos[f"calf_{side}"]).length for side in "lr"}
     palm_off_rest = {
         "l": rest["Socket_BatGrip_L"].to_translation() - rest["hand_l"].to_translation(),
         "r": rest["Socket_BatGrip"].to_translation() - rest["hand_r"].to_translation(),
@@ -822,6 +851,7 @@ def build(preview_dir: str | None = None):
         reset_pose()
         tg = setup_ik()
         previous_rotations = {}
+        leg_excess = {"l": -9.0, "r": -9.0}
         for f in range(end_frame + 1):
             t = f / FPS
             v = sample_channels(channels, t)
@@ -831,29 +861,40 @@ def build(preview_dir: str | None = None):
             bpy.context.view_layer.update()
 
             # Torso: pelvis turn + forward lean, spine overlap turn, head tracks the ball / shot.
-            hips = Matrix.Rotation(v["turn"] * D2R, 3, "Z") @ Matrix.Rotation(v["lean"] * D2R, 3, "X")
+            lean = {name: v["lean"] * share * D2R for name, share in LEAN_SHARE.items()}
+            hips = Matrix.Rotation(v["turn"] * D2R, 3, "Z") @ Matrix.Rotation(lean["pelvis"], 3, "X")
             rot_about("pelvis", hips, G(v["px"], -v["drop"], v["shift"]))
-            rot_about("spine_02", Matrix.Rotation(v["sturn"] * 0.5 * D2R, 3, "Z"))
-            rot_about("spine_03", Matrix.Rotation(v["sturn"] * 0.5 * D2R, 3, "Z"))
+            half_turn = Matrix.Rotation(v["sturn"] * 0.5 * D2R, 3, "Z")
+            across = Matrix.Rotation(v["turn"] * D2R, 3, "Z") @ Vector((1, 0, 0))
+            rot_about("spine_02", half_turn @ Matrix.Rotation(lean["spine_02"], 3, across))
+            rot_about("spine_03", half_turn @ Matrix.Rotation(lean["spine_03"], 3, half_turn @ across))
             head = W @ bone("Head").matrix
             rot_about("Head", (rest["Head"].to_quaternion() @ head.to_quaternion().inverted()).to_matrix())
 
-            # Feet (clamped >= foot_y so shoes never dip below the turf) and knee poles aligned with toes.
-            ly = max(foot_y, foot_y + v["ly"])
-            ry = max(foot_y, foot_y + v["ry"])
-            lyaw, ryaw = v["lyaw"] * D2R, v["ryaw"] * D2R
-            tg["foot_l"].location = G(v["lx"], ly, v["lz"])
-            tg["foot_r"].location = G(v["rx"], ry, v["rz"])
-            knee_h_l = 0.30 if v["drop"] > 0.32 else 0.55
-            knee_h_r = 0.16 if v["drop"] > 0.32 else 0.55
-            tg["pole_leg_l"].location = G(v["lx"] + math.sin(lyaw) * 0.8, knee_h_l, v["lz"] + math.cos(lyaw) * 0.8)
-            tg["pole_leg_r"].location = G(v["rx"] + math.sin(ryaw) * 0.8, knee_h_r, v["rz"] + math.cos(ryaw) * 0.8)
-            tg["foot_l"].rotation_quaternion = (Matrix.Rotation(lyaw, 3, "Z") @ rest_rot["foot_l"]).to_quaternion()
-            # Back foot tilts slightly forward onto toes when heel lifts or during deep sweep crouch.
-            r_heel_pitch = min(0.45, max(0.0, (ry - foot_y) * 8.0 + (0.25 if v["drop"] > 0.32 else 0.0)))
-            tg["foot_r"].rotation_quaternion = (
-                Matrix.Rotation(ryaw, 3, "Z") @ Matrix.Rotation(r_heel_pitch, 3, "X") @ rest_rot["foot_r"]
-            ).to_quaternion()
+            # Feet (clamped >= foot_y so shoes never dip below the turf) and knee poles aligned with toes. A raised heel
+            # turns the foot about the ball, which stays planted, and the toes stay flat.
+            for side in "lr":
+                yaw = Matrix.Rotation(v[f"{side}yaw"] * D2R, 3, "Z")
+                lift = max(0.0, v[f"{side}y"])
+                pitch = v[f"{side}heel"] * D2R
+                if side == "r" and v["drop"] > 0.32:        # the sweep kneels on the back leg
+                    pitch = max(pitch, min(0.45, lift * 8.0 + 0.25))
+                tilt = Matrix.Rotation(pitch, 3, "X")
+                from_ball = rest_pos[f"foot_{side}"] - rest_pos[f"ball_{side}"]
+                ankle = G(v[f"{side}x"], foot_y + lift, v[f"{side}z"])
+                if v[f"{side}heel"]:
+                    ankle += yaw @ (tilt @ from_ball - from_ball)
+                tg[f"foot_{side}"].location = ankle
+                tg[f"foot_{side}"].rotation_quaternion = (yaw @ tilt @ rest_rot[f"foot_{side}"]).to_quaternion()
+                hinge = rest_rot[f"ball_{side}"].inverted() @ Vector((1, 0, 0))
+                toes = bone(f"ball_{side}")
+                toes.rotation_quaternion = Quaternion(hinge, -v[f"{side}heel"] * D2R)
+                toes.keyframe_insert("rotation_quaternion", frame=f)
+                knee_h = (0.30 if side == "l" else 0.16) if v["drop"] > 0.32 else 0.55
+                toward = yaw @ Vector((0, -0.8, 0))
+                tg[f"pole_leg_{side}"].location = G(v[f"{side}x"], knee_h, v[f"{side}z"]) + toward
+                hip = (W @ bone(f"thigh_{side}").matrix).translation
+                leg_excess[side] = max(leg_excess[side], (ankle - hip).length - leg_lengths[side])
 
             origin, bat_up_b, bat_face_b = (G(*value) for value in bat_target(v, t, shot_name))
             wrist_targets = {}
@@ -903,6 +944,9 @@ def build(preview_dir: str | None = None):
                 pb.keyframe_insert("rotation_quaternion", frame=f)
                 pb.keyframe_insert("location", frame=f)
 
+        print(f"[anim_bat] {clip_name}: leg reach left {-leg_excess['l'] * 1000:.0f} mm, right {-leg_excess['r'] * 1000:.0f} mm")
+        if max(leg_excess.values()) > 0.005:  # an over-stretched leg drags its planted shoe along the turf
+            raise RuntimeError(f"{clip_name}: a foot target is out of the leg's reach")
         act = bake_clip(clip_name, end_frame, tg)
         baked_actions.append((clip_name, act, end_frame))
 
@@ -1034,7 +1078,7 @@ def _verify_and_preview(arm, baked_actions, preview_dir: str | None) -> list[tup
             up = palm.cross(fingers)
             max_err = max(max_err, abs((p_top - p_bot).dot(up) - HANDLE_GAP))
             if is_stance:
-                toe_heights.append(stance_toe_height(*(to_game(v) for v in _hand_bat_frame(arm))))
+                toe_heights.append(stance_bat_heights(*(to_game(v) for v in _hand_bat_frame(arm))))
                 m = _grip_metrics(arm)
                 if not grip_passes(m):
                     raise RuntimeError(f"{clip_name}: baked grip failed at {f / FPS:.2f} s: {json.dumps(m)}")
@@ -1050,7 +1094,7 @@ def _verify_and_preview(arm, baked_actions, preview_dir: str | None) -> list[tup
         if not grip_passes(m):
             raise RuntimeError(f"{clip_name}: baked grip failed at {sample:.2f} s: {json.dumps(m)}")
         if is_stance:
-            evidence[clip_name]["toe_height_m"] = check_stance_toe(toe_heights, tolerance=.001)
+            evidence[clip_name]["bat_height_m"] = check_stance_bat(toe_heights)
 
         if preview_dir and bat_obj is not None:
             shot_slug = clip_name.removeprefix("Shot_")

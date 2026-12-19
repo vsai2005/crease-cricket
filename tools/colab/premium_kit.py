@@ -12,16 +12,16 @@ import bmesh
 import bpy
 import numpy as np
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
-CUFF, HEM, ELBOW = .69, .958, .458
+CUFF, HEM = .435, .958     # loose sleeves that stop just above the elbow (joint at .458)
 # z, half width, front y, back y
-TORSO = [(.90,.158,-.078,.120),(.94,.160,-.080,.122),(1.0,.172,-.094,.134),(1.05,.181,-.104,.143),(1.12,.186,-.110,.149),
-         (1.2,.189,-.112,.154),(1.3,.194,-.111,.160),(1.38,.196,-.101,.160),(1.44,.188,-.083,.149),
+TORSO = [(.90,.160,-.080,.122),(.94,.163,-.084,.126),(1.0,.180,-.104,.143),(1.05,.192,-.118,.155),(1.12,.199,-.124,.164),
+         (1.2,.201,-.123,.168),(1.3,.203,-.119,.170),(1.38,.200,-.106,.166),(1.44,.190,-.086,.152),
          (1.485,.160,-.062,.131),(1.52,.117,-.046,.106),(1.55,.088,-.040,.088),(1.61,.082,-.036,.084)]
 # x, centre y, centre z, half depth, half height
-SLEEVE = [(.07,.045,1.425,.070,.070),(.15,.050,1.428,.085,.080),(.21,.056,1.434,.087,.078),(.28,.064,1.442,.081,.072),
-          (.36,.066,1.450,.071,.064),(.46,.062,1.455,.060,.060),(.56,.063,1.455,.054,.055),(.64,.066,1.453,.047,.047),
-          (.69,.066,1.453,.041,.038),(.76,.066,1.453,.041,.038)]
+SLEEVE = [(.07,.045,1.425,.070,.070),(.15,.050,1.426,.088,.084),(.21,.055,1.430,.091,.084),(.28,.059,1.434,.084,.078),
+          (.36,.060,1.436,.076,.071),(.44,.060,1.434,.071,.068),(.50,.060,1.434,.071,.068)]
 
 def clock(label, since=[time.time()]):
     print('[kit] %-18s %.1f s' % (label, time.time()-since[0]), flush=True)
@@ -154,29 +154,48 @@ def untangle(ob, rounds=25):
 def bump(x, width): return math.exp(-(x/width)**2)
 
 def tailor_shirt(p):
-    """Raised detail (m) and tint at a point of the shirt."""
+    """Raised detail (m) and tint at a point of the shirt. `paint` adds the piping and crest to the finished map."""
     x, y, z = p
     ax = abs(x)
-    h, dark, navy = 0., 0., 0.
-    if ax > .6:
-        h += .0014/(1+math.exp(-(ax-.652)/.0012))                    # cuff band
-        dark += .28*bump(ax-.6505, .0016)+.12*bump(ax-.657, .0012)
-        navy = max(navy, 1/(1+math.exp((abs(ax-.6745)-.0032)/.0005)))
-    side = (ax-.187) if z > 1.345 else 9
-    h += .0010*bump(side-.004, .004)-.0012*bump(side, .0018)          # armhole
-    dark += .3*bump(side, .0018)+.1*bump(side-.006, .0012)
-    if ax > .205 and z < 1.45:
-        h -= .0009*bump(y-.066, .0016); dark += .2*bump(y-.066, .0016)  # sleeve seam
-    if ax < .2 and z < 1.36 and ax > .12:
+    h, dark = 0., 0.
+    if ax > .3:
+        h += .0012/(1+math.exp((CUFF-.020-ax)/.0010))                    # turned sleeve hem, twin stitched
+        dark += .26*bump(ax-(CUFF-.0205), .0014)+.10*bump(ax-(CUFF-.0165), .0011)
+        if z < 1.45: h -= .0009*bump(y-.060, .0016); dark += .2*bump(y-.060, .0016)  # sleeve seam
+    r = raglan(ax, z)
+    if z > 1.34 and abs(r) < .02: h += .0012*bump(r, .0026)-.0010*bump(abs(r)-.0042, .0014); dark += .22*bump(abs(r)-.0042, .0015)
+    if ax < .21 and z < 1.36 and ax > .12:
         h -= .0010*bump(y-.024, .0017); dark += .24*bump(y-.024, .0017) # side seam
     if y < 0 and ax < .05:
         inside = 1/(1+math.exp((ax-.0165)/.0007))/(1+math.exp(-(z-1.318)/.0007))
         h += .0016*inside                                              # placket
         dark += inside*(.16*bump(ax-.0135, .0012))+.3*bump(ax-.0172, .0012)/(1+math.exp(-(z-1.318)/.0007))
         if ax < .0175: dark += .3*bump(z-1.3172, .0012)+.14*bump(z-1.336, .0012)
-    if y > .05 and ax < .19:
-        h -= .0009*bump(z-1.445+.02*(ax/.19)**2, .0016); dark += .2*bump(z-1.445+.02*(ax/.19)**2, .0016) # back yoke
-    return h, dark, navy
+    return h, dark, 0.
+
+def raglan(ax, z):
+    """Signed distance (m) from the seam that runs from the collar to the armpit. Works on numbers and arrays."""
+    s = (1.520-z)/.160
+    return (ax-.094-.100*s-.016*s*(1-s))*.85
+
+def paint(p, colour):
+    """Navy piping and the original CREASE crest, drawn per texel. `p` is each texel's place on the cloth (Z up)."""
+    x, y, z = p[...,0], p[...,1], p[...,2]
+    ax = np.abs(x)
+    soft = lambda d, w: np.clip((w-d)/.0007+.5, 0, 1)                    # d metres from a line of half width w
+    navy = soft(np.abs(raglan(ax, z)), .0021)*(z > 1.352)*(z < 1.53)
+    navy = np.maximum(navy, soft(np.abs(y-.018), .0019)*(ax > .15)*(z < .965)*(z > .12))
+    # Crest on the left chest: a shield with three stumps and a ball. It is symmetrical, so left-handers can mirror it.
+    u, v = x-.083, z-1.352
+    side = .0165*np.clip(1-np.clip((-.002-v)/.0225, 0, 1)**2.2, 0, 1)
+    inside = np.minimum(side-np.abs(u), .0195-v)*(v > -.0245)
+    chest = (y < .02)&(np.abs(u) < .03)&(np.abs(v) < .03)
+    shield, field = np.clip(inside/.0007+.5, 0, 1)*chest, np.clip((inside-.0019)/.0007+.5, 0, 1)*chest
+    stumps = np.max([soft(np.abs(u-d), .0011) for d in (-.0058, 0, .0058)], 0)*np.clip((v+.013)/.0007, 0, 1)*np.clip((.0055-v)/.0007, 0, 1)
+    ball = np.clip((.0034-np.hypot(u, v-.0118))/.0007+.5, 0, 1)
+    for mask, tone in ((navy, (.030,.052,.135)), (shield, (.60,.42,.13)), (field, (.022,.040,.115)),
+                       (stumps*field, (.74,.70,.58)), (ball*field, (.42,.045,.035))):
+        colour[..., :3] = colour[..., :3]*(1-mask[...,None])+np.array(tone)*mask[...,None]
 
 def tailor_trousers(p):
     x, y, z = p
@@ -190,7 +209,6 @@ def tailor_trousers(p):
     pocket = (ax-.128)-.45*(1.0-z)                                      # slant pockets
     if y < .02 and .86 < z < 1.005: h -= .0012*bump(pocket, .0018); dark += .34*bump(pocket, .0017)
     if y < 0 and z > .9: h -= .0008*bump(x-.004, .0016); dark += .2*bump(x-.004, .0015)
-    if y > .05 and .925 < z < .933 and .05 < ax < .13: h -= .001; dark += .35
     h += .0006*bump(z-.125, .002); dark += .2*bump(z-.122, .0014)
     return h, dark, 0.
 
@@ -248,30 +266,22 @@ def shirt_folds(p):
             total += crease(u, v, curve(rng, (s*deg(a0), z0), (s*deg(a1+j(5)), z1+j(.012)), j(.010)), h, w, True, loop)
     total *= 1-np.exp(-(x[body]/.026)**2)*(y[body] < .02)           # the placket stays flat
     out[body] += total
-    # Sleeves: arc length round the arm (0 = inner elbow, positive upwards), and reach.
-    R = .060
+    # Sleeves: arc length round the arm (0 = front, positive upwards), and reach. Long soft pulls from the armpit to the
+    # hem, and the cloth that piles in front of the shoulder when the arms come together on the bat.
+    R = .084
     loop = 2*np.pi*R
-    elbow = ELBOW
     for s in (1, -1):
         arm = (s*x > .185)&(z > 1.33)
-        u, v = R*np.arctan2(z[arm]-1.452, .064-y[arm]), ax[arm]
+        u, v = R*np.arctan2(z[arm]-1.434, .060-y[arm]), ax[arm]
         deg = lambda a: R*math.radians(a)
         total = np.zeros(arm.sum())
-        for dx, h in [(-.066,.0024), (-.040,.0034), (-.017,.0044), (.008,.0046), (.031,.0036), (.056,.0026)]:
-            lean, reach = rng.uniform(-.010, .010), rng.uniform(78, 112)
-            path = [(deg(a), elbow+dx*(.5+.5*(a/90)**2)+lean*a/90) for a in np.linspace(-reach, reach, 11)]
-            total += crease(u, v, path, h, rng.uniform(.0058, .0074), False, loop)
-        for (a0, x0), (a1, x1), h, w in [((-82,.212),(8,.315),.0040,.009), ((-100,.228),(-22,.365),.0036,.009), ((-112,.212),(-196,.318),.0040,.009),
-                                         ((-96,.245),(-168,.375),.0032,.009), ((44,.205),(16,.270),.0022,.008), ((142,.205),(168,.280),.0022,.008),
-                                         ((-70,.505),(22,.612),.0028,.007), ((118,.520),(34,.622),.0028,.007), ((-150,.540),(-74,.634),.0026,.007),
-                                         ((168,.560),(120,.640),.0024,.007)]:
+        for (a0, x0), (a1, x1), h, w in [((-78,.206),(-4,.345),.0046,.011), ((-96,.222),(-40,.402),.0044,.012), ((-112,.206),(-188,.335),.0046,.011),
+                                         ((-100,.236),(-150,.410),.0040,.012), ((30,.200),(8,.315),.0032,.010), ((150,.200),(172,.320),.0032,.010),
+                                         ((62,.215),(48,.380),.0026,.012), ((112,.225),(126,.395),.0026,.012), ((-58,.300),(-20,.425),.0030,.011),
+                                         ((-128,.300),(-170,.424),.0030,.011)]:
             j = lambda k: rng.uniform(-k, k)
-            total += crease(u, v, curve(rng, (deg(a0), x0), (deg(a1+j(8)), x1+j(.008)), j(.008)), h, w, x0 < .3, loop)
-        for i in range(11):
-            a = 2*np.pi*(i+rng.uniform(-.3, .3))/11
-            total += crease(u, v, curve(rng, (R*a, .648), (R*a+rng.uniform(-.008, .008), .648-rng.uniform(.022, .05)), 0),
-                            rng.uniform(.0016, .0024), .0048, True, loop)
-        out[arm] += total*(ax[arm] < .6485)
+            total += crease(u, v, curve(rng, (deg(a0), x0), (deg(a1+j(8)), x1+j(.008)), j(.010)), h, w, x0 < .24, loop)
+        out[arm] += total*np.clip((CUFF-.022-ax[arm])/.02, 0, 1)
     return np.clip(out*1.7, -.0035, .0055)
 
 def trouser_folds(p):
@@ -343,43 +353,45 @@ def build(trousers_source, size=1536, quick=False):
     clock('start')
     report = {}
     voxel = .013 if quick else .0088
-    waist = lambda z: .010 if z is None else .012+.016*bump(z-1.10, .09)
+    waist = lambda z: .024 if z is None else .014+.022*bump(z-1.10, .10)
     body = form('Torso', waist, .012)
     pattern = form('Shirt', lambda z: 0, voxel)
     cut(pattern)
     clock('patterns')
     def pin(p):
-        if abs(p.x) > CUFF-.04: return 1
         if p.z < HEM+.02: return 1
         return 1 if p.z > 1.496 and abs(p.x) < .135 else 0
     def gather(p):
         q = p.copy()
-        if abs(p.x) > CUFF-.04: q.x -= math.copysign(.030, p.x)
-        elif p.z < HEM+.02: q.z += .040
+        if p.z < HEM+.02: q.z += .046
         return q
     shirt, report['shirt'] = simulate(pattern, body, pin, gather, 16 if quick else 34, shrink=-.045, bend=.4)
     clock('shirt solve')
-    # Cuffs and hem return to the fitted position; the gathered cloth between them stays.
-    for v, p in zip(shirt.data.vertices, pattern.data.vertices):
-        x, z = abs(p.co.x), p.co.z
-        if x > .3 and z > 1.3: v.co.x += math.copysign(.030*max(0,(x-.45)/(CUFF-.45))**1.0, p.co.x) if x > .45 else 0
     smooth(shirt, .5, 5)                                # drops ripples at the size of the voxel grid
     untangle(shirt)
 
     legs = trousers_source
     bm = bmesh.new(); bm.from_mesh(legs.data); bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=.00015)
     bm.to_mesh(legs.data); bm.free()
+    for v in legs.data.vertices:                        # cricket trousers hang straight from the hip
+        k = min(1, max(0, (.90-v.co.z)/.16))*min(1, max(0, (v.co.z-.10)/.06))
+        c = Vector((math.copysign(.114, v.co.x), .012, v.co.z))
+        d = v.co-c
+        wide = .12 if d.x*c.x > 0 else .03              # the inner legs stay apart
+        v.co += d*Vector((wide, .12, 0))*k
     inner = add('Legs', legs.data.copy())
-    for v, n in zip(inner.data.vertices, [v.normal.copy() for v in inner.data.vertices]): v.co -= n*.011
+    for v, n in zip(inner.data.vertices, [v.normal.copy() for v in inner.data.vertices]): v.co -= n*.014
     original = [v.co.copy() for v in legs.data.vertices]
     # Drop the folded-in lining at the waist and ankles: it catches bake rays and is never seen.
     bm = bmesh.new(); bm.from_mesh(legs.data); bm.normal_update()
-    lining = []
+    lining, layers = [], BVHTree.FromBMesh(bm)
     for f in bm.faces:
         c = f.calc_center_median()
         if .80 < c.z < .98: continue
         out = Vector((c.x-(0 if c.z > .9 else math.copysign(.114, c.x)), c.y-.018, 0))
-        if f.normal.x*out.x+f.normal.y*out.y < -.15*out.length: lining.append(f)
+        if f.normal.x*out.x+f.normal.y*out.y >= -.15*out.length: continue
+        # At the ankle the cloth also folds inwards over the boot: only what lies behind another layer is lining.
+        if c.z > .4 or layers.ray_cast(c+out.normalized()*.0004, out, .05)[0] is not None: lining.append(f)
     print('[kit] lining faces', len(lining), flush=True)
     bmesh.ops.delete(bm, geom=lining, context='FACES')
     bm.to_mesh(legs.data); bm.free()
@@ -389,7 +401,7 @@ def build(trousers_source, size=1536, quick=False):
         if p.z < .15: q.z += .016
         return q
     pants, report['trousers'] = simulate(legs, inner, lambda p: 1 if p.z > 1.0 or p.z < .15 else 0, leg_move,
-                                         12 if quick else 28, shrink=-.05)
+                                         12 if quick else 28, shrink=-.035)
     for v, p in zip(pants.data.vertices, original):
         d = v.co-p
         if p.z < .55: d.z -= .016*min(1, max(0, (.55-p.z)/.4))
@@ -398,12 +410,12 @@ def build(trousers_source, size=1536, quick=False):
         if d.length > .02: d *= .02/d.length
         v.co = p+d
     smooth(pants, .3, 1)
-    untangle(pants)
+    untangle(pants, 80)
     clock('trouser solve')
 
     low = shirt.copy(); low.data = shirt.data.copy(); bpy.context.scene.collection.objects.link(low)
     dec = low.modifiers.new('Game', 'DECIMATE')
-    dec.ratio = min(1, 7600/(2*len(low.data.polygons)))
+    dec.ratio = min(1, 7200/(2*len(low.data.polygons)))
     activate(low); bpy.ops.object.modifier_apply(modifier=dec.name)
     low.vertex_groups.clear()
     shirt_seams(low)
@@ -449,7 +461,6 @@ def build(trousers_source, size=1536, quick=False):
     b.use_selected_to_active = True; b.use_cage = True; b.max_ray_distance = .020
     # Where two layers nearly touch (inner thighs, armpits, gathers) a full cage would start its rays behind the
     # neighbouring layer. Pull it in to a third of the measured gap there.
-    from mathutils.bvhtree import BVHTree
     tree = BVHTree.FromObject(joined, bpy.context.evaluated_depsgraph_get())
     cage = add('Cage', joined.data.copy()); cage.hide_render = True
     tight = 0
@@ -475,7 +486,7 @@ def build(trousers_source, size=1536, quick=False):
         return data.reshape(size, size, 4)
     normal, ao, colour = shoot('NORMAL', 1), shoot('AO', 8 if quick else 24), shoot('EMIT', 1)
     # Coverage from the UV triangles themselves, so margins and empty space never count as good rays.
-    mask = np.zeros((size, size), bool)
+    mask = np.zeros((size, size), bool); place = np.zeros((size, size, 3))
     mesh = joined.data; mesh.calc_loop_triangles(); uv = mesh.uv_layers.active.data
     for tri in mesh.loop_triangles:
         q = np.array([uv[l].uv for l in tri.loops])*size
@@ -486,7 +497,11 @@ def build(trousers_source, size=1536, quick=False):
         u = ((gx-q[0,0])*(q[2,1]-q[0,1])-(q[2,0]-q[0,0])*(gy-q[0,1]))/d
         v = ((q[1,0]-q[0,0])*(gy-q[0,1])-(gx-q[0,0])*(q[1,1]-q[0,1]))/d
         inside = (u >= 0)&(v >= 0)&(u+v <= 1)
-        mask[np.clip(gy[inside].astype(int),0,size-1), np.clip(gx[inside].astype(int),0,size-1)] = True
+        row, col = np.clip(gy[inside].astype(int),0,size-1), np.clip(gx[inside].astype(int),0,size-1)
+        mask[row, col] = True
+        c = [np.array(mesh.vertices[i].co) for i in tri.vertices]
+        if c[0][2] < -.2: c = [q-np.array((0, 0, drop)) for q in c]
+        place[row, col] = c[0]+u[inside][:,None]*(c[1]-c[0])+v[inside][:,None]*(c[2]-c[0])
     n = normal[:,:,:3]*2-1
     miss = mask&(np.linalg.norm(n, axis=2) < .5)
     flipped = mask&(n[:,:,2] < 0)&~miss
@@ -506,6 +521,7 @@ def build(trousers_source, size=1536, quick=False):
     normal[bad] = (.5,.5,1,1)
     ao[bad] = np.where(mask[bad][:,None], .7, 1)
     colour[np.linalg.norm(colour[:,:,:3], axis=2) < .02] = (.78,.77,.725,1)
+    wet = colour.copy(); paint(place, wet); colour[mask] = wet[mask]
     rng = np.random.default_rng(7)
     orm = np.ones_like(normal)
     orm[:,:,0] = np.clip(ao[:,:,0], .3, 1)

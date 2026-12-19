@@ -45,6 +45,8 @@ export interface TurfDetail {
   variation?: THREE.Texture;
   /** Second, finer sample of the grass normal map near the camera (ultra). */
   detailNormal?: boolean;
+  /** Photo scan of real grass (tools/colab/job_turf.py): colour divided by its own mean, times one half. */
+  scan?: THREE.Texture;
 }
 
 /** Graphics V2 (stadium-pitch-ball plan, part 3.4): the square. The baked atlas drew it as a flat straw-yellow plate
@@ -67,6 +69,22 @@ export const SQUARE_GLSL = `
     diffuseColor.rgb *= 1. + .07 * stripeLean * stripeAlong * stripeAa * (1. - squareMask);
   }`;
 
+/** Premium turf: the light and dark of real blades, tufts and worn patches. One photo scan is read at three unrelated
+ * sizes and angles so it does not visibly repeat. It averages to 1, so distant turf keeps its colour. */
+export const SCAN_GLSL = `
+  {
+    vec2 scanWarp = .22 * sin(turf.yx * vec2(.83, .71)) + .6 * sin(turf.yx * .113);
+    vec3 scanBlade = 2. * texture2D(turfScan, (turf + scanWarp) / 1.9).rgb;
+    vec3 scanTuft = 2. * texture2D(turfScan, mat2(.8, -.6, .6, .8) * (turf + scanWarp) / 7.3).rgb;
+    vec3 scanPatch = 2. * texture2D(turfScan, mat2(.39, .92, -.92, .39) * turf / 31.).rgb;
+    float scanWear = sd_fbm(turf * .16) * .6 + sd_fbm(turf * .9 + 4.) * .4;
+    vec3 real = pow(scanBlade, vec3(1.05)) * pow(scanTuft, vec3(.55)) * pow(scanPatch, vec3(.3));
+    diffuseColor.rgb *= real;
+    // Olive, not lime: less blue-green, with straw where the ground is worn.
+    diffuseColor.rgb *= vec3(.80, .73, .56);
+    diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(.3, .6, .1)) * vec3(1.5, 1.16, .52), smoothstep(.52, .74, scanWear) * .3);
+  }`;
+
 /** Low tier: the base material plus the square only (no detail texture). */
 function squareOnly(shader: { vertexShader: string; fragmentShader: string }) {
   shader.vertexShader = shader.vertexShader
@@ -85,17 +103,20 @@ function squareOnly(shader: { vertexShader: string; fragmentShader: string }) {
 export function setMowingDetail(material: THREE.MeshStandardMaterial, opts: TurfDetail = {}) {
   const { detail, variation } = opts;
   const detailNormal = !!(opts.detailNormal && detail && material.normalMap);
-  material.customProgramCacheKey = () => detail ? `mowing-detail${variation ? '-var' : ''}${detailNormal ? '-dn' : ''}` : 'mowing-base-square';
+  const scan = detail ? opts.scan : undefined;
+  material.customProgramCacheKey = () => detail ? `mowing-detail${variation ? '-var' : ''}${detailNormal ? '-dn' : ''}${scan ? '-scan' : ''}` : 'mowing-base-square';
   material.onBeforeCompile = shader => {
     if (!detail) { squareOnly(shader); return; }
     shader.uniforms.grassDetail = { value: detail };
     if (variation) shader.uniforms.turfVariation = { value: variation };
+    if (scan) shader.uniforms.turfScan = { value: scan };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 turfWorld;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nturfWorld = (modelMatrix * vec4(transformed, 1.)).xyz;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 turfWorld; uniform sampler2D grassDetail;\n'
-        + (variation ? 'uniform sampler2D turfVariation;\n#define TURF_VARIATION\n' : '') + (detailNormal ? '#define TURF_DETAIL_NORMAL\n' : '') + NOISE)
+        + (variation ? 'uniform sampler2D turfVariation;\n#define TURF_VARIATION\n' : '') + (detailNormal ? '#define TURF_DETAIL_NORMAL\n' : '')
+        + (scan ? 'uniform sampler2D turfScan;\n#define TURF_SCAN\n' : '') + NOISE)
       .replace('#include <map_fragment>', `#include <map_fragment>
         vec2 turf = vec2(turfWorld.x, -turfWorld.z);
         vec3 turfView = cameraPosition - turfWorld;
@@ -112,7 +133,10 @@ export function setMowingDetail(material: THREE.MeshStandardMaterial, opts: Turf
           float turfPatch = sd_n(turf * .045);
           diffuseColor.rgb *= mix(vec3(1.), .65 + .7 * blades, detailFade) * mix(.94, 1.06, turfPatch);
         #endif
-        ${SQUARE_GLSL}`)
+        ${SQUARE_GLSL}
+        #ifdef TURF_SCAN
+          ${SCAN_GLSL}
+        #endif`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         // Successive passes lean the blades in opposite directions along the pitch.
         float phase = (turf.x + 76.5) * (3.14159265 / 2.8);
@@ -206,6 +230,23 @@ export function addSurfaceDetail(material: THREE.MeshStandardMaterial, kind: Sur
   material.needsUpdate = true;
 }
 
+/** A real pitch is rolled, dead grass on soil: straw fibres over the whole strip, rolled-in cracks, and the mown turf's own
+ * blades where the strip runs out into the square. Needs `pwWorld` in scope. */
+const PITCH_SCAN_GLSL = `
+        {
+          vec2 turf = vec2(pwWorld.x, -pwWorld.z);
+          float green = smoothstep(.0, .035, diffuseColor.g - diffuseColor.r);
+          vec3 fibre = 2. * texture2D(turfScan, turf / vec2(1.15, 2.3)).rgb;
+          vec3 fine = 2. * texture2D(turfScan, mat2(.6, .8, -.8, .6) * turf / .62).rgb;
+          float straw = dot(fibre * .6 + fine * .4, vec3(.3, .59, .11));
+          vec3 soil = diffuseColor.rgb * vec3(1.06, 1.02, .9) * mix(1., straw, .62);
+          vec2 warp = turf * 2.3 + .55 * vec2(sd_n(turf * 5.), sd_n(turf * 5. + 9.));
+          float vein = abs(sd_n(warp) - .5) + .5 * abs(sd_n(warp * 2.1 + 3.) - .5);
+          soil *= 1. - .34 * (1. - smoothstep(.0, .028, vein)) * smoothstep(.45, .7, sd_fbm(turf * .7 + 2.));
+          ${SCAN_GLSL}
+          diffuseColor.rgb = mix(soil, diffuseColor.rgb, green);
+        }`;
+
 /**
  * Graphics V3 step 5: the rebuilt pitch's own wear, on top of its scanned colour / normal / roughness maps.
  * - Crease wear: the batters' guard and the bowlers' landing area are scuffed to paler, dusty bare soil around each
@@ -214,17 +255,18 @@ export function addSurfaceDetail(material: THREE.MeshStandardMaterial, kind: Sur
  *   rougher, grainy patches with a raised rim, so a visible footmark is where the ball grips.
  * Drawn in the pitch's own shader (no decal meshes, no extra draw calls).
  */
-export function addPitchWear(material: THREE.MeshStandardMaterial, marks: readonly { x: number; z: number; r: number; depth: number }[], creaseZ: number, strength = 1): void {
+export function addPitchWear(material: THREE.MeshStandardMaterial, marks: readonly { x: number; z: number; r: number; depth: number }[], creaseZ: number, strength = 1, scan?: THREE.Texture): void {
   const n = Math.max(1, marks.length);
   const packed = Array.from({ length: n }, (_, i) => marks[i] ? new THREE.Vector4(marks[i].x, marks[i].z, marks[i].r, marks[i].depth) : new THREE.Vector4(0, 0, 0, 0));
   material.onBeforeCompile = shader => {
     shader.uniforms.pwMarks = { value: packed };
     shader.uniforms.pwStrength = { value: strength };
+    if (scan) shader.uniforms.turfScan = { value: scan };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 pwWorld;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\npwWorld=(modelMatrix*vec4(transformed,1.)).xyz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 pwWorld;uniform vec4 pwMarks[${n}];uniform float pwStrength;${NOISE}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 pwWorld;uniform vec4 pwMarks[${n}];uniform float pwStrength;${scan ? 'uniform sampler2D turfScan;' : ''}${NOISE}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
         float pwFoot = 0., pwRim = 0.;
         for (int i = 0; i < ${n}; i++) {
@@ -242,11 +284,14 @@ export function addPitchWear(material: THREE.MeshStandardMaterial, marks: readon
         float pwGrain = sd_n(pwWorld.xz * 38.);
         vec3 pwC = diffuseColor.rgb;
         pwC = mix(pwC, pwC * vec3(1.12, 1.08, 1.02) + vec3(.03), pwCrease * .6);       // dusty, paler bare soil
-        pwC = mix(pwC, pwC * vec3(.66, .6, .54) * (.85 + .3 * pwGrain), pwFoot * .75); // dug-out footmark
+        pwC = mix(pwC, ${scan
+          ? 'pwC * vec3(.86, .80, .73) * (.62 + .50 * pwGrain + .28 * sd_n(pwWorld.xz * 95.)), pwFoot * .8); // rough: crumbled, part dust and part hole'
+          : 'pwC * vec3(.66, .6, .54) * (.85 + .3 * pwGrain), pwFoot * .75); // dug-out footmark'}
         pwC = mix(pwC, pwC * 1.12, pwRim * .35);                                       // spoil thrown up at the rim
-        diffuseColor.rgb = mix(diffuseColor.rgb, pwC, pwStrength);`)
+        diffuseColor.rgb = mix(diffuseColor.rgb, pwC, pwStrength);
+        ${scan ? PITCH_SCAN_GLSL : ''}`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=min(1.,roughnessFactor+pwStrength*(.12*pwCrease+.22*pwFoot));');
   };
-  material.customProgramCacheKey = () => 'pitch-wear-' + n;
+  material.customProgramCacheKey = () => 'pitch-wear-' + n + (scan ? '-scan' : '');
   material.needsUpdate = true;
 }

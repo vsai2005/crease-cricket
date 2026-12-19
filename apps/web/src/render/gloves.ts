@@ -6,6 +6,7 @@ export function fitGloves(root: THREE.Object3D) {
   const centres: Record<string, number> = {index:-.007, middle:-.032, ring:-.058, pinky:-.082};
   root.traverse(mesh => {
     if (!(mesh instanceof THREE.SkinnedMesh) || !/^(Batter|Fielder)_(Gloves|PadStraps|Skin)$/.test(mesh.material.name)) return;
+    if (mesh.userData.crease === 'modelled') return; // the full-detail batter's padding is authored at its final size
     const {position:p,skinIndex} = mesh.geometry.attributes;
     const skin = mesh.material.name.endsWith('_Skin');
     for (let i=0; i<p.count; i++) {

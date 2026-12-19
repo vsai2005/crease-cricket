@@ -80,7 +80,9 @@ up() {
     git -C "$ROOT" show $release:public/assets/batter.glb > "$WORK/public/assets/batter.glb"
     git -C "$ROOT" show $release:public/assets/bowler.glb > "$WORK/sources/hair.glb"
     git -C "$ROOT" show babd69cff86fe9d8305fcc4f89c577575a84aca9:public/assets/batter.glb > "$WORK/sources/head.glb"
-    bundle /content/game.tgz -C "$WORK" public/assets/batter.glb sources
+    git -C "$ROOT" show $release:public/assets/stadium.glb > "$WORK/public/assets/stadium.glb"   # job_stadium_sun.py
+    cp "$ROOT/public/assets/stadium_seats.bin" "$WORK/public/assets/"
+    bundle /content/game.tgz -C "$WORK" public/assets sources
   else
     bundle /content/game.tgz assets public/assets/textures public/assets/players public/assets/batter.glb
   fi

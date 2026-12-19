@@ -1409,11 +1409,33 @@ describe('Quaternius cricket character GLB acceptance criteria', () => {
     const formats = new Set((full.json.meshes ?? []).flatMap(m => m.primitives).map(({ attributes }) =>
       ['POSITION', 'NORMAL', 'JOINTS_0', 'WEIGHTS_0'].map(name => accessors[attributes[name]].componentType).join()));
     expect([...formats]).toEqual(['5126,5126,5121,5126']);
+    // Gear and skin carry their paint and contact shade per vertex, so they must all reach the merged mesh in one format.
+    const tinted = (full.json.meshes ?? []).flatMap(m => m.primitives).filter(p => p.attributes.COLOR_0 !== undefined);
+    const named = new Set(tinted.map(p => (full.json.materials ?? [])[p.material ?? 0].name));
+    for (const name of ['Batter_Gloves', 'Batter_Pads', 'Batter_PadStraps', 'Batter_Helmet', 'Batter_Skin']) expect(named.has(name), name).toBe(true);
+    for (const { attributes } of tinted) expect(accessors[attributes.COLOR_0]).toMatchObject({ componentType: 5121, normalized: true, type: 'VEC3' });
     // No larger than the self-contained batter it replaces, with its two shared maps counted in full.
     const shared = (full.json.images ?? []).flatMap(image => image.uri ?? []);
     expect(shared).toHaveLength(2);
     const bytes = shared.reduce((sum, uri) => sum + fs.statSync(path.join(PUBLIC_ASSETS_DIR, uri)).size, full.buffer.length);
     expect(bytes).toBeLessThanOrEqual(5_275_320);
+  });
+
+  it('keeps the full-detail squad on the batter\'s rig, in the batter\'s mesh format, small enough for its tiers', () => {
+    const full = parseGlb(path.join(PUBLIC_ASSETS_DIR, 'batter_premium.glb'));
+    const squad = parseGlb(path.join(PUBLIC_ASSETS_DIR, 'squad_premium.glb'));
+    const joints = ({ json }: typeof full) => (json.skins ?? []).map(skin => skin.joints.map(i => (json.nodes ?? [])[i].name));
+    expect(new Set(joints(squad).map(String))).toEqual(new Set(joints(full).map(String)));
+    const nodes = new Set((squad.json.nodes ?? []).map(node => node.name));
+    for (const who of ['ash', 'oak', 'elm']) for (const part of ['Skin', 'Eyes', 'HairCap']) expect(nodes.has(`Squad_${part}_${who}`), part + who).toBe(true);
+    for (const name of ['Squad_Hair_ash', 'Squad_Cap', 'Squad_Hat', 'Squad_Gloves', 'Squad_Legs']) expect(nodes.has(name), name).toBe(true);
+    expect(squad.json.animations ?? []).toHaveLength(0); // the standard player files bring the clips
+    const accessors = squad.json.accessors ?? [], primitives = (squad.json.meshes ?? []).flatMap(m => m.primitives);
+    for (const { attributes } of primitives) {
+      expect(['POSITION', 'NORMAL', 'JOINTS_0', 'WEIGHTS_0'].map(name => accessors[attributes[name]].componentType)).toEqual([5126, 5126, 5121, 5126]);
+      if (attributes.COLOR_0 !== undefined) expect(accessors[attributes.COLOR_0]).toMatchObject({ componentType: 5121, normalized: true, type: 'VEC3' });
+    }
+    expect(squad.buffer.length).toBeLessThanOrEqual(1_600_000);
   });
 
   it('checks each character GLB has height 1.80 m within 0.05 m and feet at zero', async () => {

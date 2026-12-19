@@ -132,8 +132,8 @@ describe('versioned precache', () => {
   });
 });
 
-it('saves the full-detail batter only after a page has asked for it', async () => {
-  const directory = await buildFixture({ 'index.html': 'Game', 'assets/batter.glb': 'Standard', 'assets/batter_premium.glb': 'Full' });
+it('saves the full-detail players, crowd and turf scan only after a page has asked for them', async () => {
+  const directory = await buildFixture({ 'index.html': 'Game', 'assets/batter.glb': 'Standard', 'assets/batter_premium.glb': 'Full', 'assets/squad_premium.glb': 'Squad', 'assets/textures/turf_scan.ktx2': 'Scan', 'assets/textures/crowd_people.ktx2': 'Crowd', 'assets/stadium_seats_light.bin': 'Light' });
   const first = await buildPwa(directory);
   expect(first.assets.map(({ url }) => url)).toEqual(['/assets/batter.glb', '/index.html']);
   const stored = new Map<string, Response>();

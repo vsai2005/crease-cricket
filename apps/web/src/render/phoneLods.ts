@@ -8,6 +8,7 @@ export function phonePlayer(source: THREE.BufferGeometry, materials: THREE.Mater
   geometry.setIndex(source.index);
   const colors = new THREE.Uint8BufferAttribute(new Uint8Array(source.attributes.position.count*3),3,true);
   geometry.setAttribute('color',colors);
+  const paint = source.attributes.color; // full-detail players: hat and glove colours, contact shade
   const tint = new THREE.Color();
   const last: number[] = [];
   function refresh() {
@@ -23,7 +24,11 @@ export function phonePlayer(source: THREE.BufferGeometry, materials: THREE.Mater
       // The colour stream is 8-bit: kit colours above 1 (the textured whites are lifted to 1.06-1.16 on other tiers)
       // wrapped round (1.16 * 255 = 296 -> 40), and every white shirt and trouser drew dark grey on the phone path.
       tint.r=Math.min(1,tint.r);tint.g=Math.min(1,tint.g);tint.b=Math.min(1,tint.b);
-      for (let j=g.start;j<g.start+g.count;j++) colors.setXYZ(source.index!.getX(j),tint.r,tint.g,tint.b);
+      for (let j=g.start;j<g.start+g.count;j++) {
+        const v = source.index!.getX(j);
+        if (paint) colors.setXYZ(v,tint.r*paint.getX(v),tint.g*paint.getY(v),tint.b*paint.getZ(v));
+        else colors.setXYZ(v,tint.r,tint.g,tint.b);
+      }
       colors.needsUpdate=true;
     }
   }

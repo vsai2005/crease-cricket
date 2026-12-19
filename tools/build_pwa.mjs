@@ -70,7 +70,7 @@ const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const NOT_PRECACHED = /^(?:models\/pose_landmarker_(?:full|heavy)\.task|assets\/textures\/stadium_[a-z_]+\.png)$/;
 
 // Downloaded only by the graphics settings that draw it, then kept for offline play.
-const OPTIONAL_ASSET = /^assets\/batter_premium\.glb$/;
+const OPTIONAL_ASSET = /^assets\/(?:(?:batter|squad)_premium\.glb|textures\/(?:turf_scan|crowd_people)\.ktx2|stadium_seats_light\.bin)$/;
 
 async function readAssets(root, parent = []) {
   const folder = join(root, ...parent);

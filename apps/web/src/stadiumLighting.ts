@@ -32,8 +32,13 @@ export function toneCurve(search = typeof location === 'undefined' ? '' : locati
   return q === 'agx' || q === 'aces' || q === 'neutral' ? q : DEFAULT_TONE;
 }
 export const DEFAULT_TONE: ToneCurve = 'neutral';
+/** Where the key light stands, from the pitch. Premium graphics: it was behind the bowler, so the batting camera saw every
+ * player from the shaded side. Real pitches run roughly north to south with the sun to one side. Here it is over the off
+ * side, a little behind the batting camera. */
+export const SUN_POSITION = { day: [30, 33, 15], night: [30, 48, 15] } as const;
 export const DIRECTIONAL_LIGHT = {
-  day: { key: 2.95, fill: 0.48 },
+  // Sun and sky in about the ratio of a clear afternoon (it was close to equal, which flattened faces and cloth).
+  day: { key: 4.5, fill: 0.14 },
   night: { key: 2.65, fill: 0.63 },
 } as const;
 
@@ -41,7 +46,8 @@ export const DIRECTIONAL_LIGHT = {
 export const AMBIENT = {
   // Graphics V2: the old exponential fog lifted every shadow toward light grey; without it, sky fill must keep whites
   // white in shade (the batting and broadcast cameras often look toward the sun).
-  day: { environment: 1.0, hemisphere: 0.62 },
+  // Premium graphics: the sun no longer faces the batting camera, so the sky fill can drop to a natural level.
+  day: { environment: 0.66, hemisphere: 0.16 },
   night: { environment: 0.43, hemisphere: 0.40 },
 } as const;
 

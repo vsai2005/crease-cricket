@@ -30,8 +30,8 @@ export function skinFinish(m: THREE.MeshPhysicalMaterial, stubble: number) {
       float moustache = (1.-smoothstep(.019,.031,sp.x))*(1.-smoothstep(.002,.007,abs(sp.y-1.578)));
       float beard = beardDensity*max(jaw,moustache)*smoothstep(.016,.064,sp.z)
         *(1.-lip*(1.-smoothstep(.014,.026,sp.x)));
-      vec2 follicles = vec2(skinPos.x+sp.z*.69,sp.y-sp.z*.36)*650.;
-      float speck = fract(sin(dot(floor(follicles),vec2(41.3,73.7)))*43758.54);
+      vec3 follicles = skinPos*740.; // cells in space: a projection drew streaks where the cheek turns away from it
+      float speck = fract(sin(dot(floor(follicles),vec3(41.3,73.7,19.1)))*43758.54);
       float resolved = 1.-smoothstep(.45,1.4,length(fwidth(follicles)));
       diffuseColor.rgb *= mix(vec3(1.),vec3(.54,.59,.63),beard*(1.+(speck-.5)*resolved));
       float flush = smoothstep(.73,.84,sp.x) + cheek*smoothstep(.055,.088,sp.z)
@@ -129,6 +129,8 @@ export function toPhysical(source: THREE.MeshStandardMaterial): THREE.MeshPhysic
       m.color.set('#402e24');
       m.opacity = /eyebrow/i.test(m.name) ? .95 : .74;
     }
+  } else if (/_Gloves$/.test(m.name) && m.userData.crease === 'modelled') {
+    m.roughness = .74; m.specularIntensity = .34;
   } else if (/_Gloves$/.test(m.name)) {
     gloveLeather(m);
   }

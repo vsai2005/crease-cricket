@@ -28,8 +28,8 @@ export function personaliseFielder(root: THREE.Object3D, slot: number, detailed=
     if (!(o instanceof THREE.SkinnedMesh) || !Array.isArray(o.material)) return;
     o.material = o.material.map(m => {
       if (!(m instanceof THREE.MeshStandardMaterial)) return m;
-      if (m.name === 'Fielder_Hair' && solidHair(m)) {
-        // UBC hair: shade varies by player (dark brown to light brown); the nape growth below fits the old mesh only.
+      if (m.name === 'Fielder_Hair' && (solidHair(m) || m.userData.crease === 'modelled')) {
+        // UBC or full-detail hair: shade varies by player (dark brown to light brown); the nape growth below fits the old mesh only.
         const hair = m.clone();
         hair.color.multiplyScalar(1 + hairLength*1.6);
         return hair;
@@ -64,7 +64,8 @@ export function fieldingTrim(root: THREE.Object3D, slot: number, cache: Map<THRE
   root.traverse(o => {
     if (!(o instanceof THREE.SkinnedMesh) || !Array.isArray(o.material)) return;
     o.material = o.material.map(m => {
-      if (!(m instanceof THREE.MeshPhysicalMaterial)) return m;
+      // The full-detail squad has real hats and short sleeves, in plain whites.
+      if (!(m instanceof THREE.MeshPhysicalMaterial) || m.userData.crease === 'modelled') return m;
       if (m.name === 'Fielder_Cap') {
         const cap = m.clone();
         cap.color.set(['#182844','#263955','#c2531e','#152841'][slot % 4]);

@@ -510,7 +510,9 @@ Performance draws the same 34 calls as before. [Six alternating runs](graphics-v
 After was faster in three pairs and slower in three. The 2 % gap in the mean comes mostly from pair four and is smaller
 than the spread between runs of one build (25 to 30), so this shows no measurable slowdown, not proof of none.
 
-## Premium graphics · Phase 2 · Sample batter (waiting for approval)
+## Premium graphics · Phase 2 · Sample batter (rejected, replaced)
+
+The owner rejected this batter on 2026-12-19. The realistic rebuild at the end of this file replaced it. Kept as a record.
 
 A new full-detail batter for High (phone), Ultra and desktop Balanced. Only the batters changed. Bowler, fielders, umpires,
 stadium and gameplay are as before. Phase 3 starts only after the owner approves this sample.
@@ -594,3 +596,109 @@ no VM running.
 
 **Check on a real phone.** High needs an iPhone or Android run of a few overs: frame rate after five minutes, heat, the kit
 colour in shade, and whether switching Performance to High and reloading shows the new batter. None of this was tested here.
+
+## Premium graphics · Realistic rebuild · 2026-12-19
+
+The owner rejected the sample batter above: not realistic, and not how a batter holds a bat. This step rebuilt the batter from
+match photographs, then took everything in the same view to the same standard. Gameplay, physics, scoring, input and camera
+tracking are unchanged.
+
+Before and after, same cameras: [match view](graphics-v2/premium/realistic/match.jpg), [batter](graphics-v2/premium/realistic/batter.jpg),
+[strokes](graphics-v2/premium/realistic/strokes.jpg), [left-handed](graphics-v2/premium/realistic/left.jpg),
+[bowler, keeper, slips, umpire](graphics-v2/premium/realistic/players.jpg), [stands](graphics-v2/premium/realistic/stands.jpg),
+[night and Performance](graphics-v2/premium/realistic/settings.jpg),
+[High on a phone-sized screen](graphics-v2/premium/realistic/phone-high.jpg).
+
+### What changed
+
+**Light.** The sun stood behind the bowler, so the batting camera saw every player from the shaded side. It now stands over the
+off side, a little behind the batting camera, with sun and sky in about the ratio of a clear afternoon.
+The sun part of the stadium's baked light was made again for it, because the old sun layer was empty. The change is small: a little
+more light on the far and off-side stands, a little less on the shaded side.
+
+**Ground.** Real grass detail from a CC0 scan (ambientCG Grass004, 276 KB) over the painted turf, with thatch and fine cracks on
+the pitch. Performance does not download it.
+
+**Batter.** Compared with Wikimedia Commons photographs of batters at the crease and with coaching pages on the grip.
+
+- The grip: hands together in the middle of the handle, both Vs in line, bottom hand against the top hand. The gloves are now one
+  set of padded fingers that follows the real finger joints.
+- The stance: side on, knees bent, head level over the front foot, bat raised behind above the bails. The old stance tapped the
+  bat at the toes. This is a deliberate change of design, so the animation self-test `check_stance_toe` became `check_stance_bat`.
+- All nine clips were keyed again: weight transfer, bent front knee and high elbow. Names and timing are unchanged.
+- Short sleeves, real forearms, pads with canes and knee rolls, a cloth-covered helmet with a steel grille, a willow bat with the
+  game's own name.
+
+**Everyone else.** Bowler, keeper, slips, fielders and umpires wear the batter's cloth on three new heads with real hands, under
+a baggy cap, a sun hat or bare hair. Below the knee they get straight trousers with a hem, because the batter's are bunched behind his pads. The keeper has real gloves and the batting pads. Their skeletons and clips are the old ones,
+so nothing about their movement changed. The umpire's jacket is dark instead of bright blue.
+
+**Crowd.** Nearly every seat now holds one of 32 different people, rendered from CC0 MakeHuman bodies sitting and cheering. A
+person is a picture of two triangles instead of a 186-triangle figure, so 21,297 people cost less than the 8,156 figures before. Each
+knows how much sun and sky reaches that seat. They sway, and stand with their arms up for fours, sixes and wickets.
+
+### Size
+
+| | Before | After | Limit |
+| --- | ---: | ---: | ---: |
+| Batter with shared maps | 4,593,209 | 4,390,809 | 5,275,320 |
+| Batter triangles | 58,452 | 57,503 | 60,000 |
+| Batter materials | 17 | 14 | 20 |
+| Squad file (new, optional) | | 1,543,132 | |
+| Crowd pictures and seat light (new, optional) | | 556,382 | |
+| Stadium | 15,548,132 | 15,268,372 | 15.5 MB + 3 MB |
+| Draws in the browser test, Balanced / Ultra (desktop) | 220 / 227 | 243 / 250 | 300 |
+| Draws, Performance in the same test | 177 | 177 | |
+
+
+Performance, and Balanced on a phone, download none of the optional files. Without them (first visit offline, failed download) the
+standard players and crowd are drawn.
+
+### Speed
+
+Commit `6a0da15` against this one, production builds, 4× CPU slowdown, 15 s each, alternating order. Laptop Chrome emulating a
+phone, not a real phone. Phones are capped at 30 draws per second, so these show slowdowns, not spare speed.
+
+**Not settled yet.** The laptop was never quiet for long enough, so a calm set of six pairs on each setting is still needed.
+
+| | Draws per second in pair order | Mean | Median |
+| --- | --- | ---: | ---: |
+| Low before, set 1 | 29.65, 29.72, 29.86, 28.84, 28.99, 28.44 | 29.25 | 29.32 |
+| Low after, set 1 | 29.18, 29.66, 27.99, 29.57, 20.92, 27.19 | 27.42 | 28.59 |
+| High before, set 1 | 11.01, 25.48, 25.38, 22.99, 22.32, 22.99 | 21.70 | 22.99 |
+| High after, set 1 | 7.92, 8.11, 24.09, 26.57, 20.98, 21.73 | 18.23 | 21.36 |
+| Low before, set 2, overloaded | 24.79, 16.03, 14.88, 20.36, 9.78, 11.07 | 16.15 | 15.46 |
+| Low after, set 2, overloaded | 27.14, 13.26, 15.06, 14.52, 13.28, 15.99 | 16.54 | 14.79 |
+
+Spotlight indexing ran during [Low](graphics-v2/premium/realistic/low-1.jsonl) and [High](graphics-v2/premium/realistic/high-1.jsonl)
+of set 1. Another project's tests ran during [set 2](graphics-v2/premium/realistic/low-2-busy.jsonl), which was stopped before High.
+On Low both builds draw the same 34 calls, 116,102 triangles, 36 textures and 36 shader programs, so no slowdown is expected there. On
+High the after build may really be slower: 82 to 96 calls against 84 to 102, but more picture detail. If a calm set shows it, High needs
+to become lighter.
+
+### Checks
+
+1,002 unit tests pass and 9 are skipped. In the first full run five of them (physics, catches) failed on time limits while a build,
+the Python tests and a browser were running too; alone, those two files pass 28 of 28. Lint, type check and production build pass.
+Browser tests pass: bottom hand within 0.5 mm of the handle in every frame for both hands (limit 2 cm), bat clearance, draw budget.
+The [offline check](../tools/check_player_textures.mjs) passes on the production build: Performance saves none of the five optional files, Ultra
+saves all five and shows them offline, and a device that never asked for them gets the standard players and crowd. Its shared-map part
+now opens Performance instead of Balanced, because desktop Balanced no longer draws the standard players that use those maps.
+Colab used 0.37 units, 387.49 left, no VM running.
+All 47 asset files on this laptop match the manifest. 72 of 73 Python tests pass; the other needs `assets/originals/athlete.blend`,
+which was never on this laptop.
+
+### Still looks wrong
+
+- It is a detailed game, not a photograph. Faces hold one expression, and cloth creases are painted on and do not move with the body.
+- Faces are dark when a player turns away from the sun, most of all under a cap.
+- The stands behind the concrete, and the pavilion, still have flat, hard-edged surfaces. They now look plainer than the people.
+- 32 different spectators fill 21,297 seats, so the same person can be found again from close up. From above they look flat.
+- All players share one build and height, and the fielders' three heads repeat.
+- Small dark creases show on the shins of a fielder who bends low, from very close.
+- Performance keeps the simple players, crowd and grass, with the new stance, strokes and light.
+
+### Check on a real phone
+
+Nothing here ran on a real phone. On High: frame rate and heat after five minutes, whether the crowd shimmers when the camera
+moves, whether faces under caps are too dark outdoors, and whether the ball is easy to follow against the brighter stands.

@@ -88,7 +88,7 @@ The four HQ characters and their outfield LOD use the [MakeHuman Community syste
 
 HQ ground uses the same two ambientCG CC0 archive hashes recorded above. The installer checks both against the manifest before writing the surface maps. The V3 shell and lightmap remain in place.
 
-- stadium.glb SHA-256 `4bc62605443359b2aaaf32cf1c22cbdd2dd82e44806ef42236f3686f0698ba88`
+- stadium.glb SHA-256 `8a7d7f9cbc1620160e81e20fcad25685216f78a4ded72985d55e8bd6639eb4ed` (sun layer and seat shade baked again on 2026-12-19, see the last section; before that `4bc62605443359b2aaaf32cf1c22cbdd2dd82e44806ef42236f3686f0698ba88`)
 - stadium_grass_color.png SHA-256 `ac52876427108c625f477ecdc51ba1ac218fe232b91dc987399e407c51c98dcf`
 - stadium_grass_normal.png SHA-256 `df94705c0f537de0b67f50c309208cade6459fa9597e31105d9259839647e7e5`
 - stadium_pitch_color.png SHA-256 `6d238cf963cf3b8cd3880cc2f67eb78aeb783086782cbd3b7545548c56fb6763`
@@ -139,23 +139,65 @@ Git commit `094bcbc`. The script writes a staged manifest and assets without ove
 
 ## Full-detail batter · 2026-12-19
 
-`batter_premium.glb` is 4,330,848 bytes, SHA-256 `613ba1e9cf5e64aabd3193c53bc046599de540b0b2bcf5507b8d0bf41a0bda47`, CC0 1.0.
-High (phone), Ultra and Balanced on desktop load it. Every other case, and any failed download, uses `batter.glb`.
+`batter_premium.glb` is 4,128,448 bytes, SHA-256 `3757b64dbad2ca5cfa2143754f6bed30cabc8eba4b706739c7281463fbd6d49d`, CC0 1.0.
+High (phone), Ultra and Balanced on desktop load it. Every other case, and any failed download, uses `batter.glb`
+(1,666,536 bytes, SHA-256 `6e3448cc31ea76ee99d2c059514fde01238fcc811cc76d5da1b19daa179de565`), which keeps its model and has the same new clips.
 
 | Part | Origin |
 | --- | --- |
-| Skeleton, sockets, nine clips, shoes, five-finger gloves | Unchanged from `batter.glb` at commit `094bcbc` (SHA-256 `88eae40d…`): Quaternius UBC and MakeHuman, both CC0 |
-| Shirt, trousers, pads, glove bolsters, helmet, grille, collar, straps | Original CREASE work, `tools/colab/premium_kit.py` and `premium_batter.py`. The trouser solve starts from the MakeHuman CC0 trousers |
-| Head, brows, lashes, eyes and their maps | [MakeHuman system assets](https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html), CC0, from `batter.glb` at commit `babd69c` (SHA-256 `f8231b28…`), face maps repacked to a head-only atlas |
+| Skeleton, sockets, shoes, five-finger gloves | Unchanged from `batter.glb` at commit `094bcbc` (SHA-256 `88eae40d…`): Quaternius UBC and MakeHuman, both CC0 |
+| Stance and eight stroke clips | Original hand-keyed CREASE motion, `tools/cricket/anim_bat.py`. No motion capture |
+| Shirt, trousers, pads, glove padding, helmet, grille, collar, straps, crest | Original CREASE work, `tools/colab/premium_kit.py` and `premium_batter.py`. The trouser solve starts from the MakeHuman CC0 trousers |
+| Head, forearms, eyes, brows, lashes, skin colour | [MakeHuman system assets](https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html), CC0, shaped with MPFB's own sliders by `tools/colab/premium_human.py`. A mix of slider targets, not a likeness of any person |
 | Hair | [Quaternius Universal Base Characters](https://quaternius.com/packs/universalbasecharacters.html), CC0, from `bowler.glb` at `094bcbc` (SHA-256 `950de711…`), pressed inside the helmet |
+| Bat stickers and ball marks | Drawn at run time by `apps/web/src/render/batFinish.ts`. "CREASE" is this game's own name, not a maker |
 
-It shares `players/shoes-c9b1427153a8cd09.ktx2` and `players/hair-4587629ba70194de.ktx2`. The nine other maps are embedded.
-No new third-party asset was added. No real player, team or sponsor is depicted.
+It shares `players/shoes-c9b1427153a8cd09.ktx2` and `players/hair-4587629ba70194de.ktx2`. The eight other maps are embedded.
+No real player, team or sponsor is depicted. Photographs were used only to compare the pose and kit by eye; none is stored here.
 
 Rebuild on a Colab CPU VM, stage, then copy the staged files into place:
 
 ```sh
 GFX_BATTER_ONLY=1 GFX_SESSION=batter bash tools/colab/gfx.sh job tools/colab/job_premium.py /tmp/batter-out
-python3 tools/install_premium.py /tmp/batter-out/batter.glb /tmp/batter-stage
+python3 tools/install_premium.py /tmp/batter-out /tmp/batter-stage
 GFX_SESSION=batter bash tools/colab/gfx.sh stop
 ```
+
+## Turf scan · 2026-12-19
+
+`textures/turf_scan.ktx2` is 275,905 bytes, SHA-256 `3aff36f9f572a4505357c7758c3adaae02a3facabe53559d1b35ce02573102be`.
+Source: [ambientCG Grass004](https://ambientcg.com/view?id=Grass004), [CC0 1.0](https://docs.ambientcg.com/license/), file
+`Grass004_1K-JPG_Color.jpg` from [Grass004_1K-JPG.zip](https://ambientcg.com/get?file=Grass004_1K-JPG.zip), SHA-256
+`9e1c60da44b34a9738b1256ba827541f097dc583521b1d281e61b5f4b4217bc5`. `tools/colab/job_turf.py` removes the slow lighting in the
+scan and divides it by its mean colour. Performance, and Balanced on a phone, never request it.
+
+## Full-detail squad, crowd and stadium sun · 2026-12-19
+
+All optional except the stadium: High (phone), Ultra and Balanced on desktop load them. Otherwise the standard players and crowd are drawn.
+
+| File | Bytes | Licence | SHA-256 |
+| --- | ---: | --- | --- |
+| `squad_premium.glb` | 1,543,132 | CC0 1.0 | `b5f920140648abd24ce799848e57fd9a7164cc7656f8067d1efb05cb50579fc6` |
+| `textures/crowd_people.ktx2` | 511,070 | CC0 1.0 | `4acd05e95ae081263b88b722de4f9eee3d860049af14978fad2104f5c8364dd5` |
+| `stadium_seats_light.bin` | 45,312 | Original project work | `6a5695fc2b551663a0a0b0a5e95248fe144bbd99359172bdb0a64a5d46656ed5` |
+| `stadium.glb` | 15,268,372 | As before | `8a7d7f9cbc1620160e81e20fcad25685216f78a4ded72985d55e8bd6639eb4ed` |
+
+| Part | Origin |
+| --- | --- |
+| Three heads, hands, eyes and hair; 32 spectators with their clothes | [MakeHuman system assets](https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html), CC0, shaped with MPFB's own sliders. Not a likeness of any person |
+| Cap, sun hat, wicketkeeping gloves | Original CREASE work, `tools/colab/premium_squad.py` |
+| Lower trouser legs | The cloth of `batter_premium.glb`, mirrored below the knee and given a hem, by the same script |
+| Spectator clothes | Colours changed and chest prints painted out by `tools/colab/premium_people.py`. No logo or text is readable |
+| Sun on the stands | Ray casts and Cycles bakes against the stadium itself, `tools/colab/premium_sun.py`. The earlier sun layer was empty |
+
+Rebuild on a Colab CPU VM after `job_premium.py`, on the same VM:
+
+```sh
+for job in squad people stadium_sun; do
+  GFX_BATTER_ONLY=1 GFX_SESSION=batter bash tools/colab/gfx.sh job tools/colab/job_$job.py /tmp/$job-out
+done
+PYTHONPATH=tools python3 tools/install_match.py /tmp/squad-out /tmp/people-out /tmp/stadium_sun-out
+GFX_SESSION=batter bash tools/colab/gfx.sh stop
+```
+
+`gfx.sh` sends `stadium.glb` as it was before the sun moved, and the job checks its hash: the seat shade must change only once.
