@@ -3,6 +3,7 @@
  * No stance, no front-facing calibration: ready as soon as the player and their hands are reliably visible.
  * Emits a continuous bat pose every pose result; swing events are informational (feedback / Easy assistance).
  */
+import { CameraQuality } from './quality.ts';
 import { FreeTracker } from '../bat-tracking/pipeline.ts';
 import type { BatPose, CalibrationHint, ControlMode } from '../bat-tracking/index.ts';
 import type { NaturalSwingEvent } from '../bat-tracking/swing.ts';
@@ -75,6 +76,7 @@ export interface PipelineStats {
 }
 
 export class FreeMotionController {
+  readonly quality = new CameraQuality();
   readonly tracker: FreeTracker;
   private state: MotionState = 'stopped';
   private video?: HTMLVideoElement;
@@ -300,6 +302,7 @@ export class FreeMotionController {
     if (this.lastResultAt > 0) push(this.stats.gaps, now - this.lastResultAt);
     this.lastResultAt = now;
     const out = this.tracker.push(result.frame);
+    this.quality.record(result.frame, now, out.pose);
     if (!out.pose) this.callbacks.onBatLost?.(age);
     if (out.full?.identity.state === 'confirm') {
       this.confidence = 0;

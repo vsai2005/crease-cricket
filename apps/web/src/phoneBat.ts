@@ -3,6 +3,7 @@
  * gyro through the LAN relay, aligns clocks, maps orientation to the bat direction and detects swings from the gyro.
  * Times handed to callbacks are on this page's performance.now() clock (ms), i.e. when the phone sampled them.
  */
+import { SampleTiming } from '../../../packages/motion/quality';
 import { ClockSync, gyroMagnitude, parsePhoneMsg, PhoneBatModel, PhoneSwingDetector, type PhoneSwing, type Vec3 } from '../../../packages/phone-link/protocol';
 
 export type PhoneLinkState = 'connecting' | 'waiting-phone' | 'linked' | 'calibrated' | 'closed';
@@ -38,6 +39,7 @@ export function tipVelocity(recent: readonly { ts: number; dir: Vec3 }[], t: num
 }
 
 export class PhoneBatLink {
+  readonly timing = new SampleTiming();
   readonly model = new PhoneBatModel();
   readonly clock = new ClockSync();
   private swings = new PhoneSwingDetector();
@@ -89,6 +91,7 @@ export class PhoneBatLink {
     this.lastSeq = m.seq;
     this.lastQ = [m.q[0], m.q[1], m.q[2], m.q[3]];
     if (this.state === 'waiting-phone' || this.state === 'connecting' || this.state === 'closed') this.set(this.model.calibrated ? 'calibrated' : 'linked');
+    this.timing.add(now, this.clock.ready ? now - this.clock.toGame(m.ts) : null);
     this.lastSampleAt = now;
     this.count++; if (now - this.countFrom >= 1000) { this.hz = Math.round(this.count * 1000 / (now - this.countFrom)); this.count = 0; this.countFrom = now; }
     if (!this.model.calibrated) return;
