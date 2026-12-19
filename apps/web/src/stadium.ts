@@ -432,6 +432,23 @@ export class Stadium {
   /** A standing loop held near its first key: the clip time drifts 0-0.06 s and back at ~0.2 Hz, so the hips move about
    * 1 cm (breathing) instead of the loop's full bounce. Each player gets its own phase. */
   private calmStance=false;
+  /** Shot-direction arrow on the turf while the batter aims (controls v2), created on first use. */
+  private aimArrow?:THREE.Mesh<THREE.ShapeGeometry,THREE.MeshBasicMaterial>;
+  /** Show the aim arrow pointing along the world-space ground direction (dx, dz), or hide it (null). */
+  setAimArrow(dir:{x:number;z:number}|null,batterX:number){
+    if(!dir){if(this.aimArrow)this.aimArrow.visible=false;return;}
+    if(!this.aimArrow){
+      const s=new THREE.Shape();
+      // Pointing along +y in shape space: a 0.16 m shaft from 0.9 m to 3.4 m, a 0.5 m wide head to 4.1 m.
+      s.moveTo(-.08,.9);s.lineTo(.08,.9);s.lineTo(.08,3.4);s.lineTo(.25,3.4);s.lineTo(0,4.1);s.lineTo(-.25,3.4);s.lineTo(-.08,3.4);s.closePath();
+      const g=new THREE.ShapeGeometry(s);g.rotateX(-Math.PI/2); // shape +y -> world -z (toward the bowler)
+      this.aimArrow=new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:'#ffffff',transparent:true,opacity:.3,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}));
+      this.aimArrow.name='AimArrow';this.aimArrow.renderOrder=2;this.aimArrow.frustumCulled=false;this.scene.add(this.aimArrow);
+    }
+    this.aimArrow.position.set(batterX,.012,9.1);
+    this.aimArrow.rotation.y=Math.atan2(-dir.x,-dir.z);
+    this.aimArrow.visible=true;
+  }
   private fill?:THREE.DirectionalLight;
   private readonly fillUp=new THREE.Vector3(0,6,0);
   private stanceStart=0;

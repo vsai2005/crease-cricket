@@ -8,6 +8,14 @@ export type BattingFormat = 'open' | 'test' | 't20' | 'odi';
 
 export const canLeave = (format: BattingFormat): boolean => format !== 't20' && format !== 'odi';
 
+/** Pitch z (m) below which a ball counts as short: 6.9 m or more before the striker's stumps (WICKET_Z 10.06). */
+export const SHORT_PITCH_Z = 3.2;
+/** Auto footwork (one-tap and swipe batting, as arcade schemes in the top cricket games do): back foot to a short ball
+ * (pull, cut, back defence), front foot otherwise. Before the pitch is predicted (an early press) it is front foot. */
+export function autoFoot(pitchZ: number | null | undefined): 'front' | 'back' {
+  return pitchZ !== null && pitchZ !== undefined && Number.isFinite(pitchZ) && pitchZ < SHORT_PITCH_Z ? 'back' : 'front';
+}
+
 const SECTORS: ReadonlyArray<DirectionSector> = ['straight', 'cover', 'off', 'back-off', 'back', 'fine-leg', 'leg', 'on'];
 
 /** x points to screen right, y up the screen toward the bowler. Positive angles are off side. */

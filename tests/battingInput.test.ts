@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BattingInput, BINDINGS_KEY, DEFAULT_BINDINGS, eventPressTime, stickDirection, type BattingAction } from '../apps/web/src/input/battingInput';
 import { EngineClock } from '../apps/web/src/engineClock';
+import { autoFoot, SHORT_PITCH_Z } from '../packages/cricket/manualStroke';
 
 function controls() {
   const actions: BattingAction[] = [];
@@ -64,6 +65,27 @@ describe('manual batting input', () => {
     input.format = 'test';
     input.press('leave', 51);
     expect(actions).toMatchObject([{ type: 'bat', intent: { leave: true, pressTime: 51 } }]);
+  });
+
+  it('controls v2: swipe batting plays the shot in the swipe direction, a long upward swipe lofts it', () => {
+    const { input, actions } = controls();
+    expect(input.swipeShot(5, -5, 10)).toBe(false); // too short: nothing played
+    expect(input.swipeShot(60, -40, 20)).toBe(true); // up and to the right: off side, along the ground
+    expect(input.swipeShot(10, -150, 30)).toBe(true); // long, mostly upward: lofted, straight-ish
+    expect(actions).toMatchObject([
+      { type: 'bat', intent: { foot: 'auto', loft: false, pressTime: 20, direction: { sector: 'cover' } } },
+      { type: 'bat', intent: { foot: 'auto', loft: true, pressTime: 30, direction: { sector: 'straight' } } },
+    ]);
+    input.autoShot(40); // a tap on the pitch area
+    expect(actions[2]).toMatchObject({ type: 'bat', intent: { foot: 'auto', pressTime: 40 } });
+  });
+
+  it('controls v2: auto footwork plays back to a short ball and forward otherwise', () => {
+    expect(autoFoot(SHORT_PITCH_Z - .5)).toBe('back');
+    expect(autoFoot(SHORT_PITCH_Z + .5)).toBe('front');
+    expect(autoFoot(7.8)).toBe('front'); // a yorker
+    expect(autoFoot(null)).toBe('front'); // pressed before the pitch is known
+    expect(autoFoot(undefined)).toBe('front');
   });
 
   it('uses a radial 0.2 deadzone and edge-triggered standard buttons', () => {
