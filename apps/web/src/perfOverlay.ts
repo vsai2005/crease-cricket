@@ -1,5 +1,26 @@
 import type { Stadium } from './stadium';
 
+import type { FreeMotionController } from '../../../packages/motion/free';
+
+export class DrawTiming {
+  private last?: number;
+  private gaps: number[] = [];
+  reset() { this.last = undefined; this.gaps = []; }
+  record(now: number) {
+    if (this.last !== undefined && now > this.last) this.gaps.push(now - this.last);
+    this.last = now;
+    if (this.gaps.length > 240) this.gaps.shift();
+  }
+  summary() {
+    const sorted = this.gaps.slice().sort((a,b) => a-b);
+    return {
+      fps: Math.round(1000 * sorted.length / (sorted.reduce((a,b)=>a+b,0) || 1)),
+      p95: Math.round(sorted[Math.ceil(sorted.length*.95)-1] ?? 0),
+      stalls: sorted.filter(t=>t>100).length,
+    };
+  }
+}
+
 /**
  * `?perf=1` readout for checking a real phone: frame interval percentiles over the last ~4 s, physics time per frame,
  * draw calls and render resolution. Plain DOM, refreshed twice a second, so it costs nothing measurable.
@@ -11,6 +32,10 @@ export class PerfOverlay {
   private n = 0;
   private worst = 0;
   private lastPaint = 0;
+
+  readonly draws = new DrawTiming();
+  reset() { this.draws.reset(); this.n = this.worst = 0; this.el.textContent = ''; }
+  dispose() { this.el.remove(); }
 
   constructor(host: HTMLElement) {
     this.el = document.createElement('pre');
@@ -24,7 +49,7 @@ export class PerfOverlay {
   }
 
   /** Call once per played frame with the wall interval since the last frame and the physics time it took (ms). */
-  frame(intervalMs: number, physicsMs: number, stadium: Stadium) {
+  frame(intervalMs: number, physicsMs: number, stadium: Stadium, motion: FreeMotionController | null) {
     if (intervalMs <= 0) return;
     const i = this.n++ % this.frames.length;
     this.frames[i] = intervalMs;
@@ -39,8 +64,12 @@ export class PerfOverlay {
     let physSum = 0;
     for (let k = 0; k < count; k++) physSum += this.phys[k];
     const canvas = stadium.renderer.domElement;
+    const draw = this.draws.summary();
+    const pose = motion?.quality.trusted.summary(now);
     this.el.textContent =
-      `fps ${(1000 / (sorted.reduce((a, b) => a + b, 0) / count)).toFixed(0)}  frame p50 ${pct(.5)} p95 ${pct(.95)} p99 ${pct(.99)} worst ${this.worst.toFixed(0)} ms\n`
+      `draws/s ${draw.fps}  p95 ${draw.p95} ms  gaps >100ms ${draw.stalls}\n`
+      + (pose && motion ? `trusted/s ${pose.perSecond}  age p95 ${pose.p95Ms ?? '-'} ms  silent ${pose.silenceMs ?? '-'} ms  dropped ${motion.stats.droppedBefore}/${motion.stats.droppedAfter}\n` : '')
+      + `loop Hz ${(1000 / (sorted.reduce((a, b) => a + b, 0) / count)).toFixed(0)}  frame p50 ${pct(.5)} p95 ${pct(.95)} p99 ${pct(.99)} worst ${this.worst.toFixed(0)} ms\n`
       + `physics ${(physSum / count).toFixed(1)} ms  calls ${stadium.renderer.info.render.calls}  `
       + `${canvas.width}x${canvas.height}${stadium.phonePerformance ? '  phone' : ''}`;
     this.worst = 0;

@@ -390,7 +390,7 @@ function App(){
    const pacer=new RefreshPacer();
    let match:CricketGame|undefined;
    let appliedCameraTier:typeof adaptive.tier|undefined;
-   function resetDraw(){pacer.reset();lastDraw=lastCall=drawDt=0;lastBackdrop=-1;}
+   function resetDraw(){perf?.reset();pacer.reset();lastDraw=lastCall=drawDt=0;lastBackdrop=-1;}
    function draw(s:GameSnapshot,now:number,dt:number,cap:number,lobby:boolean,scale:boolean){
     drawDt+=dt;
     if(cap!==drawCap){drawCap=cap;lastDraw=0;pacer.reset();}
@@ -405,6 +405,7 @@ function App(){
     const ms=lastDraw?now-lastDraw:0;
     lastDraw=now;
     stadium.draw(s,drawDt,lobby,ms);drawDt=0;
+    if(!lobby)perf?.draws.record(performance.now());
     if(measure){const decision=graphics.sample(call,ms);if(decision)setAutoQuality(decision);}
     if(scale&&dscaleOn){
      scaler.budgetMs=1000/(cap||60);
@@ -473,7 +474,7 @@ function App(){
      // catch-up spiralled to 180 ms updates at the delivery). Longer frames lose time; EngineClock maps input exactly.
      engine.current.update(Math.min(dt,MAX_PLAY_DT));
      if(physDiag){physMs.current.push(performance.now()-p0);if(physMs.current.length>240)physMs.current.shift();}
-     perf?.frame(elapsed,performance.now()-p0,stadium);
+     perf?.frame(elapsed,performance.now()-p0,stadium,motion.current);
     }
     const s=engine.current.getSnapshot();engineClock.current.record(manualBatter()?now:performance.now(),s.time);
     if(view==='play')applyGraphics(s.phase,view);
@@ -639,7 +640,7 @@ function App(){
    const keyUp=(e:KeyboardEvent)=>batting.keyUp(e.code);
    document.addEventListener('keydown',key);
    document.addEventListener('keyup',keyUp);document.addEventListener('visibilitychange',visibility);window.addEventListener('blur',clearInput);window.addEventListener('pagehide',pageHide);
-   return()=>{alive=false;engineMounted.current=false;cameraRequest.current++;motion.current?.stop();motion.current=null;clearMotionDebug();engine.current.dispose();cancelAnimationFrame(id);arena.current?.dispose();phone.current?.close();document.removeEventListener('keydown',key);document.removeEventListener('keyup',keyUp);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('blur',clearInput);window.removeEventListener('pagehide',pageHide);window.removeEventListener('pageshow',visibility);};
+   return()=>{perf?.dispose();alive=false;engineMounted.current=false;cameraRequest.current++;motion.current?.stop();motion.current=null;clearMotionDebug();engine.current.dispose();cancelAnimationFrame(id);arena.current?.dispose();phone.current?.close();document.removeEventListener('keydown',key);document.removeEventListener('keyup',keyUp);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('blur',clearInput);window.removeEventListener('pagehide',pageHide);window.removeEventListener('pageshow',visibility);};
  },[]);
  useEffect(()=>{arena.current?.setHandedness(hand);},[hand,loaded]);
  async function begin(){
