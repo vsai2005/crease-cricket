@@ -5,6 +5,7 @@
  * 2.5 s without a connection (or straight away on iOS) it switches to plain HTTPS requests: POSTed batches out,
  * long-polling in. Sensor data only goes to the game on the same network, through the local preview server.
  */
+import { ImpactReceiver } from '../../packages/phone-link/impact.ts';
 import { BAT_AXIS, rotate, eulerToQuat, ROOM_RE, type GameMsg, type Quat } from '../../packages/phone-link/protocol.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -27,6 +28,15 @@ let link: Link | null = null, generation = 0;
 
 let lastAck=-Infinity, connectionStart=0, roomCode='', calibrated=false;
 let wake: WakeLockSentinel | undefined;
+const impacts=new ImpactReceiver();
+const haptics=$<HTMLInputElement>('haptics');
+haptics.disabled=typeof navigator.vibrate!=='function';
+haptics.checked=!haptics.disabled;
+if(haptics.disabled) $('feel').textContent='Visual impact feedback only on this browser';
+let flashTimer=0;
+function vibrate(pattern:number|number[]){
+  if(haptics.checked && !document.hidden) try { navigator.vibrate?.(pattern); } catch { /* optional */ }
+}
 const hint=$<HTMLElement>('level');
 async function keepAwake(){
   if(document.hidden || !link || (wake && !wake.released)) return;
@@ -48,8 +58,16 @@ function onGameMessage(raw: string) {
     lastAck=performance.now();
     refresh();
   }
-  else if (m?.t === 'calibrated' && m.session === session) { if(m.ok) calibrated=true; say(m.ok ? 'Calibrated. Play!' : 'Hold the phone level, pointing at the screen, and tap again.', m.ok ? 'ok' : 'bad'); navigator.vibrate?.(m.ok ? 40 : [30, 60, 30]); }
-  else if (m?.t === 'buzz' && m.session === session) navigator.vibrate?.(Math.max(5, Math.min(80, Number(m.ms) || 25))); // Android; iPhone has no web vibration
+  else if (m?.t === 'calibrated' && m.session === session) { if(m.ok) calibrated=true; say(m.ok ? 'Calibrated. Play!' : 'Hold the phone level, pointing at the screen, and tap again.', m.ok ? 'ok' : 'bad'); vibrate(m.ok ? 40 : [30, 60, 30]); }
+  else if(m?.t==='buzz' && m.session===session && calibrated && !document.hidden && m.at>=connectionStart){
+    const pattern=impacts.accept(m,performance.now());
+    if(!pattern) return;
+    vibrate(pattern);
+    const hit=$('impact');
+    hit.textContent=m.edge?'Edge':'Contact';
+    window.clearTimeout(flashTimer);
+    flashTimer=window.setTimeout(()=>{hit.textContent='';},450);
+  }
 }
 function connected() { say('Checking that the game receives motion…'); }
 function refresh(){
@@ -156,7 +174,8 @@ startEl.onclick = async () => {
   connect(room); void keepAwake();
 };
 function disconnect(){
-  generation++; link?.close(); link=null;
+  generation++; link?.close(); link=null; calibrated=false;
+  window.clearTimeout(flashTimer); $('impact').textContent='';
   void wake?.release(); wake=undefined;
   calEl.disabled=true; roomEl.disabled=false; $('disconnect').hidden=true;
   startEl.textContent='Start'; hint.textContent=''; statsEl.textContent='';

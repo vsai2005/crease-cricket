@@ -336,7 +336,9 @@ function App(){
  // Physics V2: commit the hit as soon as the phone's gyro sees a swing start (timed at its predicted peak), so the drawn
  // bat can bend onto the ball before the impact; the full swing then refines the shot's shape if it is still ahead.
  function phoneSwingStart(st:{startTime:number;predictedPeak:number;tipVel:PhoneVec|null}){if(screenRef.current!=='play'||!readyRef.current||!camGrip.current.sample(performance.now(),st.startTime)||controlRef.current==='natural')return;
-  const k=engine.current.inputTimeScale||1,lagS=-Math.max(0,(st.predictedPeak-performance.now())/1000)*k,v=st.tipVel;
+  const age=performance.now()-st.predictedPeak;
+  // A batched rotation can arrive after its predicted peak. Preserve that timing on the engine clock.
+  const lagS=age>=0?engineLag(age):age/1000*(engine.current.inputTimeScale||1),v=st.tipVel;
   const prov=v?phoneShape({x:v.x*2.2,y:v.y*2.2,z:v.z*2.2},liveOpts.current.hand==='left'?-1:1):{angleDeg:0,elevDeg:4,speed:18};
   const ok=engine.current.swing('straight',.8,lagS,guideShape({...prov,speed:Math.max(14,prov.speed)},controlRef.current));
   if(import.meta.env.DEV){const g=window as unknown as {__swings?:unknown[]};(g.__swings??=[]).push({src:'phone-start',ok,lag:+lagS.toFixed(3),reject:engine.current.swingReject});}}
@@ -489,7 +491,7 @@ function App(){
       if(screenRef.current==='play'&&!player.current.active){const f=impactFeel(e.detail??'good',e.value??0);const nowMs=performance.now();
        if(f.stopMs>0&&!reducedMotion)hitStopUntil.current=nowMs+f.stopMs;
        if(host.current&&!reducedMotion){host.current.style.setProperty('--kick',`${f.kickPx}px`);host.current.classList.remove('kick');void host.current.offsetWidth;host.current.classList.add('kick');}
-       if(phoneOn())phone.current?.buzz(f.buzzMs);}}
+       if(phoneOn())phone.current?.buzz(f.buzzMs,f.shudder);}}
      if(e.type==='verdict'&&screenRef.current==='play'){const v=s.verdict&&s.verdict.kind===e.detail?s.verdict:{kind:e.detail as BatVerdict,timing:e.value??null};// Playability V4 feedback: how early / late in ms, a screen glow on a good hit and (camera Easy) the pace ladder.
       const feedback=s.manualBatting?.feedback, timing=s.manualBatting?.timing;
       if(feedback&&timing&&manualBatter()){

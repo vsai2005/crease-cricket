@@ -17,6 +17,8 @@
     button.big { flex: 1; min-height: 18svh; font-size: 26px; }
     button:disabled { opacity: .45; }
     #status { font-weight: 600; } .ok { color: #7ee2a0; } .bad { color: #ff8a7a; }
+    #impact { min-height:1.4em; font-size:24px; font-weight:800; color:#ffd640; text-align:center; }
+    .feel {flex-direction:row;align-items:center;font-size:14px}
     #stats { font: 13px/1.4 ui-monospace, monospace; opacity: .7; }
   </style>
 </head>
@@ -28,6 +30,8 @@
   <p id="status" role="status">Not connected.</p>
   <p id="level"></p>
   <button id="cal" class="big secondary" disabled>Calibrate<br /><small>point the phone at the screen, then tap</small></button>
+  <p id="impact" role="status"></p>
+  <label class="feel"><input type="checkbox" id="haptics" checked /><span id="feel">Vibrate on contact</span></label>
   <p id="stats"></p>
   <button id="disconnect" class="secondary" hidden>Disconnect</button>
   <script type="module" src="/apps/phone/main.ts"></script>

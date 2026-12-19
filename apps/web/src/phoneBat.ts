@@ -81,7 +81,12 @@ export class PhoneBatLink {
 
   private set(s: PhoneLinkState) { if (this.state !== s) { this.state = s; this.cb.onState?.(s); } }
   /** Vibrate the phone briefly (contact feel; Android only, iPhone has no web vibration). */
-  buzz(ms: number): void { this.send({ t: 'buzz', session:this.session, ms: Math.max(5, Math.min(80, Math.round(ms))) }); }
+  buzz(ms: number,edge=false): void {
+    if(!this.active || !this.session) return;
+    const now=performance.now();
+    const at=this.clock.ready ? now+this.clock.offset : this.lastTimestamp+now-this.lastSampleAt;
+    this.send({t:'buzz',session:this.session,at,edge,ms:Math.max(5,Math.min(80,Math.round(ms)))});
+  }
   private send(m: unknown) { if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m)); }
   private ping() { this.send({ t: 'ping', a: performance.now() }); }
 
