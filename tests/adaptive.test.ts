@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { backgroundFielder, ADAPT, AdaptiveRender, SCALE_FLOOR, TIERS } from '../apps/web/src/adaptive';
+import { PoseWindow, usefulMinimum, backgroundFielder, ADAPT, AdaptiveRender, SCALE_FLOOR, TIERS } from '../apps/web/src/adaptive';
 
 describe('hardware-adaptive render tier', () => {
   it('steps decorative cost down under sustained low pose rate, one tier per window, crowd before shadows before scale', () => {
@@ -44,4 +44,22 @@ it('keeps nearby fielders, keeper and active plays at full cadence',()=>{
   expect(backgroundFielder(1,'ready',false,144)).toBe(false);
   for(const action of ['intercept','catch','chase','collect','throw','dive','walk-in'])
     expect(backgroundFielder(1,action,false,400)).toBe(false);
+});
+
+it('measures real elapsed time across slow motion and forgets paused windows',()=>{
+  const w=new PoseWindow(),s={results:10,framesSeen:30,ages:[400,80,90]};
+  expect(w.sample(s,100)).toBeNull();
+  s.results+=2;s.framesSeen+=45;
+  expect(w.sample(s,2100)).toEqual({posesPerSec:1,ageP95Ms:90});
+  expect(w.sample(s,3100)).toBeNull();
+  s.framesSeen++;
+  expect(w.sample(s,4100)?.posesPerSec).toBe(0);
+  w.reset();
+  expect(w.sample(s,10000)).toBeNull();
+});
+it('does not spend a tier change on an identical buffer size',()=>{
+  expect(usefulMinimum(.6,.6)).toBe(1);
+  expect(usefulMinimum(.6,.7)).toBe(.85);
+  expect(usefulMinimum(.6,.8)).toBe(.75);
+  expect(usefulMinimum(.7,1)).toBe(.7);
 });

@@ -41,7 +41,7 @@ import type { PoseFrame } from '../../../packages/motion-sdk/index';
 import { logEvent, recording } from './motionLog';
 import { GameAudio } from './audio';
 import { Commentator } from './commentary';
-import { AdaptiveRender, FrameScaler } from './adaptive';
+import { AdaptiveRender, FrameScaler, PoseWindow, usefulMinimum } from './adaptive';
 import { EngineClock } from './engineClock';
 import { AutoGraphics, graphicsChoice, RefreshPacer } from './render/graphics';
 import { PerfOverlay } from './perfOverlay';
@@ -374,7 +374,8 @@ function App(){
    let renderFps=Math.min(60,Math.max(10,Number(rq.get('rfps')??30)||30));
    // Hardware-adaptive render (camera play): off when a render knob is fixed in the URL or ?adapt=0.
    const adaptOn=rq.get('adapt')!=='0'&&!rq.has('rscale')&&!rq.has('rshadow')&&!rq.has('rfps');
-   const adaptive=new AdaptiveRender();let adaptAcc=0,adaptResults=-1;
+   const adaptive=new AdaptiveRender(),poseWindow=new PoseWindow();
+   function resetWindow(){poseWindow.reset();adaptive.clearHistory();}
    // Graphics V3 step 10: dynamic render scale from frame time (all modes), tried before a camera-play tier drop.
    // ?dscale=0 holds it at 1 (measurement tools).
    const dscaleOn=rq.get('dscale')!=='0',scaler=new FrameScaler();
@@ -390,7 +391,7 @@ function App(){
    const pacer=new RefreshPacer();
    let match:CricketGame|undefined;
    let appliedCameraTier:typeof adaptive.tier|undefined;
-   function resetDraw(){perf?.reset();pacer.reset();lastDraw=lastCall=drawDt=0;lastBackdrop=-1;}
+   function resetDraw(){resetWindow();perf?.reset();pacer.reset();lastDraw=lastCall=drawDt=0;lastBackdrop=-1;}
    function draw(s:GameSnapshot,now:number,dt:number,cap:number,lobby:boolean,scale:boolean){
     drawDt+=dt;
     if(cap!==drawCap){drawCap=cap;lastDraw=0;pacer.reset();}
@@ -454,7 +455,7 @@ function App(){
     }
     const cameraSetup=view==='camera';
     if(view!=='play'&&!(cameraSetup&&video.current?.srcObject)){
-     appliedCameraTier=undefined;adaptAcc=0;adaptResults=-1;
+     appliedCameraTier=undefined;resetWindow();
      stadium.setCameraBudget(false,cameraSetup);
      stadium.setLiveBat(null);stadium.setLiveBody(null);stadium.replaying=false;
      if(view==='results'||stadium.debug||lastBackdrop!==stadium.backdropVersion){
@@ -563,14 +564,19 @@ function App(){
     // Once a second: accepted poses and p95 sample age from the motion pipeline drive the render tier.
     // The graphics setting is the adaptive controller's ceiling (Ultra may reach 'full', Performance stays at 'lean' or below).
     adaptive.setCeiling(qualityRef.current==='low'?2:0);
-    if(camPlay&&adaptOn&&motion.current){adaptAcc+=dt;if(adaptAcc>=1){const st=motion.current.stats;
-      if(adaptResults>=0){const n=st.results-adaptResults,ages=st.ages.slice(-Math.max(3,n)).sort((x,y)=>x-y);
-        adaptive.update({posesPerSec:n/adaptAcc,ageP95Ms:ages.length?ages[Math.floor(ages.length*.95)]:0},now);
-      }
-      adaptResults=st.results;adaptAcc=0;}}
-    else{adaptAcc=0;adaptResults=-1;}
+    const baseFloor=qualityRef.current==='ultra'?0.7:0.6;
+    scaler.minScale=camPlay&&adaptOn?usefulMinimum(baseFloor,appliedCameraTier?.scale??1):baseFloor;
+    if(camPlay&&adaptOn&&motion.current&&readyRef.current&&s.phase!=='paused'&&!settingsRef.current){
+     const sample=poseWindow.sample(motion.current.stats,now);
+     if(sample)adaptive.update(sample,now);
+    }else resetWindow();
     if(camPlay&&adaptOn&&s.phase==='ready'&&appliedCameraTier!==adaptive.tier){
      appliedCameraTier=adaptive.tier;
+     scaler.minScale=usefulMinimum(baseFloor,appliedCameraTier.scale);
+     if(dscaleOn&&scaler.scale<scaler.minScale){
+      scaler.scale=scaler.minScale;
+      stadium.setDynamicScale(scaler.scale);
+     }
      stadium.setRenderTier(appliedCameraTier);renderFps=appliedCameraTier.fps;
      logEvent({type:'render-tier',tier:appliedCameraTier.name});
     }

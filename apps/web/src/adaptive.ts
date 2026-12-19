@@ -39,6 +39,7 @@ export class AdaptiveRender {
    * render scale went down): the tier then stays and the bad window starts again. */
   beforeDrop?: () => boolean;
   get tier(): RenderTier { return TIERS[this.index]; }
+  clearHistory() { this.badSince = this.goodSince = -Infinity; }
   reset() { this.index = Math.max(1, this.ceiling); this.badSince = this.goodSince = -Infinity; }
   /** Set the ceiling from the graphics setting; returns the tier when that changed the current one. */
   setCeiling(c: number): RenderTier | null {
@@ -49,7 +50,7 @@ export class AdaptiveRender {
 
   /** Feed one measurement window (about once a second). Returns the tier when it changed, else null. */
   update(s: WorkloadSample, nowMs: number): RenderTier | null {
-    if (!Number.isFinite(s.posesPerSec) || s.posesPerSec <= 0) return null;
+    if (!Number.isFinite(s.posesPerSec) || s.posesPerSec < 0) return null;
     const bad = s.posesPerSec < ADAPT.lowPoses || s.ageP95Ms > ADAPT.highAge;
     const good = s.posesPerSec >= ADAPT.upPoses && s.ageP95Ms < ADAPT.upAge;
     if (bad) { if (this.badSince === -Infinity) this.badSince = nowMs; } else this.badSince = -Infinity;
@@ -124,4 +125,31 @@ export class FrameScaler {
 /** Only stationary background fielders can skip animation in desktop camera play. */
 export function backgroundFielder(index:number, state:string, hasBall:boolean, distanceSquared:number) {
   return index > 0 && state === 'ready' && !hasBall && distanceSquared > 12 ** 2;
+}
+
+/** Smallest useful scaler setting, rounded down so the last step reaches the pixel floor. */
+export function usefulMinimum(base:number,tierScale:number) {
+  return Math.max(base,Math.min(1,Math.floor(100*SCALE_FLOOR/tierScale)/100));
+}
+
+type Counts = {results:number; framesSeen:number; ages:number[]};
+export class PoseWindow {
+  private start=0;
+  private results=0;
+  private seen=0;
+  private source?:Counts;
+  reset(){this.source=undefined;}
+  sample(s:Counts, now:number):WorkloadSample|null {
+    if(this.source!==s || now<this.start || s.results<this.results){
+      this.source=s; this.start=now; this.results=s.results; this.seen=s.framesSeen;
+      return null;
+    }
+    const elapsed=now-this.start;
+    if(elapsed<1000)return null;
+    const n=s.results-this.results, frames=s.framesSeen-this.seen;
+    this.start=now;this.results=s.results;this.seen=s.framesSeen;
+    if(!n && !frames)return null;
+    const ages=n?s.ages.slice(-n).sort((a,b)=>a-b):[];
+    return {posesPerSec:n*1000/elapsed,ageP95Ms:ages[Math.ceil(ages.length*.95)-1]??0};
+  }
 }
