@@ -240,7 +240,7 @@ interface GltfDocument {
   nodes?: GltfNode[];
   meshes?: GltfMesh[];
   materials?: GltfMaterial[];
-  images?: { mimeType?: string; bufferView?: number }[];
+  images?: { mimeType?: string; bufferView?: number; uri?: string }[];
   textures?: { source?: number; extensions?: { KHR_texture_basisu?: { source?: number } } }[];
   extensionsRequired?: string[];
   skins?: GltfSkin[];
@@ -1466,7 +1466,33 @@ interface AnimationReport {
 }
 
 describe('cricket animation clips acceptance criteria', () => {
-  it('ships the textured MakeHuman bowler with embedded KTX2 and clips bound to its rendered skin', () => {
+  it('shares seven immutable KTX2 files across all five player GLBs', () => {
+    const entries: ManifestEntry[] = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8'));
+    const shared = new Set<string>();
+    for (const role of ['batter', 'bowler', 'fielder', 'fielder_lod', 'umpire']) {
+      const { json } = parseGlb(path.join(PUBLIC_ASSETS_DIR, role + '.glb'));
+      const images = json.images ?? [];
+      expect(images).toHaveLength(7);
+      const uris = new Set<string>();
+      for (const image of images) {
+        expect(image.mimeType).toBe('image/ktx2');
+        expect(image.bufferView).toBeUndefined();
+        expect(image.uri).toMatch(/^players\/[a-z-]+-[0-9a-f]{16}\.ktx2$/);
+        const uri = image.uri!;
+        uris.add(uri);
+        const bytes = fs.readFileSync(path.join(PUBLIC_ASSETS_DIR, uri));
+        expect(bytes.subarray(0, 12).toString('hex')).toBe('ab4b5458203230bb0d0a1a0a');
+        const hash = createHash('sha256').update(bytes).digest('hex');
+        expect(uri).toContain(hash.slice(0,16));
+        expect(entries.find(e => e.path === 'public/assets/' + uri)).toMatchObject({ bytes: bytes.length, sha256: hash });
+        shared.add(uri);
+      }
+      expect(uris.size).toBe(7);
+    }
+    expect(shared.size).toBe(7);
+  });
+
+  it('ships the textured bowler with KTX2 and clips bound to its rendered skin', () => {
     const { buffer, json, bin } = parseGlb(path.join(PUBLIC_ASSETS_DIR, 'bowler.glb'));
     expect(buffer.length).toBeLessThanOrEqual(12 * 1024 * 1024);
     expect(json.extensionsRequired).toContain('KHR_texture_basisu');
@@ -1474,13 +1500,6 @@ describe('cricket animation clips acceptance criteria', () => {
     const textures = json.textures ?? [];
     expect(images.length).toBeGreaterThan(0);
     expect(textures.length).toBeGreaterThan(0);
-    for (const image of images) {
-      expect(image.mimeType).toBe('image/ktx2');
-      const view = json.bufferViews?.[image.bufferView ?? -1];
-      expect(view).toBeDefined();
-      const offset = view?.byteOffset ?? 0;
-      expect(bin.subarray(offset, offset + 12).toString('hex')).toBe('ab4b5458203230bb0d0a1a0a');
-    }
     for (const texture of textures) {
       expect(texture.source).toBeUndefined();
       expect(images[texture.extensions?.KHR_texture_basisu?.source ?? -1]).toBeDefined();

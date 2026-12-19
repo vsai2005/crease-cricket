@@ -331,6 +331,8 @@ def file_record(path, root):
 def verify_manifest(manifest, root):
     entries = json.loads(Path(manifest).read_text(encoding='utf-8'))
     require(isinstance(entries, list) and entries, 'Expected a nonempty manifest array')
+    shared = {e['path'] for e in entries if isinstance(e, dict) and e.get('format') == 'KTX2'
+              and str(e.get('path', '')).startswith('public/assets/players/')}
     identifiers = set()
     for entry in entries:
         require(isinstance(entry, dict), 'Manifest entry must be an object')
@@ -349,12 +351,17 @@ def verify_manifest(manifest, root):
             require(record['sha256'] == entry['sha256'], f'Local copy differs from asset: {record["path"]}')
         path = contained(root, entry['path'])
         if path.suffix.lower() in ('.glb', '.gltf'):
-            metrics = inspect_asset(path, allow_external=path.suffix.lower() == '.gltf')
+            player = entry['path'] in {f'public/assets/{role}.glb' for role in
+                                       ('batter', 'bowler', 'fielder', 'fielder_lod', 'umpire')}
+            metrics = inspect_asset(path, allow_external=player or path.suffix.lower() == '.gltf')
             require(metrics == entry.get('statistics'), f'Wrong statistics: {entry["path"]}')
             source_files = {record['path'] for record in entry.get('originals', [])}
             for relative in metrics['external_files']:
                 dependency = (path.parent / relative).resolve().relative_to(root.resolve()).as_posix()
-                require(dependency in source_files, f'Missing source record: {dependency}')
+                if player:
+                    require(dependency in shared, f'Unregistered player texture: {dependency}')
+                else:
+                    require(dependency in source_files, f'Missing source record: {dependency}')
     return len(entries)
 
 

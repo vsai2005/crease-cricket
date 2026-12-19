@@ -454,3 +454,27 @@ The original 36 MiB bundle timed out three times during upload. The launcher now
 for the small CPU check. Blender 5.3.0 built a 224-triangle sphere and returned the [matching source hash](graphics-v2/premium/colab/smoke.json).
 Both sessions terminated. Colab reported 388.02 units before and after, with zero assignments after shutdown.
 Windows paths use cygpath in Git Bash. Only macOS was exercised live.
+
+## Premium graphics · Phase 1 · Shared player maps
+
+Five GLBs and their seven unique KTX2 images now total 9,805,062 bytes, down from 23,897,760.
+The loader reuses one texture per URL. The [GPU check](graphics-v2/premium/shared/gpu.jsonl) found one
+WebGL handle per map across the five roles and all seven maps loaded again through the service worker
+during an offline reload. The existing PWA directory walk already picks them up. The bowler test used
+to require embedded image bytes. Its replacement validates the KTX2 header, immutable URI, length and
+manifest hash for all five roles. Mesh checks and clip timing assertions are unchanged.
+
+[Scorecard and fixed poses](graphics-v2/premium/shared/) show the same art and existing collar issues.
+[4× Low runs](graphics-v2/premium/shared/low.jsonl) alternated order AB, BA, AB, BA, AB, BA. Fresh laptop
+Chrome profiles, emulated touch, 15 seconds each. Draw calls held at 34. Median time to playable went
+from 13.74 s to 12.69 s. The small speed difference is within run-to-run variation.
+
+| Low | Draws per second in pair order | Mean | Median |
+| --- | --- | ---: | ---: |
+| Embedded | 28.79, 29.61, 29.58, 27.52, 29.53, 28.37 | 28.90 | 29.16 |
+| Shared | 29.58, 29.69, 28.46, 27.78, 29.53, 29.65 | 29.12 | 29.56 |
+
+Lint and build passed, 989 unit tests passed with 9 skipped. Six browser tests passed including both
+hands for grip and clearance. Ultra used 225 draw calls. All ten runtime GLBs matched structural metrics
+and SHA-256. The full manifest and one Python test still fail on the missing legacy athlete original.
+No Colab work was needed for this step.

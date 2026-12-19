@@ -32,7 +32,7 @@ The machine-readable manifest records local paths, byte lengths, SHA-256 hashes,
 | Quaternius prepared base | 14,318 | 3 | 7 | 65 | Preview and retarget candidate |
 | Innerscene cricket kit | 4,860 | 5 | 8 | 0 | Original bat, wicket and ball reference |
 
-Triangle counts come from the stored primitive indices. All runtime GLBs and the Innerscene GLB are self-contained. The three procedural Blender files remain in `assets/originals` alongside the source kits. [Byte hashes and GLB metrics](../assets/manifest.json)
+Triangle counts come from the stored primitive indices. Five player GLBs reference shared local KTX2 images. The other runtime GLBs and the Innerscene GLB are self-contained. The three procedural Blender files remain in `assets/originals` alongside the source kits. [Byte hashes and GLB metrics](../assets/manifest.json)
 
 The retained Quaternius asset is `Superhero_Male_FullBody.gltf` from the free Universal Base Characters Standard pack. The author dedicates the pack to CC0. All nine retained files, including the mirror's source note, matched the public mirror at commit `e56c521f6e2d27908ec33b7175ea04215fe3a03c`. The retained bundle includes the male asset and its dependencies. The official archive checksum was outside this acquisition. [Author’s pack page](https://quaternius.com/packs/universalbasecharacters.html) · [Pinned acquisition mirror](https://github.com/olccamy/CanvasPro/tree/e56c521f6e2d27908ec33b7175ea04215fe3a03c/assets/characters/quaternius/universal-base) · [CC0 1.0 legal text](../assets/licenses/cc0-1.0.txt)
 
@@ -112,3 +112,27 @@ The paid Pro and Source versions were not used. Originals are kept, untracked, i
 The batter, bowler, fielder, fielder_lod and umpire GLBs use the UBC Superhero_Male head, neck, eyes, brows and hands,
 and the Hair_Buzzed, Hair_SimpleParted and Hair_Beard meshes (rigged to the head bone), assembled by
 `tools/colab/ubc_players.mjs`. The UAL packs are not shipped yet.
+
+## Shared player maps · 2026-12-19
+
+The current player exports supersede the historical HQ hashes above. The [Quaternius source](https://quaternius.com/packs/universalbasecharacters.html)
+and [MakeHuman system assets](https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html)
+are CC0 1.0. The seven textures below retain the original KTX2 bytes. The five player files keep the original
+meshopt streams. All map paths are relative to the GLBs and use content hashes for immutable caching.
+Run `python3 tools/share_players.py /tmp/crease-shared` with a new output path to reproduce this set from
+Git commit `094bcbc`. The script writes a staged manifest and assets without overwriting the source.
+
+| File | Bytes | Source and licence | SHA-256 |
+| --- | ---: | --- | --- |
+| `batter.glb` | 1,752,176 | Both CC0 sources above and CREASE | `dfda67388bdcb8bc5c38ddb78f0e388ba1aad1357aac63e5d400d45cec868004` |
+| `bowler.glb` | 1,076,808 | Both CC0 sources above and CREASE | `fed24e94be7f54e227ce7436d4d0eec46e7d75336cff86e66fb9121928330347` |
+| `fielder.glb` | 2,042,124 | Both CC0 sources above and CREASE | `f966cd278b117b1b2f492898cd45aefc55df76f93c05883aee90dcf47f91310b` |
+| `fielder_lod.glb` | 328,992 | Both CC0 sources above and CREASE | `866b5fd08acc4976094a7e5b80e470af26133ae5ded5f8a80f30382e5cb2ac77` |
+| `umpire.glb` | 1,081,972 | Both CC0 sources above and CREASE | `2f8e49abe568cf67f3f0056625bd5ae3fb96add458fa915ebd7515f9bb46764a` |
+| `players/eyes-b1aee484b5c2a9d8.ktx2` | 8,754 | [CC0](https://quaternius.com/packs/universalbasecharacters.html) | `b1aee484b5c2a9d8b92c34de9da0f0a873b35d0f29d3d3f899ba5c98d5aa8c0e` |
+| `players/hair-4587629ba70194de.ktx2` | 121,467 | [CC0](https://quaternius.com/packs/universalbasecharacters.html) | `4587629ba70194de732d719c0012d2f7099b3aa7ec9a3e06956afe29133042db` |
+| `players/kit-cream-d81e1e08808de419.ktx2` | 212,165 | [CC0](https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html) | `d81e1e08808de419074c2c526b5f95483eba6aade6ef048a44a7447c2c1eb360` |
+| `players/kit-normal-38e54cc5a4515cba.ktx2` | 1,860,405 | [CC0](https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html) | `38e54cc5a4515cba3ed875337d1cc575da817144350a7960ff29cfe82ea1a330` |
+| `players/shoes-c9b1427153a8cd09.ktx2` | 140,894 | [CC0](https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html) | `c9b1427153a8cd095682ecc8216abd760366cd058ecbbdec917545aad3758d9b` |
+| `players/skin-75175b3ed52bb790.ktx2` | 97,046 | [CC0](https://quaternius.com/packs/universalbasecharacters.html) | `75175b3ed52bb790649007820d7d1b8553a61e766825313601462bf1fac807d7` |
+| `players/skin-normal-423abafd1ee3d81c.ktx2` | 1,082,259 | [CC0](https://quaternius.com/packs/universalbasecharacters.html) | `423abafd1ee3d81c310a5c3eb9cab5b29dec4361c7aee61eea3cd0d5f9c101eb` |

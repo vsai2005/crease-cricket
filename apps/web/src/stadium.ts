@@ -13,7 +13,7 @@ import * as THREE from 'three';
 import { assetUrl } from './assetUrl';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
-import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { PlayerTextures } from './render/playerTextures';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -593,10 +593,10 @@ export class Stadium {
   }
   private async load() {
     // Graphics V2: assets may be meshopt-compressed with KTX2 (Basis) textures (built on Colab, docs/GRAPHICS_PLAN.md).
-    const textures = this.ktx = new KTX2Loader().setTranscoderPath('/basis/').setWorkerLimit(2).detectSupport(this.renderer);
+    const textures = this.ktx = new PlayerTextures().setTranscoderPath('/basis/').setWorkerLimit(2).detectSupport(this.renderer);
     await this.loadModels(new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(textures));
   }
-  private ktx?: KTX2Loader;
+  private ktx?: PlayerTextures;
   private pendingCrowd?: () => Promise<void>;
   /** Compile every shader the scene needs without blocking the main thread (KHR_parallel_shader_compile when the
    *  driver has it). Without this the first draw links ~34 programs synchronously: 9 s of a 13 s freeze measured

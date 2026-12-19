@@ -522,11 +522,11 @@
     "license": "CC0-1.0",
     "source_url": "https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html",
     "format": "GLB",
-    "modifications": "Blender 5.3 MakeHuman rebuild on the Quaternius-derived rig with baked skin normals and roughness. Fitted thigh protection, fasteners, cuffs, insteps and stem guards. Nine clips including the revised straight drive. KTX2, meshopt and reduced animation keys. Removed opaque cornea shell and tucked lateral chest under the shirt during packing. Pass 3 adjusted facial geometry, skin tone and garment fit. Rebaked three shorter front-foot strokes. Curved the upper guards and blended thigh weights. Narrowed glove fingers and tapered the tips. Graphics V2 step 2 (2026-12-17): MakeHuman body, eyes, brows, lashes and hair replaced by the Quaternius Universal Base Characters Standard (CC0) head, neck, hands, eyes, brows and hairstyles on the same skeleton, fitted to the kit (tools/colab/ubc_players.mjs); kit, sockets and clips unchanged.",
+    "modifications": "Blender 5.3 MakeHuman rebuild on the Quaternius-derived rig with baked skin normals and roughness. Fitted thigh protection, fasteners, cuffs, insteps and stem guards. Nine clips including the revised straight drive. KTX2, meshopt and reduced animation keys. Removed opaque cornea shell and tucked lateral chest under the shirt during packing. Pass 3 adjusted facial geometry, skin tone and garment fit. Rebaked three shorter front-foot strokes. Curved the upper guards and blended thigh weights. Narrowed glove fingers and tapered the tips. Graphics V2 step 2 (2026-12-17): MakeHuman body, eyes, brows, lashes and hair replaced by the Quaternius Universal Base Characters Standard (CC0) head, neck, hands, eyes, brows and hairstyles on the same skeleton, fitted to the kit (tools/colab/ubc_players.mjs); kit, sockets and clips unchanged. Original KTX2 images shared by URI using tools/share_players.py.",
     "status": "built by headless Blender harness (human_batter step), structurally verified",
     "path": "public/assets/batter.glb",
-    "bytes": 5275320,
-    "sha256": "88eae40d723f7a110ac0e7db27e71636ea87073798bf7d779f89e69f8a17461d",
+    "bytes": 1752176,
+    "sha256": "dfda67388bdcb8bc5c38ddb78f0e388ba1aad1357aac63e5d400d45cec868004",
     "acquired": "2026-12-02",
     "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
     "license_path": "assets/licenses/cc0-1.0.txt",
@@ -631,7 +631,15 @@
       "uv_primitives": 17,
       "weighted_primitives": 17,
       "animations": 9,
-      "external_files": []
+      "external_files": [
+        "players/eyes-b1aee484b5c2a9d8.ktx2",
+        "players/hair-4587629ba70194de.ktx2",
+        "players/kit-cream-d81e1e08808de419.ktx2",
+        "players/kit-normal-38e54cc5a4515cba.ktx2",
+        "players/shoes-c9b1427153a8cd09.ktx2",
+        "players/skin-75175b3ed52bb790.ktx2",
+        "players/skin-normal-423abafd1ee3d81c.ktx2"
+      ]
     },
     "source_assets": [
       {
@@ -662,11 +670,11 @@
     "license": "CC0-1.0",
     "source_url": "https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html",
     "format": "GLB",
-    "modifications": "Blender 5.3 MakeHuman rebuild on the Quaternius-derived rig with baked skin normals and roughness. Athletic build, wristband, sole, lacing and spikes. Run-up and both deliveries rebaked. KTX2, meshopt and reduced animation keys. Removed opaque cornea shell and tucked lateral chest under the shirt during packing. Pass 3 adjusted facial geometry, skin tone and garment fit. Swept the hair crest and shaped the bare fingers. Graphics V2 step 2 (2026-12-17): MakeHuman body, eyes, brows, lashes and hair replaced by the Quaternius Universal Base Characters Standard (CC0) head, neck, hands, eyes, brows and hairstyles on the same skeleton, fitted to the kit (tools/colab/ubc_players.mjs); kit, sockets and clips unchanged.",
+    "modifications": "Blender 5.3 MakeHuman rebuild on the Quaternius-derived rig with baked skin normals and roughness. Athletic build, wristband, sole, lacing and spikes. Run-up and both deliveries rebaked. KTX2, meshopt and reduced animation keys. Removed opaque cornea shell and tucked lateral chest under the shirt during packing. Pass 3 adjusted facial geometry, skin tone and garment fit. Swept the hair crest and shaped the bare fingers. Graphics V2 step 2 (2026-12-17): MakeHuman body, eyes, brows, lashes and hair replaced by the Quaternius Universal Base Characters Standard (CC0) head, neck, hands, eyes, brows and hairstyles on the same skeleton, fitted to the kit (tools/colab/ubc_players.mjs); kit, sockets and clips unchanged. Original KTX2 images shared by URI using tools/share_players.py.",
     "status": "built by headless Blender harness, structurally verified",
     "path": "public/assets/bowler.glb",
-    "bytes": 4599944,
-    "sha256": "950de711fb3a1b0f62001b4ba960df45b131fd13587b0c76591b2e8d45f4a71c",
+    "bytes": 1076808,
+    "sha256": "fed24e94be7f54e227ce7436d4d0eec46e7d75336cff86e66fb9121928330347",
     "acquired": "2026-12-02",
     "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
     "license_path": "assets/licenses/cc0-1.0.txt",
@@ -771,7 +779,15 @@
       "uv_primitives": 9,
       "weighted_primitives": 9,
       "animations": 3,
-      "external_files": []
+      "external_files": [
+        "players/eyes-b1aee484b5c2a9d8.ktx2",
+        "players/hair-4587629ba70194de.ktx2",
+        "players/kit-cream-d81e1e08808de419.ktx2",
+        "players/kit-normal-38e54cc5a4515cba.ktx2",
+        "players/shoes-c9b1427153a8cd09.ktx2",
+        "players/skin-75175b3ed52bb790.ktx2",
+        "players/skin-normal-423abafd1ee3d81c.ktx2"
+      ]
     },
     "source_assets": [
       {
@@ -802,11 +818,11 @@
     "license": "CC0-1.0",
     "source_url": "https://quaternius.com/packs/universalbasecharacters.html",
     "format": "GLB",
-    "modifications": "Blender 5.3 MakeHuman rebuild on the Quaternius-derived rig with baked skin normals and roughness. Keeper gloves and gussets, short pads and studded shoes. Relaxed clavicles in crouch and rise, filtered 512 px skin normal. Thirteen clips shared with the unpadded outfield LOD. KTX2, meshopt and reduced animation keys. Removed opaque cornea shell and tucked lateral chest under the shirt during packing. Pass 3 adjusted facial geometry, skin tone and garment fit. Curved and reweighted the short knee rolls. Extended cropped hair beneath the cap. Narrowed glove fingers and tapered the tips. Graphics V2 step 2 (2026-12-17): MakeHuman body, eyes, brows, lashes and hair replaced by the Quaternius Universal Base Characters Standard (CC0) head, neck, hands, eyes, brows and hairstyles on the same skeleton, fitted to the kit (tools/colab/ubc_players.mjs); kit, sockets and clips unchanged.",
+    "modifications": "Blender 5.3 MakeHuman rebuild on the Quaternius-derived rig with baked skin normals and roughness. Keeper gloves and gussets, short pads and studded shoes. Relaxed clavicles in crouch and rise, filtered 512 px skin normal. Thirteen clips shared with the unpadded outfield LOD. KTX2, meshopt and reduced animation keys. Removed opaque cornea shell and tucked lateral chest under the shirt during packing. Pass 3 adjusted facial geometry, skin tone and garment fit. Curved and reweighted the short knee rolls. Extended cropped hair beneath the cap. Narrowed glove fingers and tapered the tips. Graphics V2 step 2 (2026-12-17): MakeHuman body, eyes, brows, lashes and hair replaced by the Quaternius Universal Base Characters Standard (CC0) head, neck, hands, eyes, brows and hairstyles on the same skeleton, fitted to the kit (tools/colab/ubc_players.mjs); kit, sockets and clips unchanged. Original KTX2 images shared by URI using tools/share_players.py.",
     "status": "built by headless Blender harness, structurally verified",
     "path": "public/assets/fielder.glb",
-    "bytes": 5565244,
-    "sha256": "18755d8c569451b74a4fd2990717e376b4d03cb8b9f2af5bc0bd0de597748bbd",
+    "bytes": 2042124,
+    "sha256": "f966cd278b117b1b2f492898cd45aefc55df76f93c05883aee90dcf47f91310b",
     "acquired": "2026-12-02",
     "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
     "license_path": "assets/licenses/cc0-1.0.txt",
@@ -911,7 +927,15 @@
       "uv_primitives": 14,
       "weighted_primitives": 14,
       "animations": 13,
-      "external_files": []
+      "external_files": [
+        "players/eyes-b1aee484b5c2a9d8.ktx2",
+        "players/hair-4587629ba70194de.ktx2",
+        "players/kit-cream-d81e1e08808de419.ktx2",
+        "players/kit-normal-38e54cc5a4515cba.ktx2",
+        "players/shoes-c9b1427153a8cd09.ktx2",
+        "players/skin-75175b3ed52bb790.ktx2",
+        "players/skin-normal-423abafd1ee3d81c.ktx2"
+      ]
     },
     "source_assets": [
       {
@@ -1122,11 +1146,11 @@
     "license": "CC0-1.0",
     "source_url": "https://quaternius.com/packs/universalbasecharacters.html",
     "format": "GLB",
-    "modifications": "Decimated (collapse ratio 0.3) copy of fielder.glb for distant fielders; same 65-joint rig, no clips. Pass 3 adjusted facial geometry, skin tone and garment fit. Removed opaque eye shells. Extended hair under the cap and reshaped the bare fingers. Graphics V2 step 2 (2026-12-17): MakeHuman body, eyes, brows, lashes and hair replaced by the Quaternius Universal Base Characters Standard (CC0) head, neck, hands, eyes, brows and hairstyles on the same skeleton, fitted to the kit (tools/colab/ubc_players.mjs); kit, sockets and clips unchanged.",
+    "modifications": "Decimated (collapse ratio 0.3) copy of fielder.glb for distant fielders; same 65-joint rig, no clips. Pass 3 adjusted facial geometry, skin tone and garment fit. Removed opaque eye shells. Extended hair under the cap and reshaped the bare fingers. Graphics V2 step 2 (2026-12-17): MakeHuman body, eyes, brows, lashes and hair replaced by the Quaternius Universal Base Characters Standard (CC0) head, neck, hands, eyes, brows and hairstyles on the same skeleton, fitted to the kit (tools/colab/ubc_players.mjs); kit, sockets and clips unchanged. Original KTX2 images shared by URI using tools/share_players.py.",
     "status": "built by headless Blender harness, structurally verified",
     "path": "public/assets/fielder_lod.glb",
-    "bytes": 3852132,
-    "sha256": "c3c24a7478ede85f94e2aacf7147d704f2c0919d18b53b31f213366f7558a990",
+    "bytes": 328992,
+    "sha256": "866b5fd08acc4976094a7e5b80e470af26133ae5ded5f8a80f30382e5cb2ac77",
     "acquired": "2026-12-03",
     "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
     "license_path": "assets/licenses/cc0-1.0.txt",
@@ -1144,7 +1168,15 @@
       "uv_primitives": 9,
       "weighted_primitives": 9,
       "animations": 0,
-      "external_files": []
+      "external_files": [
+        "players/eyes-b1aee484b5c2a9d8.ktx2",
+        "players/hair-4587629ba70194de.ktx2",
+        "players/kit-cream-d81e1e08808de419.ktx2",
+        "players/kit-normal-38e54cc5a4515cba.ktx2",
+        "players/shoes-c9b1427153a8cd09.ktx2",
+        "players/skin-75175b3ed52bb790.ktx2",
+        "players/skin-normal-423abafd1ee3d81c.ktx2"
+      ]
     },
     "source_assets": [
       {
@@ -1356,10 +1388,10 @@
     "path": "public/assets/umpire.glb",
     "source_asset_id": "fielder",
     "source_url": "tools/colab/job_people_v3.py",
-    "modifications": "Blender 5.3 MakeHuman rebuild on the Quaternius-derived rig with baked skin normals and roughness. Mature build, hat, breast pockets, front buttons and handheld counter. Seven signal and idle clips. KTX2, meshopt and reduced animation keys. Removed opaque cornea shell and tucked lateral chest under the shirt during packing. Pass 3 adjusted facial geometry, skin tone and garment fit. Shortened the hair under the hat and shaped the bare fingers. Graphics V2 step 2 (2026-12-17): MakeHuman body, eyes, brows, lashes and hair replaced by the Quaternius Universal Base Characters Standard (CC0) head, neck, hands, eyes, brows and hairstyles on the same skeleton, fitted to the kit (tools/colab/ubc_players.mjs); kit, sockets and clips unchanged.",
+    "modifications": "Blender 5.3 MakeHuman rebuild on the Quaternius-derived rig with baked skin normals and roughness. Mature build, hat, breast pockets, front buttons and handheld counter. Seven signal and idle clips. KTX2, meshopt and reduced animation keys. Removed opaque cornea shell and tucked lateral chest under the shirt during packing. Pass 3 adjusted facial geometry, skin tone and garment fit. Shortened the hair under the hat and shaped the bare fingers. Graphics V2 step 2 (2026-12-17): MakeHuman body, eyes, brows, lashes and hair replaced by the Quaternius Universal Base Characters Standard (CC0) head, neck, hands, eyes, brows and hairstyles on the same skeleton, fitted to the kit (tools/colab/ubc_players.mjs); kit, sockets and clips unchanged. Original KTX2 images shared by URI using tools/share_players.py.",
     "status": "Runtime umpire model from the Graphics V3 people batch.",
-    "bytes": 4605120,
-    "sha256": "8daa8b01b686e87667d11332a0c4c628b53d94b3cf101f57484b6f72412af1d2",
+    "bytes": 1081972,
+    "sha256": "2f8e49abe568cf67f3f0056625bd5ae3fb96add458fa915ebd7515f9bb46764a",
     "statistics": {
       "nodes": 80,
       "meshes": 8,
@@ -1372,7 +1404,15 @@
       "uv_primitives": 9,
       "weighted_primitives": 11,
       "animations": 7,
-      "external_files": []
+      "external_files": [
+        "players/eyes-b1aee484b5c2a9d8.ktx2",
+        "players/hair-4587629ba70194de.ktx2",
+        "players/kit-cream-d81e1e08808de419.ktx2",
+        "players/kit-normal-38e54cc5a4515cba.ktx2",
+        "players/shoes-c9b1427153a8cd09.ktx2",
+        "players/skin-75175b3ed52bb790.ktx2",
+        "players/skin-normal-423abafd1ee3d81c.ktx2"
+      ]
     },
     "source_assets": [
       {
@@ -1433,5 +1473,110 @@
         "sha256": "4eb6fc0907789fb75ee43a02d2c5b3dbd38d1767f99f5b4db162cd3e77361d1e"
       }
     ]
+  },
+  {
+    "path": "public/assets/players/eyes-b1aee484b5c2a9d8.ktx2",
+    "bytes": 8754,
+    "sha256": "b1aee484b5c2a9d8b92c34de9da0f0a873b35d0f29d3d3f899ba5c98d5aa8c0e",
+    "asset_id": "player-eyes",
+    "category": "texture",
+    "format": "KTX2",
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "source_url": "https://quaternius.com/packs/universalbasecharacters.html",
+    "license_path": "assets/licenses/cc0-1.0.txt",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "modifications": "Unchanged KTX2 from batter.glb at 094bcbcca68e143ab2e27b7fa5f659b5b5336818.",
+    "status": "shared runtime map"
+  },
+  {
+    "path": "public/assets/players/hair-4587629ba70194de.ktx2",
+    "bytes": 121467,
+    "sha256": "4587629ba70194de732d719c0012d2f7099b3aa7ec9a3e06956afe29133042db",
+    "asset_id": "player-hair",
+    "category": "texture",
+    "format": "KTX2",
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "source_url": "https://quaternius.com/packs/universalbasecharacters.html",
+    "license_path": "assets/licenses/cc0-1.0.txt",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "modifications": "Unchanged KTX2 from batter.glb at 094bcbcca68e143ab2e27b7fa5f659b5b5336818.",
+    "status": "shared runtime map"
+  },
+  {
+    "path": "public/assets/players/kit-cream-d81e1e08808de419.ktx2",
+    "bytes": 212165,
+    "sha256": "d81e1e08808de419074c2c526b5f95483eba6aade6ef048a44a7447c2c1eb360",
+    "asset_id": "player-kit-cream",
+    "category": "texture",
+    "format": "KTX2",
+    "author": "Quaternius, MakeHuman Community and CREASE project",
+    "license": "CC0-1.0",
+    "source_url": "https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html",
+    "license_path": "assets/licenses/cc0-1.0.txt",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "modifications": "Unchanged KTX2 from batter.glb at 094bcbcca68e143ab2e27b7fa5f659b5b5336818.",
+    "status": "shared runtime map"
+  },
+  {
+    "path": "public/assets/players/kit-normal-38e54cc5a4515cba.ktx2",
+    "bytes": 1860405,
+    "sha256": "38e54cc5a4515cba3ed875337d1cc575da817144350a7960ff29cfe82ea1a330",
+    "asset_id": "player-kit-normal",
+    "category": "texture",
+    "format": "KTX2",
+    "author": "Quaternius, MakeHuman Community and CREASE project",
+    "license": "CC0-1.0",
+    "source_url": "https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html",
+    "license_path": "assets/licenses/cc0-1.0.txt",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "modifications": "Unchanged KTX2 from batter.glb at 094bcbcca68e143ab2e27b7fa5f659b5b5336818.",
+    "status": "shared runtime map"
+  },
+  {
+    "path": "public/assets/players/shoes-c9b1427153a8cd09.ktx2",
+    "bytes": 140894,
+    "sha256": "c9b1427153a8cd095682ecc8216abd760366cd058ecbbdec917545aad3758d9b",
+    "asset_id": "player-shoes",
+    "category": "texture",
+    "format": "KTX2",
+    "author": "Quaternius, MakeHuman Community and CREASE project",
+    "license": "CC0-1.0",
+    "source_url": "https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html",
+    "license_path": "assets/licenses/cc0-1.0.txt",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "modifications": "Unchanged KTX2 from batter.glb at 094bcbcca68e143ab2e27b7fa5f659b5b5336818.",
+    "status": "shared runtime map"
+  },
+  {
+    "path": "public/assets/players/skin-75175b3ed52bb790.ktx2",
+    "bytes": 97046,
+    "sha256": "75175b3ed52bb790649007820d7d1b8553a61e766825313601462bf1fac807d7",
+    "asset_id": "player-skin",
+    "category": "texture",
+    "format": "KTX2",
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "source_url": "https://quaternius.com/packs/universalbasecharacters.html",
+    "license_path": "assets/licenses/cc0-1.0.txt",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "modifications": "Unchanged KTX2 from batter.glb at 094bcbcca68e143ab2e27b7fa5f659b5b5336818.",
+    "status": "shared runtime map"
+  },
+  {
+    "path": "public/assets/players/skin-normal-423abafd1ee3d81c.ktx2",
+    "bytes": 1082259,
+    "sha256": "423abafd1ee3d81c310a5c3eb9cab5b29dec4361c7aee61eea3cd0d5f9c101eb",
+    "asset_id": "player-skin-normal",
+    "category": "texture",
+    "format": "KTX2",
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "source_url": "https://quaternius.com/packs/universalbasecharacters.html",
+    "license_path": "assets/licenses/cc0-1.0.txt",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "modifications": "Unchanged KTX2 from batter.glb at 094bcbcca68e143ab2e27b7fa5f659b5b5336818.",
+    "status": "shared runtime map"
   }
 ]
