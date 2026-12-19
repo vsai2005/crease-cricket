@@ -30,6 +30,7 @@ export { JointTrack, SlowChannel, type TrackState } from './track.ts';
 export type BodyMode = 'off' | 'balanced';
 
 export interface BodyState {
+  released?: boolean;
   bends?: Bends;
   t: number;
   identity: IdentityResult;
@@ -126,6 +127,7 @@ export const PLAY_SPACE = {
 };
 
 export interface WorldBody {
+  released?: boolean;
   bends?: Bends;
   /** Pelvis ground offset from the stance spot (world metres; y unused). Clamped to PLAY_SPACE. */
   root: Vec3;
@@ -177,7 +179,7 @@ export function toWorld(s: BodyState | null): WorldBody | null {
   const influence = (f: FootState | null) => !f || f.state === 'lost' ? 0
     : f.state === 'unavailable' ? clamp(f.confidence / 0.55, 0, 1) : f.recoveryInfluence ?? 1;
   return {
-    root, bat, drop, bends:s.bends,
+    root, bat, drop, released:s.released, bends:s.bends,
     hipsTurn: (o?.hipsYaw ?? 0) * D2R, shouldersTurn: (o?.shouldersYaw ?? 0) * D2R,
     leanFwd: (o?.leanFwd ?? 0) * D2R, leanSide: (o?.leanSide ?? 0) * D2R,
     headYaw: ((o?.shouldersYaw ?? 0) + (o?.head.yaw ?? 0)) * D2R, headPitch: (o?.head.pitch ?? 0) * D2R, headRoll: (o?.head.roll ?? 0) * D2R,

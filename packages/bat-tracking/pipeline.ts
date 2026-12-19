@@ -67,6 +67,7 @@ export class FreeTracker {
     }
     const body = bodyFrame(frame, this.options.hand, scale);
     const pose = body ? this.bat.update(frame, body) : null;
+    if (full) full.released=this.bat.released;
     if (pose && full) { const w = toWorld(full); if (w) pose.root = w.bat; }
     this.calibration.push(body, pose, { swinging, frozen: this.frozen });
     // Full-body retargeting can recognize coherent image motion. Keep the tracked pose and its

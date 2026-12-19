@@ -203,14 +203,26 @@ export class BatTracker {
   private lastDir: Vec3 = v3(0.25, -0.9, 0.35);
   /** Right-hand minus left-hand position (image units) from the last pose where both were visible. */
   private handOffset: Vec3 | null = null;
+  released = false;
   private handOffsetT = -Infinity;
-  reset() { this.gripF.reset(); this.dirF.reset(); this.last = this.prev = null; this.handOffset = null; }
+  reset() { this.gripF.reset(); this.dirF.reset(); this.last = this.prev = null; this.handOffset = null; this.released=false; this.lastDir=v3(.25,-.9,.35); }
   get latest() { return this.last; }
 
   update(frame: PoseFrame, body: BodyFrame): BatPose | null {
     let L = handCenter(frame, LM.lWrist, LM.lIndex, LM.lPinky), R = handCenter(frame, LM.rWrist, LM.rIndex, LM.rPinky);
     const handsSeen = ((L ? 1 : 0) + (R ? 1 : 0)) as 0 | 1 | 2;
     if (!handsSeen) return null;
+    // Hysteresis keeps the lower hand from repeatedly grabbing the handle at the boundary.
+    const topLeft = body.handSign === 1;
+    if (L && R) {
+      const separation = Math.hypot(L.x-R.x,L.y-R.y,(L.z-R.z)*DEPTH_TRUST)*BODY_TO_METRES/body.scale;
+      this.released = separation > (this.released ? .23 : .32);
+    }
+    if (this.released) {
+      this.handOffset=null;
+      if(topLeft) R=null; else L=null;
+      if(!L && !R) return null;
+    }
     // A hand flickering in and out of view must not make the grip jump by half the hand separation: for up to 600 ms
     // keep the hidden hand at its last offset from the visible one (lower confidence, never invented beyond that).
     if (L && R) { this.handOffset = v3(R.x - L.x, R.y - L.y, R.z - L.z); this.handOffsetT = frame.timestamp; }
@@ -225,6 +237,7 @@ export class BatTracker {
     // Bat direction ~ forearm direction (elbow -> wrist) blended with the hand axis (wrist -> index knuckle).
     let dirImg = v3();
     for (const [e, w, i] of [[LM.lElbow, LM.lWrist, LM.lIndex], [LM.rElbow, LM.rWrist, LM.rIndex]] as const) {
+      if(this.released && (w===LM.lWrist)!==topLeft) continue;
       const E = landmark(frame, e), W = landmark(frame, w), I = landmark(frame, i);
       if (W.v < MIN_VISIBILITY) continue;
       if (E.v >= MIN_VISIBILITY) dirImg = add(dirImg, norm(v3(W.x - E.x, W.y - E.y, (W.z - E.z) * DEPTH_TRUST)));

@@ -1535,7 +1535,7 @@ export class Stadium {
         const foot=(f:{x:number;y:number;z:number}|null)=>f?local(-.65*h+f.x,.105+f.y,9.5+f.z):null;
         // Free hand: if the tracked wrists are far apart the bottom hand has let go of the bat -> follow its wrist.
         const wl=b.wrists[0],wr=b.wrists[1];let freeHand:THREE.Vector3|null=null;
-        if(wl&&wr&&Math.hypot(wl.x-wr.x,wl.y-wr.y,wl.z-wr.z)>.32){
+        if(wl&&wr&&(b.released??(Math.hypot(wl.x-wr.x,wl.y-wr.y,wl.z-wr.z)>.32))){
           const free=h===1?wr:wl;
           const top=h===1?wl:wr;
           // Anchor the released hand to the current tracked grip, not the previous animated neck position.
