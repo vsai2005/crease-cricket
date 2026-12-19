@@ -35,11 +35,20 @@ export function matchPlan(history: History, fallback: AutoTier = 'balanced') {
 
 const p95 = (values: readonly number[]) => [...values].sort((a,b) => a-b)[Math.floor(values.length * .95)];
 
-/** Balanced stays while draw p95 is at most 40 ms. Low moves up only when callback p95 is at most
- *  20 ms: then even drawn frames fit one 60 Hz refresh, which the 30 fps phone cap would hide. */
-export function measuredTier(tier: AutoTier, callbacks: readonly number[], draws: readonly number[]): AutoTier {
-  if (tier === 'balanced') return draws.length && p95(draws) > 40 ? 'low' : 'balanced';
-  return callbacks.length && p95(callbacks) <= 20 ? 'balanced' : 'low';
+/** Graphics V2 high-end step 1: on a phone, Balanced now draws the full scene, so the decision uses the time each draw
+ *  takes (`works`, ms of CPU in the frame's draw), not just the gap between frames: on Low the refresh gap read ~17 ms
+ *  on fast and mid phones alike, while the draw work read 9 ms on a fast one, 17 on a 2x slower one, 39 at 4x.
+ *  Low moves up when callback p95 <= 20 ms and draw work p95 <= LOW_WORK_UP. Balanced stays while its draw work p95 is
+ *  at most BALANCED_WORK_DOWN (full scene: 17-19 ms fast, 42 at 2x) and frames are not stalling (gap p95 <= 50 ms).
+ *  Without work samples (older callers) the previous rules apply: gap p95 > 40 ms demotes. */
+export const LOW_WORK_UP = 11;
+export const BALANCED_WORK_DOWN = 30;
+export function measuredTier(tier: AutoTier, callbacks: readonly number[], draws: readonly number[], works: readonly number[] = []): AutoTier {
+  if (tier === 'balanced') {
+    if (!works.length) return draws.length && p95(draws) > 40 ? 'low' : 'balanced';
+    return p95(works) > BALANCED_WORK_DOWN || (draws.length && p95(draws) > 50) ? 'low' : 'balanced';
+  }
+  return callbacks.length && p95(callbacks) <= 20 && (!works.length || p95(works) <= LOW_WORK_UP) ? 'balanced' : 'low';
 }
 
 export function graphicsChoice(gfx: string | null, preference: GraphicsQuality | 'auto') {
@@ -52,6 +61,7 @@ export class AutoGraphics {
   private history = readHistory();
   private callbacks: number[] = [];
   private draws: number[] = [];
+  private works: number[] = [];
   private elapsed = 0;
   private sampling = false;
   readonly fallback: AutoTier;
@@ -68,23 +78,25 @@ export class AutoGraphics {
     save(this.history);
     this.callbacks = [];
     this.draws = [];
+    this.works = [];
     this.elapsed = 0;
     this.sampling = plan.measure;
     // A remembered upgrade waits for the next page load (see sample).
     return this.tier = plan.start === 'balanced' && this.tier === 'low' ? 'low' : plan.start;
   }
 
-  /** One animation callback during play: its interval, and the draw interval when it drew. */
-  sample(callbackMs: number, drawMs?: number) {
+  /** One animation callback during play: its interval, and the draw interval and draw work (ms) when it drew. */
+  sample(callbackMs: number, drawMs?: number, workMs?: number) {
     if (!this.sampling || callbackMs <= 0) return;
     if (this.elapsed >= 1000) {
       this.callbacks.push(callbackMs);
       if (drawMs && drawMs > 0) this.draws.push(drawMs);
+      if (workMs !== undefined && workMs >= 0) this.works.push(workMs);
     }
     this.elapsed += callbackMs;
     if (this.elapsed < 3000 || !this.callbacks.length) return;
     this.sampling = false;
-    let measured = measuredTier(this.tier, this.callbacks, this.draws);
+    let measured = measuredTier(this.tier, this.callbacks, this.draws, this.works);
     if (measured === 'balanced' && this.tier === 'low' && this.history.demoted) measured = 'low';
     if (measured === 'low' && this.tier === 'balanced') this.history.demoted = true;
     this.history.tier = measured;

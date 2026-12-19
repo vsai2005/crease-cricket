@@ -219,6 +219,8 @@ export class WebGLPostChain implements PostChain {
     this.replayPasses = [new EffectPass(camera, this.motionBlur), new EffectPass(camera, this.dof)];
     for (const pass of this.replayPasses) { pass.enabled = this.replay; composer.addPass(pass); }
     const bloom = new BloomEffect({ luminanceThreshold: 1.05, luminanceSmoothing: 0.18, intensity: 0.25, mipmapBlur: true, radius: 0.42 });
+    // A phone-sized view needs half the blur chain (8 -> 4 levels: 15 full-screen passes -> 7).
+    if (Math.min(innerWidth, innerHeight) < 500) bloom.mipmapBlurPass.levels = 4;
     const curve = toneCurve();
     const tone = new ToneMappingEffect({ mode: curve === 'neutral' ? ToneMappingMode.NEUTRAL : curve === 'aces' ? ToneMappingMode.ACES_FILMIC : ToneMappingMode.AGX });
     this.lut = gradeLut();

@@ -55,8 +55,12 @@ export const SQUARE_GLSL = `
     float squareMask = 1. - smoothstep(-1.1, 1.1, max(abs(turf.x) - 13.4, abs(turf.y) - 11.4));
     float strip = step(.5, fract((turf.x + 1.525) / 6.1));
     float sqNoise = fract(sin(dot(floor(turf * 1.7), vec2(12.9898, 78.233))) * 43758.5453);
-    vec3 squareGrass = vec3(.205, .30, .085) * mix(.95, 1.05, strip) * mix(.985, 1.015, sqNoise);
-    diffuseColor.rgb = mix(diffuseColor.rgb, squareGrass, squareMask * .88);
+    // High-end step 2: a fixed colour at 88 % read as a pale sticker in the wide shot, and the turf atlas under it holds
+    // the old straw plate. The square keeps the turf's brightness (its shading and mowing) in one grass hue, a touch
+    // lighter than the outfield, so it reads as finer-mown grass, not a patch.
+    float turfLum = dot(diffuseColor.rgb, vec3(.2126, .7152, .0722));
+    vec3 squareGrass = vec3(.205, .30, .085) / .2643 * turfLum * 1.1 * mix(.965, 1.035, strip) * mix(.99, 1.01, sqNoise);
+    diffuseColor.rgb = mix(diffuseColor.rgb, squareGrass, squareMask);
     // Plan part 4.3: mowed blades lean along the pitch in alternate 2.8 m passes; a pass leaning away from the viewer
     // looks lighter, toward the viewer darker, so turning the camera round swaps the stripes. Outside the square.
     vec3 stripeView = cameraPosition - turfWorld;
