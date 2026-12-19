@@ -111,4 +111,9 @@ The paid Pro and Source versions were not used. Originals are kept, untracked, i
 
 The batter, bowler, fielder, fielder_lod and umpire GLBs use the UBC Superhero_Male head, neck, eyes, brows and hands,
 and the Hair_Buzzed, Hair_SimpleParted and Hair_Beard meshes (rigged to the head bone), assembled by
-`tools/colab/ubc_players.mjs`. The UAL packs are not shipped yet.
+`tools/colab/ubc_players.mjs`.
+
+**UAL clips shipped (high-end step 4, 2026-12-19):** `public/assets/anim/field_ual.json` holds five clips retargeted onto
+the game rig by `tools/retarget_ual.mjs`: Idle_Loop, Walk_Loop, Jog_Fwd_Loop, Sprint_Loop and Crouch_Idle_Loop from
+UAL 1 (`Unreal Engine/AL_Standard.fbx`, converted in Blender on Colab by `tools/colab/ual_export.py`) (OverhandThrow from UAL 2 was
+tried and not shipped). Derived from CC0 sources; no attribution required.

@@ -412,3 +412,69 @@ Same limits: free/CC0 only, no Blender MCP, Blender only on Colab; Low must stay
 
 Order: 1 (biggest visible gain, code only), then 2 and 3 (Colab assets), then 4 and 5. Each step: phone before/after
 shots, a WebKit check, and the 4x Low probe before merging.
+
+## High-end pass, steps 1, 2 and 4 (2026-12-19)
+
+Goal from Sai: a phone game that looks like a modern console cricket game (without copying one). Done in one batch,
+committed at the end. Evidence: `docs/graphics-v2/high-end/`.
+
+### Step 1: the full scene on strong phones
+
+Phones drew the cheap phone path (unlit stand shell, flat one-colour players, lean animation) on every tier but Ultra,
+so even a fast iPhone never saw the modelled stadium, the 3D crowd or lit kits. Now the phone path is Low only; a phone
+on Balanced draws the full scene ([before, Low path](graphics-v2/high-end/phone-before-low-path.png) ·
+[after, Balanced](graphics-v2/high-end/phone-balanced-wide.png)).
+
+- **Cost control.** Players beyond 28 m use the one-call flat path (a full player is ~12 calls); stumps and bails are
+  instanced on any phone view (10 calls → 2); the full mesh (eyes, brows, straps) only within 10 m on a phone; bloom
+  uses 4 blur levels on phone-sized views (15 full-screen passes → 7). Phone Balanced: 174 → 116-130 draw calls.
+- **Resolution.** Phone Balanced renders 1.75 device px per CSS px (Ultra 2); 1.25 magnified the frame 2.4x on a 3x
+  screen. The dynamic scale still lowers it under GPU load. Low unchanged (1).
+- **Who gets it.** The refresh interval read ~17 ms on fast and slow phones alike, so Auto now also measures the CPU
+  time of each draw. Low → Balanced needs draw work p95 ≤ 11 ms (measured: 9 ms at 1x, 17 at 2x, 39 at 4x CPU);
+  Balanced → Low when its draw work p95 > 30 ms (full scene: 17-19 ms at 1x, 42 at 2x) or frames stall (gap p95 > 50).
+- **Speed, phone Balanced (laptop GPU, phone viewport):** 1x CPU: 30 fps, worst second 29 (old phone path: 30). At 2x
+  CPU the full scene drops to 20-28 fps, which is why only phones measuring like 1x are promoted.
+
+### Step 2: art fixes seen on the phone and in the scorecard shots
+
+- **Kit whites were never lifted.** The textured shirts and trousers are lifted above white (1.16 / 1.06), but the kit
+  switch stored the colour as a hex, which clamps to 1, so the first kit change undid the lift and fully drawn kits read
+  grey. Stored as a colour now ([close-up](graphics-v2/high-end/hiend-2-batter-closeup.png)).
+- **Broadcast fill light.** The day sun stands behind the bowler, so from the batting camera every player faced us in
+  shade. The fill light now follows the camera (day intensity 0.48 → 0.75).
+- **Sightscreen.** Shaded mid-grey by sky light alone, roof shadow drawn across it in jagged wedges, and the braces
+  showing through the panel slits as dark streaks. Now: no shadow receipt, a little self-light by day (it still never
+  glows), and a backing board behind the panels (one draw call for both ends).
+- **The square.** A fixed colour at 88 % read as a pale sticker in the wide shot. It keeps the turf's brightness (its
+  shading and mowing) in one grass hue, a touch lighter than the outfield
+  ([night pass vs now](graphics-v2/high-end/wide-before-after.png)).
+
+### Step 4: library motion for fielders
+
+Quaternius Universal Animation Library 1 and 2 (CC0; licence in `docs/ASSET_MANIFEST.md`). The library skeleton has
+the game's bone names but not its rest pose (neck 17°, spine_03 14°, hips 5 cm wider), so `tools/retarget_ual.mjs`
+retargets per frame (each bone's world-space turn from its rest, applied to the game rig's rest; pelvis offset scaled
+by pelvis height) after converting the Unreal FBX in Blender on Colab (`tools/colab/ual_export.py`). Output:
+`public/assets/anim/field_ual.json` (5 clips, ~550 KB, gzip ~170 KB).
+
+- Fielders and the bowler now **run** with `UAL_Jog` (2.44 m per loop, phased by distance so feet do not slide),
+  **walk** with `UAL_Walk` (1.31 m), and **stand between balls** with `UAL_Idle` (relaxed stand, hips ~0.8 cm at
+  ~0.4 Hz, own phase each). The split step as the ball is bowled, catches, dives, pick-ups, throws and the keeper keep
+  their hand-keyed clips. The library overhand throw was tried and dropped: at release it collapses into a deep lunge
+  that reads as a fall ([old vs library throw](graphics-v2/high-end/throw-old-vs-library.png)). `?ual=0` restores the old clips.
+  [Clips on the fielder](graphics-v2/high-end/library-clips-on-fielder.png).
+
+### Checks for the batch
+
+| Check | Result |
+|---|---|
+| Low, 4x CPU, 6 alternating pairs vs main ([data](graphics-v2/high-end/probes-4x-low-vs-main.jsonl)) | level: mean 29.86 → 29.87 fps, worst second 28 → 28, 34 draw calls on both |
+| Library clips on vs off, Low 4x ([data](graphics-v2/high-end/probes-4x-low-library-clips-on-off.jsonl)) | within 0.4 % after the cold first pair |
+| Phone Balanced, full scene vs phone path ([data](graphics-v2/high-end/probes-phone-balanced-1x-2x.jsonl)) | 1x: 30 / 30 fps (worst second 29); 2x: 20-28 vs 30, so only 1x-class phones are promoted |
+| WebKit, iPhone 13 landscape, Auto (Low) and Balanced | lobby, match starts, no console or page errors; players and sightscreen white ([Balanced](graphics-v2/high-end/webkit-iphone-balanced.png)) |
+| e2e: graphics budget (3 tiers), phone performance, game | 8 passed; Ultra 226 calls (limit 300), phone Low 38 |
+| Typecheck, lint, unit tests | pass (988) |
+
+Not done in this batch (next): a rebuilt stadium model and crowd sprites were not needed for this step, since the
+existing bowl already has baked light and a 3D crowd that phones now see on Balanced; faces and 2K kit textures; a light-probe grid and SSAO.

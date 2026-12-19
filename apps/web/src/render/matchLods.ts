@@ -65,7 +65,7 @@ function visibleSeats(crowd: THREE.InstancedMesh) {
 }
 
 /** Player LODs install with the match; the crowd attaches later through `setCrowd` once it has streamed in. */
-export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D[], performanceTier=()=>false, phoneTier=()=>false) {
+export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D[], performanceTier=()=>false, phoneTier=()=>false, phoneDisplay=()=>false) {
   if (!MeshoptSimplifier.supported) return undefined;
   await MeshoptSimplifier.ready;
   const cache = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
@@ -113,23 +113,24 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
   flat.customProgramCacheKey=()=>'phone-player-selflit';
   let ground:ReturnType<typeof phoneGround>|undefined;
   scene.onBeforeRender = (_renderer, _scene, camera) => {
-    const phone=phoneTier();
-    if(phone&&!ground){
-      ground=phoneGround(scene);
-      wickets=phoneWickets(scene);
-    }
+    const phone=phoneTier(),small=phoneDisplay();
+    if(phone&&!ground)ground=phoneGround(scene);
+    if(small&&!wickets)wickets=phoneWickets(scene); // instanced stumps and bails on any phone view (10 calls -> 2)
     if(phone!==lastPhone){
       for(const bone of boneOnly)bone.visible=!phone;
       lastPhone=phone;
     }
-    wickets?.draw(phone);
+    wickets?.draw(small);
     ground?.(phone);
     if(crowdLods?.crowd.visible)crowdLods.cull(camera);
     eye.setFromMatrixPosition(camera.matrixWorld);
     const low=performanceTier();
+    // Phone, full scene (Balanced and up): distant players take the one-call flat path too. A fully drawn player is
+    // ~12 calls (one per material); at 28 m and beyond the difference is not visible on a phone screen.
+    const flatFar=!phone&&phoneDisplay();
     for (const player of players) {
       const {root,mesh,near,far,longShot,materials}=player;
-      if(phone&&root.visible){
+      if(root.visible&&(phone||(flatFar&&root.position.distanceToSquared(eye)>28*28))){
         player.phone??=phonePlayer(longShot,materials);
         player.phone.refresh();
         mesh.geometry=player.phone.geometry;
@@ -137,7 +138,8 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
         continue;
       }
       const d2=root.position.distanceToSquared(eye);
-      mesh.geometry = low && d2>24*24 ? longShot : d2>16*16 ? far : near;
+      // On a phone screen the full mesh (eyes, brows, straps: extra calls) only pays off close to the camera.
+      mesh.geometry = low && d2>24*24 ? longShot : d2>(small?10:16)**2 ? far : near;
     }
     if(crowdLods){
       const radius2=eye.x*eye.x + eye.z*eye.z;
@@ -146,7 +148,7 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
   };
   // Kit changes and tier transitions must see the authored materials.
   scene.onAfterRender=()=>{
-    if(lastPhone)for(const p of players)if(p.mesh.material===flat)p.mesh.material=p.materials;
+    for(const p of players)if(p.mesh.material===flat)p.mesh.material=p.materials;
   };
   const dispose = () => {
     scene.onBeforeRender=()=>{};

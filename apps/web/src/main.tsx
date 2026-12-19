@@ -377,8 +377,9 @@ function App(){
     }
     const ms=lastDraw?now-lastDraw:0;
     lastDraw=now;
+    const work0=performance.now();
     stadium.draw(s,drawDt,lobby,ms);drawDt=0;
-    if(measure){const decision=graphics.sample(call,ms);if(decision)setAutoQuality(decision);}
+    if(measure){const decision=graphics.sample(call,ms,performance.now()-work0);if(decision)setAutoQuality(decision);}
     if(scale&&dscaleOn){
      scaler.budgetMs=1000/(cap||60);
      const value=scaler.update(ms,now);

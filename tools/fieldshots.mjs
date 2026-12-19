@@ -4,7 +4,7 @@ import { chromium } from '@playwright/test';
 const tag = process.argv[2] ?? 'field';
 const b = await chromium.launch({ channel: 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const p = await b.newPage({ viewport: { width: 320, height: 360 } });
-await p.goto('http://127.0.0.1:45173/');
+await p.goto('http://127.0.0.1:45173/' + (process.env.SHOT_QUERY ? '?' + process.env.SHOT_QUERY : ''));
 await p.waitForFunction(() => window.__arena?.fielders?.length, null, { timeout: 120000 });
 await p.addStyleTag({ content: 'main>*:not(.world){display:none!important}.world-shade{display:none!important}' });
 let n = 0;

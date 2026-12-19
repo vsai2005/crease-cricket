@@ -33,7 +33,7 @@ export function toneCurve(search = typeof location === 'undefined' ? '' : locati
 }
 export const DEFAULT_TONE: ToneCurve = 'neutral';
 export const DIRECTIONAL_LIGHT = {
-  day: { key: 2.95, fill: 0.48 },
+  day: { key: 2.95, fill: 0.75 }, // high-end step 2: the fill follows the camera (stadium.ts)
   night: { key: 2.65, fill: 0.63 },
 } as const;
 

@@ -29,7 +29,10 @@ const box = new THREE.Box3();
 const heads: THREE.Vector3[] = [];
 
 (async () => {
-  const extra = animUrl ? (await loader.loadAsync(animUrl)).animations : [];
+  // `anim`: a .glb with clips, or a .json of AnimationClip.toJSON clips (tools/retarget_ual.mjs).
+  const extra = !animUrl ? [] : animUrl.endsWith('.json')
+    ? ((await (await fetch(animUrl)).json()).clips as Parameters<typeof THREE.AnimationClip.parse>[0][]).map(c => THREE.AnimationClip.parse(c))
+    : (await loader.loadAsync(animUrl)).animations;
   for (const [i, f] of files.entries()) {
     const g = await loader.loadAsync(f);
     const root = g.scene; root.position.x = (i - (files.length - 1) / 2) * 1.2; scene.add(root);
