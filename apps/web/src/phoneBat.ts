@@ -60,7 +60,10 @@ export class PhoneBatLink {
   private count = 0; private countFrom = performance.now();
   constructor(readonly room: string, private cb: PhoneLinkCallbacks = {}) {}
 
-  get active(): boolean { return this.state === 'calibrated' && performance.now() - this.lastSampleAt < PHONE_STALE_MS; }
+  // The receive clock alone grants delayed packets a second full freshness window.
+  private sampledAt = -Infinity;
+  freshAt(now:number) { return now >= this.sampledAt && now - this.sampledAt < PHONE_STALE_MS; }
+  get active(): boolean { return this.state === 'calibrated' && this.freshAt(performance.now()); }
 
   connect(): void {
     const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/phone-link?room=${this.room}&role=game`);
@@ -73,7 +76,7 @@ export class PhoneBatLink {
   close(): void { this.stopped = true; window.clearTimeout(this.retry); window.clearInterval(this.pinger); const ws = this.ws; this.ws = null; ws?.close(); this.set('closed'); }
   /** Recalibrate from the phone's current orientation (same as the phone's Calibrate button). */
   calibrate(now = performance.now()): boolean {
-    const ok = now - this.lastSampleAt < PHONE_STALE_MS && !!this.lastQ && this.model.calibrate(this.lastQ);
+    const ok = this.freshAt(now) && !!this.lastQ && this.model.calibrate(this.lastQ);
     if (ok) { this.recent = []; this.swings.reset(); this.set('calibrated'); }
     this.send({ t: 'calibrated', session:this.session, ok });
     return ok;
@@ -132,10 +135,10 @@ export class PhoneBatLink {
       this.send({t:'received',session:m.session,ts:m.ts,calibrated:this.model.calibrated});
     }
     this.lastSampleAt = now;
+    this.sampledAt = now - Math.max(0, age ?? 0);
     this.count++; if (now - this.countFrom >= 1000) { this.hz = Math.round(this.count * 1000 / (now - this.countFrom)); this.count = 0; this.countFrom = now; }
     if (!this.model.calibrated) return;
-    // On the game clock when sampled; never in the future, never older than 0.5 s (a bad clock estimate).
-    const at = this.clock.ready ? Math.min(now, Math.max(now - 500, this.clock.toGame(m.ts))) : now;
+    const at = this.sampledAt;
     const dir = this.model.batDir(m.q);
     if (dir) { this.cb.onDir?.(dir, at); this.recent.push({ ts: m.ts, dir }); if (this.recent.length > 40) this.recent.shift(); }
     // A tentative waggle may animate the blade but must never reserve a stroke.

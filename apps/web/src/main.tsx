@@ -4,7 +4,7 @@ import { CricketGame, createCricketGame, MAX_FRAME_DT, type GameSnapshot, type D
 import type { FreeMotionController } from '../../../packages/motion/free';
 import { BAT_LENGTH_M, batToWorld, type BatPose, type ControlMode } from '../../../packages/bat-tracking';
 import type { BowlLine, BowlRequest } from '../../../packages/cricket';
-import { CameraGrip, newRoom, PhoneBatLink, SWEET_LEVER_M, type PhoneLinkState } from './phoneBat';
+import { CameraGrip, newRoom, PhoneBatLink, PHONE_STALE_MS, SWEET_LEVER_M, type PhoneLinkState } from './phoneBat';
 import { cameraShape, guideShape, phoneShape } from './swingShape';
 import { warpBat } from './contactWarp';
 import { encodeQr, qrSvg } from '../../../packages/phone-link/qr';
@@ -297,7 +297,7 @@ function App(){
  const reducedMotion=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
  const phone=useRef<PhoneBatLink|null>(null),camGrip=useRef(new CameraGrip()),[phoneRoom,setPhoneRoom]=useState<string|null>(null),[phoneState,setPhoneState]=useState<PhoneLinkState|'off'>('off');
  const phoneOn=()=>!!phone.current?.active;
- type PhoneSample = {grip:PhoneVec;tip:PhoneVec;atMs:number;body:ReturnType<typeof engineBody>};
+ type PhoneSample = {dir:PhoneVec;atMs:number};
  const phoneQueue=useRef<PhoneSample[]>([]),phoneLastAt=useRef(-Infinity);
  function resetPhoneInput(){
   phoneQueue.current.length=0;
@@ -306,14 +306,10 @@ function App(){
  }
  function phoneDir(dir:PhoneVec,atMs:number){
   if(screenRef.current!=='play')return;
-  const camera=camGrip.current.sample(performance.now(),atMs);
-  if(!camera)return;
-  const {grip,body}=camera;
-  const tip={x:grip.x+dir.x*BAT_LENGTH_M,y:grip.y+dir.y*BAT_LENGTH_M,z:grip.z+dir.z*BAT_LENGTH_M};
   const q=phoneQueue.current;
   if(atMs<=(q.at(-1)?.atMs??phoneLastAt.current))return;
   if(q.length>=64)q.shift();
-  q.push({grip,tip,atMs,body});
+  q.push({dir,atMs});
  }
  // Process buffered rotations after the engine clock catches up to the camera.
  function flushPhone(){
@@ -322,10 +318,15 @@ function App(){
   const now=performance.now();
   if(screenRef.current==='play'&&phoneOn()&&camGrip.current.sample(now)){
    for(const p of q){
-    if(p.atMs<=phoneLastAt.current || now-p.atMs>300)continue;
+    if(p.atMs<=phoneLastAt.current || now-p.atMs>=PHONE_STALE_MS)continue;
+    // A matching camera sample may have arrived since this rotation was queued.
+    const camera=camGrip.current.sample(now,p.atMs);
+    if(!camera)continue;
+    const {grip,body}=camera, {dir}=p;
+    const tip={x:grip.x+dir.x*BAT_LENGTH_M,y:grip.y+dir.y*BAT_LENGTH_M,z:grip.z+dir.z*BAT_LENGTH_M};
     phoneLastAt.current=p.atMs;
-    engine.current.batSample(p.grip,p.tip,engineLag(now-p.atMs),true,p.body);
-    batPlayout.current.push(p.atMs,p.grip,p.tip,now);
+    engine.current.batSample(grip,tip,engineLag(now-p.atMs),true,body);
+    batPlayout.current.push(p.atMs,grip,tip,now);
    }
   }
   q.length=0;

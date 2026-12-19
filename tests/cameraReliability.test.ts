@@ -64,3 +64,15 @@ it('uses the same physical toe and sweet spot for camera and phone play',()=>{
   expect(BAT_LENGTH_M).toBe(BAT_GEOMETRY.toe);
   expect(WARP.sweet*BAT_LENGTH_M).toBeCloseTo(BAT_GEOMETRY.sweetCentre);
 });
+
+it('expires a delayed controller from capture time even if just delivered',()=>{
+  const link=new PhoneBatLink('1234');
+  link.receive('{"t":"pong","a":0,"b":5}',10);
+  link.receive(packet(0,100,0),370);
+  expect(link.calibrate(380)).toBe(true);
+  expect(link.freshAt(399)).toBe(true);
+  expect(link.freshAt(400)).toBe(false);
+  expect(link.calibrate(401)).toBe(false);
+  link.receive(packet(1,410,0),425);
+  expect(link.freshAt(426)).toBe(true);
+});
