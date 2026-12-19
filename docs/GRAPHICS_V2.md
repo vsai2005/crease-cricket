@@ -478,3 +478,34 @@ Lint and build passed, 989 unit tests passed with 9 skipped. Six browser tests p
 hands for grip and clearance. Ultra used 225 draw calls. All ten runtime GLBs matched structural metrics
 and SHA-256. The full manifest and one Python test still fail on the missing legacy athlete original.
 No Colab work was needed for this step.
+
+## Premium graphics · Phase 1 · High (phone)
+
+Settings > Graphics has a new **High (phone)** choice between Balanced and Ultra (`?gfx=phone-high`; the old `?gfx=high`
+still means Balanced). Phones on Performance and Balanced draw every player and stand in flat colours. High keeps the
+real stand, seat and board materials, the full crowd, a 1.5 pixel ratio cap and one textured player, the striker when
+within 16 m. Auto may try it on a touch device after two steady seconds on Balanced (callback p95 at most 18 ms, draw
+p95 at most 36 ms). An upgrade waits for the next page load. If High then measures slow once, Auto stops offering it.
+Auto is not sampled during webcam play, where pose detection shares the GPU.
+
+[Performance, Balanced and High](graphics-v2/premium/high/) share one camera, emulated phone 844 × 390 at DPR 3, with the
+dynamic resolution held at full. `node tools/phone_compare.mjs <folder>` takes them.
+
+| Tier | Draws, run-up / ball in flight | Triangles | Limit |
+| --- | --- | ---: | --- |
+| Performance | 34 / 38 | 116,102 | under 60 |
+| Balanced | 70 / 74 | 185,955 | under 120 |
+| High | 105 / 92 | 560,052 | under 120 |
+
+At 4× CPU slowdown on this laptop High averaged [24.2 draws/s](graphics-v2/premium/high/probe.json), worst second 15,
+and the dynamic resolution fell from 1.5 to 0.98. No real phone has run it yet.
+
+Performance draws the same 34 calls as before. [Six alternating runs](graphics-v2/premium/high/low.jsonl) at 4×:
+
+| Low | Draws per second in pair order | Mean | Median |
+| --- | --- | ---: | ---: |
+| Before | 25.33, 24.93, 29.39, 28.12, 29.80, 29.72 | 27.88 | 28.76 |
+| After | 25.73, 25.00, 29.86, 24.87, 29.19, 29.44 | 27.35 | 27.47 |
+
+After was faster in three pairs and slower in three. The 2 % gap in the mean comes mostly from pair four and is smaller
+than the spread between runs of one build (25 to 30), so this shows no measurable slowdown, not proof of none.

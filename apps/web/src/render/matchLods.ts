@@ -65,7 +65,7 @@ function visibleSeats(crowd: THREE.InstancedMesh) {
 }
 
 /** Player LODs install with the match; the crowd attaches later through `setCrowd` once it has streamed in. */
-export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D[], performanceTier=()=>false, phoneTier=()=>false) {
+export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D[], performanceTier=()=>false, phoneTier=()=>false, highTier=()=>false) {
   if (!MeshoptSimplifier.supported) return undefined;
   await MeshoptSimplifier.ready;
   const cache = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
@@ -113,23 +113,26 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
   flat.customProgramCacheKey=()=>'phone-player-selflit';
   let ground:ReturnType<typeof phoneGround>|undefined;
   scene.onBeforeRender = (_renderer, _scene, camera) => {
-    const phone=phoneTier();
-    if(phone&&!ground){
-      ground=phoneGround(scene);
-      wickets=phoneWickets(scene);
-    }
+    const phone=phoneTier(), high=phone && highTier();
+    // High keeps the batch for wickets, but uses the real stand materials.
+    // Give the striker priority, then the first nearby actor when the camera cuts away.
+    if(phone && !high) ground ??= phoneGround(scene);
+    if(phone) wickets ??= phoneWickets(scene);
     if(phone!==lastPhone){
       for(const bone of boneOnly)bone.visible=!phone;
       lastPhone=phone;
     }
     wickets?.draw(phone);
-    ground?.(phone);
+    ground?.(phone && !high);
     if(crowdLods?.crowd.visible)crowdLods.cull(camera);
     eye.setFromMatrixPosition(camera.matrixWorld);
     const low=performanceTier();
+    let detailed = false;
     for (const player of players) {
       const {root,mesh,near,far,longShot,materials}=player;
-      if(phone&&root.visible){
+      const close = high && root.visible && root.parent && !detailed && root.position.distanceToSquared(eye)<16*16;
+      if (close) detailed = true;
+      if(phone && root.visible && !close){
         player.phone??=phonePlayer(longShot,materials);
         player.phone.refresh();
         mesh.geometry=player.phone.geometry;

@@ -846,7 +846,7 @@ export class Stadium {
     this.ball.castShadow=true;
     // Pass 9: the crowd streams in after the match is playable; it never blocks the lobby or the first ball.
     // Player LODs (and the phone path) are part of the match, so their materials are what precompile() sees.
-    this.lods = await installMatchLods(this.scene, this.shadowActors.map(a => a.root), ()=>this.quality==='low',()=>this.phonePerformance);
+    this.lods = await installMatchLods(this.scene, this.shadowActors.map(a => a.root), ()=>this.quality==='low',()=>this.phonePerformance,()=>this.quality==='high');
     this.disposeLods = this.lods?.dispose;
     if (this.disposed) { this.disposeLods?.(); return; }
     this.pendingCrowd=()=>this.loadCrowd(loader,stadium.scene);
@@ -928,7 +928,7 @@ export class Stadium {
   private shadowElapsed=0;
   backdropVersion = 0;
   private quality='balanced';private budget=false;private cameraActive=false;private sun!:THREE.DirectionalLight;
-  /** Graphics tier: 'low' (Performance), 'balanced', 'ultra'. Ultra: 1.5x pixel ratio cap, 2048 shadows, denser
+  /** Graphics tier: 'low' (Performance), 'balanced', 'high' (textured phone), 'ultra'. Ultra: 1.5x pixel ratio cap, 2048 shadows, denser
    * crowd and sharper ground textures. Camera play still steps down through the adaptive tiers (setRenderTier). */
   setQuality(quality:string) {
     const tierChanged=quality!==this.quality;this.quality=quality;
@@ -1192,7 +1192,7 @@ export class Stadium {
     // Preserve desktop density and keep the touch playfield within its CSS pixel budget.
     // Low stays at 1 device px per CSS px: 1.25 was tried (Dec 2026) and cost ~5 % fps at 4x on Low (worst second 15-27
     // vs 20-29), so per the plan's rule it was kept at 1.
-    const maxDensity = this.quality === 'ultra' ? 1.5 : this.quality === 'low' || this.phonePerformance ? 1 : 1.25;
+    const maxDensity = this.quality === 'ultra' || this.quality === 'high' ? 1.5 : this.quality === 'low' || this.phonePerformance ? 1 : 1.25;
     const tierScale = Math.min(1, maxDensity / pixelRatio(devicePixelRatio, 1));
     // The dynamic scale and the camera-play tier scale both cut resolution; together they never go below SCALE_FLOOR
     // (they multiplied to 0.42 in webcam play, a blocky stadium and ball).
@@ -1258,8 +1258,8 @@ export class Stadium {
       if(this.phonePressure<=4)this.leanPhone=false;
     }else{this.leanPhone=false;this.phonePressure=0;}
     if(this.crowd){
-      this.crowd.visible=(!this.budget||this.tierCrowd)&&!this.leanPhone;
-      this.crowd.userData.seatCount=this.phonePerformance?Math.min(180,this.crowd.userData.fullCount):this.crowd.userData.fullCount;
+      this.crowd.visible=(!this.budget||this.tierCrowd)&&(!this.leanPhone||this.quality==='high');
+      this.crowd.userData.seatCount=this.phonePerformance&&this.quality!=='high'?Math.min(180,this.crowd.userData.fullCount):this.crowd.userData.fullCount;
     }
     this.elapsed+=wallMs/1000;this.frame++;if(this.elapsed>=1){this.fps=Math.round(this.frame/this.elapsed);this.elapsed=0;this.frame=0;}
     const inHand=!this.debug&&(s.phase==='ready'||s.stage==='runup');

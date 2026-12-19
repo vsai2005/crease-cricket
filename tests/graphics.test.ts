@@ -55,16 +55,49 @@ describe('graphics budget', () => {
       expect(phone.begin()).toBe('low');
       expect(new AutoGraphics(true).begin()).toBe('balanced');
       // A demotion is final for Auto: a later fast Low measurement does not promote again.
-      cache.set('cricket.graphics.auto.v3', JSON.stringify({ matches: 4, tier: 'balanced' }));
+      cache.set('cricket.graphics.auto.v4', JSON.stringify({ matches: 4, tier: 'balanced' }));
       const flaky = new AutoGraphics(true);
       expect(flaky.begin()).toBe('balanced');
       for (let i=0;i<60;i++) flaky.sample(50, 50);
       expect(flaky.tier).toBe('low');
-      cache.set('cricket.graphics.auto.v3', JSON.stringify({ ...JSON.parse(cache.get('cricket.graphics.auto.v3')!), matches: 9 }));
+      cache.set('cricket.graphics.auto.v4', JSON.stringify({ ...JSON.parse(cache.get('cricket.graphics.auto.v4')!), matches: 9 }));
       const again = new AutoGraphics(true);
       expect(again.begin()).toBe('low');
       for (let i=0;i<200;i++) again.sample(16.7, i % 2 ? 33.4 : undefined);
-      expect(JSON.parse(cache.get('cricket.graphics.auto.v3')!)).toEqual({ matches: 10, tier: 'low', demoted: true });
+      expect(JSON.parse(cache.get('cricket.graphics.auto.v4')!)).toEqual({ matches: 10, tier: 'low', demoted: true });
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('promotes only measured touch sessions, validates High after reload and remembers a failed trial', () => {
+    const cache = new Map<string,string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => cache.get(key),
+      setItem: (key: string, value: string) => cache.set(key, value),
+    });
+    try {
+      const run = (g: AutoGraphics, ms=16.7) => {
+        g.begin();
+        for (let i=0; i<200; i++) g.sample(ms, i % 2 ? ms*2 : undefined);
+      };
+      const desktop = new AutoGraphics();
+      run(desktop);
+      expect(new AutoGraphics().tier).toBe('balanced');
+      cache.clear();
+      const low = new AutoGraphics(true);
+      run(low);
+      expect(low.begin()).toBe('low');
+      const balanced = new AutoGraphics(true);
+      expect(balanced.tier).toBe('balanced');
+      run(balanced);
+      expect(balanced.begin()).toBe('balanced');
+      const high = new AutoGraphics(true);
+      expect(high.tier).toBe('high');
+      run(high, 24);
+      expect(high.tier).toBe('balanced');
+      for (let i=0; i<10; i++) run(new AutoGraphics(true));
+      expect(new AutoGraphics(true).tier).toBe('balanced');
+      expect(measuredTier('balanced', [15], [30], true)).toBe('balanced');
+      expect(measuredTier('balanced', Array(120).fill(19), Array(60).fill(33), true)).toBe('balanced');
     } finally { vi.unstubAllGlobals(); }
   });
 
@@ -72,6 +105,8 @@ describe('graphics budget', () => {
     expect(graphicsChoice(null, 'ultra')).toBe('ultra');
     expect(graphicsChoice('performance', 'ultra')).toBe('low');
     expect(graphicsChoice('high', 'low')).toBe('balanced');
+    expect(graphicsChoice('phone-high', 'low')).toBe('high');
+    expect(graphicsChoice(null, 'high')).toBe('high');
     expect(graphicsChoice('ultra', 'auto')).toBe('ultra');
     expect(graphicsChoice('unknown', 'auto')).toBe('auto');
   });

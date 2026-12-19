@@ -4,18 +4,20 @@ export function pixelRatio(dpr: number, scale: number) {
   return Math.min(dpr, 2) * scale;
 }
 
-type AutoTier = 'balanced' | 'low';
+type AutoTier = 'balanced' | 'low' | 'high';
 // demoted: Balanced was once measured too slow here, so Auto never promotes again (no Low/Balanced cycling).
-type History = { matches: number; tier?: AutoTier; demoted?: true };
-// v3: v2 histories could hold a false demotion measured during webcam play (pose inference loading the GPU); re-measure.
-const key = 'cricket.graphics.auto.v3';
+type History = { matches: number; tier?: AutoTier; demoted?: true; failedHigh?: true; trial?: true };
+// v4 records a pending next-load upgrade and permanently remembers an unsuccessful High trial.
+const key = 'cricket.graphics.auto.v4';
 
 export function readHistory(): History {
   try {
     const h = JSON.parse(localStorage.getItem(key) ?? 'null');
     if (Number.isSafeInteger(h?.matches) && h.matches >= 0 &&
-        (h.tier === 'low' || h.tier === 'balanced' || h.tier === undefined) &&
-        (h.demoted === undefined || h.demoted === true)) return h;
+        (h.tier === 'low' || h.tier === 'balanced' || h.tier === 'high' || h.tier === undefined) &&
+        (h.demoted === undefined || h.demoted === true) &&
+        (h.failedHigh === undefined || h.failedHigh === true) &&
+        (h.trial === undefined || h.trial === true)) return h;
   } catch { /* Storage can be blocked. */ }
   return { matches: 0 };
 }
@@ -29,7 +31,7 @@ function save(history: History) {
 // pay for a Balanced trial; Low is promoted only when it shows clear headroom.
 export function matchPlan(history: History, fallback: AutoTier = 'balanced') {
   const matches = history.matches + 1;
-  const measure = !history.tier || matches % 5 === 0;
+  const measure = history.trial === true || !history.tier || matches % 5 === 0;
   return { matches, measure, start: history.tier ?? fallback };
 }
 
@@ -37,7 +39,12 @@ const p95 = (values: readonly number[]) => [...values].sort((a,b) => a-b)[Math.f
 
 /** Balanced stays while draw p95 is at most 40 ms. Low moves up only when callback p95 is at most
  *  20 ms: then even drawn frames fit one 60 Hz refresh, which the 30 fps phone cap would hide. */
-export function measuredTier(tier: AutoTier, callbacks: readonly number[], draws: readonly number[]): AutoTier {
+export function measuredTier(tier: AutoTier, callbacks: readonly number[], draws: readonly number[], phone = false): AutoTier {
+  if (tier === 'high') return draws.length && p95(draws) > 40 ? 'balanced' : 'high';
+  // A full two seconds of fast callbacks and stable paced draws on Balanced
+  // are required before spending more pixels on a touch device.
+  if (phone && tier === 'balanced' && callbacks.length >= 90 && draws.length >= 50 &&
+      p95(callbacks) <= 18 && p95(draws) <= 36) return 'high';
   if (tier === 'balanced') return draws.length && p95(draws) > 40 ? 'low' : 'balanced';
   return callbacks.length && p95(callbacks) <= 20 ? 'balanced' : 'low';
 }
@@ -45,6 +52,7 @@ export function measuredTier(tier: AutoTier, callbacks: readonly number[], draws
 export function graphicsChoice(gfx: string | null, preference: GraphicsQuality | 'auto') {
   if (gfx === 'performance' || gfx === 'low') return 'low';
   if (gfx === 'high' || gfx === 'balanced') return 'balanced';
+  if (gfx === 'phone-high') return 'high';
   return gfx === 'ultra' ? gfx : preference;
 }
 
@@ -60,6 +68,7 @@ export class AutoGraphics {
   constructor(touch = false) {
     this.fallback = touch ? 'low' : 'balanced';
     this.tier = this.history.tier ?? this.fallback;
+    if (!touch && this.tier === 'high') this.tier = 'balanced';
   }
 
   begin() {
@@ -69,9 +78,9 @@ export class AutoGraphics {
     this.callbacks = [];
     this.draws = [];
     this.elapsed = 0;
-    this.sampling = plan.measure;
-    // A remembered upgrade waits for the next page load (see sample).
-    return this.tier = plan.start === 'balanced' && this.tier === 'low' ? 'low' : plan.start;
+    // Never sample an upgrade using the old renderer in the same page.
+    this.sampling = plan.measure && plan.start === this.tier;
+    return this.tier;
   }
 
   /** One animation callback during play: its interval, and the draw interval when it drew. */
@@ -84,14 +93,18 @@ export class AutoGraphics {
     this.elapsed += callbackMs;
     if (this.elapsed < 3000 || !this.callbacks.length) return;
     this.sampling = false;
-    let measured = measuredTier(this.tier, this.callbacks, this.draws);
-    if (measured === 'balanced' && this.tier === 'low' && this.history.demoted) measured = 'low';
-    if (measured === 'low' && this.tier === 'balanced') this.history.demoted = true;
+    const current = this.tier;
+    let measured = measuredTier(current, this.callbacks, this.draws, this.fallback === 'low');
+    if (current === 'low' && this.history.demoted) measured = 'low';
+    if (measured === 'high' && this.history.failedHigh) measured = 'balanced';
+    if (measured === 'low' && current === 'balanced') this.history.demoted = true;
+    if (measured === 'balanced' && current === 'high') this.history.failedHigh = true;
+    delete this.history.trial;
+    const upgrade = current !== measured && (current === 'low' || measured === 'high');
+    if (upgrade) this.history.trial = true;
     this.history.tier = measured;
     save(this.history);
-    // Switching up compiles the Balanced shaders, which froze play for 4-7 s on D3D. Apply an upgrade
-    // at the next page load, inside the loading screen; apply a downgrade now, at the next ball.
-    if (measured === this.tier || measured === 'balanced') return;
+    if (measured === current || upgrade) return;
     return this.tier = measured;
   }
 }

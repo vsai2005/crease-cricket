@@ -1,0 +1,3 @@
+{"gfx":"phone-high","tier":"high","ratio":1.5,"calls":105,"triangles":560052,"textures":77,"flight":92,"errors":[]}
+{"gfx":"balanced","tier":"balanced","ratio":1,"calls":70,"triangles":185955,"textures":66,"flight":74,"errors":[]}
+{"gfx":"performance","tier":"low","ratio":1,"calls":34,"triangles":116102,"textures":36,"flight":38,"errors":[]}
