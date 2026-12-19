@@ -3,7 +3,7 @@ import { BOWL_CLIP_RELEASE, bowlingPlantTime, type BowlerStyle } from '../../../
 import type { Shot } from '../../../packages/cricket';
 import { BATTING_CONTACT_PROGRESS } from '../../../packages/animation';
 import { BATTING_GRIP, battingElbowPole, gripFrame } from './battingGrip';
-import { applyArms, applyBody, D2R, pitch, roll, setWorldQuaternion, yaw, type ArmTarget, type BodyPose, type HumanRig } from './rig';
+import { guidedPole, applyArms, applyBody, D2R, pitch, roll, setWorldQuaternion, yaw, type ArmTarget, type BodyPose, type HumanRig } from './rig';
 
 /**
  * Character frame: +Z forward (toward the bowler for the batter), +X character-left, -X character-right,
@@ -128,7 +128,7 @@ export function seatBottomHand(rig: HumanRig, batQuat: THREE.Quaternion, origin:
   for (const arm of arms) {
     if (!arm.palm) continue;
     const shoulder = rig.root.worldToLocal(rig.b(`upperarm_${arm.side}`).getWorldPosition(V(0, 0, 0)));
-    arm.pole = battingElbowPole(shoulder, arm.pos, topSide, arm.side === topSide);
+    arm.pole = guidedPole(battingElbowPole(shoulder, arm.pos, topSide, arm.side === topSide),body?.bends?.[arm.side==='l'?0:1]);
   }
   applyArms(rig, arms);
   for (const arm of arms) {
@@ -505,6 +505,7 @@ export function poseBatterLive(rig: HumanRig, grip: THREE.Vector3, blade: THREE.
 
 /** Tracked body, character frame (root faces the bowler). Angles in radians; feet are ankle targets (character frame). */
 export type LiveBody = {
+  bends?: BodyPose['bends'];
   hipsTurn: number; shouldersTurn: number; leanFwd: number; leanSide: number; drop: number;
   headYaw: number; headPitch: number; headRoll: number;
   /** Ankle targets in the character frame, or null to use the bat-driven stance (Compact framing: legs not visible). */
@@ -540,7 +541,7 @@ export function poseBatterBody(rig: HumanRig, grip: THREE.Vector3, blade: THREE.
   };
   const stanceYaw = (front: boolean) => h * (front ? -62 : -88) * D2R + (hipsTurn + 62 * D2R * h) * 0.5;
   const body: BodyPose = {
-    turn, hipTurn: hipsTurn,
+    turn, hipTurn: hipsTurn, bends:b.bends,
     lean: C(b.leanFwd, -25 * D2R, 65 * D2R), sideLean: C(b.leanSide, -35 * D2R, 35 * D2R),
     drop: C(b.drop, 0, 0.55), shift: 0,
     footL: foot(b.footL, frontL, b.footInfluence?.[0]), footR: foot(b.footR, !frontL, b.footInfluence?.[1]),

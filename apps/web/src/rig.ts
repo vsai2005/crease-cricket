@@ -232,7 +232,16 @@ const pitch = (r: number) => new THREE.Quaternion().setFromAxisAngle(new THREE.V
 const roll = (r: number) => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), r);
 export const D2R = Math.PI / 180;
 
+export function guidedPole(base: THREE.Vector3, guide?: {x:number;y:number;z:number}|null) {
+  if(!guide) return base;
+  const measured=new THREE.Vector3(guide.x,guide.y,guide.z);
+  // Avoid an elbow or knee flipping when landmarks swap under occlusion.
+  if(base.clone().normalize().dot(measured)<-.35) return base;
+  return base.normalize().lerp(measured,.65).normalize();
+}
+
 export type BodyPose = {
+  bends?: import('../../../packages/body-tracking/bends').Bends;
   /** Total torso turn about vertical (character frame, radians; negative turns to character right). */
   turn: number;
   /** Forward lean of the spine (radians). */
@@ -278,7 +287,7 @@ export function applyBody(rig: HumanRig, p: BodyPose) {
   for (const side of ['l', 'r'] as Side[]) {
     const foot = side === 'l' ? p.footL : p.footR, fy = side === 'l' ? p.footYawL : p.footYawR;
     const target = rig.toWorld(foot);
-    const pole = new THREE.Vector3(0, 0, 1).applyQuaternion(yaw(fy)).applyQuaternion(rig.root.getWorldQuaternion(new THREE.Quaternion()));
+    const pole = guidedPole(new THREE.Vector3(0, 0, 1).applyQuaternion(yaw(fy)),p.bends?.[side==="l"?2:3]).applyQuaternion(rig.root.getWorldQuaternion(new THREE.Quaternion()));
     const e = rig.ik(side, 'leg', target, pole);
     setWorldQuaternion(e, rig.toWorldQuat(yaw(fy).multiply(rig.restRootQuat(`foot_${side}`))));
   }
