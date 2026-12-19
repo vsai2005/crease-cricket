@@ -27,6 +27,7 @@ try {
     for(let pass=0;pass<2;pass++) {
       if(pass) await phone.reload();
       await phone.click('#start');
+      await expect(phone.locator('#cal')).toBeDisabled();
       await phone.evaluate(() => setInterval(() => {
         window.dispatchEvent(new DeviceOrientationEvent('deviceorientation',{alpha:15,beta:0,gamma:0}));
         window.dispatchEvent(new DeviceMotionEvent('devicemotion',{rotationRate:{alpha:5,beta:0,gamma:0},interval:16}));
@@ -39,6 +40,9 @@ try {
       await expect(status).toContainText('Calibrated. Play!');
       console.log(profile,pass ? 'reload and recalibration passed' : 'initial pairing passed');
     }
+    await phone.click('#disconnect');
+    await expect(phone.locator('#cal')).toBeDisabled();
+    await expect(phone.locator('#room')).toBeEnabled();
     await phone.close();
     await expect(card).toContainText('waiting for fresh phone motion');
     await game.getByRole('button',{name:'Stop phone'}).click();

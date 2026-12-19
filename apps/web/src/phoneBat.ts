@@ -46,6 +46,7 @@ export class PhoneBatLink {
   private ws: WebSocket | null = null;
   private pinger = 0;
   private lastQ: [number, number, number, number] | null = null;
+  private lastAck = -Infinity;
   private lastSeq = -1;
   private session?: string;
   private retired = new Set<string>();
@@ -104,6 +105,7 @@ export class PhoneBatLink {
         this.recent = [];
         this.set('linked');
       }
+      this.lastAck=-Infinity;
       this.session = m.session;
       this.ping();
     }
@@ -120,6 +122,10 @@ export class PhoneBatLink {
     this.lastTimestamp = m.ts;
     this.lastQ = [m.q[0], m.q[1], m.q[2], m.q[3]];
     if (this.state === 'waiting-phone' || this.state === 'connecting' || this.state === 'closed') this.set(this.model.calibrated ? 'calibrated' : 'linked');
+    if(m.session && now-this.lastAck>=750){
+      this.lastAck=now;
+      this.send({t:'received',session:m.session,ts:m.ts,calibrated:this.model.calibrated});
+    }
     this.lastSampleAt = now;
     this.count++; if (now - this.countFrom >= 1000) { this.hz = Math.round(this.count * 1000 / (now - this.countFrom)); this.count = 0; this.countFrom = now; }
     if (!this.model.calibrated) return;
