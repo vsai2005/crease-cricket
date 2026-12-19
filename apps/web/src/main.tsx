@@ -62,6 +62,7 @@ const BALL_GAP:Record<BallGap,number>={quick:.8,normal:1.8,relaxed:3.5};
 const stored=<T extends string>(key:string,fallback:T,allowed:readonly T[]):T=>{try{const v=localStorage.getItem(key) as T|null;return v&&allowed.includes(v)?v:fallback;}catch{return fallback;}};
 const store=(key:string,v:string)=>{try{localStorage.setItem(key,v);}catch{/* private mode */}};
 const urlBody=new URLSearchParams(location.search).get('body');
+const coarsePointer=typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').matches;
 /** Engine striker body from the tracked body (stance spot + root; crease = rearmost tracked foot, else pelvis + 0.3 m). */
 function engineBody(b:WorldBody|null,hand:'left'|'right'){if(!b)return undefined;const h=hand==='left'?-1:1,feet=b.feet.filter(Boolean) as {z:number}[];
  return {x:-.65*h+b.root.x,z:9.5+b.root.z,ground:feet.length?9.5+Math.max(...feet.map(f=>f.z))+.12:9.5+b.root.z+.3};}
@@ -159,7 +160,9 @@ function App(){
   return stored<BallVisibilityMode|''>('crease.ballVisibility',fallback,['','natural','enhanced','high']);
  });
  // Camera play defaults to High visibility (halo + thicker rims; the first human test could not follow the ball).
- const activeBallVisibility=ballVisibility||(input==='camera'?'high':'enhanced'); // Graphics V2: the aid is on by default for every input
+ // Graphics V2: the aid is on by default for every input. 2026-12-19 (Sai: the ball must be easy to see on the phone):
+ // touch screens default to High as camera play does (ball contrast 3.0 -> 3.7 on Low, 3.3 -> 4.0 on Balanced).
+ const activeBallVisibility=ballVisibility||(input==='camera'||coarsePointer?'high':'enhanced');
  // Playability V4: camera play defaults to the close batting view (the ball near the bat is ~2.4x larger on screen).
  const [battingView,setBattingView]=useState<BattingView|''>(()=>stored<BattingView|''>('crease.battingView','',['','close','broadcast']));
  const activeBattingView=battingView||(input==='camera'?'close':'broadcast');

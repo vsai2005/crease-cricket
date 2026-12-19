@@ -55,11 +55,8 @@ test('landscape touch controls, rendering budget and memory under 4x CPU throttl
   const loft = controls.getByRole('button', { name: 'Loft' });
   await loft.tap();
   await expect(loft).toHaveAttribute('aria-pressed', 'true');
-  expect(await page.evaluate(() => {
-    const label = document.querySelector('.delivery-label')!.getBoundingClientRect();
-    const meters = document.querySelector('.bat-meters')!.getBoundingClientRect();
-    return label.bottom <= meters.top;
-  })).toBe(true);
+  // No batting meters by default (timing bar off, confidence meter removed): nothing covers the batter.
+  expect(await page.locator('.bat-meters').count()).toBe(0);
   await snapshot('ready');
   await page.getByRole('button', { name: 'Play front-foot shot or start delivery' }).tap({ position: { x: 422, y: 60 } });
   await expect(page.locator('#game-state')).toHaveAttribute('data-phase', 'bowling', { timeout: 10_000 });

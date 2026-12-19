@@ -61,6 +61,8 @@ export const SQUARE_GLSL = `
     float turfLum = dot(diffuseColor.rgb, vec3(.2126, .7152, .0722));
     vec3 squareGrass = vec3(.205, .30, .085) / .2643 * turfLum * 1.1 * mix(.965, 1.035, strip) * mix(.99, 1.01, sqNoise);
     diffuseColor.rgb = mix(diffuseColor.rgb, squareGrass, squareMask);
+    // Vivid turf on every tier (Low has no colour grade): 10 % more saturation, the green a broadcast shows.
+    diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(.2126, .7152, .0722))), diffuseColor.rgb, 1.1);
     // Plan part 4.3: mowed blades lean along the pitch in alternate 2.8 m passes; a pass leaning away from the viewer
     // looks lighter, toward the viewer darker, so turning the camera round swaps the stripes. Outside the square.
     vec3 stripeView = cameraPosition - turfWorld;

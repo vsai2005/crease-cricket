@@ -63,7 +63,8 @@ test('desktop shows key hints and a W press plays Front Foot', async ({ page }) 
   for (const [name, hint] of [['Front Foot', 'W'], ['Back Foot', 'S'], ['Advance', 'A'], ['Leave', 'L'], ['Loft', 'Shift']]) {
     await expect(controls.getByRole('button', { name }).locator('kbd')).toHaveText(hint);
   }
-  await expect(page.getByRole('meter', { name: 'Batter 1 confidence' })).toHaveAttribute('aria-valuenow', '25');
+  // The batter-confidence meter was removed (it covered the batter on a phone); nothing sits over the batter now.
+  await expect(page.getByRole('meter', { name: 'Batter 1 confidence' })).toHaveCount(0);
   await page.screenshot({ path: `${EVIDENCE}/desktop.png` });
   const loft = controls.getByRole('button', { name: 'Loft' });
   await loft.focus();
