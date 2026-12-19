@@ -1,0 +1,4 @@
+{"name":"normal","gain":1,"width":320,"frames":78,"people":78,"stale":7,"ready":true,"trusted":71,"trustedHz":5.9,"ageMedianMs":143,"ageP95Ms":228,"labels":["pull","straight"]}
+{"name":"dim","gain":0.42,"width":320,"frames":87,"people":87,"stale":13,"ready":true,"trusted":74,"trustedHz":6.2,"ageMedianMs":118,"ageP95Ms":223,"labels":["straight","defend"]}
+{"name":"bright","gain":1.55,"width":320,"frames":84,"people":84,"stale":13,"ready":true,"trusted":71,"trustedHz":5.9,"ageMedianMs":122,"ageP95Ms":245,"labels":["straight","straight","late-cut"]}
+{"name":"low-resolution","gain":1,"width":240,"frames":78,"people":78,"stale":11,"ready":true,"trusted":67,"trustedHz":5.6,"ageMedianMs":130,"ageP95Ms":243,"labels":["straight","late-cut"]}

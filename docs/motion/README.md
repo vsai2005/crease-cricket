@@ -81,3 +81,7 @@ The human acceptance checks above remain open. Record each run by host, browser,
 - Five Playwright camera lifecycle checks passed. Manual play requested no camera resources. Leaving through the lobby, settings, hidden tab and pagehide ended the simulated camera track.
 - The Chromium iPhone 13 and Pixel 5 profiles passed pairing, refresh, recalibration, visual edge and contact cues, and disconnect. A mock vibration API received the two expected patterns on the Pixel profile. Physical vibration remains unverified.
 - Replaying the steps produced the same results as steps.jsonl. The synthetic swing replay still matched 61 of 72 labels, with 11 missing and zero duplicate labels. A missing label does not establish whether the physical collision model registered a hit.
+
+## Follow-up checks
+
+See the [20 December automated refinement report](refinement/README.md) for the latest tracker changes, limitations and measurements.
