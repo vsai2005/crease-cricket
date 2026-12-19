@@ -81,7 +81,7 @@ main.manual-batting { min-height: 0; }
   left: var(--bat-left);
   bottom: calc(var(--bat-bottom) + 220px);
   margin-left: 0;
-  box-shadow: 0 0 0 1px #0a1529a0, inset 0 0 15px 20px #0a15294f;
+  box-shadow: 0 0 0 1px #0a1529a0;
 }
 
 .bat-joystick { cursor: grab; }
@@ -249,4 +249,12 @@ main.manual-batting { min-height: 0; }
 @media (prefers-reduced-motion: reduce) {
   .manual-batting .verdict-flash, .manual-batting .hit-glow, .bat-tap-cue { animation: none; }
   .manual-batting .hit-glow { display: none; }
+}
+
+/* Desktop: the shot numbers sat under the Leave and Loft buttons. Two columns (three on a short window) end above them. */
+@media (min-width: 901px) and (min-height: 601px) {
+  .manual-batting .shot-card { top: 210px; grid-template-columns: repeat(2, minmax(104px, auto)); gap: 8px 18px; padding: 12px 16px; }
+}
+@media (min-width: 901px) and (min-height: 601px) and (max-height: 799px) {
+  .manual-batting .shot-card { top: 200px; grid-template-columns: repeat(3, minmax(92px, auto)); }
 }

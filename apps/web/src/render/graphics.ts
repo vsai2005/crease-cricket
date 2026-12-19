@@ -8,7 +8,8 @@ type AutoTier = 'balanced' | 'low' | 'high';
 // demoted: Balanced was once measured too slow here, so Auto never promotes again (no Low/Balanced cycling).
 type History = { matches: number; tier?: AutoTier; demoted?: true; failedHigh?: true; trial?: true };
 // v4 records a pending next-load upgrade and permanently remembers an unsuccessful High trial.
-const key = 'cricket.graphics.auto.v4';
+// v5: same fields; v4 had put desktops on Performance for good because of a few long frames at the start of play.
+const key = 'cricket.graphics.auto.v5';
 
 export function readHistory(): History {
   try {
@@ -56,6 +57,12 @@ export function measuredTier(tier: AutoTier, callbacks: readonly number[], draws
   return tier;
 }
 
+/** A desktop drops to Performance only when the typical frame is slow (under 25 a second). The p95 above is for phones: on
+ *  a laptop the first seconds always hold a few long frames, and a steady 42 fps was judged too slow. */
+export function desktopTier(draws: readonly number[]): AutoTier {
+  return draws.length > 0 && [...draws].sort((a,b) => a-b)[draws.length >> 1] > 40 ? 'low' : 'balanced';
+}
+
 /** The full-detail batter and its maps. The file is optional: see tools/build_pwa.mjs for how it is kept offline. */
 export const FULL_BATTER = '/assets/batter_premium.glb';
 export const TURF_SCAN = '/assets/textures/turf_scan.ktx2'; // real grass detail, loaded by the same tiers as the full batter
@@ -80,6 +87,7 @@ export class AutoGraphics {
   private elapsed = 0;
   private sampling = false;
   readonly fallback: AutoTier;
+  get touch() { return this.fallback === 'low'; }
   tier: AutoTier;
 
   constructor(touch = false) {
@@ -113,7 +121,8 @@ export class AutoGraphics {
     if (this.elapsed < 3000 || !this.callbacks.length) return;
     this.sampling = false;
     const current = this.tier;
-    let measured = measuredTier(current, this.callbacks, this.draws, this.works, this.fallback === 'low');
+    let measured = !this.touch && current === 'balanced' ? desktopTier(this.draws)
+      : measuredTier(current, this.callbacks, this.draws, this.works, this.touch);
     if (current === 'low' && this.history.demoted) measured = 'low';
     if (measured === 'high' && this.history.failedHigh) measured = 'balanced';
     if (measured === 'low' && current === 'balanced') this.history.demoted = true;

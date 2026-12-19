@@ -105,9 +105,9 @@ kbd{font-family:inherit;font-size:9px;opacity:.7;border:1px solid currentColor;p
 .bowl-last{margin:0;font-size:13px;opacity:.85}
 /* Round 3 running: run-risk cue next to Run / Stay */
 .run-risk{align-self:center;margin-left:6px;padding:5px 9px;border-radius:999px;font:700 12px/1 inherit;letter-spacing:.04em}
-.run-risk.safe{background:rgba(126,226,160,.22);color:#9ff0bd}
-.run-risk.risky{background:rgba(255,214,64,.22);color:#ffe27a}
-.run-risk.danger{background:rgba(255,110,90,.25);color:#ffb3a6}
+.run-risk.safe{background:#0d3323eb;color:#9ff0bd}
+.run-risk.risky{background:#3a2f0aeb;color:#ffe27a}
+.run-risk.danger{background:#4a1510eb;color:#ffc4ba}
 /* Round 3 presentation: wagon wheel on the results card */
 .wagon{display:flex;gap:16px;align-items:center;margin:10px 0}
 .wagon svg{width:168px;height:168px;flex:none}
@@ -199,3 +199,8 @@ kbd{font-family:inherit;font-size:9px;opacity:.7;border:1px solid currentColor;p
   .pitch-input { inset: 96px 0 110px; }
   .manual-batting .interaction-bar, .interaction-bar { top: 8px; bottom: auto; right: auto; left: 50%; transform: translateX(-50%); }
 }
+
+/* Text straight on the stadium (no panel behind it) needs its own dark edge: grass and stands are bright now. */
+.delivery-label,.over-history{text-shadow:0 1px 2px #040a16,0 0 8px #040a16cc}
+.delivery-label p{font-size:11px;letter-spacing:1.2px;color:#f4f7fa}
+.over-history .tiny{color:#f4f7fa}

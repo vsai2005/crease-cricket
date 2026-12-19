@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AutoGraphics, graphicsChoice, matchPlan, measuredTier, pixelRatio, RefreshPacer, usesFullBatter } from '../apps/web/src/render/graphics';
+import { AutoGraphics, desktopTier, graphicsChoice, matchPlan, measuredTier, pixelRatio, RefreshPacer, usesFullBatter } from '../apps/web/src/render/graphics';
 
 describe('graphics budget', () => {
   it('caps density before applying the tier scale', () => {
@@ -19,6 +19,17 @@ describe('graphics budget', () => {
     expect(measuredTier('balanced', [], Array(50).fill(42), Array(50).fill(18))).toBe('balanced');
     expect(measuredTier('balanced', [], Array(50).fill(45), Array(50).fill(42))).toBe('low');
     expect(measuredTier('balanced', [], Array(50).fill(60), Array(50).fill(18))).toBe('low');
+  });
+
+  it('keeps a desktop on Balanced through a few long frames, and drops it only when the typical frame is slow', () => {
+    // Measured on a 2015 laptop in the first seconds of play: 26 ms typical, 63 ms p95. It had dropped to Low for good.
+    expect(desktopTier([...Array(90).fill(26), ...Array(10).fill(63)])).toBe('balanced');
+    expect(desktopTier(Array(50).fill(45))).toBe('low');
+    expect(desktopTier([])).toBe('balanced');
+    const g = new AutoGraphics();
+    g.begin();
+    for (let i=0;i<200;i++) expect(g.sample(i % 8 ? 25 : 70, i % 8 ? 25 : 70, 20)).toBeUndefined();
+    expect(g.tier).toBe('balanced');
   });
 
   it('starts touch devices on Low and desktops on Balanced, then rechecks every fifth match', () => {
@@ -62,16 +73,16 @@ describe('graphics budget', () => {
       expect(phone.begin()).toBe('low');
       expect(new AutoGraphics(true).begin()).toBe('balanced');
       // A demotion is final for Auto: a later fast Low measurement does not promote again.
-      cache.set('cricket.graphics.auto.v4', JSON.stringify({ matches: 4, tier: 'balanced' }));
+      cache.set('cricket.graphics.auto.v5', JSON.stringify({ matches: 4, tier: 'balanced' }));
       const flaky = new AutoGraphics(true);
       expect(flaky.begin()).toBe('balanced');
       for (let i=0;i<60;i++) flaky.sample(50, 50);
       expect(flaky.tier).toBe('low');
-      cache.set('cricket.graphics.auto.v4', JSON.stringify({ ...JSON.parse(cache.get('cricket.graphics.auto.v4')!), matches: 9 }));
+      cache.set('cricket.graphics.auto.v5', JSON.stringify({ ...JSON.parse(cache.get('cricket.graphics.auto.v5')!), matches: 9 }));
       const again = new AutoGraphics(true);
       expect(again.begin()).toBe('low');
       for (let i=0;i<200;i++) again.sample(16.7, i % 2 ? 33.4 : undefined);
-      expect(JSON.parse(cache.get('cricket.graphics.auto.v4')!)).toEqual({ matches: 10, tier: 'low', demoted: true });
+      expect(JSON.parse(cache.get('cricket.graphics.auto.v5')!)).toEqual({ matches: 10, tier: 'low', demoted: true });
     } finally { vi.unstubAllGlobals(); }
   });
 

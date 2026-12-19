@@ -357,7 +357,8 @@ function App(){
    // ?dscale=0 holds it at 1 (measurement tools).
    const dscaleOn=rq.get('dscale')!=='0',scaler=new FrameScaler();
    let scaledQuality:GraphicsQuality|undefined;
-   adaptive.beforeDrop=()=>{if(!dscaleOn||!scaler.stepDown())return false;arena.current?.setDynamicScale(scaler.scale);return true;};
+   let scaleDue=false; // a new scale clears the canvas, so it is applied right before the next draw, never after one
+   adaptive.beforeDrop=()=>{if(!dscaleOn||!scaler.stepDown())return false;scaleDue=true;return true;};
    if(import.meta.env.DEV)(window as unknown as {__scaler:FrameScaler}).__scaler=scaler;if(import.meta.env.DEV)(window as unknown as {__adaptive:AdaptiveRender}).__adaptive=adaptive;
    let stadium:Stadium;
    try{stadium=new Stadium(host.current,qualityRef.current);}catch(e){setError(`WebGL is unavailable: ${String(e)}`);return;}
@@ -382,26 +383,29 @@ function App(){
     }
     const ms=lastDraw?now-lastDraw:0;
     lastDraw=now;
+    if(scaleDue){scaleDue=false;stadium.setDynamicScale(scaler.scale);}
     const work0=performance.now();
     stadium.draw(s,drawDt,lobby,ms);drawDt=0;
     if(measure){const decision=graphics.sample(call,ms,performance.now()-work0);if(decision)setAutoQuality(decision);}
     if(scale&&dscaleOn){
      scaler.budgetMs=1000/(cap||60);
      const value=scaler.update(ms,now);
-     if(value!==null){stadium.setDynamicScale(value);logEvent({type:'render-scale',scale:value});}
+     if(value!==null){scaleDue=true;logEvent({type:'render-scale',scale:value});}
     }
    }
-   const requestedQuality=()=>preference.current==='auto'?graphics.tier:preference.current;
+   // On a desktop an Auto decision waits for the next match: the grass, kit and light must not change during an over.
+   let autoTier=graphics.tier;
+   const requestedQuality=()=>preference.current==='auto'?(graphics.touch?graphics.tier:autoTier):preference.current;
    function applyGraphics(phase:GameSnapshot['phase'],view:Screen){
     const requested=requestedQuality();
     if(requested!==qualityRef.current&&phase==='ready'){
      stadium.setQuality(requested);qualityRef.current=requested;
     }
     if(scaledQuality!==qualityRef.current){
-     scaledQuality=qualityRef.current;scaler.minScale=scaledQuality==='ultra'?0.7:0.6;
+     scaledQuality=qualityRef.current;scaler.minScale=scaledQuality==='ultra'?0.7:scaledQuality==='balanced'&&!graphics.touch?0.8:0.6;
      scaler.reset();
      if(dscaleOn&&scaledQuality==='low')scaler.scale=0.85;
-     stadium.setDynamicScale(view==='play'?scaler.scale:1);
+     scaleDue=false;stadium.setDynamicScale(view==='play'?scaler.scale:1);
     }
    }
    // Dev-only __freeze: game time stops (dt 0) while frames keep drawing, so probes can inspect a moving ball.
@@ -421,13 +425,13 @@ function App(){
     const view=screenRef.current;
     if(view==='play'&&match!==engine.current){
      match=engine.current;
-     if(preference.current==='auto'&&inputRef.current!=='camera')setAutoQuality(graphics.begin());
+     if(preference.current==='auto'&&inputRef.current!=='camera'){autoTier=graphics.begin();setAutoQuality(autoTier);}
     }
     if(view!=='play'&&requestedQuality()!==qualityRef.current){
      applyGraphics(engine.current.getSnapshot().phase,view);
     }
     if(view!==lastScreen){
-     lastScreen=view;resetDraw();slowK=1;ui=0;
+     lastScreen=view;scaleDue=false;resetDraw();slowK=1;ui=0;
      stadium.setDynamicScale(view==='play'?scaler.scale:1);
     }
     const cameraSetup=view==='camera';

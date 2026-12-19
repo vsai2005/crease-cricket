@@ -1,3 +1,4 @@
+import { CustomToneMapping, ShaderChunk, type ToneMapping } from 'three';
 import type { CamState } from './cameraDirector';
 
 /** Graphics V3 step 3: the sun's shadow box per camera state (half span in metres, centre along the pitch, +z toward the
@@ -32,6 +33,20 @@ export function toneCurve(search = typeof location === 'undefined' ? '' : locati
   return q === 'agx' || q === 'aces' || q === 'neutral' ? q : DEFAULT_TONE;
 }
 export const DEFAULT_TONE: ToneCurve = 'neutral';
+/** Broadcast grade: an S-curve (darks down, lights up) and more saturation. The post chain applies it as a LUT
+ * (postfx.ts gradeLut); Performance has no post chain, so its tone mapping applies the same numbers. */
+export const GRADE = { curve: 0.16, saturation: 1.15 } as const;
+/** Neutral tone mapping followed by GRADE, for direct rendering. Used by materials only (the post chain has its own). */
+export function gradedNeutral(): ToneMapping {
+  ShaderChunk.tonemapping_pars_fragment = ShaderChunk.tonemapping_pars_fragment.replace('vec3 CustomToneMapping( vec3 color ) { return color; }', `
+vec3 CustomToneMapping( vec3 color ) {
+  vec3 c = pow( clamp( NeutralToneMapping( color ), 0.0, 1.0 ), vec3( 1.0 / 2.2 ) );
+  c -= ${GRADE.curve.toFixed(3)} * c * ( 1.0 - c ) * ( 1.0 - 2.0 * c );
+  c = mix( vec3( dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ) ), c, ${GRADE.saturation.toFixed(3)} );
+  return pow( clamp( c, 0.0, 1.0 ), vec3( 2.2 ) );
+}`);
+  return CustomToneMapping;
+}
 /** Where the key light stands, from the pitch. Premium graphics: it was behind the bowler, so the batting camera saw every
  * player from the shaded side. Real pitches run roughly north to south with the sun to one side. Here it is over the off
  * side, a little behind the batting camera. */

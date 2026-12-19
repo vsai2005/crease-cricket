@@ -7,7 +7,7 @@
 //   their own passes before the grade, enabled only while a replay plays.
 // The renderer itself stays at NoToneMapping while the chain is on (tone mapping happens in the chain).
 import * as THREE from 'three';
-import { toneCurve } from '../stadiumLighting';
+import { GRADE, toneCurve } from '../stadiumLighting';
 import {
   BlendFunction, BloomEffect, DepthOfFieldEffect, Effect, EffectAttribute, EffectComposer, EffectPass, LookupTexture, LUT3DEffect,
   RenderPass, SMAAEffect, SMAAPreset, ToneMappingEffect, ToneMappingMode,
@@ -157,11 +157,11 @@ export function gradeLut(): LookupTexture {
   const scale = data instanceof Uint8Array ? 255 : 1;
   // Broadcast grade (Sai, 2026-12-19: vivid like modern mobile cricket games, the ball easier to see): a firmer S-curve
   // (darks down, lights up: the dark red ball against the bright pitch) and 15 % more saturation (red against green).
-  const curve = (value: number) => value - 0.16 * value * (1 - value) * (1 - 2 * value);
+  const curve = (value: number) => value - GRADE.curve * value * (1 - value) * (1 - 2 * value);
   for (let i = 0; i < data.length; i += 4) {
     let r = curve(data[i] / scale), g = curve(data[i + 1] / scale), b = curve(data[i + 2] / scale);
     const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    r = l + (r - l) * 1.15; g = l + (g - l) * 1.15; b = l + (b - l) * 1.15;
+    r = l + (r - l) * GRADE.saturation; g = l + (g - l) * GRADE.saturation; b = l + (b - l) * GRADE.saturation;
     data[i] = Math.min(1, Math.max(0, r)) * scale;
     data[i + 1] = Math.min(1, Math.max(0, g)) * scale;
     data[i + 2] = Math.min(1, Math.max(0, b)) * scale;

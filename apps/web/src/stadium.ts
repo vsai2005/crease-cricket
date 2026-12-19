@@ -35,7 +35,7 @@ import { addPitchWear, addSurfaceDetail, setMowingDetail } from './surfaceDetail
 import { turfVariationTexture } from './render/turfMaps';
 import { GrassCards } from './render/grassCards';
 import { addFloodlightGlow, BigScreen, ContactShadows } from './stadiumDressing';
-import { AMBIENT, DIRECTIONAL_LIGHT, FLOODLIGHT_EMISSIVE, NO_SHADOW_PROPS, shadowFrame, SKY_BACKGROUND, SUN_POSITION, skyPeakAzimuth, skyYawToKey, STADIUM_FOG, TONE_EXPOSURE, toneCurve, stadiumMSAA } from './stadiumLighting';
+import { AMBIENT, DIRECTIONAL_LIGHT, FLOODLIGHT_EMISSIVE, gradedNeutral, NO_SHADOW_PROPS, shadowFrame, SKY_BACKGROUND, SUN_POSITION, skyPeakAzimuth, skyYawToKey, STADIUM_FOG, TONE_EXPOSURE, toneCurve, stadiumMSAA } from './stadiumLighting';
 import { FULL_BATTER, pixelRatio, TURF_SCAN, usesFullBatter } from './render/graphics';
 import { postTierFor } from './render/postfx';
 import { SCALE_FLOOR } from './adaptive';
@@ -616,7 +616,7 @@ export class Stadium {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     const tone = toneCurve();
-    this.renderer.toneMapping = tone === 'neutral' ? THREE.NeutralToneMapping : tone === 'aces' ? THREE.ACESFilmicToneMapping : THREE.AgXToneMapping;
+    this.renderer.toneMapping = tone === 'neutral' ? gradedNeutral() : tone === 'aces' ? THREE.ACESFilmicToneMapping : THREE.AgXToneMapping;
     this.renderer.toneMappingExposure = TONE_EXPOSURE[tone];
     host.appendChild(this.renderer.domElement);
     const fogRange = STADIUM_FOG[this.night ? 'night' : 'day'];
@@ -655,7 +655,7 @@ export class Stadium {
       .then(() => this.disposed ? undefined : this.precompile())
       .finally(() => { this.pendingCrowd = undefined; this.ktx?.dispose(); });
     this.extrasReady.catch(e => console.warn('crowd not loaded', e));
-    this.observer = new ResizeObserver(()=>this.resize()); this.observer.observe(host); this.resize();
+    this.observer = new ResizeObserver(()=>this.resizeSoon()); this.observer.observe(host); this.resize();
   }
   private async load() {
     // Graphics V2: assets may be meshopt-compressed with KTX2 (Basis) textures (built on Colab, docs/GRAPHICS_PLAN.md).
@@ -1101,6 +1101,10 @@ export class Stadium {
   /** Graphics V3 step 10: dynamic render scale (0.6-1, adaptive.ts FrameScaler), on top of the tier's pixel ratio. */
   private dynamicScale=1;
   setDynamicScale(scale:number){const v=Math.min(1,Math.max(.5,scale));if(v===this.dynamicScale)return;this.dynamicScale=v;this.resize();}
+  /** Resizing clears the canvas. Done after a frame was drawn it showed one blank frame (a black flicker), so a window
+   * resize waits for the next draw and happens right before it (main.tsx does the same with the dynamic scale). */
+  private resizePending=false;
+  private resizeSoon(){this.resizePending=true;this.backdropVersion++;}
   get renderScale(){return this.dynamicScale;}
   setRenderTier(t:{scale:number;shadows:boolean;crowd:boolean}){this.renderKnobs={...this.renderKnobs,scale:t.scale,shadow:t.shadows};this.tierCrowd=t.crowd;this.setQuality(this.quality);}
   private disposeLods?: () => void;
@@ -1327,6 +1331,7 @@ export class Stadium {
   /** Field inspection: bearing in degrees (0 toward the bowler, +90 off side) or null to return to the batting view. */
   setInspect(bearing:number|null){this.director.inspectBearing=bearing;}
   private resize() {
+    this.resizePending = false;
     const { width, height } = this.host.getBoundingClientRect();
     if (!width || !height) return;
     // Preserve desktop density and keep the touch playfield within its CSS pixel budget.
@@ -1390,6 +1395,7 @@ export class Stadium {
   }
 
   draw(s:GameSnapshot,dt:number,lobby:boolean,wallMs=dt*1000){
+    if(this.resizePending)this.resize();
     const calm=s.phase!=='bowling';
     if(this.calmStance&&!calm)this.stanceStart=this.idleClock-this.calmClipTime(0); // continue from the held pose
     this.calmStance=calm;

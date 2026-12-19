@@ -823,3 +823,21 @@ setting for phones, so its runs in [the High file](graphics-v2/premium/realistic
 
 1,004 unit tests pass and 9 are skipped; all 17 browser tests, lint, type check and production build pass. In an earlier run the six-ball
 test ran out of its 120 s on a busy laptop; it passed alone and in the full run above.
+
+### After the owner's first look: look change, flicker, contrast
+
+- **The old look came back during play on a laptop.** Auto judged desktops by the slowest 5 % of frames in seconds 1 to 3 of the first
+  match (63 ms, typical 26), moved to Performance at the next ball and kept it for good. A desktop now drops only when the
+  typical frame is over 40 ms, and only from the next match. The stored key is `cricket.graphics.auto.v5`, so old results are
+  forgotten. Phones keep their rules, so a phone that is too slow for Balanced still changes at the next ball.
+- **Flicker.** The dynamic scale resized the canvas right after a frame, which cleared it: 5 blank frames from 5 such resizes. The
+  resize now happens right before the next draw: 0 blank from 4. Balanced on a desktop scales no lower than 0.8 (was 0.6).
+- **Contrast.** Performance has no post chain, so it missed the broadcast grade. Its tone mapping now applies the same numbers (`GRADE`).
+  Text without a panel has a dark edge, and the desktop shot numbers no longer lie under the Leave button.
+
+Low, pushed version against this one, 4x CPU slowdown: 29.80, 29.86, 29.80, 29.79, 29.72, 29.79 (mean 29.79, median 29.80) and 29.79, 29.66,
+29.46, 29.79, 29.70, 29.72 (mean 29.69, median 29.71). These runs came just before the last small change to when a resize is applied.
+Balanced on the owner's 2015-class laptop: about 40 frames a second in play, 20 to 30 in close-ups.
+
+Start-up, measured and not changed: about 15 s on a first visit and 8 s on a second on that laptop; about 30 MB of files, then a 4 s freeze
+on the first draw. The version before the new graphics took 10.5 and 8.5 s.
