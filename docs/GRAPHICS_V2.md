@@ -659,7 +659,7 @@ standard players and crowd are drawn.
 Commit `6a0da15` against this one, production builds, 4× CPU slowdown, 15 s each, alternating order. Laptop Chrome emulating a
 phone, not a real phone. Phones are capped at 30 draws per second, so these show slowdowns, not spare speed.
 
-**Not settled yet.** The laptop was never quiet for long enough, so a calm set of six pairs on each setting is still needed.
+Set 3 is the calmest and the one to judge by. All runs are listed, the disturbed ones too.
 
 | | Draws per second in pair order | Mean | Median |
 | --- | --- | ---: | ---: |
@@ -669,12 +669,17 @@ phone, not a real phone. Phones are capped at 30 draws per second, so these show
 | High after, set 1 | 7.92, 8.11, 24.09, 26.57, 20.98, 21.73 | 18.23 | 21.36 |
 | Low before, set 2, overloaded | 24.79, 16.03, 14.88, 20.36, 9.78, 11.07 | 16.15 | 15.46 |
 | Low after, set 2, overloaded | 27.14, 13.26, 15.06, 14.52, 13.28, 15.99 | 16.54 | 14.79 |
+| Low before, set 3 | 25.13, 27.06, 25.65, 29.11, 25.64, 25.65 | 26.37 | 25.65 |
+| Low after, set 3 | 24.89, 29.22, 25.79, 28.39, 27.85, 25.93 | 27.01 | 26.89 |
+| High before, set 3 | 19.56, 25.16, 24.62, 24.04, 18.34, 20.45 | 22.03 | 22.24 |
+| High after, set 3 | 21.79, 23.26, 22.83, 22.63, 19.44, 18.63 | 21.43 | 22.21 |
 
 Spotlight indexing ran during [Low](graphics-v2/premium/realistic/low-1.jsonl) and [High](graphics-v2/premium/realistic/high-1.jsonl)
 of set 1. Another project's tests ran during [set 2](graphics-v2/premium/realistic/low-2-busy.jsonl), which was stopped before High.
-On Low both builds draw the same 34 calls, 116,102 triangles, 36 textures and 36 shader programs, so no slowdown is expected there. On
-High the after build may really be slower: 82 to 96 calls against 84 to 102, but more picture detail. If a calm set shows it, High needs
-to become lighter.
+On Low both builds draw the same 34 calls, 116,102 triangles, 36 textures and 36 shader programs, and it is not slower in
+[set 3](graphics-v2/premium/realistic/low-3.jsonl). On High, [set 3](graphics-v2/premium/realistic/high-3.jsonl) has the same median and a mean 3 % lower,
+well inside the spread between runs (18 to 25). Both High sets lean the same way, so a slowdown of a few per cent is possible. High
+draws 82 to 96 calls, limit 120, against 88 to 102 before.
 
 ### Checks
 

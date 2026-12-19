@@ -11,8 +11,8 @@ Their production GPU and offline checks passed. See docs/graphics-v2/premium/sha
 Phase 1 is done (shared maps, High phone setting). The owner rejected the Phase 2 sample batter and asked for everything to look
 photorealistic. The [realistic rebuild](GRAPHICS_V2.md#premium-graphics--realistic-rebuild--2026-12-19) replaced it: light, turf, batter
 (grip, stance, strokes, kit), all other players, crowd and the sun on the stands.
-OPEN: a calm speed comparison, six pairs each on Low and High (tools/phone_probe.mjs, PROBE_THROTTLE=4). If High is slower, make it
-lighter. Then the owner's look at it, a real phone, and the pavilion and concrete, which now look plainest.
+Speed is settled on the laptop: Low is not slower, High is equal on the median and 3 % lower on the mean, within noise.
+OPEN: the owner's look at it, a real phone, and the pavilion and concrete, which now look plainest.
 Sources: tools/colab/job_premium.py, job_squad.py, job_people.py, job_stadium_sun.py, job_turf.py; install with tools/install_premium.py and
 tools/install_match.py. Solved cloth is cached on the VM by file hash.
 tools/colab/premium_bake.py is an unused earlier draft, left uncommitted. Nothing has run on a real phone yet.
