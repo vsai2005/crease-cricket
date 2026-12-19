@@ -14,7 +14,10 @@ roomEl.value = (new URLSearchParams(location.search).get('room') ?? '').replace(
 const NL = String.fromCharCode(10);
 const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
+// Distinguish a new page clock and sequence from a transient socket reconnect.
+const session = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2,'0')).join('');
 let q: Quat | null = null, seq = 0, sent = 0, lastSend = 0, lastStats = performance.now(), listening = false;
+let orientationAt = -Infinity;
 let rate: [number, number, number] = [0, 0, 0];
 const say = (text: string, cls = '') => { statusEl.textContent = text; statusEl.className = cls; };
 
@@ -25,9 +28,9 @@ let link: Link | null = null, generation = 0;
 function onGameMessage(raw: string) {
   let m: GameMsg | null = null;
   try { m = JSON.parse(raw) as GameMsg; } catch { return; }
-  if (m?.t === 'ping' && Number.isFinite(m.a)) link?.send(JSON.stringify({ t: 'pong', a: m.a, b: performance.now() }));
-  else if (m?.t === 'calibrated') { say(m.ok ? 'Calibrated. Play!' : 'Hold the phone level, pointing at the screen, and tap again.', m.ok ? 'ok' : 'bad'); navigator.vibrate?.(m.ok ? 40 : [30, 60, 30]); }
-  else if (m?.t === 'buzz') navigator.vibrate?.(Math.max(5, Math.min(80, Number(m.ms) || 25))); // Android; iPhone has no web vibration
+  if (m?.t === 'ping' && Number.isFinite(m.a)) link?.send(JSON.stringify({ t: 'pong', session, a: m.a, b: performance.now() }));
+  else if (m?.t === 'calibrated' && m.session === session) { say(m.ok ? 'Calibrated. Play!' : 'Hold the phone level, pointing at the screen, and tap again.', m.ok ? 'ok' : 'bad'); navigator.vibrate?.(m.ok ? 40 : [30, 60, 30]); }
+  else if (m?.t === 'buzz' && m.session === session) navigator.vibrate?.(Math.max(5, Math.min(80, Number(m.ms) || 25))); // Android; iPhone has no web vibration
 }
 function connected(kind: string, room: string) { say(`Connected to room ${room} (${kind}). Hold it like a bat, point at the screen, tap Calibrate.`, 'ok'); calEl.disabled = false; }
 
@@ -95,9 +98,9 @@ async function permissions(): Promise<boolean> {
 
 function send() {
   const now = performance.now(), maxHz = link?.kind === 'HTTPS' ? 60 : 120;
-  if (!link?.open || !q || now - lastSend < 1000 / maxHz) return;
+  if (!link?.open || !q || now - orientationAt > 250 || now - lastSend < 1000 / maxHz) return;
   lastSend = now;
-  link.send(JSON.stringify({ t: 's', seq: seq++, ts: +now.toFixed(2), q: q.map(v => +v.toFixed(5)), r: rate.map(v => +v.toFixed(1)) }));
+  link.send(JSON.stringify({ t: 's', session, seq: seq++, ts: +now.toFixed(2), q: q.map(v => +v.toFixed(5)), r: rate.map(v => +v.toFixed(1)) }));
   sent++;
   if (now - lastStats > 1000) { statsEl.textContent = `${Math.round(sent * 1000 / (now - lastStats))} samples/s · ${link.kind} · gyro ${Math.round(Math.hypot(...rate))} °/s`; sent = 0; lastStats = now; }
 }
@@ -109,11 +112,11 @@ startEl.onclick = async () => {
   if (!granted) { say('Motion access was denied. iPhone: Settings > Safari > Motion & Orientation Access, then reload and tap Start.', 'bad'); return; }
   if (!listening) {
     listening = true;
-    window.addEventListener('deviceorientation', e => { if (e.alpha !== null && e.beta !== null && e.gamma !== null) q = eulerToQuat(e.alpha, e.beta, e.gamma); });
-    window.addEventListener('devicemotion', e => { const r = e.rotationRate; if (r) rate = [r.alpha ?? 0, r.beta ?? 0, r.gamma ?? 0]; send(); });
+    window.addEventListener('deviceorientation', e => { if (e.alpha !== null && e.beta !== null && e.gamma !== null) { q = eulerToQuat(e.alpha, e.beta, e.gamma); orientationAt = performance.now(); } });
+    window.addEventListener('devicemotion', e => { const r = e.rotationRate; rate = [r?.alpha ?? 0, r?.beta ?? 0, r?.gamma ?? 0]; send(); });
   }
   try { await (navigator as Navigator & { wakeLock?: { request(t: 'screen'): Promise<unknown> } }).wakeLock?.request('screen'); } catch { /* optional */ }
   startEl.textContent = 'Reconnect';
   connect(room);
 };
-calEl.onclick = () => { link?.send(JSON.stringify({ t: 'cal' })); };
+calEl.onclick = () => { link?.send(JSON.stringify({ t: 'cal', session })); };

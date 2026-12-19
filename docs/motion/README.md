@@ -19,3 +19,9 @@ One generated swing per shot and hand per rate, Easy, full movement, full-body t
 ## Physical validation pending
 
 On each supported host run camera-only first and repeat with the controller. Test both hands. Check 30 seconds still, a 30 cm side step, a 50 cm advance and return, stationary lean, crouch, stride during a drive, rear-foot pull, releasing one hand, blocking, deliberate misses and idle waggles. Repeat in compact framing. Record missing grips and per-joint visibility separately from hit rate. Check cold pairing, controller refresh, connection loss during a delivery and recovery. Measure sudden onset, reversal and impact with a high-speed reference video of the player and display only with consent. Keep all footage local. Synthetic tests cannot close this gate.
+
+## Phase 1 reliability
+
+[Replay results](reliability.jsonl) retain the same camera classifications. The 260°/s phone waggle now produces zero shot starts. The 600°/s swing produces one start and one confirmation. Phone contact requires a trusted camera grip within 300 ms. Phone samples are checked for sequence, timestamp and, when synchronised, age. Old packets remain visible once in diagnostics. A page refresh invalidates calibration and resets the phone clock. Session identifiers separate messages across reloads and do not authenticate a player.
+
+Automatic play waits for the timing test and for fresh motion if a phone was requested. Disconnect to continue camera-only. Camera and controller use the same 84 cm bat. The browser probe uses generated events and an iPhone browser profile to exercise the polling transport. Run it against a private local Vite server with CRICKET_E2E_URL set to its origin.

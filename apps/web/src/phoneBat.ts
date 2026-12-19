@@ -14,7 +14,7 @@ export interface PhoneLinkCallbacks {
   /** A gyro swing, times converted to this page's clock. Only after calibration. */
   /** `tipVel`: the bat's sweet-spot velocity (game frame, m/s) around the gyro peak, when it could be measured. */
   onSwing?(s: PhoneSwing & { tipVel: Vec3 | null }): void;
-  /** A swing just started (gyro over its start threshold): its start, the predicted peak (game clock) and the
+  /** A swing crossed the minimum peak speed: its start, the predicted peak (game clock) and the
    * sweet-spot velocity so far. Lets the game commit the hit early so the drawn bat can meet the ball. */
   onSwingStart?(s: { startTime: number; predictedPeak: number; tipVel: Vec3 | null }): void;
 }
@@ -47,6 +47,9 @@ export class PhoneBatLink {
   private pinger = 0;
   private lastQ: [number, number, number, number] | null = null;
   private lastSeq = -1;
+  private session?: string;
+  private retired = new Set<string>();
+  private lastTimestamp = -Infinity;
   private stopped = false;
   private retry = 0;
   private recent: { ts: number; dir: Vec3 }[] = [];
@@ -68,30 +71,55 @@ export class PhoneBatLink {
   }
   close(): void { this.stopped = true; window.clearTimeout(this.retry); window.clearInterval(this.pinger); const ws = this.ws; this.ws = null; ws?.close(); this.set('closed'); }
   /** Recalibrate from the phone's current orientation (same as the phone's Calibrate button). */
-  calibrate(): boolean {
-    const ok = !!this.lastQ && this.model.calibrate(this.lastQ);
-    if (ok) { this.swings.reset(); this.set('calibrated'); }
-    this.send({ t: 'calibrated', ok });
+  calibrate(now = performance.now()): boolean {
+    const ok = now - this.lastSampleAt < PHONE_STALE_MS && !!this.lastQ && this.model.calibrate(this.lastQ);
+    if (ok) { this.recent = []; this.swings.reset(); this.set('calibrated'); }
+    this.send({ t: 'calibrated', session:this.session, ok });
     return ok;
   }
 
   private set(s: PhoneLinkState) { if (this.state !== s) { this.state = s; this.cb.onState?.(s); } }
   /** Vibrate the phone briefly (contact feel; Android only, iPhone has no web vibration). */
-  buzz(ms: number): void { this.send({ t: 'buzz', ms: Math.max(5, Math.min(80, Math.round(ms))) }); }
+  buzz(ms: number): void { this.send({ t: 'buzz', session:this.session, ms: Math.max(5, Math.min(80, Math.round(ms))) }); }
   private send(m: unknown) { if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m)); }
   private ping() { this.send({ t: 'ping', a: performance.now() }); }
 
   /** Handle one message (public for tests). */
   receive(raw: string, now = performance.now()): void {
     const m = parsePhoneMsg(raw);
-    if (!m) return;
+    if (!m || this.stopped) return;
+    if (m.t !== 's' && this.session !== m.session) return;
     if (m.t === 'pong') { this.clock.add(m.a, m.b, now); return; }
-    if (m.t === 'cal') { this.calibrate(); return; }
-    if (m.seq <= this.lastSeq && this.lastSeq - m.seq < 1000) return; // duplicate / out of order (a phone restart resets seq)
+    if (m.t === 'cal') { this.calibrate(now); return; }
+    if (this.session && !m.session) return;
+    if (m.session && m.session !== this.session) {
+      if (this.retired.has(m.session)) return;
+      if (this.session || this.lastSeq >= 0) {
+        if (this.session) this.retired.add(this.session);
+        this.lastSeq = -1;
+        this.lastTimestamp = -Infinity;
+        this.model.reset();
+        this.clock.reset();
+        this.swings.reset();
+        this.recent = [];
+        this.set('linked');
+      }
+      this.session = m.session;
+      this.ping();
+    }
+    if (m.seq <= this.lastSeq || m.ts <= this.lastTimestamp) return;
+    // Count a delayed packet once without refreshing the last usable orientation.
     this.lastSeq = m.seq;
+    const age = this.clock.ready ? now - this.clock.toGame(m.ts) : null;
+    this.timing.add(now, age);
+    if (age !== null && (age > PHONE_STALE_MS || age < -50)) return;
+    if (now - this.lastSampleAt > PHONE_STALE_MS || m.ts - this.lastTimestamp > PHONE_STALE_MS) {
+      this.swings.reset();
+      this.recent = [];
+    }
+    this.lastTimestamp = m.ts;
     this.lastQ = [m.q[0], m.q[1], m.q[2], m.q[3]];
     if (this.state === 'waiting-phone' || this.state === 'connecting' || this.state === 'closed') this.set(this.model.calibrated ? 'calibrated' : 'linked');
-    this.timing.add(now, this.clock.ready ? now - this.clock.toGame(m.ts) : null);
     this.lastSampleAt = now;
     this.count++; if (now - this.countFrom >= 1000) { this.hz = Math.round(this.count * 1000 / (now - this.countFrom)); this.count = 0; this.countFrom = now; }
     if (!this.model.calibrated) return;
@@ -99,10 +127,11 @@ export class PhoneBatLink {
     const at = this.clock.ready ? Math.min(now, Math.max(now - 500, this.clock.toGame(m.ts))) : now;
     const dir = this.model.batDir(m.q);
     if (dir) { this.cb.onDir?.(dir, at); this.recent.push({ ts: m.ts, dir }); if (this.recent.length > 40) this.recent.shift(); }
-    const wasActive = this.swings.startedAt !== null;
+    // A tentative waggle may animate the blade but must never reserve a stroke.
+    const wasActive = this.swings.confirmedStart !== null;
     const sw = this.swings.push(m.ts, gyroMagnitude(m.r));
     const shift = (t: number) => (this.clock.ready ? Math.min(now, this.clock.toGame(t)) : now - (m.ts - t));
-    const started = this.swings.startedAt;
+    const started = this.swings.confirmedStart;
     if (!wasActive && started !== null) {
       // The peak is still ahead: not clamped to now.
       const toGame = (t: number) => (this.clock.ready ? this.clock.toGame(t) : now + (t - m.ts));
@@ -136,4 +165,24 @@ export class GripFollower {
     return { x: f.x + (g.x - f.x) * k, y: f.y + (g.y - f.y) * k, z: f.z + (g.z - f.z) * k };
   }
   reset(): void { this.from = this.to = null; this.lastPush = -Infinity; }
+}
+
+/** A rotation is useful for contact only while the camera also knows where the hands are. */
+export class CameraGrip {
+  private follower = new GripFollower();
+  private captured = -Infinity;
+  private body?: { x:number; z:number; ground:number };
+
+  update(grip: Vec3, captured: number, now: number, trusted: boolean, body?: {x:number;z:number;ground:number}) {
+    if (!trusted) { this.reset(); return; }
+    if (captured - this.captured > PHONE_STALE_MS) this.reset();
+    this.follower.push(grip, now);
+    this.captured = captured;
+    this.body = body;
+  }
+  sample(now: number) {
+    const grip = this.follower.at(now);
+    return grip && now - this.captured <= PHONE_STALE_MS ? {grip, body:this.body} : null;
+  }
+  reset() { this.follower.reset(); this.captured = -Infinity; this.body = undefined; }
 }

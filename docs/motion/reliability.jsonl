@@ -1,0 +1,5 @@
+{"fixture":"synthetic swings","fps":15,"attempts":24,"matched":21,"none":3,"multiple":0,"peakToLabelMedianMs":400}
+{"fixture":"synthetic swings","fps":30,"attempts":24,"matched":20,"none":4,"multiple":0,"peakToLabelMedianMs":500}
+{"fixture":"synthetic swings","fps":60,"attempts":24,"matched":20,"none":4,"multiple":0,"peakToLabelMedianMs":350}
+{"fixture":"synthetic gyro","peak":260,"starts":0,"confirmed":0,"estimatedAgeMs":10}
+{"fixture":"synthetic gyro","peak":600,"starts":1,"confirmed":1,"estimatedAgeMs":10}

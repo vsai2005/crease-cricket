@@ -5,6 +5,7 @@
  * holds on the contact point for a moment, then glides back to the player's real bat. The batter's hands follow the
  * drawn bat (IK), so the whole stroke meets the ball. Physics is unchanged: only what is drawn moves.
  */
+import { BAT_GEOMETRY } from '../../../packages/cricket/livebat';
 export type P = { x: number; y: number; z: number };
 export interface WarpInput {
   /** Engine time now (s). */
@@ -17,7 +18,7 @@ export interface WarpInput {
   lastHit: { t: number; point: P } | null;
 }
 /** Seconds: blend-in before the impact, hold on the contact point, glide back. Sweet spot fraction of grip -> tip. */
-export const WARP = { lead: 0.18, hold: 0.06, release: 0.28, sweet: 0.66 / 0.86 } as const;
+export const WARP = { lead: 0.18, hold: 0.06, release: 0.28, sweet: BAT_GEOMETRY.sweetCentre / BAT_GEOMETRY.toe } as const;
 const smooth = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
 
 export function warpWeight(w: WarpInput): { weight: number; target: P | null } {

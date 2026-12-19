@@ -19,3 +19,7 @@ export function pausesPlay(state: MotionState): boolean {
 export function shouldAutoResume(input: InputMode, pausedByTracking: boolean, state: MotionState, phase: string): boolean {
   return input === 'camera' && pausedByTracking && state === 'ready' && phase === 'paused';
 }
+
+export function cameraSetupReady(ready: boolean, timingTest: boolean, pairing: boolean) {
+  return ready && !timingTest && !pairing;
+}

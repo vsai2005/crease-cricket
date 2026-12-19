@@ -56,7 +56,7 @@ export function MotionDiag({ telemetry, status, fps, last, intendedRef, extra, p
   return <aside className={`motion-diag ${open ? '' : 'collapsed'}`} aria-label="Motion diagnostics">
     <button className="diag-toggle" onClick={() => setOpen(o => !o)}>{open ? 'Diagnostics ▾' : 'Diag ▸'}</button>
     {open && <div className="diag-body">
-      <div><b>{status.state}</b> · conf <b>{Math.round(status.confidence * 100)}%</b> · calib {Math.round(status.calibration * 100)}%</div>
+      <div><b>{status.state}</b> · conf <b>{Math.round((camera?.confidence ?? status.confidence) * 100)}%</b> · calib {Math.round(status.calibration * 100)}%</div>
       <div>Engine: <b>{status.backend ?? 'not started'}{status.delegate ? ` · ${status.delegate}` : ''}</b> · poses <b>{rate.current.perSec.toFixed(1)}/s</b> (need ≥8 for shot type)</div>
       <div className="diag-msg">{status.message}</div>
       {(() => { const p = pipeline?.(); if (!p) return null; const now = performance.now(), prev = pipeRef.current;

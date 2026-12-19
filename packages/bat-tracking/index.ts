@@ -175,8 +175,8 @@ export interface BatPose {
   root?: Vec3;
 }
 export const TRUST_MIN = 0.6;
-/** Bat length in torso lengths (0.86 m bat / ~0.5 m torso). */
-export const BAT_LENGTH_T = 1.7;
+/** Bat length in torso lengths (0.84 m bat / ~0.5 m torso). */
+export const BAT_LENGTH_T = 1.68;
 
 function handCenter(frame: PoseFrame, w: number, i: number, p: number): Lm | null {
   const W = landmark(frame, w); if (W.v < MIN_VISIBILITY) return null;
@@ -319,7 +319,7 @@ export interface BatWorld { grip: Vec3; tip: Vec3; dir: Vec3; trusted: boolean; 
 
 /** Metres per torso length. */
 export const BODY_TO_METRES = 0.5;
-export const BAT_LENGTH_M = 0.86;
+export const BAT_LENGTH_M = 0.84;
 /** World grip position when the player's hands are at their learned neutral position (right-hander; x mirrors). */
 export const NEUTRAL_GRIP_WORLD = v3(-0.12, 0.95, 9.15);
 /** Movement gain: Easy amplifies so small, comfortable movements cover the hitting zone. */

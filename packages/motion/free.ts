@@ -33,6 +33,7 @@ export interface FreeMotionCallbacks {
   /** A frame was processed but produced no usable bat (tracking lost / another body): breaks contact sweeps. */
   onBatLost?(captureAgeMs: number): void;
   onSwing?(event: NaturalSwingEvent): void;
+  onPlayerFrame?(frame: MotionDiagnostics['frame']): void;
   onDiagnostic?(diagnostic: MotionDiagnostics): void;
 }
 
@@ -303,6 +304,7 @@ export class FreeMotionController {
     this.lastResultAt = now;
     const out = this.tracker.push(result.frame);
     this.quality.record(result.frame, now, out.pose);
+    if (!out.full || out.full.identity.accept) this.callbacks.onPlayerFrame?.(result.frame);
     if (!out.pose) this.callbacks.onBatLost?.(age);
     if (out.full?.identity.state === 'confirm') {
       this.confidence = 0;
