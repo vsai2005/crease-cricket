@@ -306,7 +306,7 @@ function App(){
  }
  function phoneDir(dir:PhoneVec,atMs:number){
   if(screenRef.current!=='play')return;
-  const camera=camGrip.current.sample(performance.now());
+  const camera=camGrip.current.sample(performance.now(),atMs);
   if(!camera)return;
   const {grip,body}=camera;
   const tip={x:grip.x+dir.x*BAT_LENGTH_M,y:grip.y+dir.y*BAT_LENGTH_M,z:grip.z+dir.z*BAT_LENGTH_M};
@@ -331,11 +331,11 @@ function App(){
   q.length=0;
  }
  function phoneSwing(sw:PhoneSwing&{tipVel:PhoneVec|null}){setLastSwing({shot:'straight',power:sw.power,direction:0,at:Date.now(),confidence:1});
-  if(screenRef.current!=='play'||!readyRef.current||!camGrip.current.sample(performance.now()))return;const lagS=engineLag(performance.now()-sw.peakTime),shape=guideShape(sw.tipVel?phoneShape(sw.tipVel,liveOpts.current.hand==='left'?-1:1):{angleDeg:0,elevDeg:4,speed:sw.peakDps*Math.PI/180*SWEET_LEVER_M},controlRef.current),ok=engine.current.refineSwing(shape)||engine.current.swing('straight',sw.power,lagS,shape);
+  if(screenRef.current!=='play'||!readyRef.current||!camGrip.current.sample(performance.now(),sw.peakTime))return;const lagS=engineLag(performance.now()-sw.peakTime),shape=guideShape(sw.tipVel?phoneShape(sw.tipVel,liveOpts.current.hand==='left'?-1:1):{angleDeg:0,elevDeg:4,speed:sw.peakDps*Math.PI/180*SWEET_LEVER_M},controlRef.current),ok=engine.current.refineSwing(shape)||engine.current.swing('straight',sw.power,lagS,shape);
   if(import.meta.env.DEV){const g=window as unknown as {__swings?:unknown[]};(g.__swings??=[]).push({src:'phone',ok,lag:+lagS.toFixed(3),reject:engine.current.swingReject});}}
  // Physics V2: commit the hit as soon as the phone's gyro sees a swing start (timed at its predicted peak), so the drawn
  // bat can bend onto the ball before the impact; the full swing then refines the shot's shape if it is still ahead.
- function phoneSwingStart(st:{predictedPeak:number;tipVel:PhoneVec|null}){if(screenRef.current!=='play'||!readyRef.current||!camGrip.current.sample(performance.now())||controlRef.current==='natural')return;
+ function phoneSwingStart(st:{startTime:number;predictedPeak:number;tipVel:PhoneVec|null}){if(screenRef.current!=='play'||!readyRef.current||!camGrip.current.sample(performance.now(),st.startTime)||controlRef.current==='natural')return;
   const k=engine.current.inputTimeScale||1,lagS=-Math.max(0,(st.predictedPeak-performance.now())/1000)*k,v=st.tipVel;
   const prov=v?phoneShape({x:v.x*2.2,y:v.y*2.2,z:v.z*2.2},liveOpts.current.hand==='left'?-1:1):{angleDeg:0,elevDeg:4,speed:18};
   const ok=engine.current.swing('straight',.8,lagS,guideShape({...prov,speed:Math.max(14,prov.speed)},controlRef.current));

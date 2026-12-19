@@ -173,22 +173,38 @@ export class GripFollower {
   reset(): void { this.from = this.to = null; this.lastPush = -Infinity; }
 }
 
-/** A rotation is useful for contact only while the camera also knows where the hands are. */
-export class CameraGrip {
-  private follower = new GripFollower();
-  private captured = -Infinity;
-  private body?: { x:number; z:number; ground:number };
+type Crease = {x:number;z:number;ground:number};
+type GripPoint = {grip:Vec3;body?:Crease};
+type GripFrame = GripPoint & {captured:number;from:GripPoint;span:number};
+const mix=(a:number,b:number,t:number)=>a+(b-a)*t;
 
-  update(grip: Vec3, captured: number, now: number, trusted: boolean, body?: {x:number;z:number;ground:number}) {
-    if (!trusted) { this.reset(); return; }
-    if (captured - this.captured > PHONE_STALE_MS) this.reset();
-    this.follower.push(grip, now);
-    this.captured = captured;
-    this.body = body;
+/** Align a rotation with a short, continuous history in the game's capture clock.
+ * One camera interval of smoothing. Delayed phone packets never use a future hand position. */
+export class CameraGrip {
+  private history: GripFrame[]=[];
+  update(grip: Vec3, captured: number, now: number, trusted: boolean, body?: Crease) {
+    if(!trusted || ![captured,now,grip.x,grip.y,grip.z].every(Number.isFinite)
+      || captured>now || now-captured>PHONE_STALE_MS){ this.reset(); return; }
+    const last=this.history.at(-1);
+    if(last && captured<=last.captured) return;
+    if(last && captured-last.captured>PHONE_STALE_MS) this.reset();
+    const point={grip:{...grip},body:body && {...body}};
+    const from=this.sample(captured) ?? point;
+    this.history.push({...point,captured,from,span:last?Math.max(1,captured-last.captured):1});
+    while(this.history.length>64 || (this.history.length>2 && now-this.history[1].captured>PHONE_STALE_MS)) this.history.shift();
   }
-  sample(now: number) {
-    const grip = this.follower.at(now);
-    return grip && now - this.captured <= PHONE_STALE_MS ? {grip, body:this.body} : null;
+  sample(now:number,at=now): GripPoint|null {
+    if(!Number.isFinite(now) || !Number.isFinite(at) || at>now || now-at>PHONE_STALE_MS) return null;
+    let i=this.history.length-1;
+    while(i>=0 && this.history[i].captured>at) i--;
+    const b=this.history[i];
+    if(!b || now-b.captured>PHONE_STALE_MS) return null;
+    const a=b.from;
+    const k=Math.min(1,(at-b.captured)/b.span);
+    const grip={x:mix(a.grip.x,b.grip.x,k),y:mix(a.grip.y,b.grip.y,k),z:mix(a.grip.z,b.grip.z,k)};
+    const body=a.body && b.body ? {x:mix(a.body.x,b.body.x,k),z:mix(a.body.z,b.body.z,k),
+      ground:mix(a.body.ground,b.body.ground,k)} : b.body;
+    return {grip,body};
   }
-  reset() { this.follower.reset(); this.captured = -Infinity; this.body = undefined; }
+  reset(){this.history=[];}
 }
