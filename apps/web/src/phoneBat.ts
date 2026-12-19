@@ -201,6 +201,11 @@ export class CameraGrip {
     this.history.push({...point,captured,from,span:last?Math.max(1,captured-last.captured):1});
     while(this.history.length>64 || (this.history.length>2 && now-this.history[1].captured>PHONE_STALE_MS)) this.history.shift();
   }
+  paired(now:number,rotationAt:number): boolean {
+    const hand=this.history.at(-1);
+    return !!hand && now>=rotationAt && now-rotationAt<PHONE_STALE_MS &&
+      now>=hand.captured && now-hand.captured<PHONE_STALE_MS;
+  }
   sample(now:number,at=now): GripPoint|null {
     if(!Number.isFinite(now) || !Number.isFinite(at) || at>now || now-at>PHONE_STALE_MS) return null;
     let i=this.history.length-1;

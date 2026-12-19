@@ -296,7 +296,8 @@ function App(){
  const lastHit=useRef<{t:number;point:{x:number;y:number;z:number};edge?:boolean}|null>(null),hitStopUntil=useRef(0);
  const reducedMotion=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
  const phone=useRef<PhoneBatLink|null>(null),camGrip=useRef(new CameraGrip()),[phoneRoom,setPhoneRoom]=useState<string|null>(null),[phoneState,setPhoneState]=useState<PhoneLinkState|'off'>('off');
- const phoneOn=()=>!!phone.current?.active;
+ // A connected phone only owns the bat after a rotation was paired with a fresh hand.
+ const phoneOn=()=>!!phone.current?.active && camGrip.current.paired(performance.now(),phoneLastAt.current);
  type PhoneSample = {dir:PhoneVec;atMs:number};
  const phoneQueue=useRef<PhoneSample[]>([]),phoneLastAt=useRef(-Infinity);
  function resetPhoneInput(){
@@ -316,7 +317,7 @@ function App(){
   const q=phoneQueue.current;
   if(!q.length)return;
   const now=performance.now();
-  if(screenRef.current==='play'&&phoneOn()&&camGrip.current.sample(now)){
+  if(screenRef.current==='play'&&phone.current?.active&&camGrip.current.sample(now)){
    for(const p of q){
     if(p.atMs<=phoneLastAt.current || now-p.atMs>=PHONE_STALE_MS)continue;
     // A matching camera sample may have arrived since this rotation was queued.
@@ -683,9 +684,11 @@ function App(){
     // whenever the engine clock lagged the wall (long frames, pauses).
     if(screenRef.current==='play'){const o=liveOpts.current;const w=batToWorld(pose,{hand:o.hand,mode:o.control,movement:o.movement,sensitivity:o.sensitivity,neutral:m.neutral});const tracked=engineBody(body,o.hand);
       camGrip.current.update(w.grip,pose.timestamp,performance.now(),pose.trusted,tracked);
-      if(!phoneOn())engine.current.batSample(w.grip,w.tip,engineLag(ageMs),pose.trusted,tracked);
-      else if(!pose.trusted){phoneQueue.current.length=0;engine.current.batLost(engineLag(ageMs));}
-      const nowMs=performance.now();if(pose.trusted&&!phoneOn())batPlayout.current.push(nowMs-ageMs,w.grip,w.tip,nowMs);}
+      if(!pose.trusted&&phone.current?.active){resetPhoneInput();engine.current.batLost(engineLag(ageMs));}
+      else if(!phoneOn()){
+       engine.current.batSample(w.grip,w.tip,engineLag(ageMs),pose.trusted,tracked);
+       if(pose.trusted)batPlayout.current.push(pose.timestamp,w.grip,w.tip,performance.now());
+      }}
    },
    onBatLost:ageMs=>{resetPhoneInput();if(screenRef.current==='play')engine.current.batLost(engineLag(ageMs));},
    onSwing:e=>{

@@ -68,7 +68,7 @@ export class PerfOverlay {
     const pose = motion?.quality.trusted.summary(now);
     this.el.textContent =
       `draws/s ${draw.fps}  p95 ${draw.p95} ms  gaps >100ms ${draw.stalls}\n`
-      + (pose && motion ? `trusted/s ${pose.perSecond}  age p95 ${pose.p95Ms ?? '-'} ms  silent ${pose.silenceMs ?? '-'} ms  dropped ${motion.stats.droppedBefore}/${motion.stats.droppedAfter}\n` : '')
+      + (pose && motion ? `trusted/s ${pose.perSecond}  age p95 ${pose.p95Ms?.toFixed(0) ?? '-'} ms  silent ${pose.silenceMs ?? '-'} ms  dropped ${motion.stats.droppedBefore}/${motion.stats.droppedAfter}\n` : '')
       + `loop Hz ${(1000 / (sorted.reduce((a, b) => a + b, 0) / count)).toFixed(0)}  frame p50 ${pct(.5)} p95 ${pct(.95)} p99 ${pct(.99)} worst ${this.worst.toFixed(0)} ms\n`
       + `physics ${(physSum / count).toFixed(1)} ms  calls ${stadium.renderer.info.render.calls}  `
       + `${canvas.width}x${canvas.height}${stadium.phonePerformance ? '  phone' : ''}`;

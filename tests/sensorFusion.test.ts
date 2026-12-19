@@ -29,3 +29,16 @@ it('keeps the interpolated grip continuous across a frame rate change',()=>{
   c.update({x:300,y:0,z:0},225,225,true);
   expect(c.sample(225)).toEqual(before);
 });
+
+it('keeps camera control until a rotation and the tracked hand are both current',()=>{
+  const grip=new CameraGrip();
+  grip.update({x:0,y:1,z:0},100,160,true);
+  expect(grip.paired(160,-Infinity)).toBe(false);
+  expect(grip.paired(180,170)).toBe(true);
+  expect(grip.paired(410,405)).toBe(false);
+  grip.update({x:0,y:1,z:0},430,460,true);
+  expect(grip.paired(480,170)).toBe(false);
+  expect(grip.paired(480,470)).toBe(true);
+  grip.reset();
+  expect(grip.paired(480,470)).toBe(false);
+});
