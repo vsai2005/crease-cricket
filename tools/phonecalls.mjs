@@ -1,8 +1,8 @@
 // Draw calls and triangles in the phone-landscape match view (dev server :45173), per graphics tier.
 // Usage: node tools/phonecalls.mjs [gfx list, default performance,balanced]
-import { chromium } from '@playwright/test';
+import { graphicsChrome } from './graphicsChrome.mjs';
 const tiers = (process.argv[2] ?? 'performance,balanced').split(',');
-const b = await chromium.launch({ channel: 'chrome', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist'] });
+const b = await graphicsChrome();
 for (const gfx of tiers) {
   const p = await b.newPage({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true });
   await p.goto(`http://127.0.0.1:45173/?gfx=${gfx}`);

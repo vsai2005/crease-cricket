@@ -2,12 +2,12 @@
 // measures the ball's on-screen radius (CSS px) and its contrast against a ring of background around it, from the
 // composited screenshot (what the player sees, aids included). Writes a contact sheet of 4x crops and a JSON summary.
 // Usage: node tools/ballsee.mjs <tag> [phone|desktop] [gfx=auto] [ballVisibility=natural|enhanced|high|''] [out dir]
-import { chromium } from '@playwright/test';
+import { graphicsChrome } from './graphicsChrome.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 const [tag = 'x', device = 'phone', gfx = '', vis = 'natural', out = 'test-results/ballsee'] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
 const phone = device === 'phone';
-const b = await chromium.launch({ channel: 'chrome', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist'] });
+const b = await graphicsChrome();
 const p = await b.newPage(phone
   ? { viewport: { width: 844, height: 390 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true }
   : { viewport: { width: 1280, height: 720 } });

@@ -1,10 +1,10 @@
 // Full phone-landscape frames of one delivery (dev server :45173): screenshots when the ball passes the given z values.
 // Usage: node tools/deliveryframe.mjs <tag> [gfx] [z list, e.g. -4,2,6] [out dir]
-import { chromium } from '@playwright/test';
+import { graphicsChrome } from './graphicsChrome.mjs';
 import { mkdirSync } from 'node:fs';
 const [tag = 'x', gfx = '', zs = '-4,3,7', out = 'test-results/delivery'] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
-const b = await chromium.launch({ channel: 'chrome', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist'] });
+const b = await graphicsChrome();
 const p = await b.newPage({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true });
 await p.addInitScript(() => localStorage.removeItem('crease.ballVisibility'));
 await p.goto(`${process.env.DF_ORIGIN ?? 'http://127.0.0.1:45173'}/${gfx ? `?gfx=${gfx}` : ''}`);

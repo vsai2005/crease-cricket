@@ -1,5 +1,14 @@
 # Resume context
 
+## Premium graphics · 2026-12-19 · feature/premium-graphics
+
+Start with the [Phase 0 measurements](GRAPHICS_V2.md#premium-graphics--phase-0--2026-12-19).
+Use Node 24.16.0, one Vitest worker and serial Chrome runs. The original ten Quaternius files were
+restored locally from the pinned mirror. Manifest verification still needs the other ignored originals.
+Use Blender only on Colab. The CPU smoke test succeeded and the VM stopped. The baseline GLBs are
+in Git at 094bcbc. No Phase 3 work until the owner approves the sample.
+
+
 Development is now direct Claude Code work, not the multi-agent queue. The queue is paused, the watchdog is not started by Start-Cricket.bat, and the dashboard/supervisor only dispatch agents when `CREASE_ENABLE_AGENTS=1`. Automation code, DB, logs and worktrees (automation/runs/) are preserved.
 
 Read AGENTS.md, docs/BLUEPRINT.md, docs/CHECKLIST.md (live status), docs/TEST_REPORT.md (measured results), docs/HUMAN_TEST.md (pending human gate).

@@ -1,7 +1,7 @@
 // node profile.mjs <url> : 4x-throttled phone, start a match, CPU-profile 8 s of play, print top self-time functions.
-import { chromium } from '@playwright/test';
+import { graphicsChrome } from './graphicsChrome.mjs';
 const url = process.argv[2];
-const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist'] });
+const browser = await graphicsChrome();
 try {
   const page = await browser.newPage({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 });
   const cdp = await page.context().newCDPSession(page);

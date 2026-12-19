@@ -1,8 +1,8 @@
 // Vertical motion of each player while standing: hips and root world y, sampled every frame for SECONDS in the
 // 'ready' phase. Dev server :45173. Usage: node tools/bobprobe.mjs [gfx=performance] [view=phone|desk] [seconds=4]
-import { chromium } from '@playwright/test';
+import { graphicsChrome } from './graphicsChrome.mjs';
 const [gfx = 'performance', view = 'phone', secs = '4'] = process.argv.slice(2);
-const b = await chromium.launch({ channel: 'chrome', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist'] });
+const b = await graphicsChrome();
 const p = await b.newPage(view === 'phone' ? { viewport: { width: 844, height: 390 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true } : { viewport: { width: 1280, height: 720 } });
 await p.goto(`http://127.0.0.1:45173/?gfx=${gfx}`);
 const go = l => view === 'phone' ? l.tap() : l.click();

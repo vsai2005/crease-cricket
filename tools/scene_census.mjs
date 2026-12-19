@@ -1,6 +1,6 @@
 // node tools/scene_census.mjs <url> : phone emulation, start a match, report scene-graph and per-frame texture-upload counts.
-import { chromium } from '@playwright/test';
-const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist'] });
+import { graphicsChrome } from './graphicsChrome.mjs';
+const browser = await graphicsChrome();
 try {
   const page = await browser.newPage({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 });
   await page.goto(process.argv[2]);

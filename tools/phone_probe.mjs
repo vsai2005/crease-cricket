@@ -1,10 +1,9 @@
-import { chromium } from '@playwright/test';
+import { graphicsChrome } from './graphicsChrome.mjs';
 // Throttled phone probe: node tools/phone_probe.mjs [url] [seconds]
 // Reports load time, GPU renderer (to catch SwiftShader software rendering) and draws/s.
 const url = process.argv[2] ?? 'http://127.0.0.1:4173/';
 const seconds = Number(process.argv[3] ?? 12);
-const gpu = process.env.PROBE_SWIFTSHADER === '1' ? ['--enable-unsafe-swiftshader'] : ['--use-angle=d3d11', '--ignore-gpu-blocklist'];
-const browser = await chromium.launch({ channel: 'chrome', args: gpu });
+const browser = await graphicsChrome([], process.env.PROBE_SWIFTSHADER === '1');
 try {
   const page = await browser.newPage({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 });
   // PROBE_AUTO_TIER=low|balanced seeds Auto's remembered result (the second-match case).

@@ -1,7 +1,7 @@
 // Lists every texture slot in the running scene whose colour space is wrong for its role (dev server :45173):
 // colour maps (map, emissiveMap, sheenColorMap, specularColorMap) must be sRGB; data maps must not be.
-import { chromium } from '@playwright/test';
-const b = await chromium.launch({ channel: 'chrome', args: ['--use-angle=d3d11'] });
+import { graphicsChrome } from './graphicsChrome.mjs';
+const b = await graphicsChrome();
 const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
 await p.goto(`http://127.0.0.1:45173/?gfx=${process.argv[2] ?? 'ultra'}`);
 await p.waitForFunction(() => window.__arena?.umpires?.length && window.__arena?.fielders?.length > 9, null, { timeout: 180000 });

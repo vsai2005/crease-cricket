@@ -412,3 +412,45 @@ Same limits: free/CC0 only, no Blender MCP, Blender only on Colab; Low must stay
 
 Order: 1 (biggest visible gain, code only), then 2 and 3 (Colab assets), then 4 and 5. Each step: phone before/after
 shots, a WebKit check, and the 4x Low probe before merging.
+
+## Premium graphics · Phase 0 · 2026-12-19
+
+Baseline on commit `094bcbc` with macOS 12.7.6, Intel HD 6000 and Chrome 150. No game code or runtime assets changed.
+Lint and the production build passed. With Node 20.20.2 and two workers Vitest reported twelve failures
+(assets 1, cricket 5, phone link 2, relay 4), then the reporter failed on `Map.groupBy`. Node 20 also
+lacked global WebSocket. With Node 24.16.0 and one worker the same suite passed 988 tests and skipped 9.
+The four graphics budget tests passed. Desktop Performance, Balanced and Ultra used 177, 218 and 225 draws.
+
+The browser tools request Metal on macOS and D3D11 on Windows. On this Mac, Chrome fell back to SwiftShader
+when asked for Metal. With software fallback disabled, Metal gave no WebGL2 context. The tools retry with
+OpenGL on Mac and reject software renderers. WebGL2 reported Intel HD Graphics 6000, OpenGL 4.1.
+The phone profile emulates touch at 844 × 390, DPR 3. This is a laptop measurement.
+
+[Baseline evidence](graphics-v2/premium/before/) includes the Ultra scorecard, Balanced player close-ups and
+fixed Ultra batter poses. The crease view shows a wide collar gap, angular shoulders, square pad ribs and
+blunt glove fingers. The unhelmeted face has a faceted scalp and oversized dark brows. The pavilion windows
+and crowd remain flat. Capture with the dev server on port 45173 and run the speed probe on Vite preview.
+
+```sh
+node tools/scorecard_shots.mjs before ultra
+node tools/playerlook.mjs before balanced docs/graphics-v2/premium/before
+node tools/premium_batter.mjs docs/graphics-v2/premium/before
+PROBE_THROTTLE=4 node tools/phone_probe.mjs 'http://127.0.0.1:4173/?probe=1&gfx=performance' 15
+```
+
+All ten files in the Quaternius source record matched the pinned mirror by size and SHA-256.
+The original glTF passed the structural check with 65 joints and 14,318 triangles. The full manifest check
+stops at missing `assets/originals/athlete.blend`. The Innerscene GLB and seven UBC Standard records are
+also absent. On this Mac use `TMPDIR=/private/tmp` for Python tests so temporary paths resolve consistently.
+Ten Python tests passed and the full manifest test failed on that missing original.
+
+The [4× Low production baseline](graphics-v2/premium/before/low.json) ran for 15 seconds at 25.2 draws/s,
+worst second 12, with 34 draw calls and 116,102 triangles at the final sample. One run cannot establish a speed difference.
+
+### Blender round trip
+
+The original 36 MiB bundle timed out three times during upload. The launcher now splits large uploads into
+4 MiB parts. Run `GFX_BATTER_ONLY=1 tools/colab/run_job.sh tools/colab/job_smoke.py test-results/smoke`
+for the small CPU check. Blender 5.3.0 built a 224-triangle sphere and returned the [matching source hash](graphics-v2/premium/colab/smoke.json).
+Both sessions terminated. Colab reported 388.02 units before and after, with zero assignments after shutdown.
+Windows paths use cygpath in Git Bash. Only macOS was exercised live.

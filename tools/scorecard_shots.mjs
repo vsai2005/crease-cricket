@@ -3,12 +3,12 @@
 // Needs the dev server (debug cameras and __arena are dev-only). Writes test-results/scorecard/<tag>-<shot>.png.
 // Phone fps comes from tools/phone_probe.mjs on the production build (see docs/GRAPHICS_V2.md).
 import { mkdir } from 'node:fs/promises';
-import { chromium } from '@playwright/test';
+import { graphicsChrome } from './graphicsChrome.mjs';
 
 const [tag = 'baseline', gfx = 'ultra', url = 'http://127.0.0.1:45173/'] = process.argv.slice(2);
 const OUT = 'test-results/scorecard';
 await mkdir(OUT, { recursive: true });
-const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist'] });
+const browser = await graphicsChrome();
 const errors = [];
 
 const desk = await browser.newPage({ viewport: { width: 1280, height: 720 } });
@@ -49,6 +49,7 @@ await shoot('5-fielder-dive', { mode: 'dive', k: 0.5 }, async () => {
 });
 
 // 6. Phone: live play in landscape (phones are landscape-only) plus the portrait screen.
+await desk.close();
 const phone = await browser.newPage({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 });
 phone.on('pageerror', e => errors.push(String(e).slice(0, 200)));
 await phone.goto(extra ? `${url}?${extra.slice(1)}` : url);
