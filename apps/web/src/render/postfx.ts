@@ -155,11 +155,16 @@ export function gradeLut(): LookupTexture {
   const lut = LookupTexture.createNeutral(32);
   const data = lut.image.data as Float32Array | Uint8Array;
   const scale = data instanceof Uint8Array ? 255 : 1;
-  const curve = (value: number) => value + 0.08 * value * (1 - value) * (1 - 2 * value);
+  // Broadcast grade (Sai, 2026-12-19: vivid like modern mobile cricket games, the ball easier to see): a firmer S-curve
+  // (darks down, lights up: the dark red ball against the bright pitch) and 15 % more saturation (red against green).
+  const curve = (value: number) => value - 0.16 * value * (1 - value) * (1 - 2 * value);
   for (let i = 0; i < data.length; i += 4) {
-    data[i] = curve(data[i] / scale) * scale;
-    data[i + 1] = curve(data[i + 1] / scale) * scale;
-    data[i + 2] = curve(data[i + 2] / scale) * scale;
+    let r = curve(data[i] / scale), g = curve(data[i + 1] / scale), b = curve(data[i + 2] / scale);
+    const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    r = l + (r - l) * 1.15; g = l + (g - l) * 1.15; b = l + (b - l) * 1.15;
+    data[i] = Math.min(1, Math.max(0, r)) * scale;
+    data[i + 1] = Math.min(1, Math.max(0, g)) * scale;
+    data[i + 2] = Math.min(1, Math.max(0, b)) * scale;
   }
   lut.needsUpdate = true;
   return lut;
@@ -219,6 +224,8 @@ export class WebGLPostChain implements PostChain {
     this.replayPasses = [new EffectPass(camera, this.motionBlur), new EffectPass(camera, this.dof)];
     for (const pass of this.replayPasses) { pass.enabled = this.replay; composer.addPass(pass); }
     const bloom = new BloomEffect({ luminanceThreshold: 1.05, luminanceSmoothing: 0.18, intensity: 0.25, mipmapBlur: true, radius: 0.42 });
+    // A phone-sized view needs half the blur chain (8 -> 4 levels: 15 full-screen passes -> 7).
+    if (Math.min(innerWidth, innerHeight) < 500) bloom.mipmapBlurPass.levels = 4;
     const curve = toneCurve();
     const tone = new ToneMappingEffect({ mode: curve === 'neutral' ? ToneMappingMode.NEUTRAL : curve === 'aces' ? ToneMappingMode.ACES_FILMIC : ToneMappingMode.AGX });
     this.lut = gradeLut();

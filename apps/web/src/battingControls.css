@@ -37,6 +37,13 @@ main.manual-batting { min-height: 0; }
   -webkit-tap-highlight-color: transparent;
 }
 .bat-control span { max-width: 6ch; }
+/* Loft: the batter's confidence as a ring round the button (green once lofted shots are safe). */
+.bat-control.with-confidence {
+  background:
+    linear-gradient(155deg, #233b56cf, var(--bat-panel)) padding-box,
+    conic-gradient(var(--confidence-colour) var(--confidence), #ffffff22 0) border-box;
+  border: 3px solid transparent;
+}
 .bat-control kbd {
   border: 1px solid #a7bdd36b;
   border-radius: 3px;

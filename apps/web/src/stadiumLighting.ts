@@ -37,8 +37,9 @@ export const DEFAULT_TONE: ToneCurve = 'neutral';
  * side, a little behind the batting camera. */
 export const SUN_POSITION = { day: [30, 33, 15], night: [30, 48, 15] } as const;
 export const DIRECTIONAL_LIGHT = {
-  // Sun and sky in about the ratio of a clear afternoon (it was close to equal, which flattened faces and cloth).
-  day: { key: 4.5, fill: 0.14 },
+  // Sun and sky in about the ratio of a clear afternoon (it was close to equal, which flattened faces and cloth). The fill
+  // follows the camera (stadium.ts) and only lifts the faces that look away from the sun.
+  day: { key: 4.5, fill: 0.3 },
   night: { key: 2.65, fill: 0.63 },
 } as const;
 

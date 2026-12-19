@@ -12,6 +12,13 @@ describe('graphics budget', () => {
     expect(measuredTier('balanced', [], [...Array(95).fill(33), 41, 41, 41, 41, 41])).toBe('low');
     expect(measuredTier('low', Array(100).fill(16.7), Array(50).fill(33.3))).toBe('balanced');
     expect(measuredTier('low', [...Array(90).fill(16.7), ...Array(10).fill(33.3)], [])).toBe('low');
+    // Draw work (high-end step 1): a fast phone on Low (9 ms) moves up; a 2x slower one (17 ms) does not.
+    expect(measuredTier('low', Array(100).fill(16.7), Array(50).fill(33.3), Array(50).fill(9))).toBe('balanced');
+    expect(measuredTier('low', Array(100).fill(16.7), Array(50).fill(33.3), Array(50).fill(17))).toBe('low');
+    // Full-scene Balanced: 18 ms work with a 42 ms gap p95 stays; 42 ms work (2x slower phone) or stalls drop to Low.
+    expect(measuredTier('balanced', [], Array(50).fill(42), Array(50).fill(18))).toBe('balanced');
+    expect(measuredTier('balanced', [], Array(50).fill(45), Array(50).fill(42))).toBe('low');
+    expect(measuredTier('balanced', [], Array(50).fill(60), Array(50).fill(18))).toBe('low');
   });
 
   it('starts touch devices on Low and desktops on Balanced, then rechecks every fifth match', () => {
@@ -96,8 +103,12 @@ describe('graphics budget', () => {
       expect(high.tier).toBe('balanced');
       for (let i=0; i<10; i++) run(new AutoGraphics(true));
       expect(new AutoGraphics(true).tier).toBe('balanced');
-      expect(measuredTier('balanced', [15], [30], true)).toBe('balanced');
-      expect(measuredTier('balanced', Array(120).fill(19), Array(60).fill(33), true)).toBe('balanced');
+      expect(measuredTier('balanced', [15], [30], [], true)).toBe('balanced');
+      expect(measuredTier('balanced', Array(120).fill(19), Array(60).fill(33), [], true)).toBe('balanced');
+      // Fast callbacks are not enough: the full scene must also be cheap to draw.
+      expect(measuredTier('balanced', Array(120).fill(16.7), Array(60).fill(33), Array(60).fill(25), true)).toBe('balanced');
+      expect(measuredTier('balanced', Array(120).fill(16.7), Array(60).fill(33), Array(60).fill(17), true)).toBe('high');
+      expect(measuredTier('high', Array(120).fill(16.7), Array(60).fill(33), Array(60).fill(35), true)).toBe('balanced');
     } finally { vi.unstubAllGlobals(); }
   });
 

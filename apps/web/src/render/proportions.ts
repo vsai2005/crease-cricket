@@ -60,9 +60,11 @@ export function setKit(root: THREE.Object3D, kind: KitKind, side: 'batting' | 'f
     if (!(o instanceof THREE.Mesh)) return;
     for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
       if (!(m instanceof THREE.MeshStandardMaterial) || !/KitWhite|TeamKit|Trousers|Umpire_Shirt/.test(m.name)) continue;
-      const ud = m.userData as { whites?: number };
-      if (ud.whites === undefined) ud.whites = m.color.getHex();
-      if (kind === 'whites' || side === 'umpire') { m.color.setHex(ud.whites); continue; }
+      // Kept as a Color, not a hex: the textured whites are lifted above 1 (stadium.ts), and getHex() clamped that to 1,
+      // so the first kit change undid the lift and every fully drawn kit read grey (high-end step 2).
+      const ud = m.userData as { whites?: THREE.Color };
+      if (ud.whites === undefined) ud.whites = m.color.clone();
+      if (kind === 'whites' || side === 'umpire') { m.color.copy(ud.whites); continue; }
       const c = COLOURED_KIT[side];
       m.color.set(/Trousers/.test(m.name) ? c.trousers : c.shirt);
     }

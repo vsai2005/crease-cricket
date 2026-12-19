@@ -15,6 +15,7 @@ Speed is settled on the laptop: Low is not slower, High is equal on the median a
 OPEN: the owner's look at it, a real phone, and the pavilion and concrete, which now look plainest.
 Sources: tools/colab/job_premium.py, job_squad.py, job_people.py, job_stadium_sun.py, job_turf.py; install with tools/install_premium.py and
 tools/install_match.py. Solved cloth is cached on the VM by file hash.
+Joined with main 845a17f on 2026-12-19: see [the merge notes](GRAPHICS_V2.md#joined-with-main-845a17f). render.yaml builds the website from main.
 tools/colab/premium_bake.py is an unused earlier draft, left uncommitted. Nothing has run on a real phone yet.
 
 

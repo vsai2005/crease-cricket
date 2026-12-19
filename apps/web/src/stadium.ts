@@ -213,10 +213,16 @@ const BAT_CLIP_KEYS = [...SHOTS, 'cut', 'backdefend', 'Stance'] as const;
 type BatClipKey = typeof BAT_CLIP_KEYS[number];
 type FieldClipName =
   | 'Field_Ready' | 'Field_Walk' | 'Field_Run' | 'Field_Pickup' | 'Field_Throw' | 'Field_Catch' | 'Field_Dive'
-  | 'Keep_Crouch' | 'Keep_Rise' | 'Keep_Take' | 'Keep_DiveR' | 'Keep_DiveL' | 'Keep_Stump';
+  | 'Keep_Crouch' | 'Keep_Rise' | 'Keep_Take' | 'Keep_DiveR' | 'Keep_DiveL' | 'Keep_Stump'
+  // High-end step 4: Quaternius Universal Animation Library clips (CC0), retargeted onto this rig by
+  // tools/retarget_ual.mjs into /assets/anim/field_ual.json.
+  | 'UAL_Idle' | 'UAL_Walk' | 'UAL_Jog' | 'UAL_Sprint' | 'UAL_CrouchIdle';
+/** Metres covered per loop of each locomotion clip (tools/retarget_ual.mjs: two steps at the widest foot spread). */
+const UAL_CYCLE_M = { UAL_Walk: 1.31, UAL_Jog: 2.44 } as const;
 const FIELD_CLIP_NAMES: readonly FieldClipName[] = [
   'Field_Ready', 'Field_Walk', 'Field_Run', 'Field_Pickup', 'Field_Throw', 'Field_Catch', 'Field_Dive',
   'Keep_Crouch', 'Keep_Rise', 'Keep_Take', 'Keep_DiveR', 'Keep_DiveL', 'Keep_Stump',
+  'UAL_Idle', 'UAL_Walk', 'UAL_Jog', 'UAL_Sprint', 'UAL_CrouchIdle',
 ];
 type UmpClipName = 'Ump_Stand' | 'Ump_Watch' | `Ump_${Signal}`;
 const UMP_CLIP_NAMES: readonly UmpClipName[] = ['Ump_Stand', 'Ump_Watch', 'Ump_Out', 'Ump_Four', 'Ump_Six', 'Ump_Wide', 'Ump_NoBall'];
@@ -438,14 +444,50 @@ export class Stadium {
       receive(actor.rig,time,target??new THREE.Vector3(0,1.08,.43),clip==='Keep_Take');
     } else fieldDetail(actor.rig,clip,time);
     actor.poseSource=clip;
-    actor.lockFeet=['Field_Run','Field_Throw','Field_Walk','Field_Ready','Keep_Crouch','Field_Catch','Keep_Take','Keep_Rise','Keep_Stump','Field_Pickup'].includes(clip);
+    actor.lockFeet=['Field_Run','Field_Throw','Field_Walk','Field_Ready','Keep_Crouch','Field_Catch','Keep_Take','Keep_Rise','Keep_Stump','Field_Pickup','UAL_Idle','UAL_Walk','UAL_Jog','UAL_CrouchIdle'].includes(clip);
     return true;
   }
   /** A standing loop held near its first key: the clip time drifts 0-0.06 s and back at ~0.2 Hz, so the hips move about
    * 1 cm (breathing) instead of the loop's full bounce. Each player gets its own phase. */
   private calmStance=false;
+  /** Shot-direction arrow on the turf while the batter aims (controls v2), created on first use. */
+  private aimArrow?:THREE.Mesh<THREE.ShapeGeometry,THREE.MeshBasicMaterial>;
+  /** Show the aim arrow pointing along the world-space ground direction (dx, dz), or hide it (null). */
+  setAimArrow(dir:{x:number;z:number}|null,batterX:number){
+    if(!dir){if(this.aimArrow)this.aimArrow.visible=false;return;}
+    if(!this.aimArrow){
+      const s=new THREE.Shape();
+      // Pointing along +y in shape space: a 0.16 m shaft from 0.9 m to 3.4 m, a 0.5 m wide head to 4.1 m.
+      s.moveTo(-.08,.9);s.lineTo(.08,.9);s.lineTo(.08,3.4);s.lineTo(.25,3.4);s.lineTo(0,4.1);s.lineTo(-.25,3.4);s.lineTo(-.08,3.4);s.closePath();
+      const g=new THREE.ShapeGeometry(s);g.rotateX(-Math.PI/2); // shape +y -> world -z (toward the bowler)
+      this.aimArrow=new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:'#ffffff',transparent:true,opacity:.3,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}));
+      this.aimArrow.name='AimArrow';this.aimArrow.renderOrder=2;this.aimArrow.frustumCulled=false;this.scene.add(this.aimArrow);
+    }
+    this.aimArrow.position.set(batterX,.012,9.1);
+    this.aimArrow.rotation.y=Math.atan2(-dir.x,-dir.z);
+    this.aimArrow.visible=true;
+  }
+  private fill?:THREE.DirectionalLight;
+  private readonly fillUp=new THREE.Vector3(0,6,0);
   private stanceStart=0;
   private calmClipTime(i:number){return .03*(1-Math.cos(2*Math.PI*.21*this.idleClock+i*1.7));}
+  /** Run / walk loops phased by the distance covered (`stride`, m), so planted feet do not slide: the library clip when
+   * it is bound, else the hand-keyed one. */
+  private poseFielderRunAt(actor:Actor,stride:number){
+    return this.poseFielderClipAt(actor,'UAL_Jog',(stride/UAL_CYCLE_M.UAL_Jog)*this.fieldClipDuration(actor,'UAL_Jog',.967),true)
+      ||this.poseFielderClipAt(actor,'Field_Run',(stride/1.8)*this.fieldClipDuration(actor,'Field_Run',0.7667),true);
+  }
+  private poseFielderWalkAt(actor:Actor,stride:number){
+    return this.poseFielderClipAt(actor,'UAL_Walk',(stride/UAL_CYCLE_M.UAL_Walk)*this.fieldClipDuration(actor,'UAL_Walk',1.367),true)
+      ||this.poseFielderClipAt(actor,'Field_Walk',(stride/1.32)*this.fieldClipDuration(actor,'Field_Walk',0.9),true);
+  }
+  /** Outfield throw at progress k (release at k = 0.6, synced to Field_Throw's 0.45 s release frame). The library
+   * overhand throw was tried (high-end step 4) and dropped: at release it collapses into a deep lunge that reads as a
+   * fall, while Field_Throw keeps a cricket thrower's upright wind-up and forward lean. */
+  private poseFielderThrowAt(actor:Actor,k:number){
+    const dur=this.fieldClipDuration(actor,'Field_Throw',.8);
+    return this.poseFielderClipAt(actor,'Field_Throw',k<=0.6?(k/0.6)*.45:.45+((k-0.6)/0.4)*Math.max(0.05,dur-.45));
+  }
   private fieldClipDuration(actor:Actor,clip:FieldClipName,fallback:number):number{
     return this.fieldMixers.get(actor)?.actions.get(clip)?.getClip().duration||fallback;
   }
@@ -589,8 +631,11 @@ export class Stadium {
     sun.shadow.mapSize.set(1024, 1024); sun.shadow.normalBias = .015; sun.shadow.camera.layers.enable(SHADOW_LAYER);
     this.scene.add(sun);
     this.updateShadowCamera('lobby');
-    const fill = new THREE.DirectionalLight(this.night ? '#b7cdff' : '#c4d8ff', directional.fill);
-    fill.position.set(30, 18, 20); this.scene.add(fill);
+    // High-end step 2: a broadcast camera fill. The day sun stands behind the bowler, so from the batting camera every
+    // player faced us in shade and fully drawn whites read grey; the fill now follows the camera (placed each frame in
+    // draw), lighting what the viewer sees, as an outside-broadcast fill does.
+    const fill = this.fill = new THREE.DirectionalLight(this.night ? '#b7cdff' : '#d9e4ff', directional.fill);
+    fill.position.set(30, 18, 20); this.scene.add(fill, fill.target);
     this.glowSprites = addFloodlightGlow(this.scene, this.night);
     // The mesh, seam and shadow retain their physical scale in every graphics mode.
     this.ball = new THREE.Mesh(new THREE.SphereGeometry(BALL_RADIUS, 20, 14), new THREE.MeshStandardMaterial({ color: '#9a1418', roughness: .38, emissive: '#6e0d10', emissiveIntensity: .55 }));
@@ -641,8 +686,14 @@ export class Stadium {
       let group=batches.get(key);if(!group){group={material:o.material,geometries:[],canopy};batches.set(key,group);}
       group.geometries.push(floatGeometry(o.geometry).applyMatrix4(o.matrixWorld));
     }});
-    batches.forEach(group=>{const geometry=mergeGeometries(group.geometries);if(geometry){if(geometry.getAttribute('color')&&group.material instanceof THREE.MeshStandardMaterial)group.material.vertexColors=true; /* Graphics V2: baked AO (tools/cricket/stadium_ao.py) */const mesh=new THREE.Mesh(geometry,group.material);mesh.matrixAutoUpdate=false;mesh.name='stadium_batch'+(group.canopy?'_canopy':'');mesh.receiveShadow=true;mesh.castShadow=group.canopy;this.scene.add(mesh);}group.geometries.forEach(g=>g.dispose());});
+    batches.forEach(group=>{const geometry=mergeGeometries(group.geometries);if(geometry){if(geometry.getAttribute('color')&&group.material instanceof THREE.MeshStandardMaterial)group.material.vertexColors=true; /* Graphics V2: baked AO (tools/cricket/stadium_ao.py) */const mesh=new THREE.Mesh(geometry,group.material);mesh.matrixAutoUpdate=false;mesh.name='stadium_batch'+(group.canopy?'_canopy':'');mesh.receiveShadow=group.material.name!=='Stadium_SightScreen'; /* high-end step 2: the coarse roof shadow drew jagged wedges across the screens */mesh.castShadow=group.canopy;this.scene.add(mesh);}group.geometries.forEach(g=>g.dispose());});
     const materials = new Set([...batches.values()].map(group => group.material));
+    // High-end step 2: the six panels of each sightscreen stand 6 cm apart, and the dark steel braces behind showed through
+    // the slits as streaks. A plain backing board just behind the faces (tools/cricket/stadium.py: faces at |z| 73.53,
+    // panel boxes from 73.60) closes them. Both ends in one mesh, one draw call.
+    {const screen=[...materials].find(m=>m.name==='Stadium_SightScreen');
+     if(screen){const boards=[1,-1].map(sign=>{const g=new THREE.PlaneGeometry(14,6.2);g.rotateY(sign>0?Math.PI:0);g.translate(0,.55+3.1,sign*73.57);return g;});
+      const backing=new THREE.Mesh(mergeGeometries(boards),screen);boards.forEach(g=>g.dispose());backing.name='stadium_batch_backing'; /* a stadium batch: the phone shell bakes it in and hides it like the rest */backing.matrixAutoUpdate=false;this.scene.add(backing);}}
     const rebuiltGround = [...materials].some(material => material instanceof THREE.MeshStandardMaterial
       && material.name === 'Stadium_Pitch' && material.roughnessMap);
     for (const material of materials) {
@@ -650,6 +701,9 @@ export class Stadium {
       // Graphics V3: the shell's baked lightmap (tools/cricket/stadium_lightmap.py) arrives as the occlusion texture on
       // TEXCOORD_1: R = ambient occlusion (three.js applies it to indirect light), G = sun visibility, which also
       // shades the direct light by day (roof and tier shadows on the stands). Night has no sun term.
+      // The sightscreens face the field in open light, and their lightmap islands showed seams, bright wedges and a dark
+      // streak across the panels (high-end step 2): drawn without it they are the even matte board a sightscreen is.
+      if (material.name === 'Stadium_SightScreen' && material.aoMap) { material.aoMap = null; material.needsUpdate = true; }
       if (material.aoMap) applyStadiumLightmap(material, this.night ? 0 : 0.8);
       if (material.name === 'Stadium_Pitch' || material.name === 'Stadium_Grass') {
         if (!rebuiltGround) {
@@ -688,7 +742,10 @@ export class Stadium {
         material.color.set('#1b2c52'); material.roughness = .5; // fascia: deep navy, not saturated royal blue
       } else if (material.name === 'Stadium_SightScreen') {
         // Graphics V2 (plan part 8): red-ball sightscreens are plain matte off-white; no sheen, never glowing.
-        material.color.set('#e9e7df'); material.roughness = .95; material.metalness = 0; material.emissive?.set(0);
+        // High-end step 2: it faces away from the day sun, so lit by the sky alone it read mid-grey. A quarter of its own
+        // colour as self-light keeps it the bright, even board players see the red ball against (it still never glows).
+        material.color.set('#e9e7df'); material.roughness = .95; material.metalness = 0;
+        material.emissive.set('#e9e7df'); material.emissiveIntensity = this.night ? 0 : .28;
       } else if (material.name === 'Stadium_SeatGold' || material.name === 'Stadium_SeatOrange' || material.name === 'Stadium_SeatRoyal') {
         // Stage 8A: real seat plastics are less saturated and partly hidden by spectators; 35 % toward grey.
         const c = material.color, l = c.r * .2126 + c.g * .7152 + c.b * .0722;
@@ -733,9 +790,9 @@ export class Stadium {
       const detailed = !outfield.includes(g) && this.quality !== 'low';
       if (/KitWhite|Trousers|TeamKit/.test(mm.name)) {
         const trousers = mm.name.includes('Trousers');
-        const modelled = mm.userData.crease === 'modelled'; // full-detail batter: its cream, folds and seams are authored
+        const modelled = mm.userData.crease === 'modelled'; // full-detail players: their cream, folds and seams are authored
         if (!modelled) {
-          if (mm.map) mm.color.setScalar(trousers ? 1.06 : 1.16);
+          if (mm.map) mm.color.setScalar(trousers ? 1.06 : 1.16); // kept through kit changes since high-end step 2 (proportions.ts setKit)
           else if (mm.name.startsWith('Batter')) mm.color.set(trousers ? '#d6ccb6' : '#e6dcc7');
           addSurfaceDetail(mm, 'cloth', trousers ? .83 : 1, detailed);
         }
@@ -811,8 +868,9 @@ export class Stadium {
         material.color.set('#9a1418');
         material.emissive.set('#6e0d10');
         material.emissiveIntensity=.55;
-        // Multiply the roughness map, retaining the difference between hemispheres.
-        material.roughness=.78;
+        // Multiply the roughness map, retaining the difference between hemispheres. 0.78 -> 0.55 (2026-12-19): a sharper
+        // gloss highlight catches the eye in flight.
+        material.roughness=.55;
         material.envMapIntensity=1.18;
       }else this.ball.add(part.clone());
     });
@@ -870,8 +928,14 @@ export class Stadium {
       }
     }catch(e){console.warn("umpire asset not loaded",e);}
     const useFieldClip=new URLSearchParams(location.search).get('fieldclip')!=='0';
+    // High-end step 4: library locomotion and idle clips (?ual=0 keeps the hand-keyed ones).
+    let ualClips:THREE.AnimationClip[]=[];
+    if(useFieldClip&&new URLSearchParams(location.search).get('ual')!=='0'){
+      try{const r=await fetch(assetUrl('/assets/anim/field_ual.json'));if(r.ok)ualClips=((await r.json()).clips as Parameters<typeof THREE.AnimationClip.parse>[0][]).map(c=>THREE.AnimationClip.parse(c));}
+      catch(e){console.warn('library clips not loaded',e);}
+    }
     const fieldClips:Array<readonly [FieldClipName,THREE.AnimationClip]>=useFieldClip
-      ?FIELD_CLIP_NAMES.map(name=>[name,fielderGltf.animations.find(c=>c.name===name)] as const).filter((x):x is readonly [FieldClipName,THREE.AnimationClip]=>!!x[1])
+      ?FIELD_CLIP_NAMES.map(name=>[name,fielderGltf.animations.find(c=>c.name===name)??ualClips.find(c=>c.name===name)] as const).filter((x):x is readonly [FieldClipName,THREE.AnimationClip]=>!!x[1])
       :[];
     if(fieldClips.length&&this.bowler)this.bindFieldClips(this.bowler,fieldClips);
     for (let i=0; i<10; i++) {
@@ -901,7 +965,7 @@ export class Stadium {
     this.ball.castShadow=true;
     // Pass 9: the crowd streams in after the match is playable; it never blocks the lobby or the first ball.
     // Player LODs (and the phone path) are part of the match, so their materials are what precompile() sees.
-    this.lods = await installMatchLods(this.scene, this.shadowActors.map(a => a.root), ()=>this.quality==='low',()=>this.phonePerformance,()=>this.quality==='high');
+    this.lods = await installMatchLods(this.scene, this.shadowActors.map(a => a.root), ()=>this.quality==='low',()=>this.phonePerformance,()=>this.phoneDisplay);
     this.disposeLods = this.lods?.dispose;
     if (this.disposed) { this.disposeLods?.(); return; }
     this.pendingCrowd=()=>this.loadCrowd(loader,stadium.scene);
@@ -988,7 +1052,9 @@ export class Stadium {
   }
   private readonly coarse=matchMedia('(pointer: coarse)').matches;
   get phoneDisplay(){return this.coarse&&!this.debug;}
-  get phonePerformance(){return this.phoneDisplay&&this.quality!=='ultra';}
+  /** The cheap phone path (unlit stand shell, flat players, lean animation) is Low only. Graphics V2 high-end step 1: a
+   * phone that Auto measured fast enough for Balanced (or a player's choice) draws the full scene, like a desktop. */
+  get phonePerformance(){return this.phoneDisplay&&this.quality==='low';}
   private readonly phoneFrustum=new THREE.Frustum();
   private readonly phoneVP=new THREE.Matrix4();
   private readonly playerBounds=new THREE.Sphere(new THREE.Vector3(),2.9);
@@ -1266,7 +1332,10 @@ export class Stadium {
     // Preserve desktop density and keep the touch playfield within its CSS pixel budget.
     // Low stays at 1 device px per CSS px: 1.25 was tried (Dec 2026) and cost ~5 % fps at 4x on Low (worst second 15-27
     // vs 20-29), so per the plan's rule it was kept at 1.
-    const maxDensity = this.quality === 'ultra' || this.quality === 'high' ? 1.5 : this.quality === 'low' || this.phonePerformance ? 1 : 1.25;
+    // High-end step 1: a phone on Balanced (only phones Auto measured fast) renders 1.75 device px per CSS px, Ultra 2;
+    // at 1.25 its 3x screen magnified the frame 2.4x and read soft. The dynamic scale still lowers it under GPU load.
+    const maxDensity = this.quality === 'low' || this.phonePerformance ? 1
+      : this.phoneDisplay ? (this.quality === 'ultra' ? 2 : 1.75) : this.quality === 'ultra' ? 1.5 : 1.25;
     const tierScale = Math.min(1, maxDensity / pixelRatio(devicePixelRatio, 1));
     // The dynamic scale and the camera-play tier scale both cut resolution; together they never go below SCALE_FLOOR
     // (they multiplied to 0.42 in webcam play, a blocky stadium and ball).
@@ -1345,6 +1414,7 @@ export class Stadium {
     {const bp=s.ballRender??s.ball,bq=s.ballOrientationRender??s.ballOrientation;this.ball.position.set(bp.x,bp.y,bp.z);
     if(bq)this.ball.quaternion.set(bq.x,bq.y,bq.z,bq.w);}
     this.idleClock+=dt;this.lastDt=dt;
+    if(this.fill){const c=this.camera;this.fill.position.copy(c.position).add(this.fillUp);c.getWorldDirection(this.fill.target.position).multiplyScalar(30).add(c.position);}
     if(this.crowdVat){this.crowdVat.crowdTime.value=(this.crowdVat.crowdTime.value+dt)%3600;this.crowdVat.crowdReaction.value=this.crowdReaction.update(dt);}
     this.resultClock=s.phase==='result'?this.resultClock+dt:0;
     this.updateBails(s,dt);
@@ -1790,9 +1860,8 @@ export class Stadium {
         else if(this.debug.mode==='run'){if(!(i>0&&this.poseFielderClipAt(actor,'Field_Run',this.idleClock,true)))poseFielderRun(actor.rig,this.idleClock);}
         else if(this.debug.mode==='walk'){if(!(i>0&&this.poseFielderClipAt(actor,'Field_Walk',this.idleClock,true)))poseFielderWalk(actor.rig,this.idleClock);}
         else if(this.debug.mode==='throw'&&i===1){
-          const k=this.debug.k??0,dur=this.fieldClipDuration(actor,'Field_Throw',0.8);
-          const t=k<=0.6?(k/0.6)*0.45:0.45+((k-0.6)/0.4)*Math.max(0.05,dur-0.45);
-          if(!this.poseFielderClipAt(actor,'Field_Throw',t))poseThrow(actor.rig,k);
+          const k=this.debug.k??0;
+          if(!this.poseFielderThrowAt(actor,k))poseThrow(actor.rig,k);
         }
         else if(this.debug.mode==='pickup'&&i===1){const k=this.debug.k??0;if(!this.poseFielderClipAt(actor,'Field_Pickup',k*this.fieldClipDuration(actor,'Field_Pickup',0.7)))poseCatch(actor.rig,new THREE.Vector3(-0.2,0.1,0.35),this.idleClock,0);}
         else if(this.debug.mode==='dive'&&i===1){const k=this.debug.k??0;if(!this.poseFielderClipAt(actor,'Field_Dive',k*this.fieldClipDuration(actor,'Field_Dive',1.0)))poseCatch(actor.rig,new THREE.Vector3(-0.5,0.4,0.3),this.idleClock,0);}
@@ -1858,7 +1927,12 @@ export class Stadium {
     const isKeeper=a.role==='keeper';
     // The simulation blends travel with the ball bearing. Preserve lateral keeper dives.
     const pitchFace=Math.atan2(-a.x,-a.z);
-    const keepFacingPitch=isKeeper&&(a.state==='keep'||a.state==='dive'||(a.state==='recover'&&a.action==='dived'));
+    // After returning the ball the simulation leaves the keeper in 'return', still facing the side he threw from, until
+    // the next delivery: he crouched for the next ball looking at the side (Sai). Back at his mark he faces the pitch.
+    const keepFacingPitch=isKeeper&&(a.state==='keep'||a.state==='dive'||(a.state==='recover'&&a.action==='dived')||(a.state==='return'&&!a.hasBall)
+      // His return to the bowler: the throw clip already turns the body side-on; the simulation's side-on facing on top
+      // of it pointed his chest away from the bowler.
+      ||a.state==='prepare-throw'||a.state==='throw');
     const want=keepFacingPitch?pitchFace:a.facing;
     const head=turnBody(this.heading.get(actor)??want,want,this.lastDt);
     this.heading.set(actor,head);root.rotation.y=head;
@@ -1933,8 +2007,8 @@ export class Stadium {
       if(a.state==='recover'&&a.action==='dived'&&this.poseFielderClipAt(actor,this.keeperDiveClip,0.45+(a.stateTime??0)))return;
       if((a.state==='catch'||a.state==='collect')&&this.poseFielderClipAt(actor,'Keep_Take',.16+stateTime,false,false,takePoint()))return;
       if(s.phase==='result'&&(a.action==='caught'||(a.action==='collected'&&this.resultClock<0.6))&&speed<0.8&&this.poseFielderClipAt(actor,'Keep_Take',0.26+this.resultClock))return;
-      if(speed>2.2&&this.poseFielderClipAt(actor,'Field_Run',(stride/1.8)*this.fieldClipDuration(actor,'Field_Run',0.7667),true))return;
-      if(speed>0.6&&a.state!=='keep'&&this.poseFielderClipAt(actor,'Field_Walk',(stride/1.32)*this.fieldClipDuration(actor,'Field_Walk',0.9),true))return;
+      if(speed>2.2&&this.poseFielderRunAt(actor,stride))return;
+      if(speed>0.6&&a.state!=='keep'&&this.poseFielderWalkAt(actor,stride))return;
       const ballIncoming=(s.stage==='delivery'||(s.stage==='in-play'&&s.ball.z<=a.z+0.5))&&!a.hasBall&&(s.ballHeld??-1)<0&&s.phase!=='result';
       if(ballIncoming){
         if(ballDist<1.65&&this.poseFielderClipAt(actor,'Keep_Take',.16*(1-ballDist/1.65),false,false,takePoint()))return;
@@ -1952,12 +2026,7 @@ export class Stadium {
     }
     if(a.state==='throw'||a.state==='prepare-throw'){
       const k=a.state==='prepare-throw'?Math.min(0.48,0.3+(a.stateTime??0)*0.5):Math.min(1,0.48+(a.stateTime??0)/0.22*0.12+Math.max(0,(a.stateTime??0)-0.22)*0.7);
-      if(useClip){
-        const dur=this.fieldClipDuration(actor,'Field_Throw',0.8);
-        // Sync throw release (k = 0.6) to Field_Throw's 0.45 s release frame.
-        const throwT=k<=0.6?(k/0.6)*0.45:0.45+((k-0.6)/0.4)*Math.max(0.05,dur-0.45);
-        if(this.poseFielderClipAt(actor,'Field_Throw',throwT))return;
-      }
+      if(useClip&&this.poseFielderThrowAt(actor,k))return;
       actor.poseSource='field-throw';actor.lockFeet=false;
       poseThrow(actor.rig,k);return;
     }
@@ -1988,18 +2057,21 @@ export class Stadium {
     }
     // Run cycle from distance (Field_Run / poseFielderRun cover ~1.8 m per cycle).
     if(speed>2.2&&a.state!=='walk-in'){
-      if(useClip&&this.poseFielderClipAt(actor,'Field_Run',(stride/1.8)*this.fieldClipDuration(actor,'Field_Run',0.7667),true))return;
+      if(useClip&&this.poseFielderRunAt(actor,stride))return;
       actor.poseSource='field-run';actor.lockFeet=false;
       poseFielderRun(actor.rig,stride/4.68);return;
     }
     // Walk cycle from distance (Field_Walk / poseFielderWalk: 0.66 m per step, 1.32 m per 2-step cycle).
     if(speed>0.4){
-      if(useClip&&this.poseFielderClipAt(actor,'Field_Walk',(stride/1.32)*this.fieldClipDuration(actor,'Field_Walk',0.9),true))return;
+      if(useClip&&this.poseFielderWalkAt(actor,stride))return;
       actor.poseSource='field-walk';
       poseFielderWalk(actor.rig,stride/3.43);return;
     }
     // Field_Ready is a 0.8 s bounce on the toes (3 cm of hip travel): right for the split step as the ball is bowled,
     // but looped while standing between balls it read as players bobbing (Sai). Elsewhere: calm breathing.
+    // Between balls: the library idle (a relaxed stand with natural weight shifts), each fielder at their own phase;
+    // as the ball is bowled, the Field_Ready split step.
+    if(useClip&&s.stage!=='delivery'&&this.poseFielderClipAt(actor,'UAL_Idle',this.idleClock+i*.91,true))return;
     if(useClip&&this.poseFielderClipAt(actor,'Field_Ready',s.stage==='delivery'?this.idleClock+i*0.19:this.calmClipTime(i),true))return;
     if(isBowler||!actor.blend.settled(actor.poseSource)||(this.frame+i)%3===0)poseFielder(actor.rig,this.idleClock+i*.9,s.stage==='delivery'||a.role==='keeper'?1:0);
   }
