@@ -25,3 +25,19 @@ On each supported host run camera-only first and repeat with the controller. Tes
 [Replay results](reliability.jsonl) retain the same camera classifications. The 260°/s phone waggle now produces zero shot starts. The 600°/s swing produces one start and one confirmation. Phone contact requires a trusted camera grip within 300 ms. Phone samples are checked for sequence, timestamp and, when synchronised, age. Old packets remain visible once in diagnostics. A page refresh invalidates calibration and resets the phone clock. Session identifiers separate messages across reloads and do not authenticate a player.
 
 Automatic play waits for the timing test and for fresh motion if a phone was requested. Disconnect to continue camera-only. Camera and controller use the same 84 cm bat. The browser probe uses generated events and an iPhone browser profile to exercise the polling transport. Run it against a private local Vite server with CRICKET_E2E_URL set to its origin.
+
+## Phase 2 first pass on movement
+
+Full body and Easy are the camera defaults. At standard sensitivity, relative hand motion has the same gain on Beginner, Easy and Natural. Existing reach limits and the nominal 50 cm torso scale still apply. Compact retains its amplification. The depth estimator compares torso shape over at least 33 ms when available to reduce false motion from noisy 60 Hz landmarks. Wrists now contribute to framing warnings.
+
+Reproduce the [step replay](steps.jsonl) with Node 24.
+
+```sh
+node --experimental-transform-types --import ./tools/ts-resolve.mjs tools/movementReplay.ts
+```
+
+A generated player moves 30 cm across and 50 cm toward the camera with hands stationary relative to the shoulders. Each pair reports lateral and depth travel in world centimetres after settling. Twelve landscape trials use a level 16∶9 camera. Twelve portrait trials use a 9∶16 camera pitched 12°. Each group covers both hands, 15/30/60 Hz and both availability states of 3D landmarks.
+
+In four level 60 Hz cases the previous estimator reported zero forward travel. The revised estimator reports 50–51 cm. In 18 trials with a visible grip the largest error in the rounded results was 3 cm per axis. In the other six the left-handed pose moved both wrists beyond the portrait crop (projected horizontal positions around 105% and 106%). The tracker withheld the grip. None of the 24 trials triggered a swing. These are simulated projections and exclude inference, rendering and human variation.
+
+Browser checks exercise polling and WebSocket pairing using synthetic events in Chromium. The phone relay runs in development and LAN preview. A static deployment needs separate relay infrastructure.

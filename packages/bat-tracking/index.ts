@@ -175,8 +175,10 @@ export interface BatPose {
   root?: Vec3;
 }
 export const TRUST_MIN = 0.6;
-/** Bat length in torso lengths (0.84 m bat / ~0.5 m torso). */
-export const BAT_LENGTH_T = 1.68;
+/** Nominal torso length for body-relative measurements, in metres. */
+export const BODY_TO_METRES = 0.5;
+export const BAT_LENGTH_M = 0.84;
+export const BAT_LENGTH_T = BAT_LENGTH_M / BODY_TO_METRES;
 
 function handCenter(frame: PoseFrame, w: number, i: number, p: number): Lm | null {
   const W = landmark(frame, w); if (W.v < MIN_VISIBILITY) return null;
@@ -317,15 +319,12 @@ export class AutoCalibration {
 export type ControlMode = 'beginner' | 'easy' | 'natural';
 export interface BatWorld { grip: Vec3; tip: Vec3; dir: Vec3; trusted: boolean; timestamp: number }
 
-/** Metres per torso length. */
-export const BODY_TO_METRES = 0.5;
-export const BAT_LENGTH_M = 0.84;
 /** World grip position when the player's hands are at their learned neutral position (right-hander; x mirrors). */
 export const NEUTRAL_GRIP_WORLD = v3(-0.12, 0.95, 9.15);
-/** Movement gain: Easy amplifies so small, comfortable movements cover the hitting zone. */
+/** Full movement preserves reach across assistance settings. Compact amplifies small movements. */
 export const MODE_GAIN: Record<ControlMode, Record<MovementMode, number>> = {
-  beginner: { compact: 1.7, full: 1.35 },
-  easy: { compact: 1.7, full: 1.35 },
+  beginner: { compact: 1.7, full: 1 },
+  easy: { compact: 1.7, full: 1 },
   natural: { compact: 1.25, full: 1.0 },
 };
 
