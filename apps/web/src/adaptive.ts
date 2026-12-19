@@ -120,3 +120,8 @@ export class FrameScaler {
     return this.scale;
   }
 }
+
+/** Only stationary background fielders can skip animation in desktop camera play. */
+export function backgroundFielder(index:number, state:string, hasBall:boolean, distanceSquared:number) {
+  return index > 0 && state === 'ready' && !hasBall && distanceSquared > 12 ** 2;
+}

@@ -37,7 +37,7 @@ import { addFloodlightGlow, BigScreen, ContactShadows } from './stadiumDressing'
 import { AMBIENT, DIRECTIONAL_LIGHT, FLOODLIGHT_EMISSIVE, NO_SHADOW_PROPS, shadowFrame, SKY_BACKGROUND, skyPeakAzimuth, skyYawToKey, STADIUM_FOG, TONE_EXPOSURE, toneCurve, stadiumMSAA } from './stadiumLighting';
 import { FULL_BATTER, pixelRatio, usesFullBatter } from './render/graphics';
 import { postTierFor } from './render/postfx';
-import { SCALE_FLOOR } from './adaptive';
+import { backgroundFielder, SCALE_FLOOR } from './adaptive';
 import { BallVisibility, type BallVisibilityMode } from './ballVisibility';
 import { applyCrowdVat, CrowdReaction, crowdInstanceAttributes, loadCrowdVat, vatIndexChannel } from './render/crowdVat';
 import { BallStreak } from './render/ballStreak';
@@ -924,6 +924,9 @@ export class Stadium {
     if(import.meta.env.DEV)(window as unknown as {__crowdPlaced:number}).__crowdPlaced=placed;
   }
   private readonly coarse=matchMedia('(pointer: coarse)').matches;
+  private get cameraFieldBudget(){
+    return this.budget && !this.phoneDisplay && !this.replaying && !this.debug && !this.renderer.shadowMap.enabled;
+  }
   get phoneDisplay(){return this.coarse&&!this.debug;}
   get phonePerformance(){return this.phoneDisplay&&this.quality!=='ultra';}
   private readonly phoneFrustum=new THREE.Frustum();
@@ -1259,7 +1262,7 @@ export class Stadium {
     const calm=s.phase!=='bowling';
     if(this.calmStance&&!calm)this.stanceStart=this.idleClock-this.calmClipTime(0); // continue from the held pose
     this.calmStance=calm;
-    if(this.phonePerformance&&!lobby){
+    if((this.phonePerformance||this.cameraFieldBudget)&&!lobby){
       this.phoneFrame++;
       // Hysteresis keeps a single long frame from changing detail.
       this.phonePressure=THREE.MathUtils.clamp(this.phonePressure+(wallMs>41?2:wallMs<36?-1:0),0,36);
@@ -1288,7 +1291,7 @@ export class Stadium {
       const view=this.director.update(s,dt,{lobby,hand:this.hand,aspect:this.camera.aspect,replay:this.replaying});
       this.camera.position.copy(view.position);this.camera.lookAt(view.look);
       if(Math.abs(this.camera.fov-view.fov)>0.01){this.camera.fov=view.fov;this.camera.updateProjectionMatrix();}
-      if(this.phonePerformance){
+      if(this.phonePerformance||this.cameraFieldBudget){
         this.camera.updateMatrixWorld();
         this.phoneFrustum.setFromProjectionMatrix(this.phoneVP.multiplyMatrices(this.camera.projectionMatrix,this.camera.matrixWorldInverse));
       }
@@ -1501,7 +1504,7 @@ export class Stadium {
     this.bowler?.restorePose();
     for (const actor of this.fielders) {
       actor.restorePose();
-      if(!this.phonePerformance&&!actor.root.parent){this.scene.add(actor.root);actor.root.visible=true;}
+      if(!this.phonePerformance&&!this.cameraFieldBudget&&!actor.root.parent){this.scene.add(actor.root);actor.root.visible=true;}
     }
     for (const umpire of this.umpires) umpire.restorePose();
     // World-space reads update their own chains. The renderer propagates the final poses.
@@ -1736,7 +1739,9 @@ export class Stadium {
         return;
       }
       const agent=i===0?keeper:outfield[i-1];
-      if(this.phonePerformance&&agent&&!agent.hasBall){
+      const background=this.cameraFieldBudget && agent && backgroundFielder(i,agent.state,agent.hasBall,
+        (agent.x-this.camera.position.x)**2+(agent.z-this.camera.position.z)**2);
+      if((this.phonePerformance||background)&&agent&&!agent.hasBall){
         this.playerBounds.center.set(agent.x,.95,agent.z);
         if(!this.phoneFrustum.intersectsSphere(this.playerBounds)){
           // Invisible roots still traverse every bone in Three's matrix pass.
@@ -1746,10 +1751,10 @@ export class Stadium {
           return;
         }
       }
-      if(this.phoneFrame>1&&this.phonePerformance&&agent&&actor.root.visible&&actor.root.parent&&!agent.hasBall
+      if(this.phoneFrame>1&&(this.phonePerformance||background)&&agent&&actor.root.visible&&actor.root.parent&&!agent.hasBall
         &&(i>0||s.phase==='ready'||s.stage==='runup')
         &&(i===0||actor.root.position.distanceToSquared(this.camera.position)>12**2)
-        &&(this.phoneFrame+i)%(this.leanPhone?4:2)!==0){
+        &&(this.phoneFrame+i)%(this.leanPhone&&!background?4:2)!==0){
         actor.root.position.set(agent.x,actor.root.position.y,agent.z);
         return;
       }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ADAPT, AdaptiveRender, SCALE_FLOOR, TIERS } from '../apps/web/src/adaptive';
+import { backgroundFielder, ADAPT, AdaptiveRender, SCALE_FLOOR, TIERS } from '../apps/web/src/adaptive';
 
 describe('hardware-adaptive render tier', () => {
   it('steps decorative cost down under sustained low pose rate, one tier per window, crowd before shadows before scale', () => {
@@ -35,4 +35,13 @@ describe('hardware-adaptive render tier', () => {
     for (let i = 0; i < 40; i++) u.update({ posesPerSec: 25, ageP95Ms: 100 }, (t += 1000));
     expect(u.tier.name).toBe('full');
   });
+});
+
+it('keeps nearby fielders, keeper and active plays at full cadence',()=>{
+  expect(backgroundFielder(1,'ready',false,400)).toBe(true);
+  expect(backgroundFielder(0,'ready',false,400)).toBe(false);
+  expect(backgroundFielder(1,'ready',true,400)).toBe(false);
+  expect(backgroundFielder(1,'ready',false,144)).toBe(false);
+  for(const action of ['intercept','catch','chase','collect','throw','dive','walk-in'])
+    expect(backgroundFielder(1,action,false,400)).toBe(false);
 });
