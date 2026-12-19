@@ -1,6 +1,7 @@
 import { memo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode, type Ref } from 'react';
 import type { GameSnapshot } from '../../../packages/cricket';
 import { canLeave } from '../../../packages/cricket/manualStroke';
+import { LOFT_CONFIDENCE } from '../../../packages/cricket/confidence';
 import { manualTimingMeter, MANUAL_WIND_UP_MS } from '../../../packages/cricket/timing';
 import { eventPressTime, gamepadHint, type BattingButton, type BattingInput } from './input/battingInput';
 import {
@@ -28,11 +29,16 @@ function placementStyle(layout: BattingLayout, id: LayoutControl): CSSProperties
   } as CSSProperties;
 }
 
-function ShotControl({ input, id, layout }: { input: BattingInput; id: BattingButton; layout: BattingLayout }) {
+function ShotControl({ input, id, layout, confidence }: { input: BattingInput; id: BattingButton; layout: BattingLayout; confidence?: number }) {
   const pending = useRef<{ time: number; pointer: number } | null>(null);
   const loft = id === 'loft' ? input.loft : undefined;
-  return <button type="button" className="bat-control" data-control={id} style={placementStyle(layout, id)}
-    aria-label={CONTROL_LABELS[id]} aria-pressed={loft}
+  // Loft carries the batter's confidence as a ring (the confidence bar over the batter was removed): green once lofted
+  // shots are safe (LOFT_CONFIDENCE), amber below.
+  const ring = id === 'loft' && confidence !== undefined
+    ? { '--confidence': `${Math.round(confidence * 100)}%`, '--confidence-colour': confidence >= LOFT_CONFIDENCE ? '#5fe08a' : '#f0b54a' } : {};
+  return <button type="button" className={`bat-control${id === 'loft' && confidence !== undefined ? ' with-confidence' : ''}`} data-control={id}
+    style={{ ...placementStyle(layout, id), ...ring } as CSSProperties}
+    aria-label={CONTROL_LABELS[id] + (id === 'loft' && confidence !== undefined ? `, batter confidence ${Math.round(confidence * 100)}%` : '')} aria-pressed={loft}
     onPointerDown={event => {
       if (event.button === 0) {
         pending.current = { time: eventPressTime(event.timeStamp, performance.timeOrigin), pointer: event.pointerId };
@@ -126,14 +132,14 @@ export function BattingMeters({ snapshot, marker, showTiming = true }: { snapsho
   </section>;
 }
 
-export const BattingControls = memo(function BattingControls({ input, layout, canRun, runRisk }: {
+export const BattingControls = memo(function BattingControls({ input, layout, canRun, runRisk, confidence }: {
   // BattingInput mutates in place. Compare a snapshot of its visible values too.
-  controlsKey?: string; input: BattingInput; layout: BattingLayout; canRun: boolean; runRisk: ReactNode;
+  controlsKey?: string; input: BattingInput; layout: BattingLayout; canRun: boolean; runRisk: ReactNode; confidence?: number;
 }) {
   const shots = SHOTS.filter(id => id !== 'leave' || canLeave(input.format));
   return <div className="bat-control-layer" data-batting-controls role="group" aria-label="Manual batting controls">
     <Joystick input={input} layout={layout} />
-    {[...shots, ...(canRun ? RUNNING : [])].map(id => <ShotControl key={id} id={id} input={input} layout={layout} />)}
+    {[...shots, ...(canRun ? RUNNING : [])].map(id => <ShotControl key={id} id={id} input={input} layout={layout} confidence={id === 'loft' ? confidence : undefined} />)}
     {canRun && runRisk}
   </div>;
 });

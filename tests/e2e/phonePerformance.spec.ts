@@ -58,7 +58,7 @@ test('landscape touch controls, rendering budget and memory under 4x CPU throttl
   // No batting meters by default (timing bar off, confidence meter removed): nothing covers the batter.
   expect(await page.locator('.bat-meters').count()).toBe(0);
   await snapshot('ready');
-  await page.getByRole('button', { name: 'Play front-foot shot or start delivery' }).tap({ position: { x: 422, y: 60 } });
+  await page.getByRole('button', { name: 'Play a shot (tap, or swipe in its direction) or start delivery' }).tap({ position: { x: 422, y: 60 } });
   await expect(page.locator('#game-state')).toHaveAttribute('data-phase', 'bowling', { timeout: 10_000 });
   const sample = await page.evaluate(async () => {
     const a = (window as unknown as { __arena: Stadium }).__arena;

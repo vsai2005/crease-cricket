@@ -45,7 +45,7 @@ test.describe('phone batting HUD', () => {
     }
     await expect(controls.getByRole('button', { name: 'Run', exact: true })).toHaveCount(0);
     await page.screenshot({ path: `${EVIDENCE}/phone.png` });
-    await page.getByRole('button', { name: 'Play front-foot shot or start delivery' }).tap({ position: { x: 422, y: 60 } });
+    await page.getByRole('button', { name: 'Play a shot (tap, or swipe in its direction) or start delivery' }).tap({ position: { x: 422, y: 60 } });
     const box = (await front.boundingBox())!;
     await waitForShotWindow(page);
     await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);

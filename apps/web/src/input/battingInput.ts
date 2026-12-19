@@ -54,6 +54,8 @@ export function stickDirection(x: number, y: number): Vector {
   return { x: x * scale, y: -y * scale };
 }
 
+/** Swipe length up the screen (CSS px) that lofts a swipe shot. */
+export const SWIPE_LOFT_PX = 110;
 export function swipeDirection(dx: number, dy: number): Vector | null {
   return Math.hypot(dx, dy) >= SWIPE_MIN_PX ? { x: dx, y: -dy } : null;
 }
@@ -118,6 +120,24 @@ export class BattingInput {
     if (!aim) return false;
     this.setJoystick(aim.x, aim.y);
     return true;
+  }
+
+  /** Swipe batting (right half of a touch screen, as in the top mobile cricket games): one swipe sets the direction and
+   * plays the shot, timed from the touch-down; the foot is chosen from the length (autoFoot). A long, mostly upward
+   * swipe lofts this shot whatever the Loft toggle says. Returns false for a swipe too short to count. */
+  swipeShot(dx: number, dy: number, pressTime: number): boolean {
+    const aim = swipeDirection(dx, dy);
+    if (!aim) return false;
+    this.lastDevice = 'pointer';
+    this.setJoystick(aim.x, aim.y);
+    const loft = this.loft || (-dy >= SWIPE_LOFT_PX && -dy > Math.abs(dx) * 1.5);
+    this.emit({ type: 'bat', intent: { direction: this.direction, foot: 'auto', advance: false, leave: false, loft, pressTime } });
+    return true;
+  }
+
+  /** One-tap batting (a tap on the pitch area): the aimed direction, foot from the length (autoFoot). */
+  autoShot(pressTime: number): void {
+    this.emit({ type: 'bat', intent: { direction: this.direction, foot: 'auto', advance: false, leave: false, loft: this.loft, pressTime } });
   }
 
   press(button: BattingButton, pressTime: number, device: BattingInput['lastDevice'] = 'pointer'): void {
