@@ -7,10 +7,22 @@ import { SwingIntent, type NaturalSwingEvent } from './swing.ts';
 export function unmirror(frame: PoseFrame): PoseFrame {
   const l = new Float32Array(frame.landmarks);
   for (let i = 0; i < l.length; i += 4) l[i] = 1 - l[i];
+  // Hip-relative 3D coordinates are centred at zero, image positions at 0.5.
+  const world = frame.world && new Float32Array(frame.world);
+  if (world) for (let i=0;i<world.length;i+=3) world[i]=-world[i];
   // Left/right landmark IDs swap in a mirror image.
-  const swap = (a: number, b: number) => { for (let k = 0; k < 4; k++) { const t = l[a * 4 + k]; l[a * 4 + k] = l[b * 4 + k]; l[b * 4 + k] = t; } };
+  const swap = (a: number, b: number) => {
+    for (let k=0;k<4;k++) {
+      const i=a*4+k,j=b*4+k;
+      [l[i],l[j]]=[l[j],l[i]];
+    }
+    if (world) for(let k=0;k<3;k++){
+      const i=a*3+k,j=b*3+k;
+      [world[i],world[j]]=[world[j],world[i]];
+    }
+  };
   for (const [a, b] of [[11, 12], [13, 14], [15, 16], [17, 18], [19, 20], [21, 22], [23, 24], [25, 26], [27, 28], [29, 30], [31, 32], [1, 4], [2, 5], [3, 6], [7, 8], [9, 10]]) swap(a, b);
-  return { ...frame, landmarks: l };
+  return { ...frame, landmarks: l, world };
 }
 
 export interface TrackerOptions {
@@ -52,7 +64,11 @@ export class FreeTracker {
       const batBusy = this.intent.swinging;
       full = this.fullBody.update(frame, batBusy);
       // Not the active player (another person / a jump no one can make): this frame cannot move the bat.
-      if (!full.identity.accept) return { body: null, pose: null, event: null, full };
+      if (!full.identity.accept) {
+        // A single noisy scale estimate must not erase a stroke in progress.
+        if (full.identity.state === 'confirm') this.intent.reset();
+        return { body: null, pose: null, event: null, full };
+      }
     }
     const swinging = this.intent.swinging;
     const hold = swinging || this.frozen;

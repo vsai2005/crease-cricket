@@ -681,9 +681,10 @@ function App(){
    },
    onBatLost:ageMs=>{resetPhoneInput();if(screenRef.current==='play')engine.current.batLost(engineLag(ageMs));},
    onSwing:e=>{
-    const accepted=screenRef.current==='play'&&readyRef.current;
+    const accepted=screenRef.current==='play'&&readyRef.current&&!e.physicalOnly;
     logEvent({type:'swing',shot:e.shot,confidence:e.confidence,power:+e.power.toFixed(2),peakSpeed:+e.peakSpeed.toFixed(2),excursion:+(e.excursion??0).toFixed(2),dur:Math.round(e.endTime-e.startTime),intended:intendedRef.current,screen:screenRef.current,accepted});
     setLastSwing({shot:e.shot,power:e.power,direction:e.delta.x,at:Date.now(),confidence:e.confidence});
+    if(e.physicalOnly)return;
     if(calibRef.current){calibRef.current.peaks.push(e.peakTime);return;} // timing test: measure only
     if(!accepted||phoneOn())return; // a linked phone's gyro times the swings instead
     const classic=TO_CLASSIC[e.shot];engine.current.liveShot=classic;

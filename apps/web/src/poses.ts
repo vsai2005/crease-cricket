@@ -126,7 +126,11 @@ export function seatBottomHand(rig: HumanRig, batQuat: THREE.Quaternion, origin:
     setWorldQuaternion(f.foot, f.rotation);
   }
   for (const arm of arms) {
-    if (!arm.palm) continue;
+    if (!arm.palm) {
+      const guide=body?.bends?.[arm.side==='l'?0:1];
+      if(guide) arm.pole=guidedPole(V(arm.side==='l'?-.6:.6,-1,-.2),guide);
+      continue;
+    }
     const shoulder = rig.root.worldToLocal(rig.b(`upperarm_${arm.side}`).getWorldPosition(V(0, 0, 0)));
     arm.pole = guidedPole(battingElbowPole(shoulder, arm.pos, topSide, arm.side === topSide),body?.bends?.[arm.side==='l'?0:1]);
   }
