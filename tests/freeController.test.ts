@@ -9,7 +9,7 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 const spec: BodySpec = { cx: 0.45, cy: 0.35, torso: 0.28, yawDeg: 60, hand: 'right', seed: 2 };
 
-async function harness(script: PoseFrame[], interval = 66) {
+async function harness(script: PoseFrame[], interval = 66, capture?: () => Promise<ImageBitmap>) {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] });
   const track = Object.assign(new EventTarget(), { stop: vi.fn() });
   const stream = { getTracks: () => [track], getVideoTracks: () => [track] };
@@ -20,7 +20,7 @@ async function harness(script: PoseFrame[], interval = 66) {
   const video = { srcObject: null, play: vi.fn(async () => undefined), pause: vi.fn(), readyState: 2,
     requestVideoFrameCallback: (cb: VideoFrameRequestCallback) => { next = cb; return 1; }, cancelVideoFrameCallback: vi.fn() };
   let i = 0;
-  vi.mocked(createPoseEngine).mockResolvedValue({ backend: 'worker', close: vi.fn(),
+  vi.mocked(createPoseEngine).mockResolvedValue({ backend: 'worker', capture, close: vi.fn(),
     infer: async (_, time) => ({ frame: { ...script[Math.min(i++, script.length - 1)], timestamp: time }, inferenceMs: 40 }) });
   const states: MotionState[] = [], shots: string[] = []; let bats = 0;
   const c = new FreeMotionController({ onStatus: s => states.push(s.state), onBat: () => bats++, onSwing: e => shots.push(e.shot) }, { handedness: 'right', mode: 'full', control: 'natural' });
@@ -89,4 +89,26 @@ it('stops a late permission grant before attaching video or loading pose', async
   for (const track of tracks) expect(track.stop).toHaveBeenCalledOnce();
   expect(video.play).not.toHaveBeenCalled();
   expect(video.srcObject).toBeNull();
+});
+
+it('bounds outstanding copies and closes late images after stop',async()=>{
+  const finish: Array<(b: ImageBitmap)=>void>=[];
+  const h=await harness(idleFrames(spec,500),66,()=>new Promise(resolve=>finish.push(resolve)));
+  await h.run(6);
+  expect(finish.length).toBe(2);
+  expect(h.c.stats.captureSkipped).toBe(4);
+  h.c.stop();
+  const close=vi.fn();
+  for(const done of finish)done({close} as unknown as ImageBitmap);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(close).toHaveBeenCalledTimes(2);
+  expect(h.c.stats.results).toBe(0);
+});
+
+it('does not substitute a later image for a failed copy',async()=>{
+  const h=await harness(idleFrames(spec,500),66,async()=>{throw Error('copy failed');});
+  await h.run(3);
+  expect(h.c.stats.droppedBefore).toBe(3);
+  expect(h.c.stats.results).toBe(0);
+  h.c.stop();
 });

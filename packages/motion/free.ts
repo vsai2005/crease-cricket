@@ -65,6 +65,7 @@ const FRESH_MS = 20;
 
 /** Capture / inference counters (Stage 6 diagnostics; never used for gameplay decisions). */
 export interface PipelineStats {
+  captureMs: number[]; dispatchAgeMs: number[]; captureSkipped: number;
   framesSeen: number; processed: number; droppedBefore: number; droppedAfter: number; results: number;
   /** Recent completed-pose gaps (ms), sample ages (ms) and per-stage timings (ms). */
   gaps: number[]; ages: number[]; infer: number[]; prepare: number[]; roundtrip: number[];
@@ -99,7 +100,7 @@ export class FreeMotionController {
   private static release(f: { shot?: Promise<ImageBitmap | null> } | null) { void f?.shot?.then(b => b?.close()); }
   private lastResultAt = 0;
   private newestSeen: { time: number; media: number } | null = null;
-  readonly stats: PipelineStats = { framesSeen: 0, processed: 0, droppedBefore: 0, droppedAfter: 0, results: 0, gaps: [], ages: [], infer: [], prepare: [], roundtrip: [], skewMedia: [], skewCallback: [], legacy: LEGACY_PIPELINE };
+  readonly stats: PipelineStats = { captureMs: [], dispatchAgeMs: [], captureSkipped: 0, framesSeen: 0, processed: 0, droppedBefore: 0, droppedAfter: 0, results: 0, gaps: [], ages: [], infer: [], prepare: [], roundtrip: [], skewMedia: [], skewCallback: [], legacy: LEGACY_PIPELINE };
 
   constructor(private readonly callbacks: FreeMotionCallbacks, options: FreeMotionOptions) {
     this.tracker = new FreeTracker({ hand: options.handedness, movement: options.mode, control: options.control, mirrored: options.mirrored, sensitivity: options.sensitivity, body: options.body ?? 'off' });
@@ -228,13 +229,26 @@ export class FreeMotionController {
   private watchFrames() {
     const video = this.video, signal = this.abort?.signal;
     if (!video || !signal || signal.aborted) return;
+    let captures = 0; // Per session. Bound async bitmap work as well as the inference queue.
     const seen = (time: number, mediaTime: number) => {
       if (signal.aborted) return;
       this.stats.framesSeen++;
       this.newestSeen = { time, media: mediaTime };
       // Capture the pixels now (they belong to this callback's timestamp), then queue; release anything dropped.
       const engine = this.engine, video = this.video;
-      const shot = engine?.capture && video && video.readyState >= 2 ? engine.capture(video).catch(() => null) : undefined;
+      if (captures >= 2) { this.stats.captureSkipped++; arm(); return; }
+      let shot: Promise<ImageBitmap | null> | undefined;
+      if (engine?.capture && video && video.readyState >= 2) {
+        const begin = performance.now();
+        captures++;
+        shot = engine.capture(video).catch(() => null).finally(() => {
+          captures--;
+          if (!signal.aborted) {
+            this.stats.captureMs.push(performance.now()-begin);
+            if (this.stats.captureMs.length>600) this.stats.captureMs.shift();
+          }
+        });
+      }
       FreeMotionController.release(this.gate.offer({ time, media: mediaTime, shot, captureDelay: shot && video ? (video.currentTime - mediaTime) * 1000 : undefined }));
       this.pump();
       arm();
@@ -260,7 +274,10 @@ export class FreeMotionController {
     }
     const f = this.gate.take();
     if (!f) return;
-    void this.frame(f.time, f.media, f.shot, f.captureDelay).finally(() => { this.gate.done(); this.pump(true); });
+    const session = this.abort;
+    void this.frame(f.time, f.media, f.shot, f.captureDelay).finally(() => {
+      if (this.abort === session) { this.gate.done(); this.pump(true); }
+    });
   }
 
   private async frame(time: number, mediaTime: number, shotPromise?: Promise<ImageBitmap | null>, captureDelay?: number) {
@@ -272,6 +289,14 @@ export class FreeMotionController {
     if (!this.clock.accept(time, performance.now(), adaptiveFrameAgeLimit(this.ages))) { skip(); this.dropped++; this.stats.droppedBefore++; return; }
     this.stats.processed++;
     const shot = shotPromise ? await shotPromise : null;
+    const dispatchAge = performance.now()-time;
+    if (signal.aborted || document.visibilityState !== 'visible' || engine !== this.engine) { shot?.close(); return; }
+    // A failed copy must not silently substitute newer pixels under the old timestamp.
+    if ((shotPromise && !shot) || dispatchAge > POST_INFERENCE_MAX_AGE_MS) {
+      shot?.close(); this.stats.droppedBefore++; this.dropped++; return;
+    }
+    this.stats.dispatchAgeMs.push(dispatchAge);
+    if (this.stats.dispatchAgeMs.length>600) this.stats.dispatchAgeMs.shift();
     { const push = (a: number[], v: number) => { if (Number.isFinite(v)) { a.push(v); if (a.length > 600) a.shift(); } };
       // Diagnostic only: video.currentTime minus the frame's mediaTime. On a live camera stream the two clocks differ by
       // a constant offset (~-70 ms measured both before and after the Playability V4 capture fix), so this does NOT
