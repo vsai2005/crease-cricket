@@ -355,7 +355,7 @@ function App(){
    adaptive.beforeDrop=()=>{if(!dscaleOn||!scaler.stepDown())return false;arena.current?.setDynamicScale(scaler.scale);return true;};
    if(import.meta.env.DEV)(window as unknown as {__scaler:FrameScaler}).__scaler=scaler;if(import.meta.env.DEV)(window as unknown as {__adaptive:AdaptiveRender}).__adaptive=adaptive;
    let stadium:Stadium;
-   try{stadium=new Stadium(host.current);}catch(e){setError(`WebGL is unavailable: ${String(e)}`);return;}
+   try{stadium=new Stadium(host.current,qualityRef.current);}catch(e){setError(`WebGL is unavailable: ${String(e)}`);return;}
    arena.current=stadium;stadium.setQuality(qualityRef.current);
    if(import.meta.env.DEV||new URLSearchParams(location.search).has('probe')){(window as unknown as {__arena:Stadium}).__arena=stadium;(window as unknown as {__engine:typeof engine}).__engine=engine;}
    stadium.ready.then(()=>{if(alive){worldReady=true;setLoaded(true);}}).catch(e=>{if(alive)setError(`3D asset load failed: ${e.message}`);});

@@ -26,12 +26,19 @@ export function slimPads(root: THREE.Object3D): { x: number; z: number }[] {
   root.traverse(o => {
     if (!(o instanceof THREE.SkinnedMesh) || o.name === 'ShadowProxy') return;
     const pos = o.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const normal = o.geometry.getAttribute('normal') as THREE.BufferAttribute;
+    const n = new THREE.Vector3();
     for (const set of padVertexSets(o)) {
       let cx = 0, cz = 0; for (const i of set) { cx += pos.getX(i); cz += pos.getZ(i); } cx /= set.size; cz /= set.size;
-      for (const i of set) pos.setXYZ(i, cx + (pos.getX(i) - cx) * PAD_SLIM, pos.getY(i), cz + (pos.getZ(i) - cz) * PAD_SLIM);
+      for (const i of set) {
+        pos.setXYZ(i, cx + (pos.getX(i) - cx) * PAD_SLIM, pos.getY(i), cz + (pos.getZ(i) - cz) * PAD_SLIM);
+        // Scale the pad's own normals. Recomputing the merged mesh would crease every player at its texture seams.
+        n.fromBufferAttribute(normal, i); n.x /= PAD_SLIM; n.z /= PAD_SLIM; n.normalize();
+        normal.setXYZ(i, n.x, n.y, n.z);
+      }
       centres.push({ x: cx, z: cz });
     }
-    if (centres.length) { pos.needsUpdate = true; o.geometry.computeVertexNormals(); o.geometry.computeBoundingSphere(); }
+    if (centres.length) { pos.needsUpdate = normal.needsUpdate = true; o.geometry.computeBoundingSphere(); }
   });
   return centres;
 }

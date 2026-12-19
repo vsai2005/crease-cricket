@@ -6,7 +6,7 @@ export PYTHONIOENCODING=utf-8 COPYFILE_DISABLE=1
 S="${GFX_SESSION:-gfx}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/crease-gfx.XXXXXX")"
-trap 'rm -f "$WORK/bundle.tgz" "$WORK"/part-*; rmdir "$WORK"' EXIT
+trap 'rm -rf "$WORK"' EXIT
 
 # Let Bash and tar use POSIX paths. Only the native Windows CLI needs drive letters.
 native_path() {
@@ -74,9 +74,15 @@ up() {
   cli usage
   cli new -s "$S" ${GFX_GPU:+--gpu "$GFX_GPU"}
   if [[ "${GFX_BATTER_ONLY:-0}" == 1 ]]; then
-    bundle /content/game.tgz public/assets/batter.glb
+    # Pin the self-contained releases from before runtime texture sharing (job_premium.py checks their hashes).
+    local release=094bcbcca68e143ab2e27b7fa5f659b5b5336818
+    mkdir -p "$WORK/public/assets" "$WORK/sources"
+    git -C "$ROOT" show $release:public/assets/batter.glb > "$WORK/public/assets/batter.glb"
+    git -C "$ROOT" show $release:public/assets/bowler.glb > "$WORK/sources/hair.glb"
+    git -C "$ROOT" show babd69cff86fe9d8305fcc4f89c577575a84aca9:public/assets/batter.glb > "$WORK/sources/head.glb"
+    bundle /content/game.tgz -C "$WORK" public/assets/batter.glb sources
   else
-    bundle /content/game.tgz assets public/assets/textures public/assets/batter.glb
+    bundle /content/game.tgz assets public/assets/textures public/assets/players public/assets/batter.glb
   fi
   upload "$ROOT/tools/colab/vm_setup.py" /content/setup.py
   detached "python3 /content/setup.py" /content/setup.log

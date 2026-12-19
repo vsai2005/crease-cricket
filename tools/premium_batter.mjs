@@ -1,4 +1,4 @@
-// Fixed match-light views for comparing batter assets on the dev server.
+// Fixed match-light views for comparing batter assets on the dev server. BATTER_FILE=<glb> swaps in another batter.
 import { mkdir } from 'node:fs/promises';
 import { graphicsChrome } from './graphicsChrome.mjs';
 
@@ -9,6 +9,10 @@ try {
   const page = await browser.newPage({ viewport: { width: 960, height: 900 } });
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
+  if (process.env.BATTER_FILE) {
+    await page.route(/\/assets\/batter(?:_premium)?\.glb(?:\?.*)?$/, route =>
+      route.fulfill({path: process.env.BATTER_FILE, contentType: 'model/gltf-binary'}));
+  }
   await page.goto(url + '?gfx=ultra&dscale=0');
   await page.waitForFunction(() => window.__arena?.umpires?.length, null, { timeout: 180000 });
   await page.evaluate(async () => {
@@ -25,7 +29,7 @@ try {
       a.debug = { shot, progress, pos, look };
       a.batter.root.traverse(o => {
         if (!o.isMesh) return;
-        for (const m of [o.material].flat()) if (/Helmet|Grille|PadStraps/.test(m.name)) m.visible = name !== 'face';
+        for (const m of [o.material].flat()) if (/Helmet|Grille|PadStraps|Fittings/.test(m.name)) m.visible = name !== 'face';
       });
     }, { name, shot, progress, pos, look });
     await page.waitForFunction(() => window.__arena.camera.position.distanceTo(
@@ -43,6 +47,8 @@ try {
   }
   await shoot('shirt', 'straight', .19, [.43, 1.36, 9.1], [-.65, 1.26, 9.5]);
   await shoot('face', 'straight', 0, [-.41, 1.44, 8.67], [-.45, 1.445, 9.4]);
+  await page.evaluate(() => window.__arena.setHandedness('left'));
+  for (const shot of ['straight', 'pull']) await shoot('left-' + shot, shot, .42, [-2.05, 1.12, 7.18], [.65, .85, 9.35]);
   if (errors.length) throw new Error(errors.join('\n'));
 } finally {
   await browser.close();

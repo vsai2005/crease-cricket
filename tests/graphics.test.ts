@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AutoGraphics, graphicsChoice, matchPlan, measuredTier, pixelRatio, RefreshPacer } from '../apps/web/src/render/graphics';
+import { AutoGraphics, graphicsChoice, matchPlan, measuredTier, pixelRatio, RefreshPacer, usesFullBatter } from '../apps/web/src/render/graphics';
 
 describe('graphics budget', () => {
   it('caps density before applying the tier scale', () => {
@@ -130,4 +130,14 @@ describe('graphics budget', () => {
     }
     expect(frames).toEqual(Array.from({length:30}, (_,i) => i*hz/30));
   });
+});
+
+it('downloads the full-detail batter only where it is drawn with its textures', () => {
+  for (const touch of [true, false]) {
+    expect(usesFullBatter('low', touch)).toBe(false);
+    expect(usesFullBatter('high', touch)).toBe(true);
+    expect(usesFullBatter('ultra', touch)).toBe(true);
+  }
+  expect(usesFullBatter('balanced', true)).toBe(false);
+  expect(usesFullBatter('balanced', false)).toBe(true);
 });

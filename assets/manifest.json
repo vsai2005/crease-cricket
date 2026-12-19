@@ -1578,5 +1578,148 @@
     "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
     "modifications": "Unchanged KTX2 from batter.glb at 094bcbcca68e143ab2e27b7fa5f659b5b5336818.",
     "status": "shared runtime map"
+  },
+  {
+    "asset_id": "batter-premium",
+    "category": "character",
+    "author": "Quaternius, MakeHuman Community and CREASE project",
+    "license": "CC0-1.0",
+    "source_url": "https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html",
+    "format": "GLB",
+    "modifications": "Original CREASE shirt, trousers (Blender cloth solve, Cycles selected-to-active bakes), pads, glove bolsters and helmet on the unchanged rig, clips, gloves and shoes of batter.glb at 094bcbcca68e143ab2e27b7fa5f659b5b5336818. MakeHuman head and face maps (repacked) from batter.glb at babd69cff86fe9d8305fcc4f89c577575a84aca9; Quaternius hair. Built by tools/colab/job_premium.py and tools/install_premium.py.",
+    "status": "Optional full-detail striker and non-striker (Balanced on desktop, High and Ultra)",
+    "path": "public/assets/batter_premium.glb",
+    "bytes": 4330848,
+    "sha256": "613ba1e9cf5e64aabd3193c53bc046599de540b0b2bcf5507b8d0bf41a0bda47",
+    "acquired": "2026-12-19",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "license_path": "assets/licenses/cc0-1.0.txt",
+    "attribution": "Quaternius Universal Base Characters (CC0), MakeHuman Community CC0 system pack (kit) and CREASE additions",
+    "source_asset_id": "quaternius-original",
+    "originals": [
+      {
+        "path": "assets/originals/quaternius/SOURCE.md",
+        "bytes": 566,
+        "sha256": "462c8473203ddccb73e34b6b63da01f7ac5b425f1c9cf7a2f53d275cf2c9b6ac"
+      },
+      {
+        "path": "assets/originals/quaternius/Superhero_Male_FullBody.bin",
+        "bytes": 720076,
+        "sha256": "459003f9745853ae562a85506a2b94dd56515c1f37728f9fa3d2ce1a3e4cd92f"
+      },
+      {
+        "path": "assets/originals/quaternius/Superhero_Male_FullBody.gltf",
+        "bytes": 30989,
+        "sha256": "e7fcea214ecf8855afbf910b50de6f9c7d1decfb71ca28bad8a4481452dafeb4"
+      },
+      {
+        "path": "assets/originals/quaternius/T_Eye_Brown.png",
+        "bytes": 35958,
+        "sha256": "d08e3356a83211bc6ca21fe3a8e39f4b5c1a3b8f85457fc2c0fb57be09935025"
+      },
+      {
+        "path": "assets/originals/quaternius/T_Eye_Normal_png.png",
+        "bytes": 15099,
+        "sha256": "9ed61f7726a54fe346a78b9e5a18905d8e2b88f86235d97f53cd207a26f3f8c7"
+      },
+      {
+        "path": "assets/originals/quaternius/T_Hair_1_BaseColor.png",
+        "bytes": 1570376,
+        "sha256": "bc7aa863bd22ab0a995cd838cceb4d3a5186ee54ee2fb0108fad85d20c057e6e"
+      },
+      {
+        "path": "assets/originals/quaternius/T_Hair_1_Normal_png.png",
+        "bytes": 4326126,
+        "sha256": "57fd0ad8c96a4d01b38769637e066cecaa285b456f6e48ce00863754a457affb"
+      },
+      {
+        "path": "assets/originals/quaternius/T_Superhero_Male_Dark.png",
+        "bytes": 1384380,
+        "sha256": "df680cbc1967a61e85998bfafb8f7bc0a36dd604bb3266486c4b06b1a184bb45"
+      },
+      {
+        "path": "assets/originals/quaternius/T_Superhero_Male_Normal.png",
+        "bytes": 4252937,
+        "sha256": "9b25cf9200216eb754b79cf4c63b5380c419780788322f3c57cdd2b3e02679a6"
+      },
+      {
+        "path": "assets/originals/quaternius/T_Superhero_Male_Roughness.png",
+        "bytes": 3152049,
+        "sha256": "c70dabf48574cda55644d556beae1ee7cf1bdcf68a50d259d20f2f2358f27991"
+      },
+      {
+        "path": "assets/originals/ubc_standard/Base Characters/Godot - UE/Superhero_Male_FullBody.gltf",
+        "bytes": 30989,
+        "sha256": "e7fcea214ecf8855afbf910b50de6f9c7d1decfb71ca28bad8a4481452dafeb4"
+      },
+      {
+        "path": "assets/originals/ubc_standard/Base Characters/Godot - UE/Superhero_Male_FullBody.bin",
+        "bytes": 720076,
+        "sha256": "459003f9745853ae562a85506a2b94dd56515c1f37728f9fa3d2ce1a3e4cd92f"
+      },
+      {
+        "path": "assets/originals/ubc_standard/Hairstyles/Rigged to Head Bone/glTF (Godot -Unreal)/Hair_Buzzed.gltf",
+        "bytes": 23108,
+        "sha256": "6e709c691d4feccda9788df917bf9604e751f02da21cee2bc81bcc3d26b3b580"
+      },
+      {
+        "path": "assets/originals/ubc_standard/Hairstyles/Rigged to Head Bone/glTF (Godot -Unreal)/Hair_Beard.gltf",
+        "bytes": 23104,
+        "sha256": "80013b9791ce12c65fbe693cf669b02ef5c38091c653bf13b9415d2d8380e0ce"
+      },
+      {
+        "path": "assets/originals/ubc_standard/Hairstyles/Rigged to Head Bone/glTF (Godot -Unreal)/Hair_SimpleParted.gltf",
+        "bytes": 23114,
+        "sha256": "fe0f354d7f95d83d38e15c60794dcc063fa4d60550706f3d7ba51491cdc07c56"
+      },
+      {
+        "path": "assets/originals/ubc_standard/License_Standard.txt",
+        "bytes": 806,
+        "sha256": "0f4beaf0fe360a7732e58bbe3dbf60a2422367fbea60cb9ea4add968f383268e"
+      },
+      {
+        "path": "assets/originals/ubc_standard/ZIP_SHA256.txt",
+        "bytes": 224,
+        "sha256": "4eb6fc0907789fb75ee43a02d2c5b3dbd38d1767f99f5b4db162cd3e77361d1e"
+      }
+    ],
+    "statistics": {
+      "nodes": 83,
+      "meshes": 11,
+      "triangles": 58452,
+      "node_triangles": 58452,
+      "materials": 17,
+      "images": 11,
+      "skins": 1,
+      "joints": 70,
+      "uv_primitives": 8,
+      "weighted_primitives": 20,
+      "animations": 9,
+      "external_files": [
+        "players/hair-4587629ba70194de.ktx2",
+        "players/shoes-c9b1427153a8cd09.ktx2"
+      ]
+    },
+    "source_assets": [
+      {
+        "author": "MakeHuman Community",
+        "license": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "source_url": "https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip",
+        "sha256": "b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107"
+      },
+      {
+        "author": "Quaternius",
+        "license": "CC0-1.0",
+        "source_url": "https://quaternius.com/packs/universalbasecharacters.html",
+        "sha256": "e7fcea214ecf8855afbf910b50de6f9c7d1decfb71ca28bad8a4481452dafeb4"
+      }
+    ],
+    "ubc_source": {
+      "pack": "Universal Base Characters [Standard] (free)",
+      "url": "https://quaternius.itch.io/universal-base-characters",
+      "zip_sha256": "fdbf1804c90dfc1ea03e992bff7da2dfd1a79318e13270a660180f9308455f40",
+      "acquired": "2026-12-17"
+    }
   }
 ]

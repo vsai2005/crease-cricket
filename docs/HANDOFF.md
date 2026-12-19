@@ -7,7 +7,13 @@ Use Node 24.16.0, one Vitest worker and serial Chrome runs. The original ten Qua
 restored locally from the pinned mirror. Manifest verification still needs the other ignored originals.
 Use Blender only on Colab. The CPU smoke test succeeded and the VM stopped. The baseline GLBs are
 in Git at 094bcbc. The shared player files are staged by tools/share_players.py from that commit.
-Their production GPU and offline checks passed. See docs/graphics-v2/premium/shared/low.jsonl. No Phase 3 work until the owner approves the sample.
+Their production GPU and offline checks passed. See docs/graphics-v2/premium/shared/low.jsonl.
+Phase 1 is done (shared maps, High phone setting). Phase 2, the sample batter, is built, wired in and measured:
+[results and open faults](GRAPHICS_V2.md#premium-graphics--phase-2--sample-batter-waiting-for-approval).
+STOP: no Phase 3 work until the owner approves that batter. Sources: tools/colab/premium_kit.py (cloth and bake),
+premium_batter.py (kit, head), premium_io.mjs, job_premium.py; staging with tools/install_premium.py. Solved cloth is cached
+on the VM by file hash, so a colour or trim change rebuilds in about 80 s and a cloth change in about eight minutes.
+tools/colab/premium_bake.py is an unused earlier draft, left uncommitted. Nothing has run on a real phone yet.
 
 
 Development is now direct Claude Code work, not the multi-agent queue. The queue is paused, the watchdog is not started by Start-Cricket.bat, and the dashboard/supervisor only dispatch agents when `CREASE_ENABLE_AGENTS=1`. Automation code, DB, logs and worktrees (automation/runs/) are preserved.

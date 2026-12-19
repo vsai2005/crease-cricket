@@ -1375,6 +1375,47 @@ describe('Quaternius cricket character GLB acceptance criteria', () => {
     }
   });
 
+  it('keeps the full-detail batter on the standard rig and clips, inside its download budget', async () => {
+    const standard = parseGlb(path.join(PUBLIC_ASSETS_DIR, 'batter.glb'));
+    const full = parseGlb(path.join(PUBLIC_ASSETS_DIR, 'batter_premium.glb'));
+    const rig = ({ json }: typeof full) => {
+      const nodes = json.nodes ?? [];
+      const skin = (json.skins ?? [])[0];
+      return skin.joints.map(i => {
+        const { name, translation, rotation, scale } = nodes[i];
+        return { name, translation, rotation, scale };
+      });
+    };
+    expect(rig(full).length).toBeGreaterThanOrEqual(ORIGINAL_CHARACTER_JOINTS);
+    expect(rig(full)).toEqual(rig(standard)); // same joints, order and rest pose
+    const clips = ({ json }: typeof full) => (json.animations ?? []).map(clip => ({
+      name: clip.name,
+      ends: clip.samplers.map(s => (json.accessors ?? [])[s.input].max?.[0]),
+    }));
+    expect(clips(full)).toEqual(clips(standard));
+    const nodeNames = new Set((full.json.nodes ?? []).map(node => node.name));
+    for (const name of REQUIRED_CHARACTER_RIG_NODES) expect(nodeNames.has(name), name).toBe(true);
+    const materials = new Set((full.json.materials ?? []).map(m => m.name));
+    expect(materials.size).toBeLessThanOrEqual(MAX_CHARACTER_MATERIALS);
+    for (const name of [...CHARACTER_ASSETS[0].expectedMaterials, 'Batter_Skin', 'Batter_Hair']) expect(materials.has(name), name).toBe(true);
+    const accessors = full.json.accessors ?? [];
+    const triangles = (full.json.meshes ?? []).flatMap(m => m.primitives)
+      .reduce((sum, primitive) => sum + countPrimitiveTriangles(primitive, accessors), 0);
+    expect(triangles).toBeLessThanOrEqual(60_000);
+    const bounds = measureGlbHeightBounds(full.json, await decodeMeshoptViews(full.json, full.bin));
+    expect(Math.abs(bounds.height - TARGET_CHARACTER_HEIGHT_M)).toBeLessThanOrEqual(CHARACTER_HEIGHT_TOLERANCE_M);
+    expect(Math.abs(bounds.minY)).toBeLessThanOrEqual(CHARACTER_HEIGHT_TOLERANCE_M);
+    // The game merges each player into one mesh (LODs, pads and shadows depend on it), which needs one format throughout.
+    const formats = new Set((full.json.meshes ?? []).flatMap(m => m.primitives).map(({ attributes }) =>
+      ['POSITION', 'NORMAL', 'JOINTS_0', 'WEIGHTS_0'].map(name => accessors[attributes[name]].componentType).join()));
+    expect([...formats]).toEqual(['5126,5126,5121,5126']);
+    // No larger than the self-contained batter it replaces, with its two shared maps counted in full.
+    const shared = (full.json.images ?? []).flatMap(image => image.uri ?? []);
+    expect(shared).toHaveLength(2);
+    const bytes = shared.reduce((sum, uri) => sum + fs.statSync(path.join(PUBLIC_ASSETS_DIR, uri)).size, full.buffer.length);
+    expect(bytes).toBeLessThanOrEqual(5_275_320);
+  });
+
   it('checks each character GLB has height 1.80 m within 0.05 m and feet at zero', async () => {
     for (const asset of CHARACTER_ASSETS) {
       const filePath = path.join(PUBLIC_ASSETS_DIR, asset.file);

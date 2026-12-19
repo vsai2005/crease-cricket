@@ -132,6 +132,44 @@ describe('versioned precache', () => {
   });
 });
 
+it('saves the full-detail batter only after a page has asked for it', async () => {
+  const directory = await buildFixture({ 'index.html': 'Game', 'assets/batter.glb': 'Standard', 'assets/batter_premium.glb': 'Full' });
+  const first = await buildPwa(directory);
+  expect(first.assets.map(({ url }) => url)).toEqual(['/assets/batter.glb', '/index.html']);
+  const stored = new Map<string, Response>();
+  const cache = {
+    addAll: vi.fn(async (_requests: Request[]) => undefined),
+    match: async (key: string) => stored.get(key)?.clone(),
+    put: vi.fn(async (key: string, response: Response) => void stored.set(key, response)),
+  };
+  const fetch = vi.fn(async (): Promise<Response> => new Response('Full'));
+  type Handler = (event: { request: object; respondWith(job: Promise<Response>): void }) => void;
+  const listeners = new Map<string, Handler>();
+  const prefix = 'https://cricket.example';
+  runInNewContext(await readFile(join(directory, 'sw.js'), 'utf8'), {
+    caches: { open: async () => cache }, fetch, URL, Request, Response,
+    self: { location: { origin: prefix }, addEventListener: listeners.set.bind(listeners) },
+  });
+  const ask = () => {
+    let job: Promise<Response> | undefined;
+    listeners.get('fetch')!({
+      request: { url: prefix + '/assets/batter_premium.glb?v=1', mode: 'cors', method: 'GET', headers: new Headers() },
+      respondWith: (response) => { job = response; },
+    });
+    return job!;
+  };
+  fetch.mockRejectedValueOnce(new TypeError('offline'));
+  await expect(ask()).rejects.toThrow('offline'); // the game then loads the standard batter
+  fetch.mockResolvedValueOnce(new Response('missing', { status: 404 }));
+  expect((await ask()).status).toBe(404);
+  expect(stored.size).toBe(0);
+  cache.put.mockRejectedValueOnce(new DOMException('full', 'QuotaExceededError'));
+  for (let i = 0; i < 3; i++) expect(await (await ask()).text()).toBe('Full');
+  expect(fetch).toHaveBeenCalledTimes(4); // two failures, one unsaved download, one saved; the last is from the cache
+  await writeFile(join(directory, 'assets', 'batter_premium.glb'), 'Newer');
+  expect((await buildPwa(directory)).version).not.toBe(first.version);
+});
+
 describe('local settings and telemetry', () => {
   it('persists settings and rejects unsupported hydrated values', async () => {
     const values = new Map<string, string>();

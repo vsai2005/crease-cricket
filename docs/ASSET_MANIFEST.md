@@ -136,3 +136,26 @@ Git commit `094bcbc`. The script writes a staged manifest and assets without ove
 | `players/shoes-c9b1427153a8cd09.ktx2` | 140,894 | [CC0](https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html) | `c9b1427153a8cd095682ecc8216abd760366cd058ecbbdec917545aad3758d9b` |
 | `players/skin-75175b3ed52bb790.ktx2` | 97,046 | [CC0](https://quaternius.com/packs/universalbasecharacters.html) | `75175b3ed52bb790649007820d7d1b8553a61e766825313601462bf1fac807d7` |
 | `players/skin-normal-423abafd1ee3d81c.ktx2` | 1,082,259 | [CC0](https://quaternius.com/packs/universalbasecharacters.html) | `423abafd1ee3d81c310a5c3eb9cab5b29dec4361c7aee61eea3cd0d5f9c101eb` |
+
+## Full-detail batter · 2026-12-19
+
+`batter_premium.glb` is 4,330,848 bytes, SHA-256 `613ba1e9cf5e64aabd3193c53bc046599de540b0b2bcf5507b8d0bf41a0bda47`, CC0 1.0.
+High (phone), Ultra and Balanced on desktop load it. Every other case, and any failed download, uses `batter.glb`.
+
+| Part | Origin |
+| --- | --- |
+| Skeleton, sockets, nine clips, shoes, five-finger gloves | Unchanged from `batter.glb` at commit `094bcbc` (SHA-256 `88eae40d…`): Quaternius UBC and MakeHuman, both CC0 |
+| Shirt, trousers, pads, glove bolsters, helmet, grille, collar, straps | Original CREASE work, `tools/colab/premium_kit.py` and `premium_batter.py`. The trouser solve starts from the MakeHuman CC0 trousers |
+| Head, brows, lashes, eyes and their maps | [MakeHuman system assets](https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html), CC0, from `batter.glb` at commit `babd69c` (SHA-256 `f8231b28…`), face maps repacked to a head-only atlas |
+| Hair | [Quaternius Universal Base Characters](https://quaternius.com/packs/universalbasecharacters.html), CC0, from `bowler.glb` at `094bcbc` (SHA-256 `950de711…`), pressed inside the helmet |
+
+It shares `players/shoes-c9b1427153a8cd09.ktx2` and `players/hair-4587629ba70194de.ktx2`. The nine other maps are embedded.
+No new third-party asset was added. No real player, team or sponsor is depicted.
+
+Rebuild on a Colab CPU VM, stage, then copy the staged files into place:
+
+```sh
+GFX_BATTER_ONLY=1 GFX_SESSION=batter bash tools/colab/gfx.sh job tools/colab/job_premium.py /tmp/batter-out
+python3 tools/install_premium.py /tmp/batter-out/batter.glb /tmp/batter-stage
+GFX_SESSION=batter bash tools/colab/gfx.sh stop
+```

@@ -140,7 +140,9 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
         continue;
       }
       const d2=root.position.distanceToSquared(eye);
-      mesh.geometry = low && d2>24*24 ? longShot : d2>16*16 ? far : near;
+      // On a phone the batting view is about 11 m away: the lighter mesh looks the same there. Close shots keep the full one.
+      const reach = high ? 6 : 16;
+      mesh.geometry = low && d2>24*24 ? longShot : d2>reach*reach ? far : near;
     }
     if(crowdLods){
       const radius2=eye.x*eye.x + eye.z*eye.z;

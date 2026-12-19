@@ -35,7 +35,7 @@ import { turfVariationTexture } from './render/turfMaps';
 import { GrassCards } from './render/grassCards';
 import { addFloodlightGlow, BigScreen, ContactShadows } from './stadiumDressing';
 import { AMBIENT, DIRECTIONAL_LIGHT, FLOODLIGHT_EMISSIVE, NO_SHADOW_PROPS, shadowFrame, SKY_BACKGROUND, skyPeakAzimuth, skyYawToKey, STADIUM_FOG, TONE_EXPOSURE, toneCurve, stadiumMSAA } from './stadiumLighting';
-import { pixelRatio } from './render/graphics';
+import { FULL_BATTER, pixelRatio, usesFullBatter } from './render/graphics';
 import { postTierFor } from './render/postfx';
 import { SCALE_FLOOR } from './adaptive';
 import { BallVisibility, type BallVisibilityMode } from './ballVisibility';
@@ -541,7 +541,10 @@ export class Stadium {
   private tmpB = new THREE.Vector3();
   /** Replay mode: the snapshot is historical (no event side effects). */
   replaying = false;
-  constructor(private host: HTMLElement) {
+  /** Full-detail batter (tools/colab/job_premium.py): never requested by Performance or by the phone's flat-shaded Balanced. */
+  private readonly fullBatter: boolean;
+  constructor(private host: HTMLElement, tier = 'balanced') {
+    this.fullBatter = usesFullBatter(tier, this.coarse);
     const rq = new URLSearchParams(location.search);
     this.night = rq.get('tod') === 'night';
     this.renderKnobs = { aa: rq.get('aa') !== '0', scale: Math.min(1, Math.max(0.3, Number(rq.get('rscale') ?? 0.7) || 0.7)), shadow: rq.get('rshadow') !== '0' };
@@ -605,7 +608,10 @@ export class Stadium {
     try { await this.renderer.compileAsync(this.scene, this.camera); } catch (e) { console.warn('shader precompile skipped', e); }
   }
   private async loadModels(loader: GLTFLoader) {
-    const [stadium, batterGltf, bowlerGltf, fielderGltf, fielderLod, equipment] = await Promise.all(['/assets/stadium.glb','/assets/batter.glb','/assets/bowler.glb','/assets/fielder.glb','/assets/fielder_lod.glb','/assets/equipment.glb'].map(p=>loader.loadAsync(assetUrl(p))));
+    const get=(p:string)=>loader.loadAsync(assetUrl(p));
+    // Offline, the optional batter is there only if this device has used it before. The standard one is always saved.
+    const batter=this.fullBatter?get(FULL_BATTER).catch(e=>{console.warn('full-detail batter unavailable, using the standard one',e);return get('/assets/batter.glb');}):get('/assets/batter.glb');
+    const [stadium, batterGltf, bowlerGltf, fielderGltf, fielderLod, equipment] = await Promise.all([get('/assets/stadium.glb'),batter,get('/assets/bowler.glb'),get('/assets/fielder.glb'),get('/assets/fielder_lod.glb'),get('/assets/equipment.glb')]);
     stadium.scene.updateMatrixWorld(true);
     const batches=new Map<string,{material:THREE.Material,geometries:THREE.BufferGeometry[],canopy:boolean}>();
     stadium.scene.traverse(o=>{if(o instanceof THREE.Mesh&&!Array.isArray(o.material)){
@@ -694,15 +700,18 @@ export class Stadium {
       const detailed = g !== fielderLod && g !== fielderLodPlain && this.quality !== 'low';
       if (/KitWhite|Trousers|TeamKit/.test(mm.name)) {
         const trousers = mm.name.includes('Trousers');
-        if (mm.map) mm.color.setScalar(trousers ? 1.06 : 1.16);
-        else if (mm.name.startsWith('Batter')) mm.color.set(trousers ? '#d6ccb6' : '#e6dcc7');
+        const modelled = mm.userData.crease === 'modelled'; // full-detail batter: its cream, folds and seams are authored
+        if (!modelled) {
+          if (mm.map) mm.color.setScalar(trousers ? 1.06 : 1.16);
+          else if (mm.name.startsWith('Batter')) mm.color.set(trousers ? '#d6ccb6' : '#e6dcc7');
+          addSurfaceDetail(mm, 'cloth', trousers ? .83 : 1, detailed);
+        }
         mm.roughness = .88;
         mm.metalness = 0;
-        addSurfaceDetail(mm, 'cloth', trousers ? .83 : 1, detailed);
       } else if (detailed && mm instanceof THREE.MeshPhysicalMaterial && mm.name.endsWith('_Skin')) {
         skinFinish(mm, g === bowlerGltf ? .86 : g === fielderGltf ? .56 : .18);
       }
-      else if(/Pads|PadWhite/.test(mm.name)){mm.roughness=.55;addSurfaceDetail(mm,'cloth',.6);}
+      else if(/Pads|PadWhite/.test(mm.name)){mm.roughness=.55;if(mm.userData.crease!=='modelled')addSurfaceDetail(mm,'cloth',.6);}
       else if (/HelmetGrille$/.test(mm.name)) {
         mm.color.set('#596370'); mm.metalness=.76; mm.roughness=.34;
       } else if (/Shoes$/.test(mm.name)) {

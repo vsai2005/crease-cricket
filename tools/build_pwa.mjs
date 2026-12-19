@@ -41,12 +41,23 @@ async function serve(request, asset, navigation) {
   }
 }
 
+async function serveOptional(request, asset) {
+  const cache = await caches.open(CACHE_NAME);
+  const cached = await cache.match(asset);
+  if (cached) return cached;
+  const response = await fetch(request);
+  // A full disk must not cost the player the file that has just arrived.
+  if (response.ok) await cache.put(asset, response.clone()).catch(() => undefined);
+  return response;
+}
+
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET' || request.headers.has('range')) return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
+  if (OPTIONAL.has(url.pathname)) return event.respondWith(serveOptional(request, url.pathname));
   const navigation = request.mode === 'navigate';
   const index = url.pathname.endsWith('/') ? url.pathname + 'index.html' : url.pathname + '/index.html';
   const asset = ASSETS.has(url.pathname) ? url.pathname : navigation && ASSETS.has(index) ? index : null;
@@ -57,6 +68,9 @@ self.addEventListener('fetch', (event) => {
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 // Skip benchmark-only pose models and the stadium source PNGs. Runtime maps are packed in stadium.glb.
 const NOT_PRECACHED = /^(?:models\/pose_landmarker_(?:full|heavy)\.task|assets\/textures\/stadium_[a-z_]+\.png)$/;
+
+// Downloaded only by the graphics settings that draw it, then kept for offline play.
+const OPTIONAL_ASSET = /^assets\/batter_premium\.glb$/;
 
 async function readAssets(root, parent = []) {
   const folder = join(root, ...parent);
@@ -78,15 +92,18 @@ async function readAssets(root, parent = []) {
 
 export async function buildPwa(outputDirectory = 'dist') {
   const directory = resolve(outputDirectory);
-  const assets = await readAssets(directory);
+  const found = await readAssets(directory);
+  const isOptional = ({ url }) => OPTIONAL_ASSET.test(url.slice(1));
+  const assets = found.filter((asset) => !isOptional(asset)), optional = found.filter(isOptional);
   assets.sort((a, b) => a.url < b.url ? -1 : a.url > b.url ? 1 : 0);
   if (!assets.some(({ url }) => url === '/index.html')) throw new Error(`No built index.html found in ${directory}. Run Vite first.`);
 
-  const version = sha256(JSON.stringify({ cachePrefix: CACHE_PREFIX, workerHandlers, assets }));
+  const version = sha256(JSON.stringify({ cachePrefix: CACHE_PREFIX, workerHandlers, assets, optional }));
   const cacheName = `${CACHE_PREFIX}${version}`;
-  const precache = { version, cacheName, assets };
+  const precache = { version, cacheName, assets, optional };
   const worker = `// Generated from the Vite output.\nconst CACHE_PREFIX = ${JSON.stringify(CACHE_PREFIX)};\n`
     + `const CACHE_NAME = ${JSON.stringify(cacheName)};\nconst ASSETS = new Set(${JSON.stringify(assets.map(({ url }) => url))});\n`
+    + `const OPTIONAL = new Set(${JSON.stringify(optional.map(({ url }) => url))});\n`
     + workerHandlers;
   await writeFile(join(directory, 'precache.json'), `${JSON.stringify(precache, null, 2)}\n`);
   await writeFile(join(directory, 'sw.js'), worker);

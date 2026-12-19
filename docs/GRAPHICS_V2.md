@@ -509,3 +509,88 @@ Performance draws the same 34 calls as before. [Six alternating runs](graphics-v
 
 After was faster in three pairs and slower in three. The 2 % gap in the mean comes mostly from pair four and is smaller
 than the spread between runs of one build (25 to 30), so this shows no measurable slowdown, not proof of none.
+
+## Premium graphics · Phase 2 · Sample batter (waiting for approval)
+
+A new full-detail batter for High (phone), Ultra and desktop Balanced. Only the batters changed. Bowler, fielders, umpires,
+stadium and gameplay are as before. Phase 3 starts only after the owner approves this sample.
+
+[Before and after](graphics-v2/premium/batter/), same camera and light: [full body](graphics-v2/premium/batter/body.jpg),
+[close-ups](graphics-v2/premium/batter/close.jpg),
+[every stroke](graphics-v2/premium/batter/strokes.jpg), [left-handed](graphics-v2/premium/batter/left.jpg),
+[match view](graphics-v2/premium/batter/match.jpg), [phone](graphics-v2/premium/batter/phone.jpg).
+
+**How it is made.** Blender 5.3 on a Colab CPU. The shirt is one voxel-joined surface (torso and sleeves), so the shoulder has
+no joint. A pinned cloth solve gathers it at the belt, elbows and cuffs. Creases from the belt, armpits, elbow and forearm,
+seams, yoke, placket and cuffs are then raised on the 362,000-face detail mesh and baked (normal, occlusion, colour) onto a
+7,605-triangle shirt and 7,928-triangle trousers through a cage fitted to the gap between layers. Pads, glove bolsters,
+helmet, peak and grille are remodelled. The job stops on a bad bake: this one has 0.001 % missed, 0.024 % inverted and 0.038 %
+skewed texels (limits 0.5 %, 0.2 % and 1 %).
+
+**Face.** The shipped Quaternius head and the CC0 MakeHuman head were compared in the same light
+([MakeHuman](graphics-v2/premium/batter/head-makehuman.jpg), [Quaternius](graphics-v2/premium/before/face.png)). MakeHuman
+looks more human and replaced it. Its face maps were repacked from a whole-body sheet to a head-only one.
+
+| | Batter before | Full-detail batter | Limit |
+| --- | ---: | ---: | ---: |
+| Download with shared maps | 5,275,320 | 4,593,209 | 5,275,320 |
+| Own file | 1,752,176 | 4,330,848 | |
+| Triangles | 47,456 | 58,452 | 60,000 |
+| Materials | 11 | 17 | 20 |
+| Largest texture | 2,048 | 1,536 | 2,048 |
+| High (phone) draws, run-up / ball in flight | 105 / 92 | 104 / 91 | 120 |
+| Ultra draws, run-up / ball in flight | 196 / 200 | 204 / 208 | 300 |
+| Performance draws, run-up / ball in flight | 34 / 38 | 34 / 38 | 60 |
+
+**Lighter versions.** The game makes them when it loads, as it does for every player: 28 % of the triangles beyond 16 m (beyond
+6 m on High), and on phones one flat-coloured mesh of about 15 % for every player except the striker close to the camera.
+
+**Download.** The tier at page load picks the file. Performance, and Balanced on a phone, never request the new batter. The
+offline worker used to save every file in `public/assets`. It now leaves this one out and saves it the first time a page
+asks for it. Without it, offline play falls back to the standard batter. Changing from Performance to High shows the new
+batter from the next page load.
+
+**Found on the way.** The first build stored joint numbers in a different format from the kept shoes, so the game could not
+merge the batter into one mesh. It still drew correctly, with 178 draws on High and no distance versions. A test now checks
+the format. The pad and shin fitting also recomputed every normal on the player, which showed texture seams as creases. It
+now touches only the vertices it moves.
+
+**Speed.** The last commit against this one, production builds, 4× CPU slowdown, 15 s each, alternating order. Laptop Chrome
+emulating a phone, not a real phone. Phones are capped at 30 draws per second, so these show slowdowns, not spare speed.
+
+| | Draws per second in pair order | Mean | Median |
+| --- | --- | ---: | ---: |
+| Low before | 29.79, 29.86, 29.57, 29.46, 29.86, 29.79, 29.72, 29.67, 29.59 | 29.70 | 29.72 |
+| Low after | 27.00, 27.99, 29.72, 29.79, 29.90, 29.81, 29.51, 29.66, 29.53 | 29.21 | 29.66 |
+| High before | 27.46, 27.66, 28.30, 28.21, 27.87, 27.59 | 27.85 | 27.77 |
+| High after | 27.05, 27.12, 27.28, 28.43, 27.44, 28.08 | 27.57 | 27.36 |
+
+[Low](graphics-v2/premium/batter/low.jsonl) was planned as six pairs. The first two runs after the change dipped while other
+commands were running on the laptop, so three quiet pairs were added. All nine are listed. Pairs three to nine agree within
+0.33. Low loads the same files and draws the same 34 calls as before, so this shows no slowdown.
+
+With the full mesh, High was slower in [all seven pairs](graphics-v2/premium/batter/high-full-mesh.jsonl) (mean 27.63 before, 25.40 after). High now
+uses the lighter mesh unless the camera is within 6 m. The batting view is about 11 m away. The [six pairs](graphics-v2/premium/batter/high.jsonl)
+in the table were run after that change and differ by 1 %, less than the spread between runs.
+
+**Checks.** 993 unit tests passed and 9 skipped, lint, type check and production build passed. Browser tests passed for grip and
+bat clearance (both hands, every stroke) and the draw budget (Ultra 217 and 235 in two runs, limit 300). The
+[offline check](../tools/check_player_textures.mjs) passed on a production build: Performance never saves the new batter, Ultra
+uses it offline after one visit, and a device that never asked for it gets the standard one. All 42 game files match the
+manifest. Ten of 11 Python asset tests passed. The other still needs `assets/originals/athlete.blend`, which was never on this
+laptop. A second build on a fresh Colab VM from the repo scripts gave a byte-identical GLB. Colab used 0.16 units, 387.86 left,
+no VM running.
+
+**Still looks wrong**
+
+- In the normal batting view the batter is small, so the change is modest there. It shows in close-ups and replays.
+- On phones the keeper and slips stand nearer the camera than the batter and are still flat white.
+- The shirt folds are baked, so the same creases stay in place in every stroke. The creases at a fully bent elbow are faint.
+- The helmet's ear guard meets the shell with a hard edge, and the hair looks like a solid cap without the helmet.
+- On High the navy collar piping and pad straps disappear in the batting view, because the lighter mesh drops them.
+- The collar is stiff and shows flat facets from very close.
+- The pads still move as one stiff piece with the shin, and their top flaps stand off the thigh in a deep lunge.
+- The batter's new kit is more detailed than the fielders' and bowler's, which now look plainer beside it.
+
+**Check on a real phone.** High needs an iPhone or Android run of a few overs: frame rate after five minutes, heat, the kit
+colour in shade, and whether switching Performance to High and reloading shows the new batter. None of this was tested here.

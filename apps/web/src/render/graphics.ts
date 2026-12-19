@@ -49,6 +49,14 @@ export function measuredTier(tier: AutoTier, callbacks: readonly number[], draws
   return callbacks.length && p95(callbacks) <= 20 ? 'balanced' : 'low';
 }
 
+/** The full-detail batter and its maps. The file is optional: see tools/build_pwa.mjs for how it is kept offline. */
+export const FULL_BATTER = '/assets/batter_premium.glb';
+
+/** Decided once, at page load. Phones on Balanced draw players without textures, so they would only pay for the download. */
+export function usesFullBatter(tier: string, touch: boolean) {
+  return tier === 'ultra' || tier === 'high' || (tier === 'balanced' && !touch);
+}
+
 export function graphicsChoice(gfx: string | null, preference: GraphicsQuality | 'auto') {
   if (gfx === 'performance' || gfx === 'low') return 'low';
   if (gfx === 'high' || gfx === 'balanced') return 'balanced';
