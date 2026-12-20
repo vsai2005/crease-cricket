@@ -69,8 +69,9 @@ const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 // Skip benchmark-only pose models and the stadium source PNGs. Runtime maps are packed in stadium.glb.
 const NOT_PRECACHED = /^(?:models\/pose_landmarker_(?:full|heavy)\.task|assets\/textures\/stadium_[a-z_]+\.png)$/;
 
-// Downloaded only by the graphics settings that draw it, then kept for offline play.
-const OPTIONAL_ASSET = /^assets\/batter_premium\.glb$/;
+// Cache the selected graphics and tracking resources on first use. A manual
+// match should not compete with unused pose models or three WASM variants.
+const OPTIONAL_ASSET = /^(?:assets\/(?:batter_premium\.glb|(?:mediapipe|pose\.worker|free)-[^/]+\.js)|models\/pose_landmarker_lite\.task|wasm\/vision_wasm_[^/]+\.(?:js|wasm))$/;
 
 async function readAssets(root, parent = []) {
   const folder = join(root, ...parent);
@@ -95,6 +96,7 @@ export async function buildPwa(outputDirectory = 'dist') {
   const found = await readAssets(directory);
   const isOptional = ({ url }) => OPTIONAL_ASSET.test(url.slice(1));
   const assets = found.filter((asset) => !isOptional(asset)), optional = found.filter(isOptional);
+  optional.sort((a, b) => a.url < b.url ? -1 : a.url > b.url ? 1 : 0);
   assets.sort((a, b) => a.url < b.url ? -1 : a.url > b.url ? 1 : 0);
   if (!assets.some(({ url }) => url === '/index.html')) throw new Error(`No built index.html found in ${directory}. Run Vite first.`);
 

@@ -10,6 +10,7 @@ if(!['localhost','127.0.0.1'].includes(base.hostname))throw Error('Use a loopbac
 const file=resolve('test-results/motion/avatar.y4m');
 accessSync(file);
 const match=process.argv.includes('--match');
+const offline=process.argv.includes('--offline');
 const seconds=Number(process.env.SAMPLE_SECONDS ?? 15);
 if(!(seconds>=5 && seconds<=600))throw Error('Choose 5 to 600 seconds');
 const browser=await chromium.launch({channel:'chrome',args:['--enable-unsafe-swiftshader',
@@ -29,16 +30,31 @@ try{
   const url=new URL('/?gfx=performance&perf=1&probe=1',base);
   if(process.argv.includes('--cpu'))url.searchParams.set('delegate','cpu');
   if(process.argv.includes('--unbatched'))url.searchParams.set('cameraBatch','0');
-  await page.goto(url.href);
-  await page.getByRole('button',{name:/Quick match/}).click();
-  await page.getByLabel('Control mode').selectOption('camera');
-  if(!match)await page.getByRole('combobox',{name:'Session'}).selectOption('free');
-  await page.getByRole('button',{name:/Set up camera/}).click();
-  await page.getByRole('button',{name:'Enable camera'}).click();
-  await page.waitForFunction(()=>window.__arena?.liveBody && window.__arena.liveBat);
   const overlay=page.locator('.perf-overlay');
-  await expect(overlay).toContainText('trusted/s',{timeout:15000});
-  if(match){
+  async function startCamera(){
+    await page.goto(url.href);
+    await page.getByRole('button',{name:/Quick match/}).click();
+    if(offline)await page.waitForFunction(()=>navigator.serviceWorker.controller?.state==='activated');
+    await page.getByLabel('Control mode').selectOption('camera');
+    if(!match)await page.getByRole('combobox',{name:'Session'}).selectOption('free');
+    await page.getByRole('button',{name:/Set up camera/}).click();
+    await page.getByRole('button',{name:'Enable camera'}).click();
+    await page.waitForFunction(()=>!!(window.__arena?.liveBody && window.__arena.liveBat));
+    await expect(overlay).toContainText('trusted/s',{timeout:15000});
+  }
+  await startCamera();
+  if(offline){
+    const saved=await page.evaluate(async()=>{
+      const keys=await caches.keys();
+      const cache=await caches.open(keys.find(k=>k.startsWith('crease-precache-')));
+      return (await cache.keys()).map(r=>new URL(r.url).pathname);
+    });
+    expect(saved).toContain('/models/pose_landmarker_lite.task');
+    expect(saved.some(p=>p.startsWith('/wasm/vision_wasm_')&&p.endsWith('.wasm'))).toBe(true);
+    await page.context().setOffline(true);
+    await startCamera();
+    console.log('Offline reload tracked a generated batter.');
+  }else if(match){
     const balls=process.argv.includes('--three')?3:1;
     for(let i=0;i<balls;i++){
       await page.locator('.over-history .done').nth(i).waitFor();
