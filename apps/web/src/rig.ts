@@ -264,6 +264,7 @@ export type BodyPose = {
   /** Lateral pelvis offset (character frame x, m): the reach solve moves the hips toward the hands. */
   side?: number;
   headRoll?: number;
+  trackedHead?: boolean;
 };
 
 export function applyBody(rig: HumanRig, p: BodyPose) {
@@ -281,8 +282,16 @@ export function applyBody(rig: HumanRig, p: BodyPose) {
     rig.orient(name, cum);
   }
   const hr = -(p.headRoll ?? 0);
-  rig.orient('neck_01', yaw(p.headYaw * 0.4).multiply(pitch(p.headPitch * 0.4)).multiply(roll(hr * 0.4)));
-  rig.orient('Head', yaw(p.headYaw * 0.6).multiply(pitch(p.headPitch * 0.6)).multiply(roll(hr * 0.6)));
+  if (p.trackedHead) {
+    // orient() sets a character-space rotation. The head needs the full target,
+    // with the neck partway from the actual torso toward that target.
+    const desired = yaw(p.headYaw).multiply(pitch(p.headPitch)).multiply(roll(hr));
+    rig.orient('neck_01', cum.slerp(desired, .4));
+    rig.orient('Head', desired);
+  } else {
+    rig.orient('neck_01', yaw(p.headYaw * 0.4).multiply(pitch(p.headPitch * 0.4)).multiply(roll(hr * 0.4)));
+    rig.orient('Head', yaw(p.headYaw * 0.6).multiply(pitch(p.headPitch * 0.6)).multiply(roll(hr * 0.6)));
+  }
   // Legs: planted feet, knees forward along the foot direction.
   for (const side of ['l', 'r'] as Side[]) {
     const foot = side === 'l' ? p.footL : p.footR, fy = side === 'l' ? p.footYawL : p.footYawR;

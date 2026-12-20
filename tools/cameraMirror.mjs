@@ -1,0 +1,50 @@
+// Run against a local Vite preview. Drive the stadium pose and gaze passes
+// synchronously so the game's animation loop cannot replace the generated pose.
+import { chromium, expect } from '@playwright/test';
+
+const browser = await chromium.launch({
+  channel: 'chrome', args: ['--enable-unsafe-swiftshader', '--use-fake-device-for-media-stream'],
+});
+try {
+  const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => { throw Error('Camera disabled by test'); };
+  });
+  const port = Number(process.env.PORT || 4173);
+  await page.goto(`http://127.0.0.1:${port}/?gfx=performance&probe=1`);
+  await page.getByRole('button', { name: /Quick match/i }).first().click({ timeout: 120000 });
+  await page.waitForFunction(() => !!window.__arena?.batter?.rig, null, { timeout: 90000 });
+  const results = await page.evaluate(() => {
+    const arena = window.__arena, rig = arena.batter.rig;
+    const ready = window.__engine.current.getSnapshot();
+    const rest = () => rig.restRootQuat('Head').clone();
+    arena.setLiveBat({ grip: { x: -.35, y: 1, z: 9.18 }, tip: { x: -.45, y: .2, z: 9 } });
+    arena.lastDt = 1 / 30;
+    arena.ball.position.set(-1, .8, 6);
+    return [ready, { ...ready, stage: 'delivery', phase: 'bowling' }].flatMap(snapshot =>
+      ['tracked', 'estimated', 'lost', 'tracked'].map(headState => {
+        arena.setLiveBody({
+          root: { x: 0, y: 0, z: 0 }, wrists: [null, null], feet: [null, null],
+          hipsTurn: -.9, shouldersTurn: -.7, leanFwd: .15, leanSide: 0, drop: .08,
+          headYaw: .35, headPitch: 0, headRoll: 0, headState,
+        });
+        for (let i = 0; i < 35; i++) {
+          arena.poseAll('straight', 0, snapshot);
+          arena.aimPlayers(snapshot, 1 / 30);
+        }
+        const desired = rig.toWorldQuat(rest().setFromAxisAngle({ x: 0, y: 1, z: 0 }, .35).multiply(rest()));
+        const errorRad = rig.b('Head').getWorldQuaternion(rest()).angleTo(desired);
+        return { stage: snapshot.stage, headState, errorRad };
+      }));
+  });
+  console.table(results);
+  expect(errors).toEqual([]);
+  for (const { headState, errorRad } of results) {
+    if (headState === 'lost') expect(errorRad).toBeGreaterThan(.1);
+    else expect(errorRad).toBeLessThan(.001);
+  }
+} finally {
+  await browser.close();
+}

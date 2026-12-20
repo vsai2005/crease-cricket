@@ -529,7 +529,9 @@ export function poseBatterBody(rig: HumanRig, grip: THREE.Vector3, blade: THREE.
   const h = hand === 'left' ? -1 : 1, frontL = h === 1;
   const C = THREE.MathUtils.clamp;
   const hipsTurn = C(b.hipsTurn, -2.0, 2.0);
-  const turn = hipsTurn + C(b.shouldersTurn - hipsTurn, -60 * D2R, 60 * D2R);
+  // A turn across the camera's ±180° boundary must preserve the short twist.
+  const relative = (a:number,b:number) => Math.atan2(Math.sin(a-b),Math.cos(a-b));
+  const turn = hipsTurn + C(relative(b.shouldersTurn,b.hipsTurn), -60 * D2R, 60 * D2R);
   // Bat-driven stance feet (V2 rule) when the legs are not tracked.
   const fwd = C(grip.z - 0.36, -0.4, 0.7), low = C(1.0 - grip.y, -0.8, 0.9);
   const stride = C(fwd * 0.7 + Math.max(0, low) * 0.3, -0.05, 0.6);
@@ -551,7 +553,7 @@ export function poseBatterBody(rig: HumanRig, grip: THREE.Vector3, blade: THREE.
     footL: foot(b.footL, frontL, b.footInfluence?.[0]), footR: foot(b.footR, !frontL, b.footInfluence?.[1]),
     footYawL: footYaw(b.footHeading?.[0], stanceYaw(frontL), b.footInfluence?.[0]),
     footYawR: footYaw(b.footHeading?.[1], stanceYaw(!frontL), b.footInfluence?.[1]),
-    headYaw: C(b.headYaw, turn - 80 * D2R, turn + 80 * D2R), headPitch: C(b.headPitch, -40 * D2R, 50 * D2R), headRoll: C(b.headRoll, -35 * D2R, 35 * D2R),
+    trackedHead: true, headYaw: turn + C(relative(b.headYaw,b.shouldersTurn), -80 * D2R, 80 * D2R), headPitch: C(b.headPitch, -40 * D2R, 50 * D2R), headRoll: C(b.headRoll, -35 * D2R, 35 * D2R),
   };
   applyBody(rig, body);
   const batQuat = batQuatFromBlade(blade);

@@ -290,6 +290,7 @@ export class Stadium {
   /** Live tracked bat in world metres (same transform the physics uses); null = classic animation. */
   private liveBat: { grip: { x: number; y: number; z: number }; tip: { x: number; y: number; z: number } } | null = null;
   private wasLive = false;
+  private trackedGaze = false;
   /** Motion V3 tracked body (world offsets from the stance spot); null = V2 (body follows the bat). */
   private liveBody: WorldBody | null = null;
   /** Full-body grounding offset of the batter's root (m), smoothed (see the live-body pose). */
@@ -1473,7 +1474,7 @@ export class Stadium {
       if(target)this.reflectedGaze.copy(target).x=2*root.position.x-target.x;
       this.batter.look.update(target?this.reflectedGaze:null,dt);
       root.scale.x=-root.scale.x;
-    }else this.batter?.look.update(target, dt);
+    }else this.batter?.look.update(this.trackedGaze ? null : target, dt);
     if(!this.phonePerformance)this.nonStriker?.look.update(target, dt);
     for (const actor of this.fielders) if (actor.root.visible&&!this.phonePerformance)
       actor.look.update(live || s.stage==='dead' || s.phase==='result' || (s.phase==='ready' && actor.poseSource==='field-walk') ? this.ball.position : target, dt);
@@ -1498,6 +1499,7 @@ export class Stadium {
   }
 
   private poseAll(shot:Shot,progress:number,s:GameSnapshot){
+    this.trackedGaze=false;
     // Reuse a complete solved stance, including both sockets and foot locks.
     // Never reuse it across a stroke, live tracking, movement or a hand change.
     const idle=!this.replaying&&this.phonePerformance&&!this.liveBat&&progress<=0&&!s.manualBatting?.advance
@@ -1541,6 +1543,7 @@ export class Stadium {
       }else if(this.liveBat&&this.liveBody&&!this.debug){
         // Motion V3: the tracked body owns the batter (root, turn, lean, crouch, head, feet); the tracked bat owns the
         // hands. The bat is never moved to fit the body.
+        this.trackedGaze=this.liveBody.headState==='tracked'||this.liveBody.headState==='estimated';
         const w=this.liveBat,b=this.liveBody,h=this.hand==='left'?-1:1,root=this.batter.root;
         root.position.set(-.65*h+b.root.x,this.liveLift,9.5+b.root.z);root.rotation.y=Math.PI;root.updateMatrixWorld(true);
         const local=(x:number,y:number,z:number)=>root.worldToLocal(new THREE.Vector3(x,y,z));

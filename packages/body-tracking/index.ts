@@ -141,6 +141,7 @@ export interface WorldBody {
   leanFwd: number; leanSide: number;
   /** Head angles in the character frame (radians): yaw absolute (0 = looking at the bowler), pitch + down, roll. */
   headYaw: number; headPitch: number; headRoll: number;
+  headState?: TrackState;
   /** Foot positions as world offsets from the stance spot (y = lift above the turf), or null (not tracked). */
   feet: [Vec3 | null, Vec3 | null];
   planted: [boolean, boolean];
@@ -182,6 +183,7 @@ export function toWorld(s: BodyState | null): WorldBody | null {
     root, bat, drop, released:s.released, bends:s.bends,
     hipsTurn: (o?.hipsYaw ?? 0) * D2R, shouldersTurn: (o?.shouldersYaw ?? 0) * D2R,
     leanFwd: (o?.leanFwd ?? 0) * D2R, leanSide: (o?.leanSide ?? 0) * D2R,
+    headState: o?.head.state ?? 'lost',
     headYaw: ((o?.shouldersYaw ?? 0) + (o?.head.yaw ?? 0)) * D2R, headPitch: (o?.head.pitch ?? 0) * D2R, headRoll: (o?.head.roll ?? 0) * D2R,
     feet, planted: [!!feet[0] && !!s.feet[0]?.planted, !!feet[1] && !!s.feet[1]?.planted],
     footInfluence: [influence(s.feet[0]), influence(s.feet[1])],
