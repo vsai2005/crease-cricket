@@ -556,8 +556,9 @@ function App(){
       // In play the drawn bat is the authoritative bat playout (packages/cricket/playout.ts): the samples the physics
       // received, interpolated exactly as the collision sweep does, at a playout time just behind the newest sample.
       // Camera setup (no physics yet) shows the latest pose.
-      const pose=motion.current.sampleBat(now),o=liveOpts.current;
+      const o=liveOpts.current;
       const played=screenRef.current==='play'?batPlayout.current.sample(now):null;
+      const pose=played?null:motion.current.sampleBat(now);
       const wb=played?{grip:played.grip,tip:played.tip}:pose&&(screenRef.current==='play'||screenRef.current==='camera')?batToWorld(pose,{hand:o.hand,mode:o.control,movement:o.movement,sensitivity:o.sensitivity,neutral:motion.current.neutral}):null;
       if(import.meta.env.DEV)(window as unknown as {__playoutBat:unknown}).__playoutBat=played;
       if(played){inferredFrames.current.push(played.inferredMs>0?1:0);if(inferredFrames.current.length>120)inferredFrames.current.shift();}

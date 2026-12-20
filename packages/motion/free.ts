@@ -232,14 +232,22 @@ export class FreeMotionController {
   private watchFrames() {
     const video = this.video, signal = this.abort?.signal;
     if (!video || !signal || signal.aborted) return;
+    let offeredMedia = -Infinity;
     let captures = 0; // Per session. Bound async bitmap work as well as the inference queue.
     const seen = (time: number, mediaTime: number) => {
       if (signal.aborted) return;
+      // A display can refresh several times per camera frame. Discard repeats
+      // before allocating a resized bitmap, including on the RAF fallback.
+      if (!Number.isFinite(mediaTime) || mediaTime <= offeredMedia || document.visibilityState !== 'visible') {
+        arm();
+        return;
+      }
       this.stats.framesSeen++;
       this.newestSeen = { time, media: mediaTime };
       // Capture the pixels now (they belong to this callback's timestamp), then queue; release anything dropped.
       const engine = this.engine, video = this.video;
       if (captures >= 2) { this.stats.captureSkipped++; arm(); return; }
+      offeredMedia = mediaTime;
       let shot: Promise<ImageBitmap | null> | undefined;
       if (engine?.capture && video && video.readyState >= 2) {
         const begin = performance.now();
@@ -262,8 +270,7 @@ export class FreeMotionController {
         const id = video.requestVideoFrameCallback((now, meta) => { const c = meta.captureTime; seen(c !== undefined && c > 0 && c <= now ? c : now, meta.mediaTime); });
         this.cancelFrame = () => video.cancelVideoFrameCallback(id);
       } else {
-        let last = -1;
-        const id = requestAnimationFrame((now) => { if (video.currentTime !== last) { last = video.currentTime; seen(now, video.currentTime); } else arm(); });
+        const id = requestAnimationFrame(now => seen(now, video.currentTime));
         this.cancelFrame = () => cancelAnimationFrame(id);
       }
     };

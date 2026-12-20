@@ -29,7 +29,7 @@ async function harness(script: PoseFrame[], interval = 66, capture?: () => Promi
   await c.start(video as unknown as HTMLVideoElement);
   let media = 0;
   const run = async (n: number) => { for (let k = 0; k < n; k++) { await vi.advanceTimersByTimeAsync(interval); const now = performance.now(); next!(now, { mediaTime: ++media, captureTime: now - 60 } as VideoFrameCallbackMetadata); await vi.advanceTimersByTimeAsync(0); } };
-  return { c, video, track, states, shots, run, bats: () => bats };
+  return { c, video, track, states, shots, run, emit:(mediaTime:number)=>next!(performance.now(),{mediaTime} as VideoFrameCallbackMetadata), bats: () => bats };
 }
 
 describe('FreeMotionController (no stance, continuous bat)', () => {
@@ -112,5 +112,16 @@ it('does not substitute a later image for a failed copy',async()=>{
   await h.run(3);
   expect(h.c.stats.droppedBefore).toBe(3);
   expect(h.c.stats.results).toBe(0);
+  h.c.stop();
+});
+
+it('skips duplicate and regressing timestamps before copying camera pixels',async()=>{
+  const copy=vi.fn(async()=>({close:vi.fn()} as unknown as ImageBitmap));
+  const h=await harness(idleFrames(spec,500),66,copy);
+  await h.run(1);
+  for(const t of [1,1,.5,NaN])h.emit(t);
+  await h.run(1);
+  expect(copy).toHaveBeenCalledTimes(2);
+  expect(h.c.stats.results).toBe(2);
   h.c.stop();
 });

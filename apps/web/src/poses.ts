@@ -99,6 +99,10 @@ export function seatBottomHand(rig: HumanRig, batQuat: THREE.Quaternion, origin:
     return { side, foot, target: foot.getWorldPosition(V(0, 0, 0)), pole, rotation: foot.getWorldQuaternion(new THREE.Quaternion()) };
   });
   let moved = false;
+  // Camera reach changes only translation. Evaluate candidate shoulder
+  // positions analytically and rebuild the rig once at the final offset.
+  const originOffset = body?.trackedHead ? V(body.side ?? 0, -body.drop, body.shift) : null;
+  const offset = V(0, 0, 0);
   // Translate the pelvis toward the intersection of the two reach spheres. Keep the bat and foot targets fixed.
   for (let i = 0; i < 12; i++) {
     const move = V(0, 0, 0);
@@ -106,7 +110,7 @@ export function seatBottomHand(rig: HumanRig, batQuat: THREE.Quaternion, origin:
     for (const arm of arms) {
       if (!arm.palm) continue;
       const shoulder = rig.root.worldToLocal(rig.b(`upperarm_${arm.side}`).getWorldPosition(V(0, 0, 0)));
-      const d = arm.pos.clone().sub(shoulder);
+      const d = arm.pos.clone().sub(shoulder).sub(offset);
       const over = d.length() - (rig.limbLength(arm.side, 'arm') - 0.005);
       if (over > excess) { excess = over; move.copy(d).setLength(over); }
     }
@@ -116,11 +120,16 @@ export function seatBottomHand(rig: HumanRig, batQuat: THREE.Quaternion, origin:
       body.side = clamp((body.side ?? 0) + move.x, -0.55, 0.55);
       body.shift = clamp(body.shift + move.z, -0.45, 0.55);
       body.drop = clamp(body.drop - move.y, -0.14, 0.65);
-      applyBody(rig, body);
+      if (originOffset) {
+        const x = body.side - originOffset.x, y = -body.drop - originOffset.y, z = body.shift - originOffset.z;
+        if (offset.x === x && offset.y === y && offset.z === z) break;
+        offset.set(x, y, z);
+      } else applyBody(rig, body);
     } else {
       rig.translatePelvis(move);
     }
   }
+  if (moved && originOffset && body) applyBody(rig, body);
   if (moved) for (const f of feet) {
     rig.ik(f.side, 'leg', f.target, f.pole);
     setWorldQuaternion(f.foot, f.rotation);
