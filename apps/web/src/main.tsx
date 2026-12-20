@@ -44,6 +44,7 @@ import { Commentator } from './commentary';
 import { AdaptiveRender, FrameScaler, PoseWindow, usefulMinimum } from './adaptive';
 import { EngineClock } from './engineClock';
 import { AutoGraphics, graphicsChoice, RefreshPacer } from './render/graphics';
+import { DeliveryTiming } from './deliveryTiming';
 import { PerfOverlay } from './perfOverlay';
 
 /** Most game time one rendered frame may simulate: six 1/120 s physics steps. */
@@ -94,6 +95,7 @@ function App(){
  engine.current??=new CricketGame({seed:2026,difficulty:'practice',target:18});
  const engineRequest=useRef(0), engineMounted=useRef(false);
  function replaceEngine(game:CricketGame){engine.current.dispose();engine.current=game;}
+ const deliveryTiming=useRef<DeliveryTiming|null>(null);
  const motion=useRef<FreeMotionController|null>(null), cameraRequest=useRef(0), screenRef=useRef<Screen>('lobby'), auto=useRef(0), soundRef=useRef(true), audio=useRef<AudioContext|null>(null);
  const [screen,setScreen]=useState<Screen>('lobby'),[loaded,setLoaded]=useState(false),[error,setError]=useState('');
  const [snap,setSnap]=useState(()=>engine.current.getSnapshot()),[difficulty,setDifficulty]=useState<Difficulty>('practice'),[hand,setHand]=useState<'right'|'left'>('right'),[mode,setMode]=useState<'compact'|'full'>('full'),[input,setInput]=useState<'manual'|'camera'>('manual');
@@ -365,6 +367,8 @@ function App(){
    if(!host.current)return;
    let alive=true,id=0,last=0,ui=0,balls=0,worldReady=false;
    const perf=new URLSearchParams(location.search).has('perf')?new PerfOverlay(document.body):null;
+   const timings=perf&&new URLSearchParams(location.search).has('probe')?new DeliveryTiming():null;
+   deliveryTiming.current=timings;
    let lastScreen:Screen|undefined,lastBackdrop=-1,lastDraw=0,lastCall=0,drawCap=0,drawDt=0;
    // Events already handled this delivery, keyed by content: a latency rewind replaces the tail of the event list, and
    // the list is capped, so a running count would skip or repeat events.
@@ -393,7 +397,7 @@ function App(){
    const pacer=new RefreshPacer();
    let match:CricketGame|undefined;
    let appliedCameraTier:typeof adaptive.tier|undefined;
-   function resetDraw(){resetWindow();perf?.reset();pacer.reset();lastDraw=lastCall=drawDt=0;lastBackdrop=-1;}
+   function resetDraw(){timings?.reset();resetWindow();perf?.reset();pacer.reset();lastDraw=lastCall=drawDt=0;lastBackdrop=-1;}
    function draw(s:GameSnapshot,now:number,dt:number,cap:number,lobby:boolean,scale:boolean){
     drawDt+=dt;
     if(cap!==drawCap){drawCap=cap;lastDraw=0;pacer.reset();}
@@ -407,7 +411,12 @@ function App(){
     }
     const ms=lastDraw?now-lastDraw:0;
     lastDraw=now;
+    const start=timings?performance.now():0;
     stadium.draw(s,drawDt,lobby,ms);drawDt=0;
+    if(timings&&!lobby){
+     const end=performance.now();
+     timings.draw(end,end-start);
+    }
     if(!lobby)perf?.draws.record(performance.now());
     if(measure){const decision=graphics.sample(call,ms);if(decision)setAutoQuality(decision);}
     if(scale&&dscaleOn){
@@ -480,6 +489,13 @@ function App(){
      perf?.frame(elapsed,performance.now()-p0,stadium,motion.current);
     }
     const s=engine.current.getSnapshot();engineClock.current.record(manualBatter()?now:performance.now(),s.time);
+    if(timings){
+     if(view!=='play'||s.phase==='paused'||player.current.active)timings.reset();
+     else{
+      const sample=timings.transition(s.stage,performance.now());
+      if(sample)console.info('crease-delivery '+JSON.stringify({...sample,delegate:motion.current?.delegate}));
+     }
+    }
     if(view==='play')applyGraphics(s.phase,view);
     if(manualBatter())batting.pollGamepad(standardGamepad(),performance.now(),manualEnabled()&&(s.phase==='ready'||s.phase==='bowling'||s.phase==='flight'));
     flushPhone();
@@ -673,6 +689,7 @@ function App(){
   catch(e){if(request===cameraRequest.current)setStatus({state:'error',message:`Could not load camera controls: ${String(e)}`,confidence:0,calibration:0});return;}
   if(request!==cameraRequest.current||document.hidden||video.current!==preview)return;
   const m=new Controller({
+   onTiming:deliveryTiming.current?cost=>deliveryTiming.current?.pose(cost):undefined,
    // Stale results (older than the pipeline's age limit) never drive gestures (Stage 7 audit P1): only fresh poses can
    // hold or ready the bowler or inspect the field.
    onDiagnostic:d=>{poseCount.current++;frameRef.current=d.frame;if(import.meta.env.DEV)(window as unknown as {__lastPose:unknown}).__lastPose={frame:d.frame,stale:!!d.stale,age:d.frameAgeMs};telemetry.current.recordInference(d);if(recording.on&&d.frame.landmarks.length)logEvent({type:'pose',capture:Math.round(d.frame.timestamp*10)/10,age:Math.round(d.frameAgeMs),aspect:d.frame.aspectRatio,stale:!!d.stale,lm:Array.from(d.frame.landmarks,v=>Math.round(v*1e4)/1e4)});},

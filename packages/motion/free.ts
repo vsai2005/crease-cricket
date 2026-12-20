@@ -35,6 +35,8 @@ export interface FreeMotionCallbacks {
   onSwing?(event: NaturalSwingEvent): void;
   onPlayerFrame?(frame: MotionDiagnostics['frame']): void;
   onDiagnostic?(diagnostic: MotionDiagnostics): void;
+  /** Opt-in timing for one completed inference. No joint positions or images. */
+  onTiming?(cost:{dispatchAge:number; inference:number; age:number; trusted:boolean; stale:boolean}):void;
 }
 
 const TRACKING_TIMEOUT_MS = 450;
@@ -84,6 +86,7 @@ export class FreeMotionController {
   private video?: HTMLVideoElement;
   private stream?: MediaStream;
   private engine?: PoseEngine;
+  get delegate() { return this.engine?.delegate; }
   private abort?: AbortController;
   private clock = new FrameClock();
   private cancelFrame?: () => void;
@@ -323,12 +326,16 @@ export class FreeMotionController {
     this.callbacks.onDiagnostic?.({ frame: result.frame, inferenceMs: result.inferenceMs, frameAgeMs: age, droppedFrames: this.dropped, stale });
     const push = (a: number[], v: number | undefined) => { if (v !== undefined && Number.isFinite(v)) { a.push(v); if (a.length > 600) a.shift(); } };
     push(this.stats.infer, result.inferenceMs); push(this.stats.prepare, result.prepareMs); push(this.stats.roundtrip, result.roundtripMs);
-    if (stale) { this.dropped++; this.stats.droppedAfter++; return; }
+    if (stale) {
+      this.callbacks.onTiming?.({dispatchAge,inference:result.inferenceMs,age,trusted:false,stale:true});
+      this.dropped++; this.stats.droppedAfter++; return;
+    }
     this.stats.results++; push(this.stats.ages, age);
     if (this.lastResultAt > 0) push(this.stats.gaps, now - this.lastResultAt);
     this.lastResultAt = now;
     const out = this.tracker.push(result.frame);
     this.quality.record(result.frame, now, out.pose);
+    this.callbacks.onTiming?.({dispatchAge,inference:result.inferenceMs,age,trusted:!!out.pose?.trusted,stale:false});
     if (!out.full || out.full.identity.accept) this.callbacks.onPlayerFrame?.(result.frame);
     if (!out.pose) this.callbacks.onBatLost?.(age);
     if (out.full?.identity.state === 'confirm') {

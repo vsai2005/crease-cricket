@@ -65,7 +65,7 @@ function visibleSeats(crowd: THREE.InstancedMesh) {
 }
 
 /** Player LODs install with the match; the crowd attaches later through `setCrowd` once it has streamed in. */
-export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D[], performanceTier=()=>false, phoneTier=()=>false, highTier=()=>false) {
+export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D[], performanceTier=()=>false, phoneTier=()=>false, highTier=()=>false, cameraTier=()=>false) {
   if (!MeshoptSimplifier.supported) return undefined;
   await MeshoptSimplifier.ready;
   const cache = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
@@ -105,7 +105,7 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
     if(!prop&&o.visible)boneOnly.push(o);
   });
   let wickets:ReturnType<typeof phoneWickets>|undefined;
-  let lastPhone=false;
+  let lastPacked=false;
   const flat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
   // Graphics V2: the phone path has no environment light, so players lit from behind (the batting camera faces the
   // sun) turned grey. A third of the kit colour lights itself, so whites stay white in shade.
@@ -114,15 +114,16 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
   let ground:ReturnType<typeof phoneGround>|undefined;
   scene.onBeforeRender = (_renderer, _scene, camera) => {
     const phone=phoneTier(), high=phone && highTier();
+    const cameraLow=!phone && cameraTier(), packed=phone || cameraLow;
     // High keeps the batch for wickets, but uses the real stand materials.
     // Give the striker priority, then the first nearby actor when the camera cuts away.
     if(phone && !high) ground ??= phoneGround(scene);
-    if(phone) wickets ??= phoneWickets(scene);
-    if(phone!==lastPhone){
-      for(const bone of boneOnly)bone.visible=!phone;
-      lastPhone=phone;
+    if(packed) wickets ??= phoneWickets(scene);
+    if(packed!==lastPacked){
+      for(const bone of boneOnly)bone.visible=!packed;
+      lastPacked=packed;
     }
-    wickets?.draw(phone);
+    wickets?.draw(packed);
     ground?.(phone && !high);
     if(crowdLods?.crowd.visible)crowdLods.cull(camera);
     eye.setFromMatrixPosition(camera.matrixWorld);
@@ -132,14 +133,17 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
       const {root,mesh,near,far,longShot,materials}=player;
       const close = high && root.visible && root.parent && !detailed && root.position.distanceToSquared(eye)<16*16;
       if (close) detailed = true;
-      if(phone && root.visible && !close){
+      const d2=root.position.distanceToSquared(eye);
+      // The striker always keeps the authored kit and skin. Batch distant characters
+      // into one draw each while keeping close-ups and the ground textured.
+      const distantCameraPlayer=cameraLow && root!==roots[0] && root.parent && d2>16*16;
+      if(root.visible && ((phone && !close) || distantCameraPlayer)){
         player.phone??=phonePlayer(longShot,materials);
         player.phone.refresh();
         mesh.geometry=player.phone.geometry;
         mesh.material=flat;
         continue;
       }
-      const d2=root.position.distanceToSquared(eye);
       // On a phone the batting view is about 11 m away: the lighter mesh looks the same there. Close shots keep the full one.
       const reach = high ? 6 : 16;
       mesh.geometry = low && d2>24*24 ? longShot : d2>reach*reach ? far : near;
@@ -151,7 +155,7 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
   };
   // Kit changes and tier transitions must see the authored materials.
   scene.onAfterRender=()=>{
-    if(lastPhone)for(const p of players)if(p.mesh.material===flat)p.mesh.material=p.materials;
+    if(lastPacked)for(const p of players)if(p.mesh.material===flat)p.mesh.material=p.materials;
   };
   const dispose = () => {
     scene.onBeforeRender=()=>{};

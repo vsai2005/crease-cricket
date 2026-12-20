@@ -546,6 +546,7 @@ export class Stadium {
   constructor(private host: HTMLElement, tier = 'balanced') {
     this.fullBatter = usesFullBatter(tier, this.coarse);
     const rq = new URLSearchParams(location.search);
+    this.cameraBatch = rq.get('cameraBatch') !== '0';
     this.night = rq.get('tod') === 'night';
     this.renderKnobs = { aa: rq.get('aa') !== '0', scale: Math.min(1, Math.max(0.3, Number(rq.get('rscale') ?? 0.7) || 0.7)), shadow: rq.get('rshadow') !== '0' };
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'low-power' });
@@ -583,7 +584,13 @@ export class Stadium {
     if (new URLSearchParams(location.search).get('physdiag') === '1') { this.diag = new PhysicsDiagnostics(); this.scene.add(this.diag.group); }
     this.ready = Promise.all([this.load(), this.addSky()])
       .then(() => { if (new URLSearchParams(location.search).get('kit') === 'coloured') this.setKit('coloured'); })
-      .then(() => this.precompile());
+      .then(async () => {
+        await this.precompile();
+        if (!this.disposed) {
+          try { await this.ballVisibility.prepareOverlay(); }
+          catch (error) { console.warn('Ball overlay precompile skipped', error); }
+        }
+      });
     // Pass 9: the crowd and runtime LODs stream in once the lobby has painted, then their shaders compile off the
     // main thread. Nothing in play waits for them (the crowd is optional and LODs swap in when installed).
     this.extrasReady = this.ready
@@ -855,7 +862,8 @@ export class Stadium {
     this.ball.castShadow=true;
     // Pass 9: the crowd streams in after the match is playable; it never blocks the lobby or the first ball.
     // Player LODs (and the phone path) are part of the match, so their materials are what precompile() sees.
-    this.lods = await installMatchLods(this.scene, this.shadowActors.map(a => a.root), ()=>this.quality==='low',()=>this.phonePerformance,()=>this.quality==='high');
+    this.lods = await installMatchLods(this.scene, this.shadowActors.map(a => a.root), ()=>this.quality==='low',()=>this.phonePerformance,()=>this.quality==='high',
+      ()=>this.cameraBatch && this.quality==='low' && this.cameraFieldBudget);
     this.disposeLods = this.lods?.dispose;
     if (this.disposed) { this.disposeLods?.(); return; }
     this.pendingCrowd=()=>this.loadCrowd(loader,stadium.scene);
@@ -924,6 +932,7 @@ export class Stadium {
     if(import.meta.env.DEV)(window as unknown as {__crowdPlaced:number}).__crowdPlaced=placed;
   }
   private readonly coarse=matchMedia('(pointer: coarse)').matches;
+  private readonly cameraBatch:boolean;
   private get cameraFieldBudget(){
     return this.budget && !this.phoneDisplay && !this.replaying && !this.debug && !this.renderer.shadowMap.enabled;
   }
@@ -1741,7 +1750,10 @@ export class Stadium {
       const agent=i===0?keeper:outfield[i-1];
       const background=this.cameraFieldBudget && agent && backgroundFielder(i,agent.state,agent.hasBall,
         (agent.x-this.camera.position.x)**2+(agent.z-this.camera.position.z)**2);
-      if((this.phonePerformance||background)&&agent&&!agent.hasBall){
+      // Release switches the whole field from walk-in to split. Keep the full
+      // animation cadence for visible players, but don't reattach unseen rigs.
+      const cullOnly=this.cameraFieldBudget && i>0 && (agent?.state==='walk-in'||agent?.state==='split');
+      if((this.phonePerformance||background||cullOnly)&&agent&&!agent.hasBall){
         this.playerBounds.center.set(agent.x,.95,agent.z);
         if(!this.phoneFrustum.intersectsSphere(this.playerBounds)){
           // Invisible roots still traverse every bone in Three's matrix pass.

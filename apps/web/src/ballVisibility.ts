@@ -238,6 +238,11 @@ export class BallVisibility {
     () => { renderer.toneMapping = this.savedToneMapping; });
   }
 
+  /** The overlay has its own scene, so compiling the stadium alone misses its first use. */
+  async prepareOverlay() {
+    await this.renderer.compileAsync(this.overlayScene, this.displayCamera);
+  }
+
   /** The aid follows the match ball: deep cherry (red ball) or cream (white ball). */
   setBallColour(white: boolean) {
     if (white) { this.leatherBase.set(.94, .92, .86); this.leatherSpec.set(1, 1, .98); }

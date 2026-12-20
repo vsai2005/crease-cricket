@@ -19,7 +19,17 @@ try{
   page.setDefaultTimeout(120000);
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
-  await page.goto(base.origin+'/?gfx=performance&perf=1&probe=1');
+  let deliveries=0;
+  page.on('console',msg=>{
+    if(!msg.text().startsWith('crease-delivery '))return;
+    const sample=JSON.parse(msg.text().slice('crease-delivery '.length));
+    if(sample.stage==='delivery')deliveries++;
+    console.log(JSON.stringify(sample));
+  });
+  const url=new URL('/?gfx=performance&perf=1&probe=1',base);
+  if(process.argv.includes('--cpu'))url.searchParams.set('delegate','cpu');
+  if(process.argv.includes('--unbatched'))url.searchParams.set('cameraBatch','0');
+  await page.goto(url.href);
   await page.getByRole('button',{name:/Quick match/}).click();
   await page.getByLabel('Control mode').selectOption('camera');
   if(!match)await page.getByRole('combobox',{name:'Session'}).selectOption('free');
@@ -34,6 +44,7 @@ try{
       await page.locator('.over-history .done').nth(i).waitFor();
       console.log('Delivery',i+1,'load',loadavg()[0],await overlay.innerText());
     }
+    expect(deliveries).toBeGreaterThanOrEqual(balls);
   }else{
     const order=process.argv.includes('--reverse')?[false,true,true,false]:[true,false,false,true];
     for(const baseline of order){
