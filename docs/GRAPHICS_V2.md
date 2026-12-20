@@ -857,3 +857,37 @@ Low at 4x CPU slowdown, main 28.86, 22.22, 29.86, 29.78, 29.72, 29.86 (mean 28.3
 
 The six-ball browser test failed once in the last full run, on ball six, at its 120 s limit, and 16 of 17 passed. A whole over takes
 117, 118, 118 s on main and 114, 98, 118 s here, so the limit is tight by itself; it was left as it is and the test was run again alone.
+
+## Fielders face the wicket they throw at; the keeper faces and gathers the ball · 2026-12-20
+
+Drawing only: the simulation, its facing, its throws and its catches are unchanged. `tools/fieldaim.mjs` plays seeded
+balls in the real renderer and measures the angle from the chest and head to the target.
+
+| Median (worst 10 %) | Before | After |
+|---|---|---|
+| Thrower's chest to the throw, last 0.08 s of the arm coming over | 146° (173°) | 9° (18°) |
+| Thrower's head to the throw | 143° (175°) | 21° (25°) |
+| Chest to a throw being taken | 10° (41°) | 2° (35°) |
+| Keeper's chest to a ball the batter leaves (`LEAVE=1`) | 45° (51°) | 1° (2°) |
+| Keeper's hands to the ball at first contact | 58 cm (78 cm) | 42 cm (54 cm) |
+
+- **Cause.** The simulation keeps the direction a fielder last ran in. One who ran back to the rope threw with his back
+  to the wicket. The keeper turned to one side as he took an ordinary ball.
+- **Throw.** `render/fieldAim.ts` works out the end (the runner with least time, else the nearer end). The body turns
+  there from the gather on, and the eyes stay on the stumps, not on the ball in his own hand. Low does this too.
+- **Take.** Hands go out over the last 0.16 s to the point the ball will reach. The keeper stays square to it, bends his
+  knees for a low ball, and stands with gloves ready after a hit instead of squatting. The bowler or a fielder taking a
+  chest-high throw catches it; he used to bend as if picking it off the grass.
+- **Ball.** It runs on into the hands over about 50 ms instead of jumping there. The simulation takes the ball up to
+  0.9 m in front of the keeper, which is why the first-contact gap is not zero.
+- **Still approximate.** A fielder who collects at a full run or after a fumble can be up to 35° off as he takes it.
+
+[Throw, before (top) and after](graphics-v2/field-aim/throw-before-after.jpg) ·
+[Keeper, low balls](graphics-v2/field-aim/keeper-low-takes.jpg)
+
+Checks: 1007 unit tests, 17 browser tests, lint and build pass. Low at 4x CPU slowdown (emulation, not a real phone),
+fps, six alternating pairs: before 29.79, 26.99, 10.92, 26.39, 26.72, 25.87 (mean 24.45, median 26.55); after 29.73,
+15.94, 19.08, 28.33, 27.25, 21.19 (mean 23.59, median 24.22). Another job was using the laptop, so both columns have
+dips; an earlier six pairs had the same dips (17.30, 12.54, 13.28, 28.85, 29.85, 29.64 against 15.69, 8.27, 13.81, 26.00,
+29.92, 29.79).
+Timed directly at the same 4x slowdown, the new facing and ball-tracking code costs about 0.13 ms of a 33 ms frame.

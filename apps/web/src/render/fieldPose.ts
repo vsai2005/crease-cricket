@@ -9,16 +9,18 @@ export function receive(rig:HumanRig,t:number,point:Vector3,keeper:boolean) {
   const reach=ease(t,0,.14);
   const high=ease(point.y,1.05,1.43);
   const x=MathUtils.clamp(point.x,-.43,.43)*(1-.8*give);
-  const y=MathUtils.clamp(point.y,.38,1.99);
+  const y=MathUtils.clamp(point.y,keeper?.2:.38,1.99);
   const z=MathUtils.clamp(point.z,.29,.61);
   const low=1-ease(y,.43,1.13);
-  if(high>0&&reach>0){
-    // Extend out of the ready squat without dragging either shoe.
+  // A keeper gets down to a low ball: the knees bend as the hands go out, and he comes up with it.
+  const down=keeper?.3*(1-ease(point.y,.15,.85))*reach*(1-.75*give):0;
+  if((high>0||down>0)&&reach>0){
+    // Extend out of (or sink into) the ready squat without dragging either shoe.
     const feet=(['l','r'] as const).map(side=>{
       const foot=rig.b('foot_'+side);
       return {side,p:foot.getWorldPosition(new Vector3()),q:foot.getWorldQuaternion(new Quaternion())};
     });
-    rig.translatePelvis(new Vector3(0,.118*high*reach*(1-give),0));
+    rig.translatePelvis(new Vector3(0,.118*high*reach*(1-give)-down,-.35*down));
     for(const {side,p,q} of feet){
       const foot=rig.ik(side,'leg',p,new Vector3(side==='l'?.35:-.35,0,1).transformDirection(rig.root.matrixWorld));
       setWorldQuaternion(foot,q);

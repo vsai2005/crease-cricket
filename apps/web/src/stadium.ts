@@ -9,6 +9,7 @@ import { finishBat } from './render/batFinish';
 import { fitGloves } from './render/gloves';
 import { flexKeeperPads } from './render/keeperPads';
 import { installMatchLods } from './render/matchLods';
+import { AIM_HEIGHT, ballArrival, bearing, throwInFlight, throwTarget, type GroundPoint } from './render/fieldAim';
 import { turnBody } from '../../../packages/cricket/fielding';
 import * as THREE from 'three';
 import { assetUrl } from './assetUrl';
@@ -333,6 +334,13 @@ export class Stadium {
   private batPivot = new THREE.Group();
   /** Smoothed facing per actor (Graphics V2: characters turn toward where they walk). */
   private heading = new Map<Actor, number>();
+  private headingAt = new Map<Actor, number>();
+  /** Drawing only (render/fieldAim.ts): the end each thrower is aiming at, and the free ball's velocity. */
+  private throwAims = new Map<Actor, GroundPoint>();
+  private readonly ballWas = new THREE.Vector3();
+  private readonly ballVel = new THREE.Vector3();
+  private ballWasAt = -1;
+  private readonly aimEye = new THREE.Vector3();
   private umpires:Actor[]=[];
   private bowlMixer?: THREE.AnimationMixer;
   private bowlActions = new Map<string, THREE.AnimationAction>();
@@ -1465,7 +1473,11 @@ export class Stadium {
       if(holder.poseSource==='Field_Catch'||holder.poseSource==='Keep_Take'){
         this.ball.position.lerp(holder.rig.b('middle_01_l').getWorldPosition(this.tmpA),.5);
       }
-      this.releaseOffset.set(this.ball.position.x-s.ball.x,this.ball.position.y-s.ball.y,this.ball.position.z-s.ball.z);this.releaseOffsetK=1;this.releaseFresh=true;}}
+      this.releaseOffset.set(this.ball.position.x-s.ball.x,this.ball.position.y-s.ball.y,this.ball.position.z-s.ball.z);this.releaseOffsetK=1;this.releaseFresh=true;
+      // Just taken: it runs on into the hands over ~50 ms from where it was last drawn, instead of jumping there.
+      if(!this.ballWasHeld)this.takeOffset.subVectors(this.ballDrawn,this.ball.position);
+      if(this.takeOffset.lengthSq()>1.6**2)this.takeOffset.set(0,0,0);
+      this.ball.position.add(this.takeOffset.multiplyScalar(Math.exp(-dt/.024)));}}
     else if(this.releaseOffsetK>0.01&&s.phase!=='result'){
       // Just thrown: the throw starts from the engine's carry point; blend the drawn ball from the hand to it (~50 ms).
       // Bug pass: the first free frame keeps the whole offset (the ball leaves the drawn hand, not a point halfway to
@@ -1473,6 +1485,7 @@ export class Stadium {
       if(this.releaseFresh)this.releaseFresh=false;else this.releaseOffsetK*=Math.exp(-dt/0.06);
       this.ball.position.addScaledVector(this.releaseOffset,this.releaseOffsetK);
     }else this.releaseOffsetK=0;
+    this.ballWasHeld=heldNow;this.ballDrawn.copy(this.ball.position);
     this.aimPlayers(s, dt);
     this.diag?.update(s);
     if(this.debug){this.camera.position.set(...this.debug.pos);this.camera.lookAt(...this.debug.look);this.updateShadowCamera('inspect');this.updateContactShadows();this.renderer.shadowMap.needsUpdate=true;this.ballVisibility.draw(this.scene,this.camera,this.ball.position,this.ballVisibilityMode,false,false);return;}
@@ -1625,11 +1638,18 @@ export class Stadium {
       root.scale.x=-root.scale.x;
     }else this.batter?.look.update(target, dt);
     if(!this.phonePerformance)this.nonStriker?.look.update(target, dt);
-    for (const actor of this.fielders) if (actor.root.visible&&!this.phonePerformance)
-      actor.look.update(live || s.stage==='dead' || s.phase==='result' || (s.phase==='ready' && actor.poseSource==='field-walk') ? this.ball.position : target, dt);
+    this.fielders.forEach((actor, i) => {
+      if (!actor.root.visible) return;
+      // Eyes on the stumps before and through the throw, not on the ball in his own hand. Also drawn on Low.
+      const aim = this.throwAims.get(actor);
+      if (this.phonePerformance && !aim && i > 0) return;
+      actor.look.update(aim ? this.aimEye.set(aim.x, AIM_HEIGHT, aim.z)
+        : live || s.stage==='dead' || s.phase==='result' || (s.phase==='ready' && actor.poseSource==='field-walk') ? this.ball.position : target, dt);
+    });
     if(!this.phonePerformance)for (const umpire of this.umpires) umpire.look.update(target, dt);
     // The bowler sights the batter through the release, then hands gaze back to the follow-through pose.
-    this.bowler?.look.update(s.stage==='in-play'?this.ball.position:beforeRelease && this.batter
+    const bowlerAim=this.bowler&&this.throwAims.get(this.bowler);
+    this.bowler?.look.update(bowlerAim?this.aimEye.set(bowlerAim.x,AIM_HEIGHT,bowlerAim.z):s.stage==='in-play'?this.ball.position:beforeRelease && this.batter
       ? this.batter.rig.b('Head').getWorldPosition(this.tmpB) : null, dt);
   }
 
@@ -1647,7 +1667,20 @@ export class Stadium {
     q.set(q.x,-q.y,-q.z,q.w);
   }
 
+  private comingToHim(a:FielderView,s:GameSnapshot){
+    return (s.ballHeld??-1)<0&&s.phase!=='result'&&(a.role==='keeper'?s.stage==='delivery'||s.stage==='in-play':!!throwInFlight(s));
+  }
+
+  private trackBall(s:GameSnapshot){
+    const dt=s.time-this.ballWasAt;
+    if(dt===0)return;
+    if(dt<0||dt>.25||(s.ballHeld??-1)>=0)this.ballVel.set(0,0,0);
+    else this.ballVel.set(s.ball.x-this.ballWas.x,s.ball.y-this.ballWas.y,s.ball.z-this.ballWas.z).divideScalar(dt);
+    this.ballWas.set(s.ball.x,s.ball.y,s.ball.z);this.ballWasAt=s.time;
+  }
+
   private poseAll(shot:Shot,progress:number,s:GameSnapshot){
+    this.trackBall(s);
     // Reuse a complete solved stance, including both sockets and foot locks.
     // Never reuse it across a stroke, live tracking, movement or a hand change.
     const idle=!this.replaying&&this.phonePerformance&&!this.liveBat&&progress<=0&&!s.manualBatting?.advance
@@ -1931,11 +1964,42 @@ export class Stadium {
   }
   private releaseOffset=new THREE.Vector3();private releaseOffsetK=0;
   private releaseFresh=false;
+  private ballWasHeld=false;
+  private readonly ballDrawn=new THREE.Vector3();
+  private readonly takeOffset=new THREE.Vector3();
   private actorFor(a:FielderView,s:GameSnapshot):Actor|null{
     if(a.role==='keeper')return this.fielders[0]??null;
     if(a.role==='bowler')return this.bowler??null;
     const k=(s.fielders??[]).filter(x=>x.role==='fielder').indexOf(a);
     return k>=0?this.fielders[k+1]??null:null;
+  }
+
+  /**
+   * Where the body points while a fielder gathers, throws or waits for a throw; null leaves the simulation's facing.
+   * The simulation keeps the direction he last ran in, so an outfielder who ran back to the rope threw with his back to
+   * the wicket (146 degrees off, tools/fieldaim.mjs).
+   */
+  private fieldFacing(actor:Actor,a:FielderView,s:GameSnapshot,was?:number):number|null{
+    const gathering=a.state==='catch'||a.state==='collect';
+    const throwing=a.state==='prepare-throw'||a.state==='throw';
+    if(throwing||(gathering&&a.hasBall&&a.role==='fielder'&&(a.stateTime??0)>.14&&s.phase!=='result')){
+      // The end is fixed once the arm starts to come over; after release the 'throw' event names it.
+      const thrown=a.state==='throw'&&!a.hasBall?throwInFlight(s):null;
+      let aim=this.throwAims.get(actor);
+      if(thrown?.fielder===a.id&&thrown.end)aim={x:0,z:thrown.end==='striker'?WICKET_Z:-WICKET_Z};
+      else if(!aim||a.state!=='throw')aim=throwTarget(a,s);
+      this.throwAims.set(actor,aim);
+      return bearing(a,aim);
+    }
+    this.throwAims.delete(actor);
+    if(gathering)return was??null; // He took it facing the ball: stay square to it through the give of the hands.
+    const loose=(s.ballHeld??-1)<0,speed=Math.hypot(a.vx,a.vz);
+    if(s.stage!=='in-play'||a.hasBall||a.state==='dive'||a.state==='slide'||a.state==='long-barrier'||a.state==='recover'
+      ||a.state==='follow-through'||a.state==='bowl'||a.state==='walk-in')return null;
+    const away=Math.hypot(s.ball.x-a.x,s.ball.z-a.z);
+    if(away<.6)return was??null;
+    const arrival=loose&&this.comingToHim(a,s)?ballArrival(a,s.ball,this.ballVel):null;
+    return speed<.6||(arrival&&(speed<2.2||arrival.t<.35))?bearing(a,s.ball):null;
   }
 
   private poseFielderActor(actor:Actor,a:FielderView,s:GameSnapshot,i:number,isBowler:boolean){
@@ -1954,12 +2018,16 @@ export class Stadium {
     const pitchFace=Math.atan2(-a.x,-a.z);
     // After returning the ball the simulation leaves the keeper in 'return', still facing the side he threw from, until
     // the next delivery: he crouched for the next ball looking at the side (Sai). Back at his mark he faces the pitch.
-    const keepFacingPitch=isKeeper&&(a.state==='keep'||a.state==='dive'||(a.state==='recover'&&a.action==='dived')||(a.state==='return'&&!a.hasBall)
-      // His return to the bowler: the throw clip already turns the body side-on; the simulation's side-on facing on top
-      // of it pointed his chest away from the bowler.
-      ||a.state==='prepare-throw'||a.state==='throw');
-    const want=keepFacingPitch?pitchFace:a.facing;
-    const head=turnBody(this.heading.get(actor)??want,want,this.lastDt);
+    const keepFacingPitch=isKeeper&&(a.state==='keep'||a.state==='dive'||(a.state==='recover'&&a.action==='dived')||(a.state==='return'&&!a.hasBall));
+    const unseen=this.idleClock-(this.headingAt.get(actor)??-1);
+    // Out of the picture for a while (Low does not pose him there): he is already turned when he comes back into it.
+    const was=unseen>.25?undefined:this.heading.get(actor);
+    const aimed=this.fieldFacing(actor,a,s,was);
+    const want=aimed??(keepFacingPitch?pitchFace:a.facing);
+    // Low poses far fielders every 2nd or 4th frame: turn by the time since the last pose, not by one frame.
+    const since=Math.max(unseen,this.lastDt);
+    this.headingAt.set(actor,this.idleClock);
+    const head=turnBody(was??want,want,since);
     this.heading.set(actor,head);root.rotation.y=head;
     if(isKeeper){
       if(a.state==='dive'){
@@ -2019,6 +2087,12 @@ export class Stadium {
       return root.worldToLocal(new THREE.Vector3(point.x,point.y,point.z));
     };
     const out=s.phase==='result'?s.lastResult?.outcome:undefined;
+    // A throw (or, for the keeper, any ball) on its way to him: the hands go out over the last 0.16 s to the point where the ball will meet them.
+    const arrival=!a.hasBall&&this.comingToHim(a,s)&&a.state!=='throw'&&a.state!=='dive'?ballArrival(a,s.ball,this.ballVel):null;
+    if(arrival&&arrival.t<.16&&(isKeeper||arrival.point.y>.3)){
+      const reach=root.worldToLocal(this.aimEye.set(arrival.point.x,arrival.point.y,arrival.point.z)).clone();
+      if((hasKeeperClips||useClip)&&this.poseFielderClipAt(actor,isKeeper?'Keep_Take':'Field_Catch',.16-arrival.t,false,false,reach))return;
+    }
     if(hasKeeperClips){
       const stumped=out==='stumped'||(s.phase==='result'&&s.lastResult?.dismissal==='stumped')||!!s.events?.some(e=>e.type==='dismissal'&&e.detail==='stumped');
       if(stumped&&this.poseFielderClipAt(actor,'Keep_Stump',this.resultClock))return;
@@ -2035,6 +2109,11 @@ export class Stadium {
       if(speed>2.2&&this.poseFielderRunAt(actor,stride))return;
       if(speed>0.6&&a.state!=='keep'&&this.poseFielderWalkAt(actor,stride))return;
       const ballIncoming=(s.stage==='delivery'||(s.stage==='in-play'&&s.ball.z<=a.z+0.5))&&!a.hasBall&&(s.ballHeld??-1)<0&&s.phase!=='result';
+      // The ball has been hit or has gone past: he stands up with his gloves ready and follows it, he does not squat
+      // again until the next ball.
+      const struck=!!s.events?.some(e=>e.type==='bat')||s.ball.z>a.z||throwInFlight(s);
+      const played=struck&&s.stage==='in-play'&&!a.hasBall&&(a.state==='cover-stumps'||a.state==='intercept'||a.state==='ready');
+      if(played&&this.poseFielderClipAt(actor,'Keep_Rise',this.fieldClipDuration(actor,'Keep_Rise',.6)))return;
       if(ballIncoming){
         if(ballDist<1.65&&this.poseFielderClipAt(actor,'Keep_Take',.16*(1-ballDist/1.65),false,false,takePoint()))return;
         const startZ=THREE.MathUtils.clamp(s.delivery?.pitch?.z??s.pitchPrediction?.z??2.0,-2.0,7.0);
@@ -2058,6 +2137,11 @@ export class Stadium {
     if(useClip&&a.state==='dive'&&this.poseFielderClipAt(actor,'Field_Dive',a.stateTime??0))return;
     if(useClip&&a.state==='recover'&&a.action==='dived'&&this.poseFielderClipAt(actor,'Field_Dive',0.45+(a.stateTime??0)))return;
     if(useClip&&a.state==='catch'&&this.poseFielderClipAt(actor,'Field_Catch',.16+stateTime,false,false,takePoint()))return;
+    // A throw taken in the hands at the stumps is a catch to look at, not a ball picked off the grass.
+    if(useClip&&a.state==='collect'){
+      const took=takePoint();
+      if(took.y>.55&&this.poseFielderClipAt(actor,'Field_Catch',.16+stateTime,false,false,took))return;
+    }
     if(useClip&&a.state==='collect'&&this.poseFielderClipAt(actor,'Field_Pickup',0.28+(a.stateTime??0)*1.68))return;
     if(useClip&&ballNear&&!a.hasBall&&(s.ballHeld??-1)<0&&s.phase!=='result'){
       const approach=THREE.MathUtils.clamp(1-ballDist/2.2,0,1);
