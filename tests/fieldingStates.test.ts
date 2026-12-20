@@ -46,8 +46,9 @@ function groundBallAtLongOn({ speed, distance, lateral = 0, running = 0 }: {
 }
 
 describe('fielder actions', () => {
-  it.each(['pace-attack', 'spin-attack'] as const)('walks the %s field in and split-steps at release', fieldPreset => {
+  it.each(['pace-attack', 'spin-attack'] as const)('has the %s field waiting still, in from its spots, and split-steps at release', fieldPreset => {
     const game = new CricketGame({ seed: 18, fieldPreset, bowler: fieldPreset === 'spin-attack' ? 'offspin' : 'swing' });
+    const waiting = game.getSnapshot();
     const start = stepToRelease(game);
     const released = game.getSnapshot();
     expect(released.events?.some(e => e.type === 'release')).toBe(true);
@@ -62,6 +63,9 @@ describe('fielder actions', () => {
         expect(Math.hypot(f.x - before.x, f.z - before.z)).toBeLessThan(0.05);
       } else {
         expect(before.state).toBe('walk-in');
+        // Deliberate change (2026-12-20): they used to walk these 3-6 m with every bowler. Now they already stand there.
+        const first = waiting.fielders![f.id];
+        expect(Math.hypot(f.x - first.x, f.z - first.z)).toBeLessThan(0.05);
         const walkedIn = Math.hypot(f.homeX, f.homeZ - WICKET_Z) - Math.hypot(f.x, f.z - WICKET_Z);
         expect(walkedIn).toBeGreaterThanOrEqual(3);
         expect(walkedIn).toBeLessThanOrEqual(6);

@@ -1595,10 +1595,15 @@ export class Stadium {
     if(!r)return;
     const root=actor.root;
     root.position.x+=(r.x-root.position.x)*Math.min(1,this.lastDt*10);root.position.z=r.z;
-    const towardStriker=r.target==='striker';
-    root.rotation.y=Math.abs(r.v)>0.3?(r.v>0?0:Math.PI):(towardStriker?0:Math.PI);
+    // Running or turning for the next run he faces the end he is going to. Once he is home he turns round to the middle:
+    // he used to stay facing the way he ran, with his back to the bowler or to his partner.
+    const going=r.state==='running'||r.state==='turning'||r.state==='returning'||r.state==='stopping';
+    const face=Math.abs(r.v)>.3?(r.v>0?0:Math.PI):going?(r.target==='striker'?0:Math.PI):(r.z>0?Math.PI:0);
+    const unseen=this.idleClock-(this.headingAt.get(actor)??-1);this.headingAt.set(actor,this.idleClock);
+    const yaw=unseen>.25||this.debug?face:turnBody(this.heading.get(actor)??face,face,unseen);
+    this.heading.set(actor,yaw);root.rotation.y=yaw;
     const speed=Math.abs(r.v);
-    const t=idleStance&&speed<0.3?0:this.runClock*Math.max(0.35,speed/6.5);
+    const t=(idleStance||!going)&&speed<0.3?0:this.runClock*Math.max(0.35,speed/6.5);
     const {batQuat,topSide}=poseRun(actor.rig,t,this.hand);
     actor.blend.apply('bat-run', this.lastDt, !!this.debug);
     this.attachBat(actor,pivot,batQuat,topSide);
@@ -1999,6 +2004,8 @@ export class Stadium {
     const away=Math.hypot(s.ball.x-a.x,s.ball.z-a.z);
     if(away<.6)return was??null;
     const arrival=loose&&this.comingToHim(a,s)?ballArrival(a,s.ball,this.ballVel):null;
+    // Somebody the ball is not going to stands still and follows it with his eyes.
+    if(a.role==='fielder'&&!arrival&&a.state!=='intercept'&&a.state!=='chase'&&a.state!=='back-up')return null;
     return speed<.6||(arrival&&(speed<2.2||arrival.t<.35))?bearing(a,s.ball):null;
   }
 
@@ -2047,13 +2054,15 @@ export class Stadium {
     const hasDiveClip=isKeeper?!!mixerEntry?.actions.has(this.keeperDiveClip):useClip&&!!mixerEntry?.actions.has('Field_Dive');
     this.tiltActor(actor,a.state==='dive'&&!hasDiveClip?1.25*(a.vx>=0?-1:1):0);
     const stateTime=a.stateTime??0;
-    if(a.state==='split'){
+    // As the ball is bowled only the keeper hops and the close catchers get down. The rest of the field waits still, watching.
+    const nearBat=isKeeper||Math.hypot(a.x,a.z-WICKET_Z)<14;
+    if(a.state==='split'&&nearBat){
       actor.poseSource='field-split';
       const spread=THREE.MathUtils.smoothstep(stateTime,0,SPLIT_STEP_SECONDS*0.55);
       const land=THREE.MathUtils.smoothstep(stateTime,SPLIT_STEP_SECONDS*0.45,SPLIT_STEP_SECONDS*0.8);
       const hop=Math.min(1,stateTime/(SPLIT_STEP_SECONDS*0.55));
-      root.position.y=0.07*Math.sin(Math.PI*hop);
-      actor.lockFeet=hop===1;
+      root.position.y=isKeeper?0.07*Math.sin(Math.PI*hop):0;
+      actor.lockFeet=!isKeeper||hop===1;
       poseFielder(actor.rig,0,(isKeeper?0.78:0.18)+0.62*land,spread);
       return;
     }
@@ -2176,12 +2185,11 @@ export class Stadium {
       actor.poseSource='field-walk';
       poseFielderWalk(actor.rig,stride/3.43);return;
     }
-    // Field_Ready is a 0.8 s bounce on the toes (3 cm of hip travel): right for the split step as the ball is bowled,
-    // but looped while standing between balls it read as players bobbing (Sai). Elsewhere: calm breathing.
-    // Between balls: the library idle (a relaxed stand with natural weight shifts), each fielder at their own phase;
-    // as the ball is bowled, the Field_Ready split step.
-    if(useClip&&s.stage!=='delivery'&&this.poseFielderClipAt(actor,'UAL_Idle',this.idleClock+i*.91,true))return;
-    if(useClip&&this.poseFielderClipAt(actor,'Field_Ready',s.stage==='delivery'?this.idleClock+i*0.19:this.calmClipTime(i),true))return;
+    // Looped, Field_Ready is a 0.8 s bounce on the toes that read as players bobbing (Sai), so it is held with calm
+    // breathing, and only by the men near the bat as the ball is bowled. Everyone else: the library idle (a relaxed
+    // stand with natural weight shifts), each at their own phase.
+    if(useClip&&(s.stage!=='delivery'||!nearBat)&&this.poseFielderClipAt(actor,'UAL_Idle',this.idleClock+i*.91,true))return;
+    if(useClip&&this.poseFielderClipAt(actor,'Field_Ready',this.calmClipTime(i),true))return;
     if(isBowler||!actor.blend.settled(actor.poseSource)||(this.frame+i)%3===0)poseFielder(actor.rig,this.idleClock+i*.9,s.stage==='delivery'||a.role==='keeper'?1:0);
   }
 

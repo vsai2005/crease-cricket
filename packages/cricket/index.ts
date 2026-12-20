@@ -590,6 +590,7 @@ export class CricketGame {
 
   private freshWorld(): World {
     const fielders = makeField(this.presetFor(), this.handedness, this.keeperDistance(), bowlerSideX(this.bowler), this.difficulty === 'practice' ? 'club' : this.difficulty === 'pro' ? 'pro' : 'good');
+    for (const f of fielders) { this.sendToSpot(f); f.x = f.targetX; f.z = f.targetZ; }
     const release = this.bowlerRelease();
     return {
       tick: 0, stage: 'between', ball: Object.assign(ballAt(release, { x: 0, y: 0, z: 0 }), { wind: { ...this.wind } }), prevBall: { ...release }, prevOrientation: { x: 0, y: 0, z: 0, w: 1 }, overRope: false, oac: {}, held: -2,
@@ -603,6 +604,22 @@ export class CricketGame {
       hitOrigin: { ...release }, strokeAttempted: false, creaseChecked: false, keeperCollectedT: -1,
       verdict: null, lateSwing: null,
     };
+  }
+
+  /**
+   * Where a fielder waits for the ball. Ring and outer fielders used to start at home and walk 3-6 m in with every
+   * bowler, then back: the whole field moved on every ball. They now wait at the end of that walk.
+   */
+  private waitingSpot(f: Fielder): { x: number; z: number } {
+    if (f.role !== 'fielder' || FIELD_POSITIONS[f.position].ring === 'close') return { x: f.homeX, z: f.homeZ };
+    const release = this.legacy ? RELEASE_TIME : this.timeline.release;
+    const dz = f.homeZ - WICKET_Z, scale = Math.max(3, Math.min(6, (release - 0.3) * WALK_IN_SPEED)) / Math.hypot(f.homeX, dz);
+    return { x: f.homeX * (1 - scale), z: f.homeZ - dz * scale };
+  }
+
+  private sendToSpot(f: Fielder): void {
+    const spot = this.waitingSpot(f);
+    f.targetX = spot.x; f.targetZ = spot.z; f.runThrough = false;
   }
 
   private bowlerRelease(): Point {
@@ -648,16 +665,12 @@ export class CricketGame {
     }
     const d = this.delivery;
     this.releaseT = this.legacy ? RELEASE_TIME : this.timeline.release;
-    // Leave time to accelerate and plant. With no bowler approach, cover what fits before release at walking speed.
-    const walkIn = Math.max(3, Math.min(6, (this.releaseT - 0.3) * WALK_IN_SPEED));
+    // Already standing where the walk-in used to end, so at release the field is the same. Only a new bowler's longer
+    // or shorter approach, or a late return, leaves a few steps to take.
     for (const f of w.fielders) {
       if (f.role !== 'fielder' || FIELD_POSITIONS[f.position].ring === 'close') continue;
-      const dz = f.homeZ - WICKET_Z;
-      const scale = walkIn / Math.hypot(f.homeX, dz);
-      f.targetX = f.homeX * (1 - scale);
-      f.targetZ = f.homeZ - dz * scale;
-      // A player still returning from the last ball can jog to the new target during the approach.
-      f.state = Math.hypot(f.targetX - f.x, f.targetZ - f.z) > walkIn + 0.5 ? 'return' : 'walk-in';
+      this.sendToSpot(f);
+      f.state = Math.hypot(f.targetX - f.x, f.targetZ - f.z) > 3.5 ? 'return' : 'walk-in';
     }
     resetBall(w.ball, d.release, { x: 0, y: 0, z: 0 });
     w.ball.pitch = this.legacy ? PITCHES.flat : pitch; w.ball.outfield = outfield; w.ball.roughSeed = roughSeed;
@@ -2508,6 +2521,7 @@ export class CricketGame {
     // phase instead of being moved at the next start. relocate() also points every target at the new home.
     for (const f of w.fielders) { if (f.hasBall) f.hasBall = false; f.state = 'return'; }
     relocate(w.fielders, this.presetFor(), this.handedness, this.keeperDistance(), bowlerSideX(this.bowler));
+    for (const f of w.fielders) this.sendToSpot(f);
   }
 
   /** Reducer convention: the run-out batter is the one at `brokenEnd` after rotating by completed runs. */
@@ -2532,8 +2546,8 @@ export class CricketGame {
     while (this.remainder + EPSILON >= STEP) {
       this.remainder = Math.max(0, this.remainder - STEP);
       w.tick += 1;
-      if (fs.every(f => Math.hypot(f.x - f.homeX, f.z - f.homeZ) < 0.05 && Math.hypot(f.vx, f.vz) < 0.05)) continue;
-      for (const f of fs) { if (f.state !== 'keep' && f.state !== 'bowl') f.state = 'return'; f.targetX = f.homeX; f.targetZ = f.homeZ; f.runThrough = false; moveFielder(f, fs, STEP, 6); }
+      if (fs.every(f => { const spot = this.waitingSpot(f); return Math.hypot(f.x - spot.x, f.z - spot.z) < 0.05; }) && fs.every(f => Math.hypot(f.vx, f.vz) < 0.05)) continue;
+      for (const f of fs) { if (f.state !== 'keep' && f.state !== 'bowl') f.state = 'return'; this.sendToSpot(f); moveFielder(f, fs, STEP, 6); }
     }
   }
 
@@ -2554,7 +2568,7 @@ export class CricketGame {
       stepRunner(r, STEP);
       if (r.target === 'bowler' && r.dir === 0 && r.x !== laneX) { const d = laneX - r.x; r.x += Math.sign(d) * Math.min(Math.abs(d), 2.0 * STEP); }
     }
-    const home = w.fielders.every(f => Math.hypot(f.x - f.homeX, f.z - f.homeZ) < 1.5);
+    const home = w.fielders.every(f => { const spot = this.waitingSpot(f); return Math.hypot(f.x - spot.x, f.z - spot.z) < 1.5; });
     const review=w.revoked||w.dismissal?.kind==='run-out'||w.dismissal?.kind==='stumped';
     const hold=review?2.65:w.shortRuns||w.deadReason==='timeout'?1.35:RESULT_DELAY;
     if (this.resultClock >= hold && (home || this.resultClock >= RESULT_MAX)) {

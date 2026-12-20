@@ -891,3 +891,15 @@ fps, six alternating pairs: before 29.79, 26.99, 10.92, 26.39, 26.72, 25.87 (mea
 dips; an earlier six pairs had the same dips (17.30, 12.54, 13.28, 28.85, 29.85, 29.64 against 15.69, 8.27, 13.81, 26.00,
 29.92, 29.79).
 Timed directly at the same 4x slowdown, the new facing and ball-tracking code costs about 0.13 ms of a 33 ms frame.
+
+## Batters face the pitch between balls; only the fielders near the ball move · 2026-12-20
+
+- **Batters.** After a run each batter stayed facing the way he ran, with his back to the bowler or to his partner. Once
+  home he now turns round to face down the pitch, and stands still instead of holding a running pose.
+- **Field.** Six ring and outer fielders walked about 4.5 m in with every bowler and 4.5 m back, and all ten hopped at
+  release. This one is a small change to the simulation, asked for by the user: they now wait where that walk ended
+  (`waitingSpot`), so the field at release is the same. Only the keeper hops, and the close catchers get down.
+- **After a hit.** The nearest man chases, one backs him up, and the keeper and bowler go to the stumps for the throw.
+  The others stand and follow the ball with their eyes. When the captain changes the field between balls they all move.
+- **Same results.** 60 seeded overs, old against new: 357 of 360 balls identical, 638 against 639 runs, 31 wickets each.
+  `tools/fieldmove.ts` prints how far each fielder moves during a ball.
