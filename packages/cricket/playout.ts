@@ -21,12 +21,20 @@
  * extrapolation to real time 39-56 cm, with p95 frame jumps doubling (27-47 cm). At this pose rate the swing changes
  * direction between samples, so the remaining error is set by pose latency and rate, not by the playout.
  */
-import { batAt, type BatSample } from './livebat';
+import { batAt, BAT_GEOMETRY, type BatSample } from './livebat';
 import type { Point } from './physics';
 
 export interface PlayoutSample { t: number; grip: Point; tip: Point; /** How far (ms) beyond the newest measurement the
  * drawn bat is (0 = measured trajectory; > 0 = inferred). The correction blend after a new measurement is also counted
  * as inferred while its offset exceeds 5 mm. */ inferredMs: number }
+
+const dot = (a:Point,b:Point) => a.x*b.x+a.y*b.y+a.z*b.z;
+const cross = (a:Point,b:Point) => ({x:a.y*b.z-a.z*b.y,y:a.z*b.x-a.x*b.z,z:a.x*b.y-a.y*b.x});
+function unit(v:Point):Point {
+  const n=Math.hypot(v.x,v.y,v.z);
+  return n>1e-9 ? {x:v.x/n,y:v.y/n,z:v.z/n} : {x:0,y:-1,z:0};
+}
+const direction = ({grip:g,tip:t}:{grip:Point;tip:Point}) => unit({x:t.x-g.x,y:t.y-g.y,z:t.z-g.z});
 
 export class BatPlayout {
   private hist: BatSample[] = [];
@@ -42,13 +50,14 @@ export class BatPlayout {
   static readonly DAMP_MS = 25;
   static readonly BLEND_MS = 60;
   private offGrip: Point = { x: 0, y: 0, z: 0 };
-  private offTip: Point = { x: 0, y: 0, z: 0 };
+  private axis: Point = { x: 0, y: 0, z: 0 };
+  private angle = 0;
   private shown: { grip: Point; tip: Point } | null = null;
   private shownNewest = -Infinity;
   /** A pause in samples longer than this restarts the playout at the newest sample (no slow-motion catch-up). */
   static readonly GAP_MS = 350;
 
-  reset(): void { this.hist = []; this.intervals = []; this.clock = null; this.lastRender = this.lastArrival = this.lastShownAt = -Infinity; this.shown = null; this.shownNewest = -Infinity; this.offGrip = { x: 0, y: 0, z: 0 }; this.offTip = { x: 0, y: 0, z: 0 }; }
+  reset(): void { this.hist = []; this.intervals = []; this.clock = null; this.lastRender = this.lastArrival = this.lastShownAt = -Infinity; this.shown = null; this.shownNewest = -Infinity; this.offGrip = { x: 0, y: 0, z: 0 }; this.angle = 0; this.predictMs = 90; }
 
   /** A trusted camera bat sample (wall-clock capture time, ms) as sent to the physics. Untrusted samples are not drawn
    * from either: the playout holds the last trusted pose. */
@@ -57,7 +66,7 @@ export class BatPlayout {
     if (last && tMs <= last.t) return;
     if (last) {
       const dt = tMs - last.t;
-      if (dt > BatPlayout.GAP_MS) { this.hist = []; this.clock = null; this.shown = null; }
+      if (dt > BatPlayout.GAP_MS) this.reset();
       else { this.intervals.push(dt); if (this.intervals.length > 15) this.intervals.shift(); }
       const s = [...this.intervals].sort((a, b) => a - b);
       if (s.length >= 3) this.predictMs = Math.min(BatPlayout.MAX_PREDICT, Math.max(BatPlayout.MIN_PREDICT, s[s.length >> 1]));
@@ -107,19 +116,35 @@ export class BatPlayout {
     }
     // Reconciliation: a new measurement re-bases the trajectory; keep the drawn bat where it was and blend the
     // difference out (no snap).
+    const d = direction(raw);
     if (newest.t !== this.shownNewest && this.shown) {
       this.offGrip = { x: this.shown.grip.x - raw.grip.x, y: this.shown.grip.y - raw.grip.y, z: this.shown.grip.z - raw.grip.z };
-      this.offTip = { x: this.shown.tip.x - raw.tip.x, y: this.shown.tip.y - raw.tip.y, z: this.shown.tip.z - raw.tip.z };
+      // Reconcile a rotation, not two independent endpoints. The old linear
+      // correction could collapse the blade to zero halfway through a reversal.
+      const previous = direction(this.shown);
+      let axis = cross(d, previous);
+      const sin = Math.hypot(axis.x,axis.y,axis.z);
+      this.angle = Math.atan2(sin,dot(d,previous));
+      if (sin < 1e-7) {
+        // A half turn has no unique plane. Continue in the previous plane if possible.
+        axis = cross(d,cross(this.axis,d));
+        if (Math.hypot(axis.x,axis.y,axis.z) < 1e-7)
+          axis = cross(d, Math.abs(d.x)<.9 ? {x:1,y:0,z:0} : {x:0,y:1,z:0});
+      }
+      this.axis = unit(axis);
     }
     this.shownNewest = newest.t;
     const k = this.shown ? Math.exp(-Math.max(0, nowMs - this.lastShownAt) / BatPlayout.BLEND_MS) : 0;
     this.lastShownAt = nowMs;
     const mulP = (p: Point) => ({ x: p.x * k, y: p.y * k, z: p.z * k });
-    this.offGrip = mulP(this.offGrip); this.offTip = mulP(this.offTip);
+    this.offGrip = mulP(this.offGrip); this.angle *= k;
     const grip = { x: raw.grip.x + this.offGrip.x, y: raw.grip.y + this.offGrip.y, z: raw.grip.z + this.offGrip.z };
-    const tip = { x: raw.tip.x + this.offTip.x, y: raw.tip.y + this.offTip.y, z: raw.tip.z + this.offTip.z };
+    const axis = this.axis, tangent = cross(axis,d);
+    const c = Math.cos(this.angle), s = Math.sin(this.angle), parallel = dot(axis,d)*(1-c);
+    const toe = (i:'x'|'y'|'z') => grip[i] + BAT_GEOMETRY.toe*(d[i]*c+tangent[i]*s+axis[i]*parallel);
+    const tip = { x:toe('x'), y:toe('y'), z:toe('z') };
     this.shown = { grip, tip };
-    const blending = Math.hypot(this.offTip.x, this.offTip.y, this.offTip.z) > 0.005;
+    const blending = Math.hypot(this.offGrip.x,this.offGrip.y,this.offGrip.z) > .005 || this.angle*BAT_GEOMETRY.toe > .005;
     return { t, grip, tip, inferredMs: ahead > 0 ? ahead : blending ? 1 : 0 };
   }
   private lastShownAt = -Infinity;
