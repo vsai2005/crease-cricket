@@ -11,12 +11,17 @@ export type BattingBindings = Record<Binding, string>;
 export type BattingButton = Exclude<Binding, 'up' | 'down' | 'left' | 'right'>;
 type BindingStorage = Pick<Storage, 'getItem' | 'setItem'>;
 
+/** Easy: one Hit button that picks the foot, and Defend. Pro: the player picks front or back foot. */
+export type ControlStyle = 'easy' | 'pro';
+
 export interface BattingIntent {
   direction: BattingDirection;
   foot: BattingFoot;
   advance: boolean;
   leave: boolean;
   loft: boolean;
+  /** Block it, along the ground, whatever the aim. */
+  defend?: boolean;
   /** Milliseconds on the performance clock. */
   pressTime: number;
 }
@@ -81,6 +86,7 @@ export class BattingInput {
   loft = false;
   hand: Handedness = 'right';
   format: BattingFormat = 'open';
+  style: ControlStyle = 'pro';
   lastDevice: 'keyboard' | 'pointer' | 'gamepad' = 'keyboard';
 
   constructor(private readonly emit: (action: BattingAction) => void, private readonly storage?: BindingStorage) {
@@ -145,6 +151,12 @@ export class BattingInput {
     if (button === 'loft') { this.loft = !this.loft; return; }
     if (button === 'run' || button === 'stop') { this.emit({ type: button, pressTime }); return; }
     if (button === 'leave' && !canLeave(this.format)) return;
+    // Easy reuses the same two places, keys and pad buttons: Front is Hit, Back is Defend.
+    if (this.style === 'easy' && button === 'front') { this.autoShot(pressTime); return; }
+    if (this.style === 'easy' && button === 'back') {
+      this.emit({ type: 'bat', intent: { direction: battingDirection(0, 0, this.hand), foot: 'auto', advance: false, leave: false, loft: false, defend: true, pressTime } });
+      return;
+    }
     this.emit({ type: 'bat', intent: {
       direction: this.direction, foot: button === 'front' || button === 'back' ? button : 'auto',
       advance: button === 'advance', leave: button === 'leave', loft: this.loft, pressTime,

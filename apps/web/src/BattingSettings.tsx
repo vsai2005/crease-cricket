@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { keyHint } from './BattingControls';
-import { eventPressTime, type BattingBindings, type BattingInput } from './input/battingInput';
-import { CONTROL_LABELS } from './input/battingLayout';
+import { eventPressTime, type BattingBindings, type BattingInput, type ControlStyle } from './input/battingInput';
+import { CONTROL_LABELS, controlLabel } from './input/battingLayout';
 import { calibrationOffset, MAX_INPUT_OFFSET_MS, TAP_BEATS, TAP_PERIOD_MS, tapBeatIndex } from './input/battingCalibration';
 
 const BINDING_LABELS: Record<keyof BattingBindings, string> = {
@@ -70,14 +70,19 @@ function TapCalibration({ onOffset }: { onOffset: (ms: number) => void }) {
   </div>;
 }
 
-export function BattingSettings({ input, offset, onOffset, onEditLayout }: {
-  input: BattingInput; offset: number; onOffset: (ms: number) => void; onEditLayout: () => void;
+export function BattingSettings({ input, style, onStyle, offset, onOffset, onEditLayout }: {
+  input: BattingInput; style: ControlStyle; onStyle: (style: ControlStyle) => void; offset: number; onOffset: (ms: number) => void; onEditLayout: () => void;
 }) {
   const [capture, setCapture] = useState<keyof BattingBindings | null>(null);
   const [message, setMessage] = useState('');
   const bindings = input.keyboardBindings;
+  const label = (id: keyof BattingBindings) => id === 'front' || id === 'back' ? controlLabel(id, style) : BINDING_LABELS[id];
   return <section className="bat-settings" aria-labelledby="bat-settings-title">
     <h3 id="bat-settings-title">Controls</h3>
+    <label>Batting style<select aria-label="Batting style" value={style} onChange={event => onStyle(event.target.value as ControlStyle)}>
+      <option value="easy">Easy · Hit and Defend, footwork is automatic</option>
+      <option value="pro">Pro · choose front or back foot</option>
+    </select></label>
     <button type="button" aria-label="Edit batting layout" onClick={onEditLayout}>Edit batting layout</button>
     <label className="bat-offset">Input offset <output>{offset > 0 ? '+' : ''}{offset} ms</output>
       <input type="range" min={-MAX_INPUT_OFFSET_MS} max={MAX_INPUT_OFFSET_MS} aria-label="Input offset"
@@ -89,9 +94,9 @@ export function BattingSettings({ input, offset, onOffset, onEditLayout }: {
       <p>Choose an action, then press its new key. Shared keys swap actions. Esc cancels.</p>
       <div className="bat-bindings">
         {(Object.keys(BINDING_LABELS) as (keyof BattingBindings)[]).map(id => <button type="button" key={id}
-          aria-label={`Rebind ${BINDING_LABELS[id]}, current key ${keyHint(bindings[id])}`}
+          aria-label={`Rebind ${label(id)}, current key ${keyHint(bindings[id])}`}
           aria-pressed={capture === id}
-          onClick={() => { setCapture(id); setMessage(`Press a key for ${BINDING_LABELS[id]}.`); }}
+          onClick={() => { setCapture(id); setMessage(`Press a key for ${label(id)}.`); }}
           onBlur={() => { if (capture === id) { setCapture(null); setMessage(''); } }}
           onKeyDown={event => {
             if (capture !== id || event.code === 'Tab') return;
@@ -105,9 +110,9 @@ export function BattingSettings({ input, offset, onOffset, onEditLayout }: {
               setMessage('Choose a different key.');
             } else {
               setCapture(null);
-              setMessage(`${BINDING_LABELS[id]} bound to ${keyHint(input.keyboardBindings[id])}.`);
+              setMessage(`${label(id)} bound to ${keyHint(input.keyboardBindings[id])}.`);
             }
-          }}><span>{BINDING_LABELS[id]}</span><kbd>{capture === id ? 'Press key' : keyHint(bindings[id])}</kbd></button>)}
+          }}><span>{label(id)}</span><kbd>{capture === id ? 'Press key' : keyHint(bindings[id])}</kbd></button>)}
       </div>
       <p role="status">{message}</p>
     </details>

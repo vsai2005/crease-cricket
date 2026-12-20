@@ -40,7 +40,8 @@ test('landscape touch controls, rendering budget and memory under 4x CPU throttl
   await page.getByRole('button', { name: 'Start the over' }).tap();
   const controls = page.getByRole('group', { name: 'Manual batting controls' });
   await expect(controls).toBeVisible({ timeout: 45_000 });
-  for (const name of [/Direction joystick/, 'Front Foot', 'Back Foot', 'Advance', 'Leave', 'Loft']) {
+  // Controls v3 (deliberate): Easy is the default style, so a new player sees Hit and Defend.
+  for (const name of [/Direction joystick/, 'Hit', 'Defend', 'Advance', 'Loft']) {
     const button = controls.getByRole('button', { name });
     await expect(button).toBeInViewport({ ratio: 1 });
     expect(await button.evaluate(b => {

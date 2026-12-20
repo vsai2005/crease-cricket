@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { BattingInput, BINDINGS_KEY, DEFAULT_BINDINGS, eventPressTime, stickDirection, type BattingAction } from '../apps/web/src/input/battingInput';
 import { EngineClock } from '../apps/web/src/engineClock';
+import { aimCovered, fieldMap } from '../apps/web/src/input/fieldMap';
+import { loadControlStyle, saveControlStyle } from '../apps/web/src/input/battingLayout';
 import { autoFoot, SHORT_PITCH_Z } from '../packages/cricket/manualStroke';
 
 function controls() {
@@ -78,6 +80,37 @@ describe('manual batting input', () => {
     ]);
     input.autoShot(40); // a tap on the pitch area
     expect(actions[2]).toMatchObject({ type: 'bat', intent: { foot: 'auto', pressTime: 40 } });
+  });
+
+  it('controls v3: Easy turns Front into Hit and Back into Defend, for every device', () => {
+    const { input, actions, storage } = controls();
+    expect(loadControlStyle(storage)).toBe('easy');
+    saveControlStyle('pro', storage);
+    expect(loadControlStyle(storage)).toBe('pro');
+    input.style = 'easy';
+    input.setJoystick(1, 0);
+    input.press('loft', 1);
+    input.press('front', 10);
+    input.keyDown('KeyS', 20);
+    expect(actions).toEqual([
+      { type: 'bat', intent: { direction: { angle: 90, sector: 'off' }, foot: 'auto', loft: true, advance: false, leave: false, pressTime: 10 } },
+      // A block ignores the aim and the Loft toggle.
+      { type: 'bat', intent: { direction: { angle: 0, sector: 'straight' }, foot: 'auto', loft: false, advance: false, leave: false, defend: true, pressTime: 20 } },
+    ]);
+  });
+
+  it('controls v3: the field map shows fielders as the batter sees them and flags a covered aim', () => {
+    const dots = fieldMap([
+      { role: 'fielder', targetX: 30, targetZ: 9.5 }, // square, screen right
+      { role: 'fielder', targetX: 0, targetZ: -60 }, // straight, behind the bowler
+      { role: 'keeper', targetX: 0, targetZ: 14 },
+    ]);
+    expect(dots).toHaveLength(2);
+    expect(dots[0].x).toBeGreaterThan(.5); expect(dots[0].y).toBeCloseTo(0);
+    expect(dots[1].x).toBeCloseTo(0); expect(dots[1].y).toBeGreaterThan(.9);
+    expect(aimCovered(dots, { x: 1, y: .05 })).toBe(true);
+    expect(aimCovered(dots, { x: 1, y: 1 })).toBe(false);
+    expect(aimCovered(dots, { x: 0, y: 0 })).toBe(false);
   });
 
   it('controls v2: auto footwork plays back to a short ball and forward otherwise', () => {

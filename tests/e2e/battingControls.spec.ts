@@ -5,10 +5,13 @@ import { MANUAL_WIND_UP_MS } from '../../packages/cricket/timing';
 const EVIDENCE = 'test-results/batting-ui';
 const timingLabel = /^(Early|Good|Perfect|Late)( · .+)?$/;
 
-async function openMatch(page: Page) {
+async function openMatch(page: Page, style: 'easy' | 'pro' = 'pro') {
   await page.goto('/?gfx=performance');
   await expect(page.getByRole('button', { name: 'Quick match' })).toBeEnabled({ timeout: 60_000 });
   await page.getByRole('button', { name: 'Open settings' }).click();
+  // Controls v3 (deliberate): Easy is now the default, Pro keeps the front / back foot buttons.
+  await expect(page.getByLabel('Batting style')).toHaveValue('easy');
+  await page.getByLabel('Batting style').selectOption(style);
   await page.getByLabel('Automatic next delivery').uncheck();
   await page.getByLabel('Auto Running').uncheck();
   await page.getByLabel('Show timing meter').check();
@@ -52,8 +55,28 @@ test.describe('phone batting HUD', () => {
     await expect(page.locator('.verdict-flash')).toHaveText(timingLabel, { timeout: 5000 });
     await expect(controls.getByRole('button', { name: 'Run', exact: true })).toBeVisible();
     await expect(controls.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
+    await expect(front).toHaveCount(0);
     await expect(page.getByRole('img', { name: /shot marked/ })).toBeVisible();
     await page.screenshot({ path: `${EVIDENCE}/phone-contact.png` });
+  });
+
+  test('easy controls: Hit plays on touch-down, before the finger lifts', async ({ page }) => {
+    await openMatch(page, 'easy');
+    const controls = page.getByRole('group', { name: 'Manual batting controls' });
+    for (const name of ['Hit', 'Defend', 'Advance', 'Loft']) {
+      const box = await controls.getByRole('button', { name }).boundingBox();
+      expect(Math.min(box!.width, box!.height)).toBeGreaterThanOrEqual(56);
+    }
+    await expect(controls.getByRole('button', { name: /Front Foot|Back Foot|Leave/ })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Play a shot (tap, or swipe in its direction) or start delivery' }).tap({ position: { x: 422, y: 60 } });
+    const box = (await controls.getByRole('button', { name: 'Hit' }).boundingBox())!;
+    const touch = await page.context().newCDPSession(page);
+    await waitForShotWindow(page);
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] });
+    await expect(page.locator('.verdict-flash')).toHaveText(timingLabel, { timeout: 5000 });
+    await expect(controls.getByRole('button', { name: 'Run', exact: true })).toBeVisible();
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.screenshot({ path: `${EVIDENCE}/phone-easy.png` });
   });
 });
 
