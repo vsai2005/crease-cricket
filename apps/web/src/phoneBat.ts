@@ -9,6 +9,7 @@ import { ClockSync, gyroMagnitude, parsePhoneMsg, PhoneBatModel, PhoneSwingDetec
 export type PhoneLinkState = 'connecting' | 'waiting-phone' | 'linked' | 'calibrated' | 'closed';
 export interface PhoneLinkCallbacks {
   onState?(s: PhoneLinkState): void;
+  onCalibrated?(): void;
   /** Bat direction (unit, grip -> toe, game frame) sampled at `atMs`. Only after calibration. */
   onDir?(dir: Vec3, atMs: number): void;
   /** A gyro swing, times converted to this page's clock. Only after calibration. */
@@ -77,7 +78,7 @@ export class PhoneBatLink {
   /** Recalibrate from the phone's current orientation (same as the phone's Calibrate button). */
   calibrate(now = performance.now()): boolean {
     const ok = this.freshAt(now) && !!this.lastQ && this.model.calibrate(this.lastQ);
-    if (ok) { this.recent = []; this.swings.reset(); this.set('calibrated'); }
+    if (ok) { this.recent = []; this.swings.reset(); this.cb.onCalibrated?.(); this.set('calibrated'); }
     this.send({ t: 'calibrated', session:this.session, ok });
     return ok;
   }
@@ -200,6 +201,24 @@ export class CameraGrip {
     const from=this.sample(captured) ?? point;
     this.history.push({...point,captured,from,span:last?Math.max(1,captured-last.captured):1});
     while(this.history.length>64 || (this.history.length>2 && now-this.history[1].captured>PHONE_STALE_MS)) this.history.shift();
+  }
+  /** A small, bounded contribution from camera hand travel to the phone's
+   * rotational velocity. Use only trusted frames at or before the gyro peak.
+   * The phone lever already approximates forearm motion, so do not add the
+   * full measured hand speed or use this to initiate a shot. */
+  refineVelocity(velocity: Vec3, now:number, peak:number): Vec3 {
+    if (!Number.isFinite(peak) || !Number.isFinite(now) || peak>now || now-peak>=PHONE_STALE_MS) return velocity;
+    let i=this.history.length-1;
+    while (i>=0 && this.history[i].captured>peak) i--;
+    if (i<1) return velocity;
+    const b=this.history[i], a=this.history[i-1], dt=b.captured-a.captured;
+    if (dt<16 || dt>150 || now-a.captured>PHONE_STALE_MS || peak-b.captured>=120) return velocity;
+    const x=b.grip.x-a.grip.x, y=b.grip.y-a.grip.y, z=b.grip.z-a.grip.z;
+    const travel=Math.hypot(x,y,z), speed=Math.hypot(velocity.x,velocity.y,velocity.z);
+    if (speed<2 || travel<.025 || travel*1000/dt>9) return velocity;
+    const freshness=1-(peak-b.captured)/120;
+    const k=freshness*Math.min(350/dt, speed*.15/travel, 2/travel);
+    return {x:velocity.x+x*k,y:velocity.y+y*k,z:velocity.z+z*k};
   }
   paired(now:number,rotationAt:number): boolean {
     const hand=this.history.at(-1);

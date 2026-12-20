@@ -42,3 +42,20 @@ it('keeps camera control until a rotation and the tracked hand are both current'
   grip.reset();
   expect(grip.paired(480,470)).toBe(false);
 });
+
+it('nudges a confirmed rotation toward measured hand travel without using future samples',()=>{
+  const hand=new CameraGrip();
+  const v={x:0,y:0,z:-12};
+  const push=(t:number,x:number)=>hand.update({x,y:1,z:9},t,t+30,true);
+  push(100,0);push(180,.32);
+  const left=hand.refineVelocity(v,230,180);
+  expect(left.x).toBeCloseTo(1.4);
+  expect(left.z).toBe(-12);
+  push(240,-.08);
+  expect(hand.refineVelocity(v,270,180)).toEqual(left);
+  expect(hand.refineVelocity(v,270,240).x).toBeCloseTo(-1.8);
+  expect(hand.refineVelocity(v,500,240)).toEqual(v);
+  expect(hand.refineVelocity({x:0,y:0,z:0},270,240)).toEqual({x:0,y:0,z:0});
+  push(260,1);
+  expect(hand.refineVelocity(v,300,260)).toEqual(v);
+});

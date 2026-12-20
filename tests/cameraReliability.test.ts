@@ -76,3 +76,13 @@ it('expires a delayed controller from capture time even if just delivered',()=>{
   link.receive(packet(1,410,0),425);
   expect(link.freshAt(426)).toBe(true);
 });
+
+it('signals every successful recalibration, including while already calibrated',()=>{
+  let resets=0;
+  const link=new PhoneBatLink('1234',{onCalibrated:()=>resets++});
+  link.receive(packet(0,0,0),0);
+  link.receive(cal,10);
+  link.receive(cal,100);
+  link.receive(cal,500);
+  expect(resets).toBe(2);
+});

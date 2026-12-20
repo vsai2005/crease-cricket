@@ -107,3 +107,15 @@ describe('slow motion and the implausible-movement guard (Playability V4 Beginne
   it('slow motion without telling the engine: the real swing is rejected (the bug)', () => { expect(swing(0.5, 1)).toBeGreaterThan(0); });
   it('slow motion with inputTimeScale: accepted', () => { expect(swing(0.5, 0.5)).toBe(0); });
 });
+
+it.each(['handoff','recalibration'])('does not award a hit across a controller %s',reason=>{
+  const g=new CricketGame({seed:C.seed,difficulty:'club',batControl:'live'});
+  g.start();
+  step(g,C.t-.1);
+  const a=bat(-.6), b=bat(.6);
+  g.batSample(a.grip,a.tip,0,true,undefined,'phone');
+  step(g,C.t+.1);
+  if(reason==='recalibration')g.resetBatSweep();
+  g.batSample(b.grip,b.tip,0,true,undefined,reason==='handoff'?'camera':'phone');
+  expect(step(g,C.t+.15).liveContact).toBeFalsy();
+});
