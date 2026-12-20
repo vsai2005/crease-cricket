@@ -11,7 +11,7 @@
 import type { PoseFrame } from '../motion-sdk/index.ts';
 import { DEPTH_TRUST, landmark, OneEuro3, type Vec3 } from '../bat-tracking/index.ts';
 import type { RootEstimator } from './root.ts';
-import { clamp, JointTrack, type TrackState } from './track.ts';
+import { clamp, HOLD_ESTIMATED_MS, JointTrack, type TrackState } from './track.ts';
 
 export const FOOT_LIFT_ON = 0.06; // m above ground: released
 export const FOOT_LIFT_OFF = 0.035; // m: may plant
@@ -95,6 +95,8 @@ class Foot {
     if (!held) return null;
     const tracked = this.track.state === 'tracked';
     const p = tracked ? this.smooth.filter(held, t) : held;
+    const interval = tracked && this.prev ? t - this.prev.t : 0;
+    if (!(interval > 0 && interval < HOLD_ESTIMATED_MS)) this.releaseVotes = 0;
     if (tracked && this.prev && t > this.prev.t) {
       const dt = (t - this.prev.t) / 1000;
       // Depth (from MediaPipe's noisy relative z) counts less toward speed than image-plane motion.
@@ -111,7 +113,9 @@ class Foot {
       this.headingCandidate = heading;
     } else if (!this.planted) {
       const delta = Math.atan2(Math.sin(heading - this.heading), Math.cos(heading - this.heading));
-      this.heading += delta * 0.3;
+      // Preserve the old 30 Hz response when samples arrive at irregular intervals.
+      // Cap one correction after a gap and never rotate on a held observation.
+      this.heading += delta * (1 - Math.pow(.7, clamp(interval, 0, 100) * .03));
     }
     this.ground ??= p.y;
     this.floorAtStart ??= this.ground;
@@ -122,7 +126,11 @@ class Foot {
       this.releaseVotes = wants ? this.releaseVotes + 1 : 0;
       if (this.releaseVotes >= FOOT_RELEASE_FRAMES) {
         this.releaseVotes = 0;
-        this.planted = false; this.releasedAt = t; this.releasedFrom = this.lock ? { ...this.lock } : { ...p }; this.lock = null; this.calm = -Infinity;
+        // The first vote already observed motion. Credit that interval only after
+        // confirmation and blend at most halfway on this first visible frame.
+        this.planted = false;
+        this.releasedAt = t - Math.min(interval, FOOT_RELEASE_BLEND_MS / 2);
+        this.releasedFrom = this.lock ? { ...this.lock } : { ...p }; this.lock = null; this.calm = -Infinity;
       }
     } else if (tracked && lift < FOOT_LIFT_OFF && this.speed < FOOT_SPEED_OFF && t - this.recoveredAt >= RECOVERY_MS) {
       if (this.calm === -Infinity) this.calm = t;
@@ -136,7 +144,7 @@ class Foot {
     if (this.planted) {
       this.lock ??= { ...p };
       const d = Math.hypot(p.x - this.lock.x, p.z - this.lock.z);
-      if (tracked && t - this.recoveredAt >= RECOVERY_MS && d > FOOT_RELOCK_M) { const k = 0.2; this.lock = v3(this.lock.x + (p.x - this.lock.x) * k, this.lock.y, this.lock.z + (p.z - this.lock.z) * k); }
+      if (tracked && this.releaseVotes === 0 && t - this.recoveredAt >= RECOVERY_MS && d > FOOT_RELOCK_M) { const k = 0.2; this.lock = v3(this.lock.x + (p.x - this.lock.x) * k, this.lock.y, this.lock.z + (p.z - this.lock.z) * k); }
     }
     let out: Vec3;
     if (this.planted && this.lock) out = { ...this.lock, y: this.ground };
