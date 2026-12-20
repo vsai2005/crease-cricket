@@ -1557,7 +1557,7 @@ export class Stadium {
           freeHand=local(w.grip.x+free.x-top.x,w.grip.y+free.y-top.y,w.grip.z+free.z-top.z);
         }
         const g=local(w.grip.x,w.grip.y,w.grip.z),tip=local(w.tip.x,w.tip.y,w.tip.z);
-        const lb:LiveBody={bends:b.bends,hipsTurn:b.hipsTurn,shouldersTurn:b.shouldersTurn,leanFwd:b.leanFwd,leanSide:b.leanSide,drop:b.drop,headYaw:b.headYaw,headPitch:b.headPitch,headRoll:b.headRoll,footL:foot(b.feet[0]),footR:foot(b.feet[1]),footInfluence:b.footInfluence,footHeading:b.footHeading,freeHand};
+        const lb:LiveBody={bends:b.bends,hipsTurn:b.hipsTurn,shouldersTurn:b.shouldersTurn,leanFwd:b.leanFwd,leanSide:b.leanSide,drop:b.drop,headYaw:b.headYaw,headPitch:b.headPitch,headRoll:b.headRoll,footL:foot(b.feet[0]),footR:foot(b.feet[1]),planted:b.planted,weight:b.weight,footInfluence:b.footInfluence,footHeading:b.footHeading,freeHand};
         let {batQuat,batOrigin}=poseBatterBody(this.batter.rig,g,tip.sub(g).normalize(),this.hand,lb);
         // Grounding (Playability V4): the tracked body can lift the pelvis above the standing height, so the feet hung
         // 3-6 cm above the turf. Lower (or raise) the whole batter until the lower foot rests on the ground (ankle

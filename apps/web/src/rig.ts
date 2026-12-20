@@ -267,7 +267,7 @@ export type BodyPose = {
   trackedHead?: boolean;
 };
 
-export function applyBody(rig: HumanRig, p: BodyPose) {
+export function applyBody(rig: HumanRig, p: BodyPose, contacts?: [number, number]) {
   rig.reset();
   rig.offsetPelvis(new THREE.Vector3(p.side ?? 0, -p.drop, p.shift));
   // Spread torso turn across pelvis and spine; accumulate so children keep their parent's turn.
@@ -291,6 +291,25 @@ export function applyBody(rig: HumanRig, p: BodyPose) {
   } else {
     rig.orient('neck_01', yaw(p.headYaw * 0.4).multiply(pitch(p.headPitch * 0.4)).multiply(roll(hr * 0.4)));
     rig.orient('Head', yaw(p.headYaw * 0.6).multiply(pitch(p.headPitch * 0.6)).multiply(roll(hr * 0.6)));
+  }
+  // Fit the stance once before the arm reach solve. A wide step may need a
+  // little more knee bend to bring both planted ankles within leg reach.
+  if (contacts && (contacts[0] || contacts[1])) {
+    let lower = 0;
+    const scale = rig.root.getWorldScale(new THREE.Vector3()).x;
+    for (const side of ['l', 'r'] as const) {
+      const influence = contacts[side === 'l' ? 0 : 1];
+      if (!influence) continue;
+      const foot = side === 'l' ? p.footL : p.footR;
+      const hip = rig.root.worldToLocal(rig.b('thigh_' + side).getWorldPosition(new THREE.Vector3()));
+      const reach = (rig.limbLength(side, 'leg') - .003) / scale;
+      const height = Math.sqrt(Math.max(0, reach ** 2 - (hip.x-foot.x) ** 2 - (hip.z-foot.z) ** 2));
+      lower = Math.max(lower, Math.min(.16, hip.y - foot.y - height) * influence);
+    }
+    if (lower > 0) {
+      p.drop += lower;
+      rig.offsetPelvis(new THREE.Vector3(p.side ?? 0, -p.drop, p.shift));
+    }
   }
   // Legs: planted feet, knees forward along the foot direction.
   for (const side of ['l', 'r'] as Side[]) {

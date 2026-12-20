@@ -145,6 +145,8 @@ export interface WorldBody {
   /** Foot positions as world offsets from the stance spot (y = lift above the turf), or null (not tracked). */
   feet: [Vec3 | null, Vec3 | null];
   planted: [boolean, boolean];
+  /** Estimated share of support on the right foot, when both ankles are reliable. */
+  weight?: number | null;
   /** Retargeting weight for each foot. Briefly occluded contacts hold before yielding to the stance. */
   footInfluence?: [number, number];
   footHeading?: [number | undefined, number | undefined];
@@ -178,14 +180,14 @@ export function toWorld(s: BodyState | null): WorldBody | null {
     z: clamp(f.position.z, root.z - 0.8, root.z + 0.8),
   } : null) as WorldBody['feet'];
   const influence = (f: FootState | null) => !f || f.state === 'lost' ? 0
-    : f.state === 'unavailable' ? clamp(f.confidence / 0.55, 0, 1) : f.recoveryInfluence ?? 1;
+    : f.recoveryInfluence ?? 1;
   return {
     root, bat, drop, released:s.released, bends:s.bends,
     hipsTurn: (o?.hipsYaw ?? 0) * D2R, shouldersTurn: (o?.shouldersYaw ?? 0) * D2R,
     leanFwd: (o?.leanFwd ?? 0) * D2R, leanSide: (o?.leanSide ?? 0) * D2R,
     headState: o?.head.state ?? 'lost',
     headYaw: ((o?.shouldersYaw ?? 0) + (o?.head.yaw ?? 0)) * D2R, headPitch: (o?.head.pitch ?? 0) * D2R, headRoll: (o?.head.roll ?? 0) * D2R,
-    feet, planted: [!!feet[0] && !!s.feet[0]?.planted, !!feet[1] && !!s.feet[1]?.planted],
+    feet, weight: s.weight, planted: [!!feet[0] && !!s.feet[0]?.planted, !!feet[1] && !!s.feet[1]?.planted],
     footInfluence: [influence(s.feet[0]), influence(s.feet[1])],
     footHeading: [s.feet[0]?.heading, s.feet[1]?.heading],
     wrists: s.wrists.map((w, i) => w && s.wristStates[i] !== 'lost' && s.wristStates[i] !== 'unavailable'

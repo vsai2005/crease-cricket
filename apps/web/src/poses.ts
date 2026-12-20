@@ -514,6 +514,8 @@ export type LiveBody = {
   headYaw: number; headPitch: number; headRoll: number;
   /** Ankle targets in the character frame, or null to use the bat-driven stance (Compact framing: legs not visible). */
   footL: THREE.Vector3 | null; footR: THREE.Vector3 | null;
+  planted?: [boolean, boolean];
+  weight?: number | null;
   footInfluence?: [number, number];
   footHeading?: [number | undefined, number | undefined];
   /** Free (non-top) hand target in the character frame when the player has let go of the bat, else null. */
@@ -555,7 +557,20 @@ export function poseBatterBody(rig: HumanRig, grip: THREE.Vector3, blade: THREE.
     footYawR: footYaw(b.footHeading?.[1], stanceYaw(!frontL), b.footInfluence?.[1]),
     trackedHead: true, headYaw: turn + C(relative(b.headYaw,b.shouldersTurn), -80 * D2R, 80 * D2R), headPitch: C(b.headPitch, -40 * D2R, 50 * D2R), headRoll: C(b.headRoll, -35 * D2R, 35 * D2R),
   };
-  applyBody(rig, body);
+  // Most weight transfer already comes from the tracked pelvis. Add a small
+  // balance correction toward the loaded ankle only for an asymmetric stance.
+  const contact = (i: 0 | 1) => b.planted?.[i] && (i ? b.footR : b.footL)
+    ? b.footInfluence?.[i] ?? 1 : 0;
+  const left = contact(0), right = contact(1);
+  if (b.weight != null) {
+    const bias = C(2 * b.weight - 1, -1, 1);
+    const ankle = bias > 0 ? body.footR : body.footL;
+    const amount = Math.abs(bias) * (bias > 0 ? right : left);
+    const k = amount * Math.min(.15, .03 / Math.max(.001, Math.hypot(ankle.x, ankle.z)));
+    body.side = ankle.x * k;
+    body.shift = ankle.z * k;
+  }
+  applyBody(rig, body, [left, right]);
   const batQuat = batQuatFromBlade(blade);
   const topSide = frontL ? 'l' : 'r';
   const batOrigin = originFromGrip(grip, batQuat);
