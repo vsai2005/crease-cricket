@@ -23,6 +23,8 @@ import {
 import type { Handedness, MotionStatus, MovementMode, PoseFrame } from '../packages/motion-sdk/index.ts';
 import { createPoseEngine } from '../packages/pose-engine/index.ts';
 
+// Bind MotionController to this file's pose engine even when Vitest reuses a worker.
+vi.hoisted(() => { vi.resetModules(); });
 vi.mock('../packages/pose-engine/index.ts', () => ({ createPoseEngine: vi.fn(), createMainEngine: vi.fn() }));
 
 function pose(timestamp: number, wristShiftX = 0, wristShiftY = 0, hasLowerBody = true, wristConfidence = 0.9): PoseFrame {

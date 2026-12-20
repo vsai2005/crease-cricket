@@ -4,6 +4,8 @@ import { idleFrames, shotFrames, type BodySpec } from '../packages/bat-tracking/
 import type { MotionState, PoseFrame } from '../packages/motion-sdk/index.ts';
 import { createPoseEngine } from '../packages/pose-engine/index.ts';
 
+// Bind MotionController to this file's pose engine even when Vitest reuses a worker.
+vi.hoisted(() => { vi.resetModules(); });
 vi.mock('../packages/pose-engine/index.ts', () => ({ createPoseEngine: vi.fn(), createMainEngine: vi.fn() }));
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 

@@ -3,6 +3,9 @@ import { MotionController } from '../packages/motion/index.ts';
 import type { MotionStatus, PoseFrame } from '../packages/motion-sdk/index.ts';
 import { createPoseEngine } from '../packages/pose-engine/index.ts';
 
+// When a worker is reused, MotionController may still reference another
+// file's pose engine. Load it against this file's generated wrist sequence.
+vi.hoisted(() => { vi.resetModules(); });
 vi.mock('../packages/pose-engine/index.ts', () => ({ createPoseEngine: vi.fn(), createMainEngine: vi.fn() }));
 
 function rng(seed: number) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32) * 2 - 1; }
