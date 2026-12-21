@@ -37,7 +37,7 @@ import { addFloodlightGlow, BigScreen, ContactShadows } from './stadiumDressing'
 import { AMBIENT, DIRECTIONAL_LIGHT, FLOODLIGHT_EMISSIVE, NO_SHADOW_PROPS, shadowFrame, SKY_BACKGROUND, skyPeakAzimuth, skyYawToKey, STADIUM_FOG, TONE_EXPOSURE, toneCurve, stadiumMSAA } from './stadiumLighting';
 import { FULL_BATTER, pixelRatio, usesFullBatter } from './render/graphics';
 import { postTierFor } from './render/postfx';
-import { backgroundFielder, SCALE_FLOOR } from './adaptive';
+import { backgroundFielder, distantFieldDetail, SCALE_FLOOR } from './adaptive';
 import { BallVisibility, type BallVisibilityMode } from './ballVisibility';
 import { applyCrowdVat, CrowdReaction, crowdInstanceAttributes, loadCrowdVat, vatIndexChannel } from './render/crowdVat';
 import { BallStreak } from './render/ballStreak';
@@ -946,6 +946,7 @@ export class Stadium {
   }
   get phoneDisplay(){return this.coarse&&!this.debug;}
   get phonePerformance(){return this.phoneDisplay&&this.quality!=='ultra';}
+  private readonly distantActors = new Set<Actor>();
   private readonly phoneFrustum=new THREE.Frustum();
   private readonly phoneVP=new THREE.Matrix4();
   private readonly playerBounds=new THREE.Sphere(new THREE.Vector3(),2.9);
@@ -1483,7 +1484,7 @@ export class Stadium {
       root.scale.x=-root.scale.x;
     }else this.batter?.look.update(this.trackedGaze ? null : target, dt);
     if(!this.phonePerformance)this.nonStriker?.look.update(target, dt);
-    for (const actor of this.fielders) if (actor.root.visible&&!this.phonePerformance)
+    for (const actor of this.fielders) if (actor.root.visible&&!this.phonePerformance&&!this.distantActors.has(actor))
       actor.look.update(live || s.stage==='dead' || s.phase==='result' || (s.phase==='ready' && actor.poseSource==='field-walk') ? this.ball.position : target, dt);
     if(!this.phonePerformance)for (const umpire of this.umpires) umpire.look.update(target, dt);
     // The bowler sights the batter through the release, then hands gaze back to the follow-through pose.
@@ -1738,6 +1739,7 @@ export class Stadium {
       if(!this.debug&&!this.phonePerformance)u.lockGroundedFeet(this.lastDt,true);
       if(i===0)this.coat?.pose(u.rig,this.bowler?.rig,this.coatClock);
     });
+    this.distantActors.clear();
     this.fielders.forEach((actor,i)=>{
       if(this.debug){
         actor.poseSource='field-debug';
@@ -1764,8 +1766,13 @@ export class Stadium {
         return;
       }
       const agent=i===0?keeper:outfield[i-1];
-      const background=this.cameraFieldBudget && agent && backgroundFielder(i,agent.state,agent.hasBall,
-        (agent.x-this.camera.position.x)**2+(agent.z-this.camera.position.z)**2);
+      const distance2=agent ? (agent.x-this.camera.position.x)**2+(agent.z-this.camera.position.z)**2 : 0;
+      const background=this.cameraFieldBudget && agent && backgroundFielder(i,agent.state,agent.hasBall,distance2);
+      if(this.cameraFieldBudget && agent && s.phase==='bowling' &&
+          distantFieldDetail(i,agent.state,agent.hasBall,distance2)){
+        this.distantActors.add(actor);
+        for(const {lock} of actor.legs)lock.reset();
+      }
       // Release switches the whole field from walk-in to split. Keep the full
       // animation cadence for visible players, but don't reattach unseen rigs.
       const cullOnly=this.cameraFieldBudget && i>0 && (agent?.state==='walk-in'||agent?.state==='split');
@@ -1815,7 +1822,7 @@ export class Stadium {
     actor.lockFeet=true;
     this.sampleFielderActor(actor,a,s,i,isBowler);
     actor.blend.apply(actor.poseSource,this.lastDt);
-    if(!this.phonePerformance||isBowler||i===0)actor.lockGroundedFeet(this.lastDt,actor.lockFeet);
+    if((!this.phonePerformance&&!this.distantActors.has(actor))||isBowler||i===0)actor.lockGroundedFeet(this.lastDt,actor.lockFeet);
   }
 
   private sampleFielderActor(actor:Actor,a:FielderView,s:GameSnapshot,i:number,isBowler:boolean){

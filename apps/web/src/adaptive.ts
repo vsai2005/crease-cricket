@@ -127,6 +127,13 @@ export function backgroundFielder(index:number, state:string, hasBall:boolean, d
   return index > 0 && state === 'ready' && !hasBall && distanceSquared > 12 ** 2;
 }
 
+/** Only trim fine joint corrections beyond the distant kit boundary.
+ * The actor's clip, hop and position continue to follow the simulation. */
+export function distantFieldDetail(index:number,state:string,hasBall:boolean,distanceSquared:number) {
+  return index > 0 && !hasBall && distanceSquared > 16 ** 2 &&
+    (state === 'split' || state === 'ready' || state === 'walk-in');
+}
+
 /** Smallest useful scaler setting, rounded down so the last step reaches the pixel floor. */
 export function usefulMinimum(base:number,tierScale:number) {
   return Math.max(base,Math.min(1,Math.floor(100*SCALE_FLOOR/tierScale)/100));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PoseWindow, usefulMinimum, backgroundFielder, ADAPT, AdaptiveRender, SCALE_FLOOR, TIERS } from '../apps/web/src/adaptive';
+import { PoseWindow, usefulMinimum, distantFieldDetail, backgroundFielder, ADAPT, AdaptiveRender, SCALE_FLOOR, TIERS } from '../apps/web/src/adaptive';
 
 describe('hardware-adaptive render tier', () => {
   it('steps decorative cost down under sustained low pose rate, one tier per window, crowd before shadows before scale', () => {
@@ -70,4 +70,15 @@ it('cannot promote graphics when fast inference returns too few trusted poses',(
   s.results+=24;s.framesSeen+=30;
   expect(w.sample(s,1100,14)).toEqual({posesPerSec:8,ageP95Ms:90});
   expect(w.sample(s,2100,0)).toBeNull();
+});
+
+it('only trims distant outfield joint work before the live play',()=>{
+  for(const state of ['ready','walk-in','split']){
+    expect(distantFieldDetail(1,state,false,289)).toBe(true);
+    expect(distantFieldDetail(1,state,false,256)).toBe(false);
+    expect(distantFieldDetail(0,state,false,400)).toBe(false);
+    expect(distantFieldDetail(1,state,true,400)).toBe(false);
+  }
+  for(const state of ['catch','dive','collect','intercept','throw','chase'])
+    expect(distantFieldDetail(1,state,false,900)).toBe(false);
 });
