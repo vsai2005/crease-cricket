@@ -67,7 +67,7 @@ export class SwingIntent {
   get swinging() { return this.active !== null; }
   reset() { this.recovering = false; this.calmSince = -Infinity; this.ring = []; this.active = null; this.smooth = this.prevSmooth = null; this.speed = 0; this.above = 0; this.lowSince = -Infinity; }
   /** New player / new session: forget the learned noise floor too. */
-  forget() { this.reset(); this.idleSpeed = 0.5; }
+  forget() { this.reset(); this.lastT = this.refractoryUntil = -Infinity; this.lastHands = 2; this.idleSpeed = 0.5; }
 
   push(pose: BatPose): NaturalSwingEvent | null {
     const t = pose.timestamp;
@@ -93,6 +93,19 @@ export class SwingIntent {
     }
     const s: S = { t, g, speed: this.speed, single:pose.handsSeen===1 };
     this.ring.push(s); while (this.ring.length && t - this.ring[0].t > 1200) this.ring.shift();
+    // A controlled press can be too slow to arm the speed detector. Confirm
+    // sustained forward travel without converting depth-only motion into a hit.
+    if (this.control !== 'natural' && t >= this.refractoryUntil && pose.dir.y < -.75 &&
+        !s.single && this.speed < 1.2 && this.ring.length >= 6 && t-this.ring[0].t >= 750) {
+      const block = forwardPress(this.ring);
+      if (block) {
+        this.active = null;
+        this.above = 0;
+        this.ring = [];
+        this.refractoryUntil = t + 300;
+        return block;
+      }
+    }
     const th = THRESHOLDS[this.movement], sens = Math.min(1.8, Math.max(0.6, this.sensitivity)) * (this.control === 'beginner' ? 1.45 : this.control === 'easy' ? 1.25 : 1); // assisted levels: smaller swings count
     // Never trigger on what this player's camera produces when they stand still.
     const start = Math.max(th.start / sens, this.idleSpeed * 2.4);
@@ -124,6 +137,7 @@ export class SwingIntent {
     const ended = (this.lowSince !== -Infinity && t - this.lowSince >= settle) || timedOut;
     if (!ended) return null;
     const samples = this.active;
+    this.ring = [];
     this.active = null; this.above = 0;
     this.refractoryUntil = t + 300;
     // Real swings finish well inside a second; a "swing" that never settles is drift + jitter.
@@ -157,6 +171,28 @@ export class SwingIntent {
   }
 }
 
+function forwardPress(history:S[]): NaturalSwingEvent | null {
+  const end=history[history.length-1], t=end.t;
+  let i=0;
+  while (t-history[i].t>900) i++;
+  const first=history[i];
+  if (t-first.t<750 || end.g.z-first.g.z<.4 || end.g.y>-.55) return null;
+  // Use progress across the window rather than total path length. Small
+  // depth jitter accumulates into a long path on high-rate cameras.
+  let middle=false, settled=false;
+  const dz=end.g.z-first.g.z;
+  for (let j=i;j<history.length;j++) {
+    const p=history[j], progress=(p.g.z-first.g.z)/dz;
+    if (p.single || p.speed>3 || Math.hypot(p.g.x-first.g.x,p.g.y-first.g.y)>.2 ||
+        progress<-.2 || progress>1.2 || (j>i && p.t-history[j-1].t>170)) return null;
+    if (progress>.2 && progress<.8) middle=true;
+    if (t-p.t>=75 && t-p.t<=180 && progress>.85) settled=true;
+  }
+  if (!middle || !settled) return null;
+  const samples=history.slice(i);
+  return {...classify(samples,dz),shot:'defend',confidence:.6,physicalOnly:true,excursion:dz*.5};
+}
+
 function classify(samples: S[], path: number): NaturalSwingEvent {
   const first = samples[0], last = samples[samples.length - 1];
   const peakS = samples.reduce((a, b) => (b.speed > a.speed ? b : a));
@@ -176,17 +212,22 @@ function classify(samples: S[], path: number): NaturalSwingEvent {
   let shot: NaturalShot, margin: number;
   const m = (x: number, th: number, scale = 0.5) => Math.min(1, Math.abs(x - th) / scale);
   if (peakSpeed < 2.6 && path < 1.1) { shot = 'defend'; margin = m(peakSpeed, 2.6, 1.2); }
-  else if (du >= 0.45 && dd < -0.45) { shot = 'late-cut'; margin = Math.min(m(du, 0.45), m(dd, -0.45, 0.3)); }
-  else if (minV < -1.4 && rise > 1.2 && Math.abs(du) < 0.6) { shot = 'scoop'; margin = Math.min(m(rise, 1.2), m(Math.abs(du), 0.6, 0.3)); }
+  // Depth alone cannot distinguish a cut from a late cut. A late cut
+  // finishes low, while a normal cut can also move away from the camera.
+  else if (du >= 0.45 && dd < -0.45 && last.g.y < -.85) { shot = 'late-cut'; margin = Math.min(m(du, 0.45), m(dd, -0.45, 0.3)); }
+  // Sparse samples can miss the bottom of a scoop. Allow a shallower
+  // minimum only with a clear rise and a finish back toward the keeper.
+  else if ((minV < -1.4 || (minV < -1.15 && dd < -.45)) && rise > 1.2 && Math.abs(du) < 0.6) { shot = 'scoop'; margin = Math.min(m(rise, 1.2), m(Math.abs(du), 0.6, 0.3)); }
   else if (minV < -1.4 && Math.abs(du) >= 0.5) { shot = du < 0 ? 'sweep' : 'reverse-sweep'; margin = Math.min(m(Math.abs(du), 0.5), m(minV, -1.4, 0.3)); }
   else if (du <= -0.55) {
     if (sideHeight > -0.3) { shot = 'hook'; margin = Math.min(m(du, -0.55), m(sideHeight, -0.3, 0.25)); }
-    else if (path < 1.5 && Math.abs(du) < 1.1) { shot = 'flick'; margin = Math.min(m(path, 1.5), m(du, -1.1, .4)); }
+    else if ((path < 1.5 || (sideHeight < -.75 && last.g.y < -.7)) && Math.abs(du) < 1.1) { shot = 'flick'; margin = Math.min(m(path, 1.5), m(du, -1.1, .4)); }
     else { shot = 'pull'; margin = Math.min(m(du, -0.55), m(sideHeight, -0.3, 0.25)); }
   } else if (du >= 0.55) {
     if (sideHeight > -0.62) { shot = 'cut'; margin = Math.min(m(sideHeight, -0.62, 0.2), m(du, 0.55)); }
     else { shot = 'cover'; margin = Math.min(m(du, 0.55), m(sideHeight, -0.62, 0.2)); }
-  } else if (last.g.y > 0.3 && minV < -0.7) { shot = 'loft'; margin = Math.min(m(last.g.y, 0.3), m(Math.abs(du), 0.55, 0.3)); }
+  // A marginal high finish needs a second observation before adding loft.
+  } else if (last.g.y > 0.3 && minV < -0.7 && (last.g.y > .5 || samples[samples.length-2]?.g.y > .3)) { shot = 'loft'; margin = Math.min(m(last.g.y, 0.3), m(Math.abs(du), 0.55, 0.3)); }
   else if (Math.abs(du) < 0.55) { shot = 'straight'; margin = m(Math.abs(du), 0.55, 0.3); }
   else { shot = 'unclassified'; margin = 0; }
   const confidence = Math.round((0.45 + 0.55 * margin) * 100) / 100;

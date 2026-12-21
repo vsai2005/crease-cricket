@@ -1,5 +1,5 @@
 import type { Handedness, MovementMode, PoseFrame } from '../motion-sdk/index.ts';
-import { BodyTracker, toWorld, type BodyMode, type BodyState } from '../body-tracking/index.ts';
+import { BodyTracker, toWorld, type BodyMode, type BodyState, type WorldBody } from '../body-tracking/index.ts';
 import { AutoCalibration, BatTracker, bodyFrame, ScaleTracker, type BatPose, type BodyFrame, type ControlMode } from './index.ts';
 import { SwingIntent, type NaturalSwingEvent } from './swing.ts';
 
@@ -43,6 +43,18 @@ export class FreeTracker {
   readonly calibration = new AutoCalibration();
   readonly intent: SwingIntent;
   readonly fullBody = new BodyTracker();
+  private mappedState: BodyState | null = null;
+  private mappedWorld: WorldBody | null = null;
+  // BodyTracker publishes a new state per measurement. Share its mapping
+  // between contact, the bat callback and intervening display frames.
+  get bodyWorld(): WorldBody | null {
+    const state = this.options.body === 'balanced' ? this.fullBody.last : null;
+    if (state !== this.mappedState) {
+      this.mappedState = state;
+      this.mappedWorld = toWorld(state);
+    }
+    return this.mappedWorld;
+  }
   /** Set while a delivery is live: freezes baseline/scale learning so sensitivity cannot drift mid-ball. */
   frozen = false;
   /** Body mode: root-estimator scale when the body scale was last learned (see push). */
@@ -51,7 +63,7 @@ export class FreeTracker {
     this.intent = new SwingIntent(options.movement, options.control);
     this.intent.sensitivity = options.sensitivity ?? 1;
   }
-  reset() { this.scale.reset(); this.bat.reset(); this.calibration.reset(); this.intent.reset(); this.fullBody.reset(); this.rootScaleRef = null; }
+  reset() { this.scale.reset(); this.bat.reset(); this.calibration.reset(); this.intent.forget(); this.fullBody.reset(); this.rootScaleRef = null; }
 
   push(raw: PoseFrame): TrackerOutput {
     const frame = this.options.mirrored ? unmirror(raw) : raw;
@@ -84,7 +96,7 @@ export class FreeTracker {
     const body = bodyFrame(frame, this.options.hand, scale);
     const pose = body ? this.bat.update(frame, body) : null;
     if (full) full.released=this.bat.released;
-    if (pose && full) { const w = toWorld(full); if (w) pose.root = w.bat; }
+    if (pose && full) { const w = this.bodyWorld; if (w) pose.root = { ...w.bat }; }
     this.calibration.push(body, pose, { swinging, frozen: this.frozen });
     // Full-body retargeting can recognize coherent image motion. Keep the tracked pose and its
     // timestamp for contact, while preventing that motion from arming a swing label.

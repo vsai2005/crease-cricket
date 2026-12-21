@@ -3,8 +3,9 @@ import {FreeTracker} from '../packages/bat-tracking/pipeline.ts';
 import {idleFrames,shotFrames,SHOT_PATHS} from '../packages/bat-tracking/synthetic.ts';
 
 const holdout=process.argv.includes('--holdout');
-const rates=holdout?[8,10,20,45]:[12,24,30,50];
-const seeds=holdout?[28,56,83]:[17,43,71];
+const variation=process.argv.includes('--variation');
+const rates=variation?[9,14,22,37]:holdout?[8,10,20,45]:[12,24,30,50];
+const seeds=variation?[23,49,77]:holdout?[28,56,83]:[17,43,71];
 for(const noise of [.004,.018,.04]){
   const result={noise,attempts:0,matched:0,wrong:0,missing:0,duplicates:0,idleSeconds:0,idleShots:0};
   const delays:number[]=[];
@@ -16,7 +17,7 @@ for(const noise of [.004,.018,.04]){
     result.idleSeconds+=10;
     for(const shot of Object.keys(SHOT_PATHS) as (keyof typeof SHOT_PATHS)[]){
       const tracker=fresh();
-      const frames=shotFrames(shot,spec,{fps,seed,amplitude:holdout?(seed===28?.86:seed===56?1.08:1):1,durationMs:holdout?400+seed*3:seed===17?420:seed===43?540:620});
+      const frames=shotFrames(shot,spec,{fps,seed,amplitude:variation?.92+(seed%10)*.02:holdout?(seed===28?.86:seed===56?1.08:1):1,durationMs:variation?370+seed*3:holdout?400+seed*3:seed===17?420:seed===43?540:620});
       const seen=[];
       for(const f of frames){
         const {event}=tracker.push(f);

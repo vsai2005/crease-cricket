@@ -10,7 +10,7 @@ import type { NaturalSwingEvent } from '../bat-tracking/swing.ts';
 import { adaptiveFrameAgeLimit, adaptiveTrackingTimeoutMs, FrameClock, LatestFrameGate } from '../motion-core/index.ts';
 import type { Handedness, MotionDiagnostics, MotionState, MotionStatus, MovementMode } from '../motion-sdk/index.ts';
 import { createMainEngine, createPoseEngine, type PoseEngine } from '../pose-engine/index.ts';
-import { toWorld, type BodyMode, type BodyState, type WorldBody } from '../body-tracking/index.ts';
+import type { BodyMode, BodyState, WorldBody } from '../body-tracking/index.ts';
 import { cameraError, modelErrorCause } from './index.ts';
 import { cameraModeLabel, fullViewConstraints, type CameraRange } from './cameraMode.ts';
 
@@ -118,7 +118,7 @@ export class FreeMotionController {
   /** Motion V3: latest full-body state (null when body tracking is off). */
   get body(): BodyState | null { return this.tracker.options.body === 'balanced' ? this.tracker.fullBody.last : null; }
   /** Motion V3: latest body mapped to game-world offsets (the same mapping the bat and engine use). */
-  get bodyWorld(): WorldBody | null { return toWorld(this.body); }
+  get bodyWorld(): WorldBody | null { return this.tracker.bodyWorld; }
   /** The player confirms that the body now in view is them (after another person took the camera). */
   confirmPlayer() { this.tracker.fullBody.identity.confirm(); }
   /** Re-centre the play space on the player's current position. */
@@ -351,7 +351,7 @@ export class FreeMotionController {
       return;
     }
     this.confidence = out.pose?.confidence ?? 0;
-    if (out.pose) this.callbacks.onBat?.(out.pose, age, out.full ? toWorld(out.full) : null);
+    if (out.pose) this.callbacks.onBat?.(out.pose, age, out.full ? this.bodyWorld : null);
     if (out.pose?.trusted) this.lastGood = now;
     const c = this.tracker.calibration;
     if (!c.ready) { this.report('calibrating', c.hint === 'hands' ? 'Keep your hands visible.' : c.hint === 'step-in' ? 'Stand comfortably in view.' : 'Hold on…'); return; }

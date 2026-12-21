@@ -29,3 +29,48 @@ it('allows a new attack after lowering the bat from a high finish',()=>{
     .map((f,index)=>tr.push({...f,timestamp:1000+index*1000/30}).event?.shot).filter(Boolean);
   expect(events).toEqual(['loft','cover']);
 });
+
+it.each(['left','right'] as const)('labels slow two-hand presses only once without timing assistance for %s batters',hand=>{
+  for(const fps of [8,10,30,45]){
+    const spec={hand,torso:.22,cx:.5,cy:.38,noise:.004,seed:83,yawDeg:71};
+    const tracker=new FreeTracker({hand,control:'easy',movement:'full',body:'balanced'});
+    const labels=shotFrames('defend',spec,{fps,seed:83,durationMs:649})
+      .map(frame=>tracker.push(frame).event).filter(Boolean);
+    expect(labels.map(e=>[e!.shot,e!.physicalOnly])).toEqual([['defend',true]]);
+  }
+});
+
+it('distinguishes a high cut from a low late cut despite rearward hand travel',()=>{
+  for(const hand of ['left','right'] as const) for(const fps of [8,12,24,45]){
+    const spec={hand,torso:.22,cx:.5,cy:.38,noise:.004,seed:28,yawDeg:16};
+    for(const shot of ['cut','late-cut'] as const){
+      const tracker=new FreeTracker({hand,control:'easy',movement:'full',body:'balanced'});
+      const events=shotFrames(shot,spec,{fps,seed:28,amplitude:.86,durationMs:484})
+        .map(f=>tracker.push(f).event?.shot).filter(Boolean);
+      expect(events).toEqual([shot]);
+    }
+  }
+});
+
+it('can replay the same capture timestamps after a full tracker reset',()=>{
+  const hand='right', spec={hand,torso:.22,cx:.5,cy:.38,noise:.004,seed:17,yawDeg:20} as const;
+  const tracker=new FreeTracker({hand,control:'easy',movement:'full',body:'balanced'});
+  const run=()=>shotFrames('straight',spec).map(f=>tracker.push(f).event?.shot).filter(Boolean);
+  expect(run()).toEqual(['straight']);
+  tracker.reset();
+  expect(run()).toEqual(['straight']);
+});
+
+it('shares a body mapping only while the same measurement is current',()=>{
+  const hand='right', spec={hand,torso:.22,cx:.5,cy:.38,noise:.004,seed:17,yawDeg:20} as const;
+  const tracker=new FreeTracker({hand,control:'easy',movement:'full',body:'balanced'});
+  const frames=shotFrames('straight',spec);
+  for(const frame of frames.slice(0,30)) tracker.push(frame);
+  const first=tracker.bodyWorld;
+  expect(first).not.toBeNull();
+  expect(tracker.bodyWorld).toBe(first);
+  tracker.push(frames[30]);
+  expect(tracker.bodyWorld).not.toBe(first);
+  tracker.reset();
+  expect(tracker.bodyWorld).toBeNull();
+});
