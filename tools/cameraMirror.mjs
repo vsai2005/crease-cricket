@@ -40,7 +40,7 @@ try {
       }));
   });
   console.table(results);
-  const shifts = await page.evaluate(() => {
+  const { shifts, step } = await page.evaluate(() => {
     const arena = window.__arena, rig = arena.batter.rig;
     const snapshot = window.__engine.current.getSnapshot();
     arena.setLiveBat({ grip: { x: -.65, y: 1.24, z: 9.2 }, tip: { x: -.65, y: .5, z: 9.2 } });
@@ -56,23 +56,14 @@ try {
       return { hip: pos('pelvis'), left: pos('foot_l'), right: pos('foot_r'), bat: arena.batPivot.position.clone() };
     };
     const base = sample(.5);
-    return [0, 1, .5].map(weight => {
+    const shifts = [0, 1, .5].map(weight => {
       const pose = sample(weight);
       return { weight, shift: pose.hip.x - base.hip.x, bat: pose.bat.distanceTo(base.bat),
         slide: Math.max(pose.left.distanceTo(base.left), pose.right.distanceTo(base.right)) };
     });
-  });
-  console.table(shifts);
-  for (const { weight, shift, bat, slide } of shifts) {
-    expect(shift).toBeCloseTo((2 * weight - 1) * .03, 3);
-    expect(bat).toBeLessThan(.0001);
-    expect(slide).toBeLessThan(.001);
-  }
-  // First 5 cm of a released step, still inside the ordinary foot-lock
-  // hysteresis radius. The live tracker has already decided to lift.
-  const step = await page.evaluate(() => {
-    const arena = window.__arena, rig = arena.batter.rig;
-    const snapshot = window.__engine.current.getSnapshot();
+    // Measure release in this same callback. A manual gameplay frame can
+    // clear liveBody and liveBat while the test round-trips to Node.
+    // The first 5 cm are inside the ordinary foot-lock hysteresis radius.
     const pos = name => rig.b(name).getWorldPosition(rig.root.position.clone());
     const before = pos('foot_l'), other = pos('foot_r');
     arena.setLiveBody({ ...arena.liveBody, planted: [false, true], feet: [
@@ -80,8 +71,15 @@ try {
     ] });
     arena.poseAll('straight', 0, snapshot);
     const after = pos('foot_l');
-    return { travel: before.x-after.x, lift: after.y-before.y, drift: pos('foot_r').distanceTo(other) };
+    return { shifts, step: { travel: before.x-after.x, lift: after.y-before.y, drift: pos('foot_r').distanceTo(other) } };
   });
+
+  console.table(shifts);
+  for (const { weight, shift, bat, slide } of shifts) {
+    expect(shift).toBeCloseTo((2 * weight - 1) * .03, 3);
+    expect(bat).toBeLessThan(.0001);
+    expect(slide).toBeLessThan(.001);
+  }
   console.log('First step',step);
   expect(step.travel).toBeCloseTo(.05, 3);
   expect(step.lift).toBeCloseTo(.035, 3);

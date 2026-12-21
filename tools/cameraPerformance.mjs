@@ -11,6 +11,10 @@ const file=resolve('test-results/motion/avatar.y4m');
 accessSync(file);
 const match=process.argv.includes('--match');
 const offline=process.argv.includes('--offline');
+// Repeat unchanged free practice windows to check sustained tracking on the dev server.
+const windows=Number(process.env.SUSTAIN_WINDOWS ?? 0);
+if(!Number.isInteger(windows)||windows<0||windows>120)throw Error('Choose 0 to 120 windows');
+if(windows&&(match||offline))throw Error('Sustained sampling requires free practice');
 const seconds=Number(process.env.SAMPLE_SECONDS ?? 15);
 if(!(seconds>=5 && seconds<=600))throw Error('Choose 5 to 600 seconds');
 const browser=await chromium.launch({channel:'chrome',args:['--enable-unsafe-swiftshader',
@@ -63,8 +67,8 @@ try{
     }
     expect(deliveries).toBeGreaterThanOrEqual(balls);
   }else{
-    const order=process.argv.includes('--reverse')?[false,true,true,false]:[true,false,false,true];
-    for(const baseline of order){
+    const order=windows?Array(windows).fill(false):process.argv.includes('--reverse')?[false,true,true,false]:[true,false,false,true];
+    for(const [index,baseline] of order.entries()){
       const data=await page.evaluate(async({baseline,seconds})=>{
         const arena=window.__arena,m=window.__motion,stats=m.stats;
         if(baseline)Object.defineProperty(arena,'cameraFieldBudget',{configurable:true,value:false});
@@ -97,7 +101,7 @@ try{
           if(baseline)delete arena.cameraFieldBudget;
         }
       },{baseline,seconds});
-      console.log(JSON.stringify({...data,load:loadavg()[0]}));
+      console.log(JSON.stringify({window:index+1,...data,load:loadavg()[0]}));
       expect(data.trusted).toBeGreaterThan(0);
       expect(data.draws).toBeGreaterThan(0);
     }
