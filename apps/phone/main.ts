@@ -35,7 +35,9 @@ haptics.checked=!haptics.disabled;
 if(haptics.disabled) $('feel').textContent='Visual impact feedback only on this browser';
 let flashTimer=0;
 function vibrate(pattern:number|number[]){
-  if(haptics.checked && !document.hidden) try { navigator.vibrate?.(pattern); } catch { /* optional */ }
+  if(!haptics.checked || document.hidden) return;
+  try { if(navigator.vibrate?.(pattern)) return; } catch { /* fall back to the contact label */ }
+  $('feel').textContent='Vibration unavailable. Watch for the impact signal.';
 }
 const hint=$<HTMLElement>('level');
 async function keepAwake(){

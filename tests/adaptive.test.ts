@@ -63,3 +63,11 @@ it('does not spend a tier change on an identical buffer size',()=>{
   expect(usefulMinimum(.6,.8)).toBe(.75);
   expect(usefulMinimum(.7,1)).toBe(.7);
 });
+
+it('cannot promote graphics when fast inference returns too few trusted poses',()=>{
+  const w=new PoseWindow(),s={results:10,framesSeen:30,ages:Array(24).fill(90)};
+  expect(w.sample(s,100,6)).toBeNull();
+  s.results+=24;s.framesSeen+=30;
+  expect(w.sample(s,1100,14)).toEqual({posesPerSec:8,ageP95Ms:90});
+  expect(w.sample(s,2100,0)).toBeNull();
+});

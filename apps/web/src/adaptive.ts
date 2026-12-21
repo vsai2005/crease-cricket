@@ -136,20 +136,25 @@ type Counts = {results:number; framesSeen:number; ages:number[]};
 export class PoseWindow {
   private start=0;
   private results=0;
+  private trusted=0;
   private seen=0;
   private source?:Counts;
   reset(){this.source=undefined;}
-  sample(s:Counts, now:number):WorkloadSample|null {
-    if(this.source!==s || now<this.start || s.results<this.results){
-      this.source=s; this.start=now; this.results=s.results; this.seen=s.framesSeen;
+  sample(s:Counts, now:number, trusted=s.results):WorkloadSample|null {
+    if(this.source!==s || now<this.start || s.results<this.results || trusted<this.trusted){
+      this.source=s; this.trusted=trusted; this.start=now; this.results=s.results; this.seen=s.framesSeen;
       return null;
     }
     const elapsed=now-this.start;
     if(elapsed<1000)return null;
+    // Count only usable bat poses for the rate. Age still covers the full
+    // inference workload, including results with uncertain wrist tracking.
+    const usable=trusted-this.trusted;
+    this.trusted=trusted;
     const n=s.results-this.results, frames=s.framesSeen-this.seen;
     this.start=now;this.results=s.results;this.seen=s.framesSeen;
     if(!n && !frames)return null;
     const ages=n?s.ages.slice(-n).sort((a,b)=>a-b):[];
-    return {posesPerSec:n*1000/elapsed,ageP95Ms:ages[Math.ceil(ages.length*.95)-1]??0};
+    return {posesPerSec:usable*1000/elapsed,ageP95Ms:ages[Math.ceil(ages.length*.95)-1]??0};
   }
 }

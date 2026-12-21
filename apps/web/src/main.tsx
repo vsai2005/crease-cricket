@@ -515,7 +515,7 @@ function App(){
       // Physics V2 step 4: impact feel (hit-stop, camera kick, phone buzz; the bat shudders on an edge in the warp).
       if(screenRef.current==='play'&&!player.current.active){const f=impactFeel(e.detail??'good',e.value??0);const nowMs=performance.now();
        if(f.stopMs>0&&!reducedMotion)hitStopUntil.current=nowMs+f.stopMs;
-       if(host.current&&!reducedMotion){host.current.style.setProperty('--kick',`${f.kickPx}px`);host.current.classList.remove('kick');void host.current.offsetWidth;host.current.classList.add('kick');}
+       if(f.kickPx>0&&host.current&&!reducedMotion){host.current.style.setProperty('--kick',`${f.kickPx}px`);host.current.classList.remove('kick');void host.current.offsetWidth;host.current.classList.add('kick');}
        if(phoneOn())phone.current?.buzz(f.buzzMs,f.shudder);}}
      if(e.type==='verdict'&&screenRef.current==='play'){const v=s.verdict&&s.verdict.kind===e.detail?s.verdict:{kind:e.detail as BatVerdict,timing:e.value??null};// Playability V4 feedback: how early / late in ms, a screen glow on a good hit and (camera Easy) the pace ladder.
       const feedback=s.manualBatting?.feedback, timing=s.manualBatting?.timing;
@@ -570,7 +570,7 @@ function App(){
       // Physics V2 step 1: the drawn bat (and the hands, by IK) bends to meet the ball at a committed impact and holds on
       // the contact point for a moment (contactWarp.ts). Drawing only: the physics bat is untouched.
       let drawnBat=wb&&screenRef.current==='play'&&warpOn?warpBat(wb,{time:s.time,ball:s.ball,pendingImpact:engine.current.pendingImpactTime,lastHit:lastHit.current}):wb;
-      {const lh=lastHit.current,sh=lh?.edge&&drawnBat?shudder(s.time-lh.t):0;if(sh&&drawnBat)drawnBat={...drawnBat,tip:{x:drawnBat.tip.x+sh,y:drawnBat.tip.y,z:drawnBat.tip.z+sh*.5}};}
+      {const lh=lastHit.current,sh=!reducedMotion&&lh?.edge&&drawnBat?shudder(s.time-lh.t):0;if(sh&&drawnBat)drawnBat={...drawnBat,tip:{x:drawnBat.tip.x+sh,y:drawnBat.tip.y,z:drawnBat.tip.z+sh*.5}};}
       lastWorldBat.current=wb;if(!player.current.active)arena.current?.setLiveBat(drawnBat?{grip:drawnBat.grip,tip:drawnBat.tip}:null);
       const bw=wb&&!player.current.active?motion.current.bodyWorld:null;arena.current?.setLiveBody(bw);
       const edge=bw?.nearEdge?bw.edge:null;if(edge!==edgeRef.current){edgeRef.current=edge;setEdgeHint(edge);}
@@ -591,7 +591,7 @@ function App(){
     const baseFloor=qualityRef.current==='ultra'?0.7:0.6;
     scaler.minScale=camPlay&&adaptOn?usefulMinimum(baseFloor,appliedCameraTier?.scale??1):baseFloor;
     if(camPlay&&adaptOn&&motion.current&&readyRef.current&&s.phase!=='paused'&&!settingsRef.current){
-     const sample=poseWindow.sample(motion.current.stats,now);
+     const sample=poseWindow.sample(motion.current.stats,now,motion.current.quality.trusted.count);
      if(sample)adaptive.update(sample,now);
     }else resetWindow();
     if(camPlay&&adaptOn&&s.phase==='ready'&&appliedCameraTier!==adaptive.tier){
