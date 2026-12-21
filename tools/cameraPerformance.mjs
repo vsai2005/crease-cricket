@@ -28,6 +28,7 @@ try{
     console.log(JSON.stringify(sample));
   });
   const url=new URL('/?gfx=performance&perf=1&probe=1',base);
+  if(process.argv.includes('--small'))url.searchParams.set('input','240');
   if(process.argv.includes('--cpu'))url.searchParams.set('delegate','cpu');
   if(process.argv.includes('--unbatched'))url.searchParams.set('cameraBatch','0');
   const overlay=page.locator('.perf-overlay');
