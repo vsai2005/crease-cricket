@@ -68,6 +68,24 @@ try {
     expect(bat).toBeLessThan(.0001);
     expect(slide).toBeLessThan(.001);
   }
+  // First 5 cm of a released step, still inside the ordinary foot-lock
+  // hysteresis radius. The live tracker has already decided to lift.
+  const step = await page.evaluate(() => {
+    const arena = window.__arena, rig = arena.batter.rig;
+    const snapshot = window.__engine.current.getSnapshot();
+    const pos = name => rig.b(name).getWorldPosition(rig.root.position.clone());
+    const before = pos('foot_l'), other = pos('foot_r');
+    arena.setLiveBody({ ...arena.liveBody, planted: [false, true], feet: [
+      { x: -.27, y: .035, z: 0 }, { x: .22, y: 0, z: 0 },
+    ] });
+    arena.poseAll('straight', 0, snapshot);
+    const after = pos('foot_l');
+    return { travel: before.x-after.x, lift: after.y-before.y, drift: pos('foot_r').distanceTo(other) };
+  });
+  console.log('First step',step);
+  expect(step.travel).toBeCloseTo(.05, 3);
+  expect(step.lift).toBeCloseTo(.035, 3);
+  expect(step.drift).toBeLessThan(.001);
   expect(errors).toEqual([]);
   for (const { headState, errorRad } of results) {
     if (headState === 'lost') expect(errorRad).toBeGreaterThan(.1);

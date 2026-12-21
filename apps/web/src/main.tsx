@@ -106,6 +106,9 @@ function App(){
  function startBall(){
   if(roleRef.current==='bowl')engine.current.requestDelivery(bowlPickRef.current);
   if(engine.current.getSnapshot().phase!=='ready')return;
+  // Every ball reuses the same engine timestamps. Retire the previous
+  // contact before that timestamp can be reached again.
+  clearImpact();
   engine.current.start();
   if(manualBatter()){engineClock.current.reset();engineClock.current.record(performance.now(),0);}
  }
@@ -274,7 +277,7 @@ function App(){
   if(manualBatter()){engineClock.current.reset();engineClock.current.record(performance.now(),s.time);}
   setSnap(s);
  }
- function resetSession(){commentary.current?.stop();engine.current.reset();setSnap(engine.current.getSnapshot());batting.reset();pitchPointer.current=null;skipReplay();recorder.current.clear();heldRef.current=false;setHeld(false);setInspect(null);if(phone.current)stopPhone();}
+ function resetSession(){clearImpact();commentary.current?.stop();engine.current.reset();setSnap(engine.current.getSnapshot());batting.reset();pitchPointer.current=null;skipReplay();recorder.current.clear();heldRef.current=false;setHeld(false);setInspect(null);if(phone.current)stopPhone();}
  function leave(){resetSession();navigate('lobby');}
  /** Stop the bowler (gesture or button): allowed before the delivery commitment point only. */
  function holdBowler(reason='button'){const s=engine.current.getSnapshot();if(s.phase==='bowling'){if(!engine.current.holdBowler()){cancelRef.current=`${reason}: rejected (past the commitment point)`;return false;}cancelRef.current=`${reason}: run-up stopped at ${s.time.toFixed(2)} s`;}else if(s.phase!=='ready')return false;else cancelRef.current=`${reason}: held before the run-up`;heldRef.current=true;setHeld(true);auto.current=0;setSnap(engine.current.getSnapshot());return true;}
@@ -296,6 +299,10 @@ function App(){
  // Free-Style phases 1-2 (docs/FREESTYLE_PLAN.md): a linked, calibrated phone drives the bat's direction and the swing
  // timing; the camera keeps giving the grip position. Without phone samples for 300 ms the camera bat takes over.
  const lastHit=useRef<{t:number;point:{x:number;y:number;z:number};edge?:boolean}|null>(null),hitStopUntil=useRef(0);
+ function clearImpact(){
+  lastHit.current=null;
+  hitStopUntil.current=0;
+ }
  const reducedMotion=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
  const phone=useRef<PhoneBatLink|null>(null),camGrip=useRef(new CameraGrip()),[phoneRoom,setPhoneRoom]=useState<string|null>(null),[phoneState,setPhoneState]=useState<PhoneLinkState|'off'>('off');
  // A connected phone only owns the bat after a rotation was paired with a fresh hand.
@@ -455,7 +462,7 @@ function App(){
     id=requestAnimationFrame(frame);
     const elapsed=last?now-last:0,realDt=Math.min(elapsed/1000,MAX_FRAME_DT);
     last=now;
-    pacer.observe(elapsed);
+    pacer.observe(elapsed,inputRef.current==='camera');
     if(!worldReady)return;
     const view=screenRef.current;
     if(view==='play'&&match!==engine.current){

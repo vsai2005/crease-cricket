@@ -153,9 +153,16 @@ class Actor {
     for (const { lock } of this.legs) lock.restore();
   }
 
-  lockGroundedFeet(dt: number, enabled: boolean): boolean {
+  lockGroundedFeet(dt: number, enabled: boolean, tracked?: WorldBody): boolean {
     let changed = false;
-    for (const { lock, groundAnkle } of this.legs) {
+    for (let i=0; i<this.legs.length; i++) {
+      const {lock,groundAnkle}=this.legs[i];
+      // Camera ankles already include contact hysteresis, a world-space
+      // anchor and a release blend. A second lock can erase the first step.
+      if (tracked?.feet[i] && (tracked.footInfluence?.[i] ?? 1) > 0) {
+        lock.reset();
+        continue;
+      }
       if (lock.update(dt, groundAnkle * this.root.scale.y, enabled)) changed = true;
     }
     return changed;
@@ -1446,8 +1453,8 @@ export class Stadium {
   private readonly bladeEnd = new THREE.Vector3();
   private readonly bladeClosest = { d: 0, c1: new THREE.Vector3(), c2: new THREE.Vector3() };
 
-  private lockBatterFeet(actor: Actor, enabled: boolean) {
-    if (!actor.lockGroundedFeet(this.lastDt, enabled)) return;
+  private lockBatterFeet(actor: Actor, enabled: boolean, tracked?: WorldBody) {
+    if (!actor.lockGroundedFeet(this.lastDt, enabled, tracked)) return;
     const start = this.batPivot.localToWorld(this.bladeStart.set(0, -BLADE_START, 0));
     const end = this.batPivot.localToWorld(this.bladeEnd.set(0, -BLADE_END, 0));
     for (const { thigh, calf, foot } of actor.legs) {
@@ -1525,6 +1532,7 @@ export class Stadium {
     const striker=runners.find(r=>r.id===0),non=runners.find(r=>r.id===1);
     const strikerRunning=!!striker&&striker.state!=='set'&&striker.state!=='backing-up'&&striker.state!=='out';
     if(this.batter&&!reuse){
+      let trackedFeet: WorldBody | undefined;
       const runs=this.debug?.runT!==undefined;
       const lr=s.lastResult;
       const strikerOut=s.phase==='result'&&!!lr?.wicket&&!(lr.dismissal==='run-out'&&striker?.state!=='out');
@@ -1543,6 +1551,7 @@ export class Stadium {
       }else if(this.liveBat&&this.liveBody&&!this.debug){
         // Motion V3: the tracked body owns the batter (root, turn, lean, crouch, head, feet); the tracked bat owns the
         // hands. The bat is never moved to fit the body.
+        trackedFeet=this.liveBody;
         this.trackedGaze=this.liveBody.headState==='tracked'||this.liveBody.headState==='estimated';
         const w=this.liveBat,b=this.liveBody,h=this.hand==='left'?-1:1,root=this.batter.root;
         root.position.set(-.65*h+b.root.x,this.liveLift,9.5+b.root.z);root.rotation.y=Math.PI;root.updateMatrixWorld(true);
@@ -1607,10 +1616,14 @@ export class Stadium {
         }
       }
       if (this.debug) for (const { lock } of this.batter.legs) lock.reset();
-      else this.lockBatterFeet(this.batter, this.dismissBlend <= 0.001 && !strikerRunning && !s.manualBatting?.advance);
+      else this.lockBatterFeet(this.batter, this.dismissBlend <= 0.001 && !strikerRunning && !s.manualBatting?.advance, trackedFeet);
     }
     if(this.mirrorClip&&!reuse)this.reflectStriker();
-    const stationary=this.phonePerformance&&non&&non.state==='set'&&this.nonStriker
+    // An idle runner samples poseRun at t=0 every draw. Once settled,
+    // reuse it until the hand, direction or position changes.
+    const stationary=(this.phonePerformance||this.cameraFieldBudget)&&non&&non.state==='set'
+      &&Math.abs(non.v)<.3&&this.nonStriker?.blend.settled('bat-run')
+      &&this.nonStriker.root.rotation.y===(non.target==='striker'?0:Math.PI)
       &&Math.abs(non.x-this.nonStriker.root.position.x)<.001&&non.z===this.nonStriker.root.position.z;
     if(this.nonStriker&&!this.debug&&(!stationary||this.runnerHand!==this.hand))
       this.poseRunner(this.nonStriker,this.batPivot2,non,true);

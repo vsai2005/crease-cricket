@@ -141,3 +141,18 @@ it('downloads the full-detail batter only where it is drawn with its textures', 
   expect(usesFullBatter('balanced', true)).toBe(false);
   expect(usesFullBatter('balanced', false)).toBe(true);
 });
+
+it.each([[30,60],[60,120],[120,90],[90,60],[60,144]])('keeps camera draws capped across %i to %i Hz', (from,to)=>{
+  const p=new RefreshPacer();
+  const run=(hz:number,count:number)=>{
+    let draws=0;
+    for(let i=0;i<count;i++){
+      p.observe(1000/hz,true);
+      if(p.due(30))draws++;
+    }
+    return draws;
+  };
+  run(from,60);
+  run(to,30);
+  expect(run(to,to*2)).toBe(60);
+});
