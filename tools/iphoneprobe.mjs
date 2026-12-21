@@ -20,6 +20,7 @@ try {
     const {PhoneBatLink}=await import('/apps/web/src/phoneBat.ts');
     const original=PhoneBatLink.prototype.connect;
     PhoneBatLink.prototype.connect=function(){
+      window.testLink=this;
       window.testImpact=edge=>this.buzz(edge?60:35,edge);
       return original.call(this);
     };
@@ -47,7 +48,7 @@ try {
       await phone.click('#start');
       await expect(phone.locator('#cal')).toBeDisabled();
       await phone.evaluate(() => setInterval(() => {
-        window.dispatchEvent(new DeviceOrientationEvent('deviceorientation',{alpha:15,beta:0,gamma:0}));
+        window.dispatchEvent(new DeviceOrientationEvent('deviceorientation',{alpha:15,beta:window.testPitch??0,gamma:0}));
         window.dispatchEvent(new DeviceMotionEvent('devicemotion',{rotationRate:{alpha:5,beta:0,gamma:0},interval:16}));
       },16));
       const status = phone.locator('#status');
@@ -58,6 +59,19 @@ try {
       await expect(status).toContainText('Calibrated. Play!');
       console.log(profile,pass ? 'reload and recalibration passed' : 'initial pairing passed');
     }
+    // Known pitch relative to the level calibration. Read the direction
+    // received by the game after sensor conversion and relay transport.
+    for(const pitch of [-60,-30,0,30,60,0]){
+      await phone.evaluate(value=>{window.testPitch=value;},pitch);
+      const angle=pitch*Math.PI/180;
+      await expect.poll(()=>game.evaluate(({y,z})=>{
+        const link=window.testLink, d=link.recent.at(-1)?.dir;
+        if(!link.active || !d)return 180;
+        const dot=Math.min(1,Math.max(-1,d.y*y+d.z*z));
+        return Math.acos(dot)*180/Math.PI;
+      },{y:Math.sin(angle),z:-Math.cos(angle)}),{timeout:10000}).toBeLessThan(.1);
+    }
+    console.log(profile,'six simulated pitch targets passed');
     await phone.evaluate(()=>{window.pulses=[];});
     for(const edge of [false,true]){
       await game.evaluate(value=>window.testImpact(value),edge);

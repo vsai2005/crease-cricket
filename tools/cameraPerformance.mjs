@@ -4,6 +4,20 @@ import { chromium, expect } from '@playwright/test';
 import { resolve } from 'node:path';
 import { accessSync } from 'node:fs';
 import { loadavg } from 'node:os';
+import { execFileSync } from 'node:child_process';
+
+// Query the host between windows so sampling does not interrupt a draw.
+// System pressure reflects every running app. It is not a temperature.
+function thermalState(){
+  if(!windows || process.platform!=='darwin')return undefined;
+  const raw=execFileSync('/usr/bin/osascript',['-l','JavaScript','-e',
+    "ObjC.import('Foundation'); $.NSProcessInfo.processInfo.thermalState"],
+    {encoding:'utf8',timeout:5000}).trim();
+  const state=['nominal','fair','serious','critical'][Number(raw)];
+  if(!raw || !state)throw Error('No Mac thermal state available');
+  if(state==='critical')throw Error('Stopping because macOS reports critical thermal pressure');
+  return state;
+}
 
 const base=new URL(process.env.CRICKET_E2E_URL ?? 'http://127.0.0.1:45288');
 if(!['localhost','127.0.0.1'].includes(base.hostname))throw Error('Use a loopback server');
@@ -68,6 +82,7 @@ try{
     expect(deliveries).toBeGreaterThanOrEqual(balls);
   }else{
     const order=windows?Array(windows).fill(false):process.argv.includes('--reverse')?[false,true,true,false]:[true,false,false,true];
+    const initialThermal=thermalState();
     for(const [index,baseline] of order.entries()){
       const data=await page.evaluate(async({baseline,seconds})=>{
         const arena=window.__arena,m=window.__motion,stats=m.stats;
@@ -101,7 +116,7 @@ try{
           if(baseline)delete arena.cameraFieldBudget;
         }
       },{baseline,seconds});
-      console.log(JSON.stringify({window:index+1,...data,load:loadavg()[0]}));
+      console.log(JSON.stringify({window:index+1,...data,load:loadavg()[0],initialThermal,thermal:thermalState()}));
       expect(data.trusted).toBeGreaterThan(0);
       expect(data.draws).toBeGreaterThan(0);
     }
