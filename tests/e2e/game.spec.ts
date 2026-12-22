@@ -13,6 +13,9 @@ test('stadium loads; a manual six-ball over completes and resets',async({page},t
  await page.getByLabel('Replays of boundaries and wickets').uncheck();
  await page.getByRole('button',{name:'Save settings'}).click();
  await page.getByRole('button',{name:'Quick match'}).click();
+ // Ten overs is the default now (deliberate); this test is about one complete over.
+ await expect(page.getByLabel('Match length')).toHaveValue('10');
+ await page.getByLabel('Match length').selectOption('1');
  await page.getByRole('button',{name:'Start the over'}).click();
  await expect(page.locator('.score-hud')).toBeVisible();
  await page.getByRole('button',{name:'Pause game'}).click();

@@ -8,7 +8,7 @@ await p.goto(`http://127.0.0.1:45173/?gfx=${gfx}`);
 const go = l => view === 'phone' ? l.tap() : l.click();
 const qm = p.getByRole('button', { name: 'Quick match' }); await qm.waitFor({ timeout: 180000 }); while (!(await qm.isEnabled())) await p.waitForTimeout(200);
 await go(qm);
-const st = p.getByRole('button', { name: 'Start the over' }); await st.waitFor({ timeout: 180000 }); while (!(await st.isEnabled())) await p.waitForTimeout(200);
+const st = p.getByRole('button', { name: /Start the (over|match)/ }); await st.waitFor({ timeout: 180000 }); while (!(await st.isEnabled())) await p.waitForTimeout(200);
 await go(st); await p.locator('.score-hud').waitFor({ timeout: 180000 });
 await p.waitForTimeout(1500);
 const r = await p.evaluate(secs => new Promise(done => {

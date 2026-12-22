@@ -37,7 +37,7 @@ test('landscape touch controls, rendering budget and memory under 4x CPU throttl
   await quick.tap();
   await expect(page.getByLabel('Control mode')).toBeInViewport();
   await snapshot('setup');
-  await page.getByRole('button', { name: 'Start the over' }).tap();
+  await page.getByRole('button', { name: /Start the (over|match)/ }).tap();
   const controls = page.getByRole('group', { name: 'Manual batting controls' });
   await expect(controls).toBeVisible({ timeout: 45_000 });
   // Controls v3 (deliberate): Easy is the default style, so a new player sees Hit and Defend.

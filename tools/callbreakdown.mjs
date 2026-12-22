@@ -6,7 +6,7 @@ const b = await chromium.launch({ channel: 'chrome', args: ['--use-angle=d3d11',
 const p = await b.newPage({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true });
 await p.goto(`http://127.0.0.1:45173/?gfx=${gfx}`);
 const qm = p.getByRole('button', { name: 'Quick match' }); await qm.waitFor({ timeout: 180000 }); while (!(await qm.isEnabled())) await p.waitForTimeout(200); await qm.tap();
-const st = p.getByRole('button', { name: 'Start the over' }); await st.waitFor({ timeout: 180000 }); while (!(await st.isEnabled())) await p.waitForTimeout(200); await st.tap();
+const st = p.getByRole('button', { name: /Start the (over|match)/ }); await st.waitFor({ timeout: 180000 }); while (!(await st.isEnabled())) await p.waitForTimeout(200); await st.tap();
 await p.waitForTimeout(5000);
 const r = await p.evaluate(() => new Promise(done => {
   const A = window.__arena, R = A.renderer, counts = {};

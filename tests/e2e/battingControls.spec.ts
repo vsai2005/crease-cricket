@@ -19,7 +19,7 @@ async function openMatch(page: Page, style: 'easy' | 'pro' = 'pro') {
   await page.getByLabel('Replays of boundaries and wickets').uncheck();
   await page.getByRole('button', { name: 'Save settings' }).click();
   await page.getByRole('button', { name: 'Quick match' }).click();
-  await page.getByRole('button', { name: 'Start the over' }).click();
+  await page.getByRole('button', { name: /Start the (over|match)/ }).click();
   await expect(page.getByRole('group', { name: 'Manual batting controls' })).toBeVisible();
 }
 

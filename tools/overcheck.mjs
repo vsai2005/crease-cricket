@@ -9,6 +9,7 @@ await p.goto('http://127.0.0.1:45173/');
 await p.getByRole('button', { name: 'Quick match' }).waitFor({ state: 'visible', timeout: 120000 });
 await p.waitForFunction(() => !document.querySelector('.primary')?.disabled, null, { timeout: 120000 });
 await p.getByRole('button', { name: 'Quick match' }).click();
+await p.getByLabel('Match length').selectOption('1');
 await p.getByRole('button', { name: 'Start the over' }).click();
 await p.keyboard.press('Digit6');
 const t0 = Date.now();

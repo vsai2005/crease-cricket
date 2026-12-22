@@ -15,7 +15,7 @@ await p.addInitScript(v => { if (v) localStorage.setItem('crease.ballVisibility'
 await p.goto(`http://127.0.0.1:45173/${gfx ? `?gfx=${gfx}` : ''}`);
 const tap = async loc => phone ? loc.tap() : loc.click();
 await tap(p.getByRole('button', { name: 'Quick match' }));
-const start = p.getByRole('button', { name: 'Start the over' });
+const start = p.getByRole('button', { name: /Start the (over|match)/ });
 await start.waitFor({ timeout: 180000 });
 while (!(await start.isEnabled())) await p.waitForTimeout(200);
 await tap(start);

@@ -13,7 +13,7 @@ try {
   page.on('pageerror', e => errors.push(e.message));
   const cdp = await page.context().newCDPSession(page);
   await page.goto(process.env.CRICKET_E2E_URL ?? 'http://127.0.0.1:45173/');
-  for (const name of ['Quick match', 'Start the over']) {
+  for (const name of ['Quick match', /Start the (over|match)/]) {
     await page.getByRole('button', { name }).tap({ timeout: 90000 });
   }
   await page.locator('.score-hud').waitFor();

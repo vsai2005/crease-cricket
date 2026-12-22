@@ -53,7 +53,7 @@ test('manual play makes no media calls and loads no pose resources', async ({ pa
   await page.getByLabel('Replays of boundaries and wickets').uncheck();
   await page.getByRole('button', { name: 'Save settings' }).click();
   await page.getByRole('button', { name: 'Quick match' }).click();
-  await page.getByRole('button', { name: 'Start the over' }).click();
+  await page.getByRole('button', { name: /Start the (over|match)/ }).click();
   await expect.poll(() => page.locator('.over-history .done').count(), { timeout: 80_000 }).toBeGreaterThanOrEqual(3);
   await expect(page.locator('video')).toHaveCount(0);
   const summary = await audit(page);
@@ -110,7 +110,7 @@ for (const exit of ['lobby', 'settings', 'hidden tab', 'pagehide'] as const) {
       }
       await page.getByLabel('Control mode').selectOption('manual');
     }
-    await page.getByRole('button', { name: 'Start the over' }).click();
+    await page.getByRole('button', { name: /Start the (over|match)/ }).click();
     await expect(page.locator('.score-hud')).toBeVisible();
     const summary = await audit(page);
     console.log(`[camera-audit] ${exit}`, JSON.stringify({ ...summary, resources: [...resources] }));

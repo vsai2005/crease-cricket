@@ -54,7 +54,7 @@ const phone = await browser.newPage({ viewport: { width: 844, height: 390 }, has
 phone.on('pageerror', e => errors.push(String(e).slice(0, 200)));
 await phone.goto(extra ? `${url}?${extra.slice(1)}` : url);
 await phone.getByRole('button', { name: 'Quick match' }).tap({ timeout: 180000 });
-const start = phone.getByRole('button', { name: 'Start the over' });
+const start = phone.getByRole('button', { name: /Start the (over|match)/ });
 await start.waitFor({ timeout: 180000 });
 while (!(await start.isEnabled())) await phone.waitForTimeout(250);
 await start.tap();

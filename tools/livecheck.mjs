@@ -16,7 +16,7 @@ try { await p.getByRole('button', { name: 'Quick match' }).waitFor({ timeout: 90
 await p.waitForTimeout(3000);
 if (lobby && process.env.PLAY) {
   await p.getByRole('button', { name: 'Quick match' }).tap();
-  const start = p.getByRole('button', { name: 'Start the over' });
+  const start = p.getByRole('button', { name: /Start the (over|match)/ });
   try { await start.waitFor({ timeout: 120000 }); while (!(await start.isEnabled())) await p.waitForTimeout(300); await start.tap(); await p.waitForTimeout(8000); log.push('played: match started'); }
   catch (e) { log.push('play failed: ' + String(e).slice(0, 200)); }
 }

@@ -5,7 +5,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 });
   await page.goto(process.argv[2]);
   await page.getByRole('button', { name: 'Quick match' }).tap({ timeout: 150000 });
-  const start = page.getByRole('button', { name: 'Start the over' });
+  const start = page.getByRole('button', { name: /Start the (over|match)/ });
   await start.waitFor({ state: 'visible', timeout: 150000 });
   while (!(await start.isEnabled())) await page.waitForTimeout(100);
   await start.tap();

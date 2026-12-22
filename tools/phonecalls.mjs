@@ -7,7 +7,7 @@ for (const gfx of tiers) {
   const p = await b.newPage({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true });
   await p.goto(`http://127.0.0.1:45173/?gfx=${gfx}`);
   await p.getByRole('button', { name: 'Quick match' }).tap();
-  const start = p.getByRole('button', { name: 'Start the over' }); await start.waitFor({ timeout: 180000 });
+  const start = p.getByRole('button', { name: /Start the (over|match)/ }); await start.waitFor({ timeout: 180000 });
   while (!(await start.isEnabled())) await p.waitForTimeout(200);
   await start.tap(); await p.locator('.score-hud').waitFor({ timeout: 180000 });
   await p.waitForFunction(() => window.__arena?.ball?.visible && window.__arena.ball.position.z > 2, null, { timeout: 60000, polling: 10 });

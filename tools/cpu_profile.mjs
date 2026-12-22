@@ -8,7 +8,7 @@ try {
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   await page.goto(url);
   await page.getByRole('button', { name: 'Quick match' }).tap({ timeout: 150000 });
-  const start = page.getByRole('button', { name: 'Start the over' });
+  const start = page.getByRole('button', { name: /Start the (over|match)/ });
   await start.waitFor({ state: 'visible', timeout: 150000 });
   while (!(await start.isEnabled())) await page.waitForTimeout(100);
   await start.tap();

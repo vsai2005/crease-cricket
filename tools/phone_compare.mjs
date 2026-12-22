@@ -17,7 +17,7 @@ try {
     page.on('pageerror', e => errors.push(e.message));
     await page.goto(location + '?probe=1&gfx=' + gfx + '&dscale=0');
     await page.getByRole('button', {name:'Quick match'}).click();
-    const start = page.getByRole('button', {name: 'Start the over'});
+    const start = page.getByRole('button', {name: /Start the (over|match)/});
     await start.waitFor();
     await page.evaluate(async () => {
       const a = window.__arena;
