@@ -58,3 +58,31 @@ The desktop camera Performance tier now uses the existing mobile stadium mesh fo
 
 All six delivery windows reached 14 trusted poses/s. None reported stale results. These runs improved on the earlier samples. Chrome completed 110 scene draws and 60 trusted poses during the three normal-speed deliveries. The rendering target of sustained 30–60 FPS remains unverified. The measurements do not establish the delay a real player feels. The build, lint and suite passed again with 1,127 tests passed and 9 skipped. The rendered first-step check also passed again.
 The final phone handoff retained body and bat tracking through both switches with no page errors.
+
+## Follow-up on continuous defensive presses
+
+The press detector now evaluates the uninterrupted two-hand movement after a gap longer than 170 ms, a hidden wrist or a speed spike above 3.5 torso lengths/s. It still needs five samples spanning at least 350 ms, forward travel of 0.4 torso lengths and a settled finish. The swing cooldown and identity checks are unchanged. These defensive labels require physical bat contact in the simulation.
+
+Repeating all five sets above recovered two labels in Extra and two in Check. Across 4,320 generated strokes there were 4,247 correct labels, 71 misses, two wrong labels and no duplicates. There were no idle shots in 60 simulated minutes. The four avatar traces still produced one straight drive each. These are regression results on known inputs.
+
+The two movement replays below produced zero accidental swings. In the tilted portrait view, 16 diagonal steps lacked a trusted endpoint at the closer starting distance. Increasing the simulated starting distance from 2.6 m to 3.1 m gave 192 of 192 measurable steps. Actual framing depends on the player and camera.
+
+```sh
+node --experimental-transform-types --import ./tools/ts-resolve.mjs tools/movementReplay.ts --directions
+node --experimental-transform-types --import ./tools/ts-resolve.mjs tools/movementReplay.ts --directions --step-back
+```
+
+Tracked body poses now defer full skeleton updates during reset and pelvis adjustment. The renderer still propagates the final pose. The camera mirror check compares all world matrices in a settled stance against the previous eager updates.
+
+The maximum absolute matrix element difference was 0.00000387 or less. Over 30 poses the head received 60 fewer recursive updates. This verifies that two traversals per pose were avoided in this stance. It does not measure the effect on overall frame time.
+
+Build and lint passed. Vitest passed 1,131 tests with 9 skipped. Phone to camera to phone simulation kept body and bat tracking with no page errors. The production delivery checks gave lower rates than the earlier runs above.
+
+| Three deliveries | Seconds | Scene draws/s | Trusted poses/s | Max draw gap | Median ages in ms |
+|---|---:|---:|---:|---:|---|
+| CPU slowdown | 8.752 | 9.3 | 8.5 | 275 ms | 227, 211, 240 |
+| Normal speed | 4.175 | 21.8 | 9.3 | 124 ms | 164, 134, 155 |
+
+Both runs fell short of 30 draws/s and 14 trusted poses/s. Host load and model processing times varied. The separate runs do not establish the cause of the difference.
+
+A separate development free-practice comparison used four 10-second windows in one Chrome session. The first and last forced eager reset and pelvis updates. The middle two used the new code. The adaptive tier stayed at minimal. Draw rates rose in order (18.7, 19.3, 20.1, 21.8 per second) as host load fell (18.0, 16.1, 15.4, 14.1). The new code averaged 19.7 draws/s versus 20.3 with eager updates. Gaps over 100 ms numbered 16 versus 22. This mixed result provides no clear evidence of an overall speedup.
