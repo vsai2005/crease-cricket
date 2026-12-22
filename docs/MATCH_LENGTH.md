@@ -55,7 +55,19 @@ Add `?seed=2026` to the address to replay one match: the browser tests and the t
 Fielding luck (catches, throws, run calls) used to restart from the same number on every ball. A simulated ten-over match
 could then drop 6 of 7 catches or hold 13 of 14. It now moves on with each ball. The first ball of a match is unchanged.
 
+## A match that was left
+
+The match is saved on the device after every ball (`savedMatch.ts`, the engine's `save()` and `restore()`). Closing the
+game, a phone call or an empty battery costs at most the ball being played: that ball is bowled again. The lobby then shows
+"Continue match" with the score. The set-up, the order of the bowlers, the target, the batters' confidence and the pace step
+come back with it, and the next ball is the one that would have come. A new match replaces the saved one after its first
+ball. A save that is damaged or from another set-up is refused, because the score has to follow from its own ball-by-ball
+log.
+
+Back in the browser or on Android takes one step back inside the game (`backButton.ts`): settings close, a running match
+pauses, a paused match returns to the lobby. Back in the lobby leaves the game as usual. Leaving full screen pauses too.
+
 ## Not done
 
-A match is not saved if the page is closed. The bowlers always bowl from the same end, and a player who bowls cannot choose
+The bowlers always bowl from the same end, and a player who bowls cannot choose
 who takes the next over.

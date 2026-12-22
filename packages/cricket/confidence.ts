@@ -16,8 +16,14 @@ export class BatterConfidence {
     if (quality === 'perfect' || quality === 'good') this.levels.set(batter, this.get(batter, quality));
   }
 
-  reset(): void {
+  /** Batters whose level has changed, for a saved match (reset takes them back). */
+  entries(): [batter: number, level: number][] {
+    return [...this.levels];
+  }
+
+  reset(levels: readonly [batter: number, level: number][] = []): void {
     this.levels.clear();
+    for (const [batter, level] of levels) this.levels.set(batter, level);
   }
 }
 

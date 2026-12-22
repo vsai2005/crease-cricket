@@ -170,6 +170,11 @@ kbd{font-family:inherit;font-size:9px;opacity:.7;border:1px solid currentColor;p
 }
 .update-ready{display:flex;align-items:center;gap:14px;min-height:44px;margin:0 0 18px;padding:10px 16px;border:1px solid var(--gold);background:#0b1426e6;color:var(--text);font-size:13px}
 .update-ready b{color:var(--gold)}
+/* A match that was left: the score under the button's name. */
+.lobby-actions button{white-space:nowrap}
+.continue b{display:grid;gap:5px;text-align:left}
+.continue small{font-size:12px;font-weight:500}
+.lobby-actions .secondary{min-height:56px;padding:16px 22px}.lobby-actions .secondary span{margin-left:10px}
 .results .result-balls>span.b{background:var(--gold);border-color:var(--gold);color:#0b1426;font-weight:700}
 .results .result-balls>span.w{background:#c8402f;border-color:#c8402f;color:#fff;font-weight:700}
 
@@ -205,6 +210,9 @@ kbd{font-family:inherit;font-size:9px;opacity:.7;border:1px solid currentColor;p
   .lobby { top: 48px; left: 5%; right: auto; max-width: 62%; }
   .lobby h1 { font-size: 42px; line-height: .95; margin: 6px 0 8px; }
   .lobby .intro { font-size: 13px; margin: 0 0 10px; }
+  .lobby-actions { flex-wrap: wrap; gap: 10px 22px; }
+  .lobby-actions .continue { flex: 0 0 min(100%, 330px); padding-block: 10px; margin-right: 40px; }
+  .lobby-actions .secondary { min-height: 48px; padding-block: 10px; }
   .lobby-detail { display: none; }
   footer { display: none; }
   .menu-card { top: 42px; left: 3%; right: 3%; width: auto; max-height: calc(100svh - 50px); padding: 12px 18px; overflow: auto; }

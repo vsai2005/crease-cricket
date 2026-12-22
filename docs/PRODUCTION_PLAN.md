@@ -15,6 +15,7 @@ Each finished item is one commit and one local tag, so any of them can be undone
 | 2.1 Updates never end a match | `checkpoint-2.1` | Built and replayed in Chrome with two builds. It also covers most of the download work in step 3: a first visit is now 43 MB, an update about 7 MB |
 | 2.2 New balls in every match | `checkpoint-2.2` | Built. `?seed=2026` replays one match, for tests |
 | 2.3 Five bowlers who take turns | `checkpoint-2.3` | Built. Nobody bowls more than a fifth of the overs. Targets set again to match (`MATCH_LENGTH.md`) |
+| 2.4 Saved after every ball, "Continue match", Back pauses | `checkpoint-2.4` | Built and replayed in Chrome: left, reloaded during a ball, continued, finished |
 
 ## The steps
 

@@ -36,6 +36,7 @@ import { FIELD_POSITIONS, type FieldPreset } from './fieldPositions';
 import { creaseZ, inGround, makeRunners, restZ, stepRunner, timeToGround, type Runner } from './running';
 import { decideLbw, padContact, padsFor, type LbwDecision } from './lbw';
 import { applyDelivery, createInnings, type DeliveryEvent, type Dismissal, type InningsState } from './rules';
+import { isMatchState, type MatchState } from './matchState';
 
 export {
   BALL_PHYSICS, BALL_RADIUS, BATTER_Z, BOUNDARY, BOWLER_Z, PITCH_LENGTH, RELEASE_TIME, ropeDistance, insideRope,
@@ -48,6 +49,7 @@ export { verdictLabel, type BatVerdict, type VerdictInfo } from './verdict';
 export type { Ball, Delivery, DeliveryType, Point, Quat } from './physics';
 export type { SwingShape } from './stroke';
 export type { AiBatterLevel, AiDecision } from './aiBatter';
+export type { MatchState } from './matchState';
 export { BOWL_LINES, bowlerLimit, bowlingAttack, type BowlLine, type BowlRequest } from './bowling';
 export type { Difficulty, ContactQuality, Handedness, Range, Shot, ShotProfile };
 export type { LaunchAngles } from './physics';
@@ -489,6 +491,8 @@ export class CricketGame {
   private pitchKind: PitchKind;
   private outfieldKind: OutfieldKind;
   private deliveryRng: Rng;
+  /** deliveryRng before the ball now being bowled was chosen (save). */
+  private rngBefore = 0;
   private phase: GamePhase = 'ready';
   private pausedPhase: RunningPhase = 'ready';
   private remainder = 0;
@@ -673,6 +677,7 @@ export class CricketGame {
         return { ...f, hasBall: false, targetX: f.homeX, targetZ: f.homeZ, runThrough: false, state: f.role === 'keeper' ? 'keep' : f.role === 'bowler' ? 'bowl' : 'ready', stateTime: 0, lastAction: '' };
       });
     }
+    this.rngBefore = this.deliveryRng.state;
     const plan = chooseDelivery({
       hand: this.handedness, difficulty: this.difficulty, bowler: this.bowler, history: this.memory, score: this.innings.runs,
       wickets: this.innings.wickets, ballsRemaining: ballsLeft, target: this.target > 0 ? this.target : null, wear, pitchKind: this.pitchKind,
@@ -1005,6 +1010,35 @@ export class CricketGame {
     this.deliveryCount = 0;
     this.batSamples = []; this.pendingLost = null; this.swingReject = null; this.padT = -1; this.aiPlan = null; this.charged = false;
     this.world = this.freshWorld();
+  }
+
+  /** The match after its last finished ball: a ball still being played is bowled again. Null before the first ball and
+   * once the innings is over. */
+  save(): MatchState | null {
+    if (!this.history.length || this.innings.complete) return null;
+    const phase = this.phase === 'paused' ? this.pausedPhase : this.phase, live = phase === 'bowling' || phase === 'flight';
+    return {
+      innings: this.innings, history: [...this.history], memory: [...this.memory], rng: live ? this.rngBefore : this.deliveryRng.state,
+      confidence: this.battingConfidence.entries(), paceStep: this.paceStep, field: this.fieldChoice,
+    };
+  }
+
+  /** Go on with a match from save(), in a game made with the same options. False (and nothing changes) when it does not
+   * fit this game or is damaged. */
+  restore(saved: unknown): boolean {
+    if (!isMatchState(saved, this.newInnings().config)) return false;
+    this.reset();
+    this.innings = saved.innings;
+    this.history = [...saved.history];
+    this.memory = [...saved.memory];
+    this.deliveryCount = saved.history.length;
+    this.deliveryRng.state = saved.rng;
+    this.battingConfidence.reset(saved.confidence);
+    this.paceStep = saved.paceStep;
+    this.fieldChoice = saved.field;
+    this.giveBall();
+    this.world = this.freshWorld();
+    return true;
   }
 
   private officialDecision(time:number):OfficialDecision|undefined {
