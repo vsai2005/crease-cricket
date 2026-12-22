@@ -22,14 +22,17 @@ test('landscape touch controls, rendering budget and memory under 4x CPU throttl
         overflow: document.documentElement.scrollWidth - innerWidth };
     });
     console.log('[phone]', JSON.stringify({ stage, ...heap, ...stats }));
-    expect(stats.width).toBeLessThanOrEqual(844);
-    expect(stats.height).toBeLessThanOrEqual(390);
+    // Deliberate change: up to 2 pixels per CSS pixel (PHONE_DENSITY; it was 1, which a phone shows as blocks), and never
+    // more, although this screen has 3. In play it starts at three quarters of that.
+    const density = stage === 'lobby' || stage === 'setup' ? 2 : 1.5;
+    expect(stats.width).toBeLessThanOrEqual(844 * density);
+    expect(stats.height).toBeLessThanOrEqual(390 * density);
     expect(stats.overflow).toBeLessThanOrEqual(0);
     await page.screenshot({ path: 'test-results/hq/pass7/phone-' + stage + '.png', scale: 'css' });
   };
   await snapshot('lobby');
   await page.getByRole('button', { name: 'Open settings' }).tap();
-  await expect(page.getByLabel('Graphics').locator('option:checked')).toHaveText('Auto \u00b7 Performance');
+  await expect(page.getByLabel('Graphics').locator('option:checked')).toHaveText('Auto \u00b7 smooth and sharp');
   await page.getByLabel('Battery saver').check();
   await page.getByLabel('Automatic next delivery').uncheck();
   await page.getByLabel('Voice commentary').uncheck();
@@ -83,7 +86,7 @@ test('landscape touch controls, rendering budget and memory under 4x CPU throttl
   console.log('[phone] speed', JSON.stringify(sample));
   expect(sample.phone).toBe(true);
   expect(sample.maxCalls).toBeGreaterThan(0);
-  expect(sample.maxCalls).toBeLessThanOrEqual(80);
+  expect(sample.maxCalls).toBeLessThan(60); // was 80: players are one call each now
   // Wall-clock fps floors flake on a loaded laptop: set PHONE_FPS_FLOOR for a
   // tripwire, PHONE_ACCEPTANCE=1 for the 30 fps / 20 fps-minimum target.
   expect(sample.fps).toBeLessThanOrEqual(31);

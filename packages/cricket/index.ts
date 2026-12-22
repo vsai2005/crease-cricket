@@ -119,6 +119,8 @@ export type GameSnapshot = {
   wickets: number;
   balls: number;
   target: number;
+  /** Positions in the batting order of the batter on strike and of the other one. */
+  atCrease?: readonly [number, number];
   history: DeliveryResult[];
   lastResult: DeliveryResult | null;
   shot: Shot;
@@ -1107,6 +1109,7 @@ export class CricketGame {
       wickets: this.innings.wickets,
       balls: this.innings.legalBalls,
       target: this.target,
+      atCrease: [this.innings.striker, this.innings.nonStriker],
       history: this.history.map(result => ({ ...result })),
       lastResult: lastResult ? { ...lastResult } : null,
       shot: w.shot,

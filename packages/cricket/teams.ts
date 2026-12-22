@@ -9,7 +9,7 @@ export const HOME: Team = {
     { name: 'AMARI', number: 14 }, { name: 'DUNMORE', number: 66 }, { name: 'LISKEY', number: 2 },
   ],
 };
-/** The first five are the bowlers of bowling.ts, in the order of BOWLERS below. */
+/** Its first five are the bowlers of bowling.ts, in the order of BOWLERS below; they bat last. */
 export const AWAY: Team = {
   name: 'HORIZON XI', short: 'HOR',
   players: [
@@ -19,6 +19,20 @@ export const AWAY: Team = {
   ],
 };
 const BOWLERS = ['R. Okafor', 'D. Varga', 'A. Lindholm', 'T. Mehra', 'J. Castell'];
+/** The men of the home side who bowl like them: the last five of its batting order. */
+const HOME_BOWLERS = ['K. Vantonge', 'J. Kestrel', 'S. Amari', 'T. Dunmore', 'P. Liskey'];
 
-/** Place in the bowling side of a bowler named in bowling.ts (0 when unknown). */
-export const bowlerSlot = (name: string | undefined) => Math.max(0, BOWLERS.indexOf(name ?? ''));
+/** Place in the bowling side of a bowler named in bowling.ts (the first of its bowlers when unknown). */
+export const bowlerSlot = (name: string | undefined, team: Team = AWAY) => (team === HOME ? 6 : 0) + Math.max(0, BOWLERS.indexOf(name ?? ''));
+
+/** What a bowler named in bowling.ts is called in this side. The bowling machine keeps its name. */
+export function bowlerIn(team: Team, name: string): string {
+  const i = BOWLERS.indexOf(name);
+  return team === HOME && i >= 0 ? HOME_BOWLERS[i] : name;
+}
+
+/** Place in a side's list of the batter at a position in its batting order (0 opens). */
+export const batterSlot = (team: Team, position: number) => {
+  const n = team.players.length, i = position % n;
+  return team === AWAY ? n - 1 - i : i;
+};

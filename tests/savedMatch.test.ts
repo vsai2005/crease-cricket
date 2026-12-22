@@ -34,7 +34,7 @@ describe('the unfinished match on this device', () => {
 
   it('stays small: a ten-over match fits the browser\'s store many times over', () => {
     // 60 balls and some wides; browsers keep about 5 million characters.
-    expect(JSON.stringify(match).length / match.state.history.length * 70).toBeLessThan(80_000);
+    expect(JSON.stringify(match).length / match.state!.history.length * 70).toBeLessThan(80_000);
   });
 
   it('is ignored when damaged or from an unknown set-up, and never throws', () => {

@@ -60,6 +60,8 @@ test.describe('phone display pass', () => {
         return [a.renderer.getPixelRatio(), width, height];
       });
     });
-    expect(sizes).toEqual(Array(4).fill([.75, 633, 292]));
+    // Deliberate change: phones draw up to 2 pixels per CSS pixel and start at three quarters of that (render/graphics.ts
+    // PHONE_DENSITY, PHONE_START_SCALE). It was one pixel, which a phone shows as blocks.
+    expect(sizes).toEqual(Array(4).fill([1.5, 1266, 585]));
   });
 });

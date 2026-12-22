@@ -52,7 +52,7 @@ import { dressBowler, fieldingTrim, personaliseFielder } from './render/squad';
 import { OUTFITS, SQUAD, tailor, type Outfit } from './render/squadKit';
 import { applyProportions, setKit, stripUnitScaleTracks, type KitKind } from './render/proportions';
 import { KitPaint, kitPart, marksTexture, paintKit, type TeamSide } from './render/teamKit';
-import { bowlerSlot } from '../../../packages/cricket/teams';
+import { AWAY, batterSlot, bowlerSlot, HOME } from '../../../packages/cricket/teams';
 import { BottomHandIk } from './render/gripIk';
 import { slimPads, styleBattingPads } from './render/pads';
 import { keepBatClear, segmentDistance, BLADE_START, BLADE_END, BLADE_HALF, SHIN_R, THIGH_R, type LegSegments } from './render/batClearance';
@@ -1258,7 +1258,16 @@ export class Stadium {
       });
       this.kitPaint.set(actor,paint);
     });
-    this.numberField(0);
+    this.numberField(0);this.dressedAs=undefined;this.atCrease='';
+  }
+  private fieldingSide:TeamSide='away';
+  private atCrease='';
+  /** The two batters wear the shirts of whoever is in: they change with a wicket, and swap with an odd run. */
+  private numberBatters(pair:readonly [number,number]|undefined){
+    const key=pair?`${pair[0]}/${pair[1]}/${this.fieldingSide}`:'';
+    if(!pair||key===this.atCrease)return;
+    this.atCrease=key;const team=this.fieldingSide==='away'?HOME:AWAY;
+    [this.batter,this.nonStriker].forEach((actor,i)=>{if(actor)this.kitPaint.get(actor)?.number(batterSlot(team,pair[i]));});
   }
   /** The bowler wears the shirt of whoever bowls; the other ten share the rest of the side's numbers (keeper first). */
   private numberField(bowler:number){
@@ -1278,6 +1287,7 @@ export class Stadium {
     this.ballVisibility.setBallColour(kind!=='whites');
     this.ballStreak.setColour(kind!=='whites');
     const wear=(a:Actor|undefined,side:TeamSide)=>{if(!a)return;setKit(a.root,kind,side);this.kitPaint.get(a)?.wear(side,kind==='coloured');};
+    this.fieldingSide=fielding;this.dressedAs=undefined;this.atCrease='';
     for(const a of [this.batter,this.nonStriker])wear(a,fielding==='away'?'home':'away');
     for(const a of [this.bowler,...this.fielders])wear(a,fielding);
     for(const u of this.umpires)setKit(u.root,kind,'umpire');
@@ -1946,7 +1956,8 @@ export class Stadium {
       const style = s.bowling?.style ?? 'pace';
       // A new bowler's look comes in at the mark, far from the camera. Until then (and in replays) it is the last ball's.
       const who=s.phase==='ready'&&this.walkCmd.k>=1?s.bowling?.bowler:s.delivery?.bowler??s.bowling?.bowler;
-      if(who!==this.dressedAs){this.dressedAs=who;dressBowler(b,who);this.numberField(bowlerSlot(who));}
+      if(who!==this.dressedAs){this.dressedAs=who;dressBowler(b,who);this.numberField(bowlerSlot(who,this.fieldingSide==='away'?AWAY:HOME));}
+      if(s.phase==='ready'||s.phase==='bowling')this.numberBatters(s.atCrease);
       if(rel&&!this.debug&&(rel.y!==this.releaseFit.target||style!==this.releaseStyle))this.calibrateBowler(rel.y,style);
       // Release spot of the root (the bowling hand reaches the engine's release point at the clip's release marker).
       // Before the first delivery there is no release point yet: use the nominal release geometry (bowling.ts).

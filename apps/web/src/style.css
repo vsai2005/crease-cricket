@@ -146,18 +146,18 @@ kbd{font-family:inherit;font-size:9px;opacity:.7;border:1px solid currentColor;p
 .results .result-stats>div{display:flex;justify-content:space-between;align-items:baseline}
 .results .result-stats strong{font-size:26px;margin-top:0}
 .results .result-balls{margin:12px 0 16px}
-.results .result-overs{list-style:none;margin:12px 0 16px;padding:0;display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
-.results .result-overs li{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 2px;border:1px solid var(--line);border-radius:6px;position:relative}
-.results .result-overs li.w{border-color:#e0705f}
-.results .result-overs strong{font-size:20px;line-height:1}
-.results .result-overs small{position:absolute;top:3px;right:5px;font-size:10px;color:#ff9c8e}
+:is(.results,.break-card) .result-overs{list-style:none;margin:12px 0 16px;padding:0;display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+:is(.results,.break-card) .result-overs li{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 2px;border:1px solid var(--line);border-radius:6px;position:relative}
+:is(.results,.break-card) .result-overs li.w{border-color:#e0705f}
+:is(.results,.break-card) .result-overs strong{font-size:20px;line-height:1}
+:is(.results,.break-card) .result-overs small{position:absolute;top:3px;right:5px;font-size:10px;color:#ff9c8e}
 .results .result-bowlers{display:flex;flex-wrap:wrap;gap:4px 16px;margin:-6px 0 14px;font-size:12px;color:var(--muted)}
 .results .result-bowlers b{color:var(--text)}
 /* Phones held sideways: one row, so the fixed button does not cover overs 6 to 10. */
 @media (max-height:500px) and (orientation:landscape){
-  .results .result-overs{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
-  .results .result-overs small{top:auto;bottom:3px;right:4px}
-  .results .result-overs li.w strong{transform:translateX(-6px)}
+  :is(.results,.break-card) .result-overs{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+  :is(.results,.break-card) .result-overs small{top:auto;bottom:3px;right:4px}
+  :is(.results,.break-card) .result-overs li.w strong{transform:translateX(-6px)}
   .results .result-bowlers{display:none}
 }
 footer nav{display:flex;gap:24px}.legal{display:flex;gap:26px;justify-content:center}.legal a{padding:12px 4px;text-decoration:underline}
