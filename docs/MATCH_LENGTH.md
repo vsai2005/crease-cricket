@@ -8,20 +8,25 @@ no-balls work as before.
 
 | | Batting: Practice / Club / Pro | Bowling: Practice / Club / Pro |
 |---|---|---|
-| 1 over | 18 / 24 / 30 (as before) | 18 / 24 / 30 (as before) |
-| 5 overs | 50 / 65 / 70 | 20 / 30 / 33 |
-| 10 overs | 90 / 125 / 130 | 32 / 56 / 62 |
+| 1 over | 10 / 15 / 18 | 6 / 10 / 12 |
+| 5 overs | 48 / 58 / 62 | 24 / 38 / 43 |
+| 10 overs | 95 / 115 / 120 | 48 / 72 / 82 |
 
+Set again on 2026-12-23, when the field, the running, lofted shots and the computer's batting changed (checkpoint 3.6).
 They come from simulated innings (`tools/match_targets.ts`), not from multiplying the one-over target. Batting: straight,
-cover and leg-side strokes picked at random, 30 % lofted, normally distributed timing errors. They were set again when the
-bowlers began to change (below), because spinners concede about 8 to 10 an over where the fast bowlers concede 14 to 17.
+cover and leg-side strokes picked at random, 30 % lofted, normally distributed timing errors.
 
-- Ten overs, 60 ms error: Practice reached 7 of 8 times. Scores without a target passed Club's 125 in 7 of 10 innings and
-  Pro's 130 in 1 of 10. With 25 ms error Pro was reached in all but one of five innings.
-- Five overs, 45 ms error, eight innings each: Practice reached 5 times, and scores without a target passed Club's 65 and
-  Pro's 70 in 5 and 3 innings.
-- The computer chasing against automatic bowling reaches its target in about a third to a half of the innings. A person
-  bowling may do better or worse.
+| Simulated player | Timing error | 1 over (20) | 5 overs (10) | 10 overs (8) |
+|---|---|---|---|---|
+| Practice | 70 ms | 3 to 21, mostly 12 to 18 | 51 to 73 | 103 to 136 |
+| Club | 60 ms | 5 to 25, mostly 13 to 20 | 44 to 73 | 104 to 140 |
+| Pro | 45 ms | 9 to 24, mostly 12 to 22 | 52 to 71 | 101 to 135 |
+| Pro | 60 ms | not run | not run | 75 all out to 107 |
+
+- The one-over targets used to be 18, 24 and 30. Such a player almost never reached them.
+- The computer chasing reached its target in 3 of 10 (Practice), 6 of 10 (Club) and 4 of 10 (Pro) ten-over innings, with
+  automatic bowling. It bats at 4.5 to 8 an over, with 45 to 60 % dot balls. A person bowling may do better or worse.
+- These are simulated players. Nobody has played these numbers yet.
 
 ## Bowlers
 

@@ -11,6 +11,7 @@
     ".wasm": "application/wasm",
     ".glb": "model/gltf-binary",
     ".ktx2": "image/ktx2",
+    ".m4a": "audio/mp4",
     ".webmanifest": "application/manifest+json"
   }
 }

@@ -47,7 +47,7 @@ describe('the order of the bowlers', () => {
 
   it('leaves a single over to a fast bowler, whom its target is set for', () => {
     expect(new Set(Array.from({ length: 40 }, (_, seed) => bowlingAttack(1, seed)[0]))).toEqual(new Set(['swing', 'express']));
-    expect(matchTarget(1, 'club', 'bat')).toBe(24);
+    expect(matchTarget(1, 'club', 'bat')).toBe(15); // 24 before 2026-12-23 (docs/MATCH_LENGTH.md)
   });
 });
 

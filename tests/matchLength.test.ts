@@ -10,8 +10,14 @@ describe('match length', () => {
     expect(MATCH_OVERS).toEqual([1, 5, 10]);
   });
 
-  it('keeps the one-over targets, asks for more in longer matches, but fewer an over', () => {
-    expect((['practice', 'club', 'pro'] as const).map(d => matchTarget(1, d, 'bat'))).toEqual([18, 24, 30]);
+  it('asks for more in longer matches and on harder levels, but fewer an over in longer ones', () => {
+    // Deliberate change (2026-12-23): 18, 24 and 30 before. Simulated players of each level score 12 to 17 in an over.
+    expect((['practice', 'club', 'pro'] as const).map(d => matchTarget(1, d, 'bat'))).toEqual([10, 15, 18]);
+    for (const n of MATCH_OVERS) for (const role of ['bat', 'bowl'] as const) {
+      expect(matchTarget(n, 'club', role)).toBeGreaterThan(matchTarget(n, 'practice', role));
+      expect(matchTarget(n, 'pro', role)).toBeGreaterThan(matchTarget(n, 'club', role));
+      expect(matchTarget(n, 'club', 'bowl')).toBeLessThan(matchTarget(n, 'club', 'bat')); // the computer scores slower
+    }
     for (const role of ['bat', 'bowl'] as const) for (const d of ['practice', 'club', 'pro'] as const) {
       const [one, five, ten] = MATCH_OVERS.map(n => matchTarget(n, d, role));
       expect(five).toBeGreaterThan(one); expect(ten).toBeGreaterThan(five);

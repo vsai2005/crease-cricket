@@ -15,8 +15,10 @@ function expectDistanceBand(name: FieldPositionName, x: number, z: number) {
   const ring = FIELD_POSITIONS[name].ring;
   if (ring === 'outer') {
     const inside = ropeDistance(x, z) - Math.hypot(x, z);
-    expect(inside, name).toBeGreaterThanOrEqual(1);
-    expect(inside, name).toBeLessThanOrEqual(2);
+    // Deliberate change (2026-12-23): 1-2 m inside the rope before. A man there cannot run in for a catch that drops short,
+    // nor back to the rope; real boundary riders stand a few metres in.
+    expect(inside, name).toBeGreaterThanOrEqual(3);
+    expect(inside, name).toBeLessThanOrEqual(5);
     expect(inside, name).toBeCloseTo(DEEP_INSIDE_ROPE, 1);
   } else {
     const distance = Math.hypot(x, z - STRIKER_Z);
@@ -140,6 +142,17 @@ describe('fielding restrictions', () => {
       { x: 0, z: -WICKET_Z - INNER_CIRCLE - 0.01 },
     ])).toBe(2);
     expect(countOutsideCircle([{ x: 3, z: WICKET_Z + 4 }, { x: -4, z: -WICKET_Z - 4 }], 5)).toBe(1);
+  });
+
+  it.each(['pace-powerplay', 'spin-powerplay'] as const)('%s leaves two men outside the circle, as the opening overs of a T20 allow', preset => {
+    for (const hand of hands) expect(satisfiesRestriction(preset, hand, 2)).toBe(true);
+  });
+
+  it.each(['pace-defend', 'spin-spread', 'death-overs'] as const)('%s has no more than five men out', preset => {
+    for (const hand of hands) {
+      expect(satisfiesRestriction(preset, hand, 5)).toBe(true);
+      expect(satisfiesRestriction(preset, hand, 4)).toBe(false);
+    }
   });
 
   it('allows the attacking pace field with five outside and rejects the death field with two', () => {

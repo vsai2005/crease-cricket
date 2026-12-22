@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BALL_RADIUS, CricketGame, STEP, WICKET_Z, ballAt } from '../packages/cricket';
 import { beyondRope } from '../packages/cricket/config';
-import { FIELD_POSITIONS } from '../packages/cricket/fieldPositions';
+import { DEEP_INSIDE_ROPE, FIELD_POSITIONS } from '../packages/cricket/fieldPositions';
 
 function stepToRelease(game: CricketGame) {
   game.start();
@@ -23,9 +23,9 @@ function groundBallAtLongOn({ speed, distance, lateral = 0, running = 0 }: {
   w.nextPlanT = 0;
   for (const player of w.fielders) { player.state = 'ready'; player.stateTime = 0; }
   if (running > 0) {
-    // A chase already under way, approaching the rope from inside the deep position.
+    // A chase already under way, 2 m from the rope (the deep men start further in since 2026-12-23).
     f.x = f.homeX;
-    f.z = f.homeZ + 0.5;
+    f.z = f.homeZ + 2 - DEEP_INSIDE_ROPE;
     f.vz = -running;
     f.facing = Math.PI;
     f.state = 'chase';
@@ -67,9 +67,9 @@ describe('fielder actions', () => {
         const first = waiting.fielders![f.id];
         expect(Math.hypot(f.x - first.x, f.z - first.z)).toBeLessThan(0.05);
         const walkedIn = Math.hypot(f.homeX, f.homeZ - WICKET_Z) - Math.hypot(f.x, f.z - WICKET_Z);
-        expect(walkedIn).toBeGreaterThanOrEqual(3);
-        expect(walkedIn).toBeLessThanOrEqual(6);
-        expect(walkedIn).toBeCloseTo((released.releaseTime! - 0.3) * 1.6, 0);
+        // Deliberate change (2026-12-23): 3-6 m before, which took the ring in to 20 m and left no run to steal.
+        expect(walkedIn).toBeGreaterThanOrEqual(2.5 - 1e-9);
+        expect(walkedIn).toBeLessThanOrEqual(3.5 + 1e-9);
       }
     }
     game.update(0.2);

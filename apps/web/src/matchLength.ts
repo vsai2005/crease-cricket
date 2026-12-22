@@ -6,17 +6,16 @@ export type MatchOvers = typeof MATCH_OVERS[number];
 export const DEFAULT_OVERS: MatchOvers = 10;
 
 type Targets = Record<MatchOvers, Record<Difficulty, number>>;
-/** Set from simulated ten-over innings (docs/MATCH_LENGTH.md), not by multiplying the one-over target: nobody keeps up
- *  18 to 30 an over for ten overs. The computer scores slower than a player, so defending has its own, lower numbers. */
+/** Set from simulated innings (docs/MATCH_LENGTH.md), not by multiplying the one-over target. The computer scores slower than a player, so defending has its own, lower numbers. */
 const CHASE: Targets = {
-  1: { practice: 18, club: 24, pro: 30 },
-  5: { practice: 50, club: 65, pro: 70 },
-  10: { practice: 90, club: 125, pro: 130 },
+  1: { practice: 10, club: 15, pro: 18 },
+  5: { practice: 48, club: 58, pro: 62 },
+  10: { practice: 95, club: 115, pro: 120 },
 };
 const DEFEND: Targets = {
-  1: CHASE[1],
-  5: { practice: 20, club: 30, pro: 33 },
-  10: { practice: 32, club: 56, pro: 62 },
+  1: { practice: 6, club: 10, pro: 12 },
+  5: { practice: 24, club: 38, pro: 43 },
+  10: { practice: 48, club: 72, pro: 82 },
 };
 
 export function matchTarget(overs: MatchOvers, difficulty: Difficulty, role: 'bat' | 'bowl') {

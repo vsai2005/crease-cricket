@@ -11,9 +11,15 @@ describe('manual timing', () => {
   it.each([['practice', 2], ['club', 1], ['pro', 0.7]] as const)('judges both sides of the %s timing windows', (difficulty, factor) => {
     expect(timingWindows(difficulty)).toEqual({ perfect: 25 * factor, good: 60 * factor, edge: 120 * factor });
     expect(judgeTiming(-25 * factor, difficulty)).toMatchObject({ label: 'Perfect', quality: 'perfect', speedScale: 1 });
-    expect(judgeTiming(60 * factor, difficulty)).toMatchObject({ label: 'Good', quality: 'good', speedScale: 0.9, lateEdge: 0 });
-    expect(judgeTiming(-120 * factor, difficulty)).toMatchObject({ label: 'Early', quality: 'edge', speedScale: 0.7, faceTurn: -25 });
-    expect(judgeTiming(120 * factor, difficulty)).toMatchObject({ label: 'Late', quality: 'edge', speedScale: 0.7, faceTurn: 25, lateEdge: 1 });
+    // Deliberate change (2026-12-23): bat speed used to drop in steps (1, 0.9, 0.7). It now falls off evenly with the error.
+    const at = (error: number) => judgeTiming(error * factor, difficulty);
+    expect(at(60)).toMatchObject({ label: 'Good', quality: 'good', lateEdge: 0 });
+    expect(at(60).speedScale).toBeCloseTo(0.8);
+    expect(at(26).speedScale).toBeGreaterThan(0.98);
+    expect(at(-120)).toMatchObject({ label: 'Early', quality: 'edge', faceTurn: -25 });
+    expect(at(120)).toMatchObject({ label: 'Late', quality: 'edge', faceTurn: 25, lateEdge: 1 });
+    expect(at(120).speedScale).toBeCloseTo(0.6);
+    for (let error = 0; error < 119; error++) expect(at(error + 1).speedScale).toBeLessThanOrEqual(at(error).speedScale);
     expect(judgeTiming(-121 * factor, difficulty).quality).toBe('miss');
     expect(judgeTiming(121 * factor, difficulty).quality).toBe('miss');
   });
@@ -71,11 +77,22 @@ describe('stroke selection and response', () => {
       return classicImpact('straight', timing.quality, 1, error / 120, 'right', ball, 0, undefined, { angle: 0, timing, confidence: 1 });
     };
     const perfect = hit(0);
-    expect(hit(-40).batSpeed / perfect.batSpeed).toBeCloseTo(0.9);
-    expect(hit(105).batSpeed / perfect.batSpeed).toBeCloseTo(0.7);
+    expect(hit(-40).batSpeed / perfect.batSpeed).toBeCloseTo(judgeTiming(-40, 'club').speedScale);
+    expect(hit(105).batSpeed / perfect.batSpeed).toBeCloseTo(judgeTiming(105, 'club').speedScale);
+    expect(hit(105).batSpeed).toBeLessThan(hit(-40).batSpeed);
     expect(hit(-40).velocity.x).toBeLessThan(0);
     expect(hit(40).velocity.x).toBeGreaterThan(0);
     expect(hit(105)).toMatchObject({ region: 'outside-edge', quality: 'edge' });
+  });
+
+  it('costs a lofted stroke more than one along the ground when the timing is off', () => {
+    const ball = ballAt({ x: 0, y: 0.35, z: CONTACT_Z }, { x: 0, y: 0, z: 23 });
+    const kept = (shot: 'loft' | 'straight', error: number) => {
+      const speed = (e: number) => { const timing = judgeTiming(e, 'club'); return classicImpact(shot, 'good', 1, e / 120, 'right', ball, 0, undefined, { angle: 0, timing, confidence: 1 }).batSpeed; };
+      return speed(error) / speed(0);
+    };
+    expect(kept('loft', 50)).toBeLessThan(kept('straight', 50) - 0.05);
+    expect(kept('loft', 20)).toBe(1);
   });
 
   it('glances a ground sweep behind square and keeps a high sweep a top edge', () => {

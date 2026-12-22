@@ -1823,5 +1823,92 @@
     "status": "Every setting.",
     "bytes": 170756,
     "sha256": "17e3aa5b0c492abc46767740831990d46acb5bae3ce575c1f162a4804f4b72c2"
+  },
+  {
+    "license": "CC0 1.0",
+    "author": "OroborosNZ, itmightgetloud, kyles, noah0189",
+    "source_url": "https://freesound.org/",
+    "acquired": "2026-12-23",
+    "asset_id": "crowd-sounds",
+    "category": "sound",
+    "format": "M4A (AAC)",
+    "path": "public/assets/sound/crowd.m4a",
+    "modifications": "Ten stretches of the listed recordings, mixed to mono, rumble removed, levelled and faded; the murmur between balls is made to loop. Cut by tools/sounds.mjs from the high-quality previews Freesound serves.",
+    "status": "Every setting. The sounds were chosen by measured loudness and still need a human ear.",
+    "bytes": 433427,
+    "sha256": "49713bcfe627a5f23c23ecf429c1f6d9cea0a51b5d1918fc2b47f69bf345e964",
+    "source_assets": [
+      {
+        "author": "OroborosNZ",
+        "license": "CC0 1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "asset_url": "https://freesound.org/s/141254/",
+        "filename": "141254_2051721-hq.mp3",
+        "source_url": "https://cdn.freesound.org/previews/141/141254_2051721-hq.mp3",
+        "bytes": 2007550,
+        "sha256": "9a3ed3473eac49ae6b53bd99a2b8d1dfd7ca5b27ab464255973cfd088e84c3ed",
+        "title": "Mexican Wave"
+      },
+      {
+        "author": "itmightgetloud",
+        "license": "CC0 1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "asset_url": "https://freesound.org/s/829453/",
+        "filename": "829453_3625328-hq.mp3",
+        "source_url": "https://cdn.freesound.org/previews/829/829453_3625328-hq.mp3",
+        "bytes": 1334016,
+        "sha256": "71acd26f6bccdacb1c30d4cb299ff400917dec2856adc3c9414a8609d04acfdc",
+        "title": "CRWDReac-SOCCER_Millerntor Stadium Crowd Reaction Excited 01"
+      },
+      {
+        "author": "kyles",
+        "license": "CC0 1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "asset_url": "https://freesound.org/s/629852/",
+        "filename": "629852_612689-hq.mp3",
+        "source_url": "https://cdn.freesound.org/previews/629/629852_612689-hq.mp3",
+        "bytes": 741888,
+        "sha256": "13dc33e10435b3a3aa097738fe9c42220fce6f25c1e3f95ae545b032316708fe",
+        "title": "applause cheer medium crowd ext close outdoor festival performance"
+      },
+      {
+        "author": "noah0189",
+        "license": "CC0 1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "asset_url": "https://freesound.org/s/264499/",
+        "filename": "264499_3890365-hq.mp3",
+        "source_url": "https://cdn.freesound.org/previews/264/264499_3890365-hq.mp3",
+        "bytes": 486048,
+        "sha256": "2602cb507d42d79b0d62873bb58e330873a03b5c544922b5cf13850d118858e1",
+        "title": "Crowd Ooohs and Ahhhs in Excitement"
+      }
+    ]
+  },
+  {
+    "license": "CC0 1.0",
+    "author": "GH0STY_XD",
+    "source_url": "https://freesound.org/",
+    "acquired": "2026-12-23",
+    "asset_id": "bat-knocks",
+    "category": "sound",
+    "format": "WAV",
+    "path": "public/assets/sound/bat.wav",
+    "modifications": "Six single knocks, mono, rumble removed, levelled and faded. Cut by tools/sounds.mjs from the high-quality preview Freesound serves.",
+    "status": "Every setting. The sounds were chosen by measured loudness and still need a human ear.",
+    "bytes": 127052,
+    "sha256": "ec33c3abf5d4ce2540fcf65ee8267f4535837b10a7883f1dbd17304a90592fed",
+    "source_assets": [
+      {
+        "author": "GH0STY_XD",
+        "license": "CC0 1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "asset_url": "https://freesound.org/s/594342/",
+        "filename": "594342_12596088-hq.mp3",
+        "source_url": "https://cdn.freesound.org/previews/594/594342_12596088-hq.mp3",
+        "bytes": 438912,
+        "sha256": "3a3e5db0a05cdada4aae487249d6c913c972439637ec34bda545d223ea49d61c",
+        "title": "Cricket ball bouncing on a bat"
+      }
+    ]
   }
 ]

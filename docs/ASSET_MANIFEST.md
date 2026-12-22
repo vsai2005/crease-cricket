@@ -207,3 +207,22 @@ GFX_SESSION=batter bash tools/colab/gfx.sh stop
 ```
 
 `gfx.sh` sends `stadium.glb` as it was before the sun moved, and the job checks its hash: the seat shade must change only once.
+
+## Sounds (2026-12-23)
+
+`tools/sounds.mjs` cuts both files from recordings that their own Freesound pages list as CC0 1.0 (read on 2026-12-23). It
+downloads the high-quality previews and refuses a file whose SHA-256 has changed. The bounce, the catch, the whoosh of a miss
+and the crowd on a device that cannot read these files are still made by the program (`apps/web/src/audio.ts`).
+
+| File | Bytes | SHA-256 |
+|---|---|---|
+| `sound/crowd.m4a` | 433,427 | `49713bcfe627a5f23c23ecf429c1f6d9cea0a51b5d1918fc2b47f69bf345e964` |
+| `sound/bat.wav` | 127,052 | `ec33c3abf5d4ce2540fcf65ee8267f4535837b10a7883f1dbd17304a90592fed` |
+
+| Recording | By | Used for | SHA-256 of the download |
+|---|---|---|---|
+| [Mexican Wave](https://freesound.org/s/141254/) | OroborosNZ | Murmur between balls, a passing wave | `9a3ed3473eac49ae6b53bd99a2b8d1dfd7ca5b27ab464255973cfd088e84c3ed` |
+| [CRWDReac-SOCCER_Millerntor Stadium Crowd Reaction Excited 01](https://freesound.org/s/829453/) | itmightgetloud | Fours, sixes and wickets | `71acd26f6bccdacb1c30d4cb299ff400917dec2856adc3c9414a8609d04acfdc` |
+| [applause cheer medium crowd ext close outdoor festival performance](https://freesound.org/s/629852/) | kyles | Applause | `13dc33e10435b3a3aa097738fe9c42220fce6f25c1e3f95ae545b032316708fe` |
+| [Crowd Ooohs and Ahhhs in Excitement](https://freesound.org/s/264499/) | noah0189 | Edges, near misses and dropped catches | `2602cb507d42d79b0d62873bb58e330873a03b5c544922b5cf13850d118858e1` |
+| [Cricket ball bouncing on a bat](https://freesound.org/s/594342/) | GH0STY_XD | Bat on ball, falling stumps | `3a3e5db0a05cdada4aae487249d6c913c972439637ec34bda545d223ea49d61c` |

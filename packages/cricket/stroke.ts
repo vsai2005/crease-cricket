@@ -39,6 +39,8 @@ export const DRAG_COMPENSATION = 1.04;
 /** The loft has to carry the rope (~78 m straight from the striker): with Cd 0.45 a perfectly timed full-power loft
  * at ~34 deg needs ~36 m/s, so its bat speed gets a further 8 % (it landed inside the rope at 33-34 m/s). */
 const LOFT_COMPENSATION = 1.08;
+/** How much more a lofted stroke loses to poor timing than one along the ground (exponent on the loss of bat speed). */
+const LOFT_TIMING = 1.8;
 
 export const STROKES: Record<Shot, StrokeTemplate> = {
   straight: { speed: 21, swingElev: 4, faceElev: -6, height: 0.35, heightBand: [0.25, 1.05], crossBat: false },
@@ -120,7 +122,8 @@ export function classicImpact(
   if (manual && shot === 'pull') faceElev -= 14;
   let topEdge = false;
   let normal: Point;
-  const mistimed = manual?.timing.speedScale ?? 1 - 0.25 * Math.abs(spread) ** 2;
+  // A lofted stroke asks for the whole swing: one that is a little early or late falls short of the rope, to the men out there.
+  const mistimed = manual ? manual.timing.speedScale ** (shot === 'loft' ? LOFT_TIMING : 1) : 1 - 0.25 * Math.abs(spread) ** 2;
   const batSpeed = shape ? clamp(shape.speed, 0.5, 38) * mistimed
     : shot === 'defend' ? T.speed * (0.4 + 0.6 * p) * (manual ? mistimed : 1)
       : T.speed * DRAG_COMPENSATION * (shot === 'loft' ? LOFT_COMPENSATION : 1) * (0.62 + 0.38 * p) * mistimed * (loft?.speedScale ?? 1);

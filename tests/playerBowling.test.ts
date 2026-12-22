@@ -54,8 +54,12 @@ describe('bowling panel feedback', () => {
 });
 
 describe('captain\'s field (round 3)', () => {
-  it('a defensive field concedes no more runs off good-length balls than auto (same deliveries, 40 balls)', () => {
-    const rate = (field: 'auto' | 'defend') => { let runs = 0; for (let k = 0; k < 40; k++) { const g = new CricketGame({ seed: 9000 + k, difficulty: 'club', bowler: 'swing', aiBatter: 'good' }); g.setField(field); g.requestDelivery({ length: 'good', line: 'off' }); g.start(); for (let i = 0; i < 120 * 30 && !g.getSnapshot().lastResult; i++) g.update(1 / 120); runs += g.getSnapshot().lastResult?.runs ?? 0; } return runs; };
-    expect(rate('defend')).toBeLessThanOrEqual(rate('auto'));
+  // 40 balls until 2026-12-23. The defensive field now has five men on the rope: it gives singles and saves fours, which 40
+  // balls (33 runs against 32) cannot show. Over 200 it conceded 145 and 2 boundaries against 177 and 13.
+  it('a defensive field concedes no more runs, and fewer boundaries, off good-length balls than auto (same deliveries, 200 balls)', () => {
+    const rate = (field: 'auto' | 'defend') => { let runs = 0, fours = 0; for (let k = 0; k < 200; k++) { const g = new CricketGame({ seed: 9000 + k, difficulty: 'club', bowler: 'swing', aiBatter: 'good' }); g.setField(field); g.requestDelivery({ length: 'good', line: 'off' }); g.start(); for (let i = 0; i < 120 * 30 && !g.getSnapshot().lastResult; i++) g.update(1 / 120); const r = g.getSnapshot().lastResult?.runs ?? 0; runs += r; if (r >= 4) fours++; } return { runs, fours }; };
+    const defend = rate('defend'), auto = rate('auto');
+    expect(defend.runs).toBeLessThanOrEqual(auto.runs);
+    expect(defend.fours).toBeLessThan(auto.fours);
   }, 120_000);
 });

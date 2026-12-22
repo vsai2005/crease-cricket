@@ -8,10 +8,10 @@
 import { BOWLER_CREASE_Z, STRIKER_CREASE_Z } from './config';
 
 export interface RunnerParams { maxSpeed: number; accel: number; decel: number; turnTime: number; batReach: number }
-/** A club cricketer in pads: ~6.5 m/s top speed; singles take ~3.2-3.6 s (measured club running is ~3-4 s). */
+/** A cricketer in pads: ~6.9 m/s top speed; a single takes about 3.1-3.5 s (measured running is ~3-4 s, professionals ~3). */
 /** Extra reach (m) of a full-length dive for the crease. */
 export const DIVE_REACH = 0.7;
-export const RUNNER: RunnerParams = { maxSpeed: 6.5, accel: 4.2, decel: 6.5, turnTime: 0.35, batReach: 1.05 };
+export const RUNNER: RunnerParams = { maxSpeed: 6.9, accel: 4.8, decel: 6.5, turnTime: 0.35, batReach: 1.05 };
 
 export type RunnerState = 'set' | 'backing-up' | 'running' | 'turning' | 'stopping' | 'returning' | 'stopped' | 'out';
 

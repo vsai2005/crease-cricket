@@ -41,12 +41,15 @@ export function judgeTiming(error: number, difficulty: Difficulty) {
   const windows = timingWindows(difficulty);
   const abs = Math.abs(error);
   const epsilon = 1e-8;
+  const share = (from: number, to: number) => Math.max(0, Math.min(1, (abs - from) / (to - from)));
   const quality = abs <= windows.perfect + epsilon ? 'perfect' : abs <= windows.good + epsilon ? 'good'
     : abs <= windows.edge + epsilon ? 'edge' : 'miss';
   return {
     quality,
     label: quality === 'perfect' ? 'Perfect' : quality === 'good' ? 'Good' : error < 0 ? 'Early' : 'Late',
-    speedScale: quality === 'perfect' ? 1 : quality === 'good' ? 0.9 : quality === 'edge' ? 0.7 : 0,
+    // The further from the sweet moment, the less the bat gives: no steps, so a ball timed almost perfectly goes almost as far.
+    speedScale: quality === 'perfect' ? 1 : quality === 'good' ? 1 - 0.2 * share(windows.perfect, windows.good)
+      : quality === 'edge' ? 0.8 - 0.2 * share(windows.good, windows.edge) : 0,
     faceTurn: 25 * Math.max(-1, Math.min(1, error / windows.edge)),
     lateEdge: Math.max(0, Math.min(1, (error - windows.good) / (windows.edge - windows.good))),
   } as const;

@@ -34,8 +34,8 @@ everything. "Done" means seen working. Webcam and phone play stay "ready to try"
 | 4 | Camera that follows the ball, like television | `checkpoint-3.3` | Done |
 | 5 | Batter, bowler, fielders and umpires: look and actions | `checkpoint-3.4` | Done |
 | 6 | Stadium, ground and light | `checkpoint-3.5` | Done |
-| 7 | Bat, ball and catching: physics, feel of a shot, sounds | `checkpoint-3.6` | Working on it |
-| 8 | Full match: toss, bat and bowl, chase | `checkpoint-3.7` | |
+| 7 | Bat, ball and catching: physics, feel of a shot, sounds | `checkpoint-3.6` | Done |
+| 8 | Full match: toss, bat and bowl, chase | `checkpoint-3.7` | Working on it |
 | 9 | Webcam play | `checkpoint-3.8` | |
 | 10 | Phone as bat on the public site, with a free helper on Azure | `checkpoint-3.9` | |
 | 11 | Speed: frame rate, loading and a sharp picture on phones. The frame rate is also measured before and after each graphics part | `checkpoint-3.10` | |

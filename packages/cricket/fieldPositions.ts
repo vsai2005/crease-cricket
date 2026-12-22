@@ -1,4 +1,4 @@
-import { INNER_CIRCLE, ropeScale, WICKET_Z } from './config';
+import { INNER_CIRCLE, ropeDistance, WICKET_Z } from './config';
 
 export type FieldPositionName =
   | 'wicketkeeper' | 'bowler' | 'first-slip' | 'second-slip' | 'gully'
@@ -23,13 +23,13 @@ export const FIELD_POSITIONS: Record<FieldPositionName, {
   'first-slip': { angleDeg: 158, distance: 5.5, label: 'First slip', ring: 'close' },
   'second-slip': { angleDeg: 144, distance: 6.5, label: 'Second slip', ring: 'close' },
   gully: { angleDeg: 126, distance: 10, label: 'Gully', ring: 'close' },
-  point: { angleDeg: 96, distance: 23, label: 'Point', ring: 'inner' },
-  'cover-point': { angleDeg: 75, distance: 23, label: 'Cover point', ring: 'inner' },
-  cover: { angleDeg: 57, distance: 24, label: 'Cover', ring: 'inner' },
-  'extra-cover': { angleDeg: 42, distance: 22, label: 'Extra cover', ring: 'inner' },
-  'mid-off': { angleDeg: 20, distance: 25, label: 'Mid-off', ring: 'inner' },
-  'mid-on': { angleDeg: -20, distance: 25, label: 'Mid-on', ring: 'inner' },
-  midwicket: { angleDeg: -53, distance: 26, label: 'Midwicket', ring: 'inner' },
+  point: { angleDeg: 96, distance: 26.5, label: 'Point', ring: 'inner' },
+  'cover-point': { angleDeg: 75, distance: 26.5, label: 'Cover point', ring: 'inner' },
+  cover: { angleDeg: 57, distance: 27, label: 'Cover', ring: 'inner' },
+  'extra-cover': { angleDeg: 42, distance: 27, label: 'Extra cover', ring: 'inner' },
+  'mid-off': { angleDeg: 20, distance: 27.2, label: 'Mid-off', ring: 'inner' },
+  'mid-on': { angleDeg: -20, distance: 27.2, label: 'Mid-on', ring: 'inner' },
+  midwicket: { angleDeg: -53, distance: 27, label: 'Midwicket', ring: 'inner' },
   'square-leg': { angleDeg: -90, distance: INNER_CIRCLE, label: 'Square leg', ring: 'inner' },
   'fine-leg': { angleDeg: -150, distance: 31, label: 'Fine leg', ring: 'outer' },
   'third-man': { angleDeg: 142, distance: 32, label: 'Third man', ring: 'outer' },
@@ -48,8 +48,8 @@ export const FIELD_POSITIONS: Record<FieldPositionName, {
 
 type WorldPosition = { x: number; z: number };
 
-/** Deep fielders stand this far inside the rope (m). */
-export const DEEP_INSIDE_ROPE = 1.5;
+/** Deep fielders stand this far inside the rope (m): room to run in for a catch and to stop the ball along it. */
+export const DEEP_INSIDE_ROPE = 4;
 const KEEPER_X = -0.12;
 const SLIP_OFFSET: Partial<Record<FieldPositionName, number>> = {
   'first-slip': 1.75, 'second-slip': 3.25, 'leg-slip': -1.75,
@@ -58,8 +58,8 @@ const SLIP_OFFSET: Partial<Record<FieldPositionName, number>> = {
 function deepDistance(angle: number): number {
   const dx = Math.sin(angle), dz = -Math.cos(angle);
   let lo = 0, hi = 200;
-  for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (ropeScale(dx * m, WICKET_Z + dz * m) < 1) lo = m; else hi = m; }
-  return lo - DEEP_INSIDE_ROPE;
+  for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; const x = dx * m, z = WICKET_Z + dz * m; if (ropeDistance(x, z) - Math.hypot(x, z) > DEEP_INSIDE_ROPE) lo = m; else hi = m; }
+  return lo;
 }
 type BatterHand = 'left' | 'right';
 
@@ -91,7 +91,7 @@ export function positionToWorld(
   return hand === 'left' ? mirrorX(world) : world;
 }
 
-export type FieldPreset = 'pace-attack' | 'pace-defend' | 'spin-attack' | 'spin-defend' | 'death-overs';
+export type FieldPreset = 'pace-attack' | 'pace-defend' | 'spin-attack' | 'spin-defend' | 'death-overs' | 'pace-powerplay' | 'spin-powerplay' | 'spin-spread';
 
 /** Eleven-player fields for common bowling plans. */
 export const FIELD_PRESETS: Record<FieldPreset, FieldPositionName[]> = {
@@ -99,9 +99,10 @@ export const FIELD_PRESETS: Record<FieldPreset, FieldPositionName[]> = {
     'bowler', 'wicketkeeper', 'first-slip', 'second-slip', 'gully', 'point',
     'cover', 'mid-off', 'mid-on', 'square-leg', 'fine-leg',
   ],
+  // Five on the rope and four saving one: the field most of a limited-overs innings is bowled to.
   'pace-defend': [
-    'bowler', 'wicketkeeper', 'point', 'cover', 'extra-cover', 'mid-off',
-    'mid-on', 'midwicket', 'square-leg', 'third-man', 'fine-leg',
+    'bowler', 'wicketkeeper', 'point', 'extra-cover', 'mid-on', 'square-leg',
+    'third-man', 'deep-cover', 'long-off', 'deep-midwicket', 'fine-leg',
   ],
   'spin-attack': [
     'bowler', 'wicketkeeper', 'first-slip', 'silly-point', 'short-leg', 'point',
@@ -114,6 +115,19 @@ export const FIELD_PRESETS: Record<FieldPreset, FieldPositionName[]> = {
   'death-overs': [
     'bowler', 'wicketkeeper', 'point', 'extra-cover', 'midwicket', 'square-leg',
     'third-man', 'deep-cover', 'long-off', 'long-on', 'deep-square-leg',
+  ],
+  // The first overs of a limited innings: only two men may stand outside the circle.
+  'pace-powerplay': [
+    'bowler', 'wicketkeeper', 'first-slip', 'point', 'cover', 'mid-off',
+    'mid-on', 'midwicket', 'square-leg', 'third-man', 'fine-leg',
+  ],
+  'spin-powerplay': [
+    'bowler', 'wicketkeeper', 'first-slip', 'point', 'cover', 'mid-off',
+    'mid-on', 'midwicket', 'square-leg', 'long-on', 'deep-midwicket',
+  ],
+  'spin-spread': [
+    'bowler', 'wicketkeeper', 'cover-point', 'extra-cover', 'midwicket', 'square-leg',
+    'deep-cover', 'long-off', 'long-on', 'deep-midwicket', 'deep-square-leg',
   ],
 };
 

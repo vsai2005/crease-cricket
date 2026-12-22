@@ -35,7 +35,7 @@ import { ROPE_LEAP, oacMemory, oacVelocity, type OacMemory,
 import { FIELD_POSITIONS, type FieldPreset } from './fieldPositions';
 import { creaseZ, inGround, makeRunners, restZ, stepRunner, timeToGround, type Runner } from './running';
 import { decideLbw, padContact, padsFor, type LbwDecision } from './lbw';
-import { applyDelivery, createInnings, type DeliveryEvent, type Dismissal, type InningsState } from './rules';
+import { applyDelivery, createInnings, type BatterLine, type DeliveryEvent, type Dismissal, type InningsState } from './rules';
 import { isMatchState, type MatchState } from './matchState';
 
 export {
@@ -606,10 +606,19 @@ export class CricketGame {
 
   private presetFor(): FieldPreset {
     const spin = this.bowler.style !== 'pace', p = this.options.fieldPreset;
-    if (this.fieldChoice) return `${spin ? 'spin' : 'pace'}-${this.fieldChoice}`;
+    const limited = this.innings.config.overs > 1;
+    if (this.fieldChoice) return limited && spin && this.fieldChoice === 'defend' ? 'spin-spread' : `${spin ? 'spin' : 'pace'}-${this.fieldChoice}`;
     if (p && p !== 'auto') return p;
     const ballsLeft = this.innings.config.overs * this.innings.config.ballsPerOver - this.innings.legalBalls;
     const need = this.target > 0 ? this.target - this.innings.runs : 0;
+    if (limited) {
+      // As in a T20: the first three tenths of the innings with two men out, then five men out; at the end, or after a
+      // six, the men on the rope go where lofted shots land.
+      const gone = 1 - ballsLeft / (this.innings.config.overs * this.innings.config.ballsPerOver);
+      if (gone < 0.3) return spin ? 'spin-powerplay' : 'pace-powerplay';
+      if (spin) return 'spin-spread';
+      return gone > 0.8 || this.memory.slice(-6).some(m => m.runs >= 6) ? 'death-overs' : 'pace-defend';
+    }
     if (!spin && this.target > 0 && ballsLeft <= 3 && need > ballsLeft) return 'death-overs';
     const scoring = this.memory.slice(-4).reduce((s, m) => s + m.runs, 0) >= 7;
     // Hit for six recently: deep fielders down the ground and on the leg side (long-on, long-off, deep midwicket / deep
@@ -648,7 +657,7 @@ export class CricketGame {
   private waitingSpot(f: Fielder): { x: number; z: number } {
     if (f.role !== 'fielder' || FIELD_POSITIONS[f.position].ring === 'close') return { x: f.homeX, z: f.homeZ };
     const release = this.legacy ? RELEASE_TIME : this.timeline.release;
-    const dz = f.homeZ - WICKET_Z, scale = Math.max(3, Math.min(6, (release - 0.3) * WALK_IN_SPEED)) / Math.hypot(f.homeX, dz);
+    const dz = f.homeZ - WICKET_Z, scale = Math.max(2.5, Math.min(3.5, (release - 0.3) * WALK_IN_SPEED)) / Math.hypot(f.homeX, dz);
     return { x: f.homeX * (1 - scale), z: f.homeZ - dz * scale };
   }
 
@@ -821,6 +830,15 @@ export class CricketGame {
   /** Player bowling (round 3): ask for the next delivery's length, line and variation (the bowler's accuracy applies). */
   requestDelivery(req: BowlRequest | null): void { this.bowlRequest = req ? { ...req } : null; }
 
+  /** A limited innings is batted at a pace: a look at the bowling first, then faster, and everything at the end. Fewer
+   * wickets in hand slows it down. A single over (and the engine's bare tests, with no format) has no tempo of its own. */
+  private aiTempo(ballsLeft: number): number {
+    const { overs, ballsPerOver, wickets } = this.innings.config, balls = overs * ballsPerOver;
+    if (overs < 2) return 0;
+    const gone = 1 - ballsLeft / balls, lost = this.innings.wickets / Math.max(1, wickets);
+    return Math.max(0.15, Math.min(1, 0.42 + 0.5 * gone * gone - 0.5 * Math.max(0, lost - gone * 0.7)));
+  }
+
   /** The AI batter: decide at release, swing at the decided moment. */
   private aiBatStep(): void {
     const w = this.world, d = this.delivery;
@@ -831,7 +849,8 @@ export class CricketGame {
       const ballsLeft = this.innings.config.overs * this.innings.config.ballsPerOver - this.innings.legalBalls;
       const need = this.target > 0 ? (this.target - this.innings.runs) / Math.max(1, ballsLeft) : 0;
       const r = new Rng((this.seed * 7349 + this.deliveryCount * 104729) | 0 || 1);
-      this.aiPlan = aiBat({ length: d.length, variation: d.variation, offX: d.creaseX * this.hand, height: d.creaseHeight, needRate: need }, AI_BATTERS[this.aiBatter!], () => r.next());
+      this.aiPlan = aiBat({ length: d.length, variation: d.variation, offX: d.creaseX * this.hand, height: d.creaseHeight, needRate: need, tempo: this.aiTempo(ballsLeft),
+        ring: w.fielders.filter(f => f.role !== 'keeper').map(f => ({ a: Math.atan2(f.x * this.hand, WICKET_Z - f.z) * 180 / Math.PI, r: Math.hypot(f.x, f.z - WICKET_Z) })).filter(f => f.r > 12 && f.r < 36).map(f => f.a) }, AI_BATTERS[this.aiBatter!], () => r.next());
       this.lastAiDecision = this.aiPlan;
       // Footwork: an attacking batter sometimes charges a spinner pitched up (round 3).
       const p0 = this.aiPlan;
@@ -870,6 +889,15 @@ export class CricketGame {
     return { level: m > 0.45 ? 'safe' : m > -0.05 ? 'risky' : 'danger', margin: m };
   }
   /** The current bowler's variations (player bowling picker). */
+  /** Who is batting and what each of them has made (positions in the batting order). */
+  get battingCard(): { batters: readonly BatterLine[]; striker: number; nonStriker: number } {
+    const { batters, striker, nonStriker } = this.innings;
+    return { batters, striker, nonStriker };
+  }
+
+  /** Batting position of the batter the last ball got out; null when it took no wicket. */
+  get lastOut(): number | null { return this.innings.log.at(-1)?.dismissal?.batterId ?? null; }
+
   get bowlerVariations(): Variation[] { return [...this.bowler.variations]; }
   get strokeOutOfReach(): boolean { return !!this.world.stroke?.outOfReach; }
 
@@ -2553,7 +2581,8 @@ export class CricketGame {
     // Club batters take a single with ~0.3-0.4 s to spare (realism loop 2: 0.5 left half the placed shots as dots).
     // Beginner (auto-hit): the running partner judges well (small error) and takes every safe single, so a new player
     // scores off placed shots without being run out (realism loop 2: 4 % run-outs against club fielders).
-    const caution = this.autoHit ? 0.3 : chasing && need > ballsLeft * 1.5 ? 0.2 : 0.35;
+    // A limited innings: a tight one is worth taking, because most throws from the ring miss or are not needed at that end.
+    const caution = this.autoHit ? 0.3 : chasing && need > ballsLeft * 1.5 ? 0.05 : this.innings.config.overs > 1 ? 0.14 : 0.3;
     const judgement = (this.rand() + this.rand() + this.rand() - 1.5) * (this.autoHit ? 0.1 : 0.35);
     return this.runMargin(time, true) + judgement > caution;
   }
