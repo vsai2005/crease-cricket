@@ -2,7 +2,9 @@ import { expect,it } from 'vitest';
 import * as THREE from 'three';
 import { installMatchLods } from '../apps/web/src/render/matchLods';
 
-it('keeps the striker and close players textured, then restores the original scene on exit',async()=>{
+// The Performance setting draws one way on every device now, so webcam play on a computer no longer has a batched scene of
+// its own (it kept the striker and close players in their authored materials, which cost a draw for each material).
+it('draws each player in one call on the light path, then restores the original scene',async()=>{
   const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera();
   const actor=(z:number)=>{
     const root=new THREE.Group(), geometry=new THREE.BoxGeometry();
@@ -28,17 +30,15 @@ it('keeps the striker and close players textured, then restores the original sce
   };
   const stand=batch('Stadium_Concrete'),pitch=batch('Pitch'),grass=batch('Grass'),score=batch('ScoreboardScreen');
   let enabled=true;
-  const lod=await installMatchLods(scene,[striker.root,near.root,far.root],()=>true,()=>false,()=>false,()=>enabled);
+  const lod=await installMatchLods(scene,[striker.root,near.root,far.root],()=>true,()=>enabled);
   const args=[{} as THREE.WebGLRenderer,scene,camera,wicket.geometry,wicket.material,new THREE.Group()] as const;
   scene.onBeforeRender(...args);
-  expect(striker.mesh.material).toBe(striker.materials);
-  expect(near.mesh.material).toBe(near.materials);
-  expect(far.mesh.material).toBeInstanceOf(THREE.MeshLambertMaterial);
+  for(const player of [striker,near,far])expect(player.mesh.material).toBeInstanceOf(THREE.MeshLambertMaterial);
   expect(wicket.visible).toBe(false);
   expect(stand.visible).toBe(false);
   for(const mesh of [pitch,grass,score])expect(mesh.visible).toBe(true);
   scene.onAfterRender(...args);
-  expect(far.mesh.material).toBe(far.materials);
+  for(const player of [striker,near,far])expect(player.mesh.material).toBe(player.materials);
   enabled=false;
   scene.onBeforeRender(...args);
   expect(wicket.visible).toBe(true);

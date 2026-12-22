@@ -122,3 +122,37 @@ Changes:
 * The crowd (crowd.glb, seats, VAT) streams in 1.2 s after the match world is ready and attaches to the LOD system through `setCrowd`; play never waits for it. Player LODs and the phone path still install before the first draw so phones do not compile and then discard the full materials.
 
 Not done: the phone flat material and shadow variants still link on first draw (about 2.3 s main-thread under throttle); runtime meshopt simplification of player LODs (about 2 s throttled) could move offline into the GLBs; a phone texture tier; GPU-resource disposal when leaving a match (the game keeps one world for the session). The 30 fps / 20 fps-minimum phone target is still unmet in this emulation and needs a real phone to judge.
+
+## Speed round, 23 December 2026 (`checkpoint-3.10`)
+Measured on the Intel HD 6000 laptop. "Phone" is a phone-sized page in Chrome on that laptop, slowed down four times. **No
+real phone has been measured.** "Before" is the version on the website that night (`d69833c`).
+
+**First visit, phone page, 10 Mbit/s:** 32.3 MB and 35 s before; 21.9 MB and 24 s now. Performance loads a 5 MB stadium
+without the single seats (`tools/slim_stadium.mjs`), and the offline copy keeps the files a first visit already fetched. The
+part everybody must download went from 36.1 to 20.8 MB.
+
+**Phone page in play, finished builds, settled at 30 pictures a second, taken in turns, laptop otherwise idle:**
+
+| | Before (3 runs) | Now (2 runs) |
+|---|---|---|
+| Pictures a second | 29.6-30.0 | 29.6 |
+| 95 % of the gaps are under | 36.3-36.9 ms | 41.6-42.4 ms |
+| Work for one picture (median) | 14.1-14.4 ms | 16.1-17.1 ms |
+| Picture size | 759-844 pixels wide | 1266-1350 pixels wide |
+
+So the same frame rate at about 2.5 times the pixels, with slightly less even gaps. Without the slow-down the page now
+draws up to 60 pictures a second; the version before stopped at 30. On the development server six runs in turns gave 404
+pictures (before) and 420 (now) in 14 s.
+
+**A computer on Performance** now draws the way phones do: the same players, crowd, turf and shadows, each in one call.
+
+| | Before (3 runs) | Now (3 runs) |
+|---|---|---|
+| Draw calls | 135 | 39 |
+| Triangles | 465,000 | 215,000 |
+| Work for one picture (median) | 8.6-10.3 ms | 5.7-6.8 ms |
+
+Webcam play on Auto uses this setting too; the body tracking then runs about twice as often ([numbers](CAMERA_SWING.md)).
+
+The first four, six or wicket of a session no longer stops a slow phone for up to 95 ms: the big screen's letters are
+prepared while the game loads.

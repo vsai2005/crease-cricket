@@ -61,10 +61,10 @@ import { BackButton } from './backButton';
 import { CrashGuard, CrashScreen, planReload, planSwitch, ScreenAwake, takeResume } from './recovery';
 import { MATCH_TIME_KEY, matchTime, type MatchTime } from './matchTime';
 import { bowlerFigures, bowlerType, figuresText } from './bowlers';
-import { AutoGraphics, graphicsChoice, PHONE_START_SCALE, PhoneRate, RefreshPacer } from './render/graphics';
+import { AutoGraphics, autoPicture, graphicsChoice, PHONE_START_SCALE, PhoneRate, RefreshPacer } from './render/graphics';
 import { DeliveryTiming } from './deliveryTiming';
 import { PerfOverlay } from './perfOverlay';
-import { startAppUpdates, type AppUpdates } from './appUpdate';
+import { keepLoadedFiles, loadedFiles, startAppUpdates, type AppUpdates } from './appUpdate';
 
 /** Most game time one rendered frame may simulate: six 1/120 s physics steps. */
 const MAX_PLAY_DT=0.05;
@@ -519,7 +519,7 @@ function App(){
    if(import.meta.env.DEV||new URLSearchParams(location.search).has('probe')){(window as unknown as {__arena:Stadium}).__arena=stadium;(window as unknown as {__engine:typeof engine}).__engine=engine;}
    stadium.onProgress=f=>{if(alive)setProgress(p=>Math.max(p,Math.round(f*20)*5));};
    stadium.extrasReady.catch(()=>undefined).then(()=>{if(alive)setCrowdIn(true);window.dispatchEvent(new Event('crease:loaded'));});
-   stadium.ready.then(()=>{if(alive){worldReady=true;setLoaded(true);}}).catch(e=>{console.error(e);if(alive)setCrash({title:'The stadium did not load.',text:'Part of the game could not be downloaded. Check your internet connection and restart.'});});
+   stadium.ready.then(()=>{if(alive){worldReady=true;setLoaded(true);if(import.meta.env.PROD&&'serviceWorker'in navigator)window.setTimeout(()=>void keepLoadedFiles(navigator.serviceWorker,loadedFiles(performance.getEntriesByType('resource'),location.origin)).catch(()=>undefined),4000);}}).catch(e=>{console.error(e);if(alive)setCrash({title:'The stadium did not load.',text:'Part of the game could not be downloaded. Check your internet connection and restart.'});});
    // Lost graphics: load again and go on with the match, as soon as someone is looking.
    let lost=false;
    const reloadLost=()=>{if(!lost||document.hidden||!alive)return;alive=false;
@@ -568,7 +568,7 @@ function App(){
    // On a desktop an Auto decision waits for the next match: the grass, kit and light must not change during an over.
    let autoTier=graphics.tier;
    const scaleFloor=()=>qualityRef.current==='ultra'?0.7:qualityRef.current==='balanced'&&!graphics.touch?0.8:0.6;
-   const requestedQuality=()=>preference.current==='auto'?(graphics.touch?graphics.tier:autoTier):preference.current;
+   const requestedQuality=()=>preference.current==='auto'?autoPicture(graphics.touch?graphics.tier:autoTier,inputRef.current==='camera'):preference.current;
    function applyGraphics(phase:GameSnapshot['phase'],view:Screen){
     const requested=requestedQuality();
     if(requested!==qualityRef.current&&phase==='ready'){

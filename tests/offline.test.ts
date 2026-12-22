@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createLocalTelemetry } from '../packages/telemetry/index.ts';
+import { loadedFiles } from '../apps/web/src/appUpdate.ts';
 
 interface PrecacheManifest {
   version: string;
@@ -104,6 +105,11 @@ async function startWorker(directory: string, caches: FakeCaches, site: FakeSite
       });
       return (await job)?.text();
     },
+    async keep(...files: unknown[]) {
+      let job: Promise<void> | undefined;
+      listeners.get('message')!({ data: { type: 'crease:keep', files }, ports: [], waitUntil: (operation: Promise<void>) => { job = operation; } });
+      await job;
+    },
     ask: (script: string | undefined) => new Promise<unknown>(resolve => {
       listeners.get('message')!({ data: { type: 'crease:take-over', script }, ports: [{ postMessage: resolve }], waitUntil: () => undefined });
     }),
@@ -118,13 +124,13 @@ afterEach(async () => {
 describe('versioned precache', () => {
   it('hashes actual Vite output and ordered URLs, excluding the generated worker and list', async () => {
     const directory = await buildFixture({
-      'index.html': 'Cricket', 'apps/motion-lab/index.html': 'Pose', 'assets/stadium.glb': 'mesh1',
+      'index.html': 'Cricket', 'apps/motion-lab/index.html': 'Pose', 'assets/fielder.glb': 'mesh1',
       'assets/worker-A.js': 'worker', 'models/lite.task': 'model', 'wasm/landmarker.wasm': 'wasm',
       'fonts/Local Family.woff2': 'woff2',
     });
     const first = await buildPwa(directory);
     expect(first.assets.map(({ url }) => url)).toEqual([
-      '/apps/motion-lab/index.html', '/assets/stadium.glb', '/assets/worker-A.js', '/fonts/Local%20Family.woff2',
+      '/apps/motion-lab/index.html', '/assets/fielder.glb', '/assets/worker-A.js', '/fonts/Local%20Family.woff2',
       '/index.html', '/models/lite.task', '/wasm/landmarker.wasm',
     ]);
     expect(JSON.parse(await readFile(join(directory, 'precache.json'), 'utf8'))).toEqual(first);
@@ -150,7 +156,7 @@ describe('versioned precache', () => {
   it('installs only local assets, cleans old game caches and serves game and lab offline', async () => {
     const files = {
       'index.html': 'Game', 'apps/motion-lab/index.html': 'Lab', 'assets/v.js': 'Chunk',
-      'assets/stadium.glb': 'Packed', 'assets/free-A.js': 'Controls',
+      'assets/fielder.glb': 'Packed', 'assets/free-A.js': 'Controls',
       'models/pose_landmarker_lite.task': 'Lite', 'wasm/vision_wasm_internal.wasm': 'Vision',
     };
     const directory = await buildFixture({ ...files, 'assets/textures/stadium_grass_color.png': 'Source only' });
@@ -179,7 +185,7 @@ describe('versioned precache', () => {
     // Pages try the network first (a new deploy shows on the next load) and fall back to the saved page offline.
     expect(site.requests).toHaveLength(3);
     expect(await worker.text('/assets/v.js?build=1', 'cors')).toBe('Chunk');
-    expect(await worker.text('/assets/stadium.glb', 'cors')).toBe('Packed');
+    expect(await worker.text('/assets/fielder.glb', 'cors')).toBe('Packed');
     expect(await worker.text('/assets/free-A.js', 'cors')).toBe('Controls');
     expect(await worker.text('/models/pose_landmarker_lite.task', 'cors')).toBe('Lite');
     expect(await worker.text('/wasm/vision_wasm_internal.wasm', 'cors')).toBe('Vision');
@@ -192,7 +198,7 @@ describe('versioned precache', () => {
 
   it('downloads only the changed files of an update and keeps the optional ones', async () => {
     const directory = await buildFixture({
-      'index.html': 'Game 1', 'assets/game-AAAAAAAA.js': 'Code 1', 'assets/stadium.glb': 'Stadium', 'assets/batter.glb': 'Batter 1',
+      'index.html': 'Game 1', 'assets/game-AAAAAAAA.js': 'Code 1', 'assets/fielder.glb': 'Stadium', 'assets/batter.glb': 'Batter 1',
       'assets/batter_premium.glb': 'Premium', 'assets/squad_premium.glb': 'Squad 1',
     });
     await buildPwa(directory);
@@ -213,28 +219,28 @@ describe('versioned precache', () => {
       .toEqual([`/assets/batter.glb?v=${versionOf('/assets/batter.glb')}`, '/assets/game-BBBBBBBB.js', '/index.html']);
     await second.run('activate');
     site.offline = true;
-    expect(await second.text('/assets/stadium.glb', 'cors')).toBe('Stadium');
+    expect(await second.text('/assets/fielder.glb', 'cors')).toBe('Stadium');
     expect(await second.text('/assets/batter.glb', 'cors')).toBe('Batter 2');
     expect(await second.text('/assets/batter_premium.glb', 'cors')).toBe('Premium');
     await expect(second.text('/assets/squad_premium.glb', 'cors')).rejects.toThrow('offline'); // changed: not the old one
   });
 
   it('gives a newer page its own files instead of the saved older ones', async () => {
-    const directory = await buildFixture({ 'index.html': 'Game', 'assets/stadium.glb': 'Stadium' });
-    const { assets } = await buildPwa(directory), version = assets.find(a => a.url === '/assets/stadium.glb')!.sha256.slice(0, 12);
+    const directory = await buildFixture({ 'index.html': 'Game', 'assets/fielder.glb': 'Stadium' });
+    const { assets } = await buildPwa(directory), version = assets.find(a => a.url === '/assets/fielder.glb')!.sha256.slice(0, 12);
     const worker = await startWorker(directory, new FakeCaches(), new FakeSite(directory));
     await worker.run('install');
-    expect(await worker.text(`/assets/stadium.glb?v=${version}`, 'cors')).toBe('Stadium');
-    expect(await worker.text('/assets/stadium.glb?v=another', 'cors')).toBeUndefined(); // left to the browser
+    expect(await worker.text(`/assets/fielder.glb?v=${version}`, 'cors')).toBe('Stadium');
+    expect(await worker.text('/assets/fielder.glb?v=another', 'cors')).toBeUndefined(); // left to the browser
   });
 
   it('refuses a stale file and an incomplete install, then continues where it stopped', async () => {
-    const directory = await buildFixture({ 'index.html': 'Game', 'assets/stadium.glb': 'Stadium' });
+    const directory = await buildFixture({ 'index.html': 'Game', 'assets/fielder.glb': 'Stadium' });
     await buildPwa(directory);
     const caches = new FakeCaches(), site = new FakeSite(directory);
     site.stale = { '/index.html': 'Older page' }; // the browser's own copy
-    site.missing.add('/assets/stadium.glb');
-    await expect((await startWorker(directory, caches, site)).run('install')).rejects.toThrow('/assets/stadium.glb: 404');
+    site.missing.add('/assets/fielder.glb');
+    await expect((await startWorker(directory, caches, site)).run('install')).rejects.toThrow('/assets/fielder.glb: 404');
     expect(site.requests.filter(r => r.url === ORIGIN + '/index.html').map(r => r.cache)).toEqual(['default', 'reload']);
     site.missing.clear();
     site.requests.length = 0;
@@ -261,7 +267,7 @@ describe('versioned precache', () => {
   });
 });
 
-it.each(['assets/batter_premium.glb','assets/squad_premium.glb','assets/textures/turf_scan.ktx2','assets/textures/crowd_people.ktx2',
+it.each(['assets/stadium.glb','assets/stadium_phone.glb','assets/stadium_seats.glb','assets/batter_premium.glb','assets/squad_premium.glb','assets/textures/turf_scan.ktx2','assets/textures/crowd_people.ktx2',
   'assets/stadium_seats_light.bin','assets/free-abc.js','assets/mediapipe-x.js','assets/pose.worker-A.js',
   'models/pose_landmarker_lite.task','wasm/vision_wasm_internal.wasm','wasm/vision_wasm_module_internal.js',
   'wasm/vision_wasm_nosimd_internal.wasm'])('saves %s only after a successful request', async (path) => {
@@ -320,4 +326,19 @@ describe('local settings and telemetry', () => {
       frameAge: { samples: 1, averageMs: 70, p95Ms: 70 }, droppedFrames: 5,
     });
   });
+});
+
+it('saves what a first visit used, once there is a worker, and nothing else', async () => {
+  const directory = await buildFixture({ 'index.html': 'Game', 'assets/batter.glb': 'Standard', 'assets/stadium_phone.glb': 'Small', 'assets/stadium.glb': 'Large' });
+  await buildPwa(directory);
+  const caches = new FakeCaches(), site = new FakeSite(directory), worker = await startWorker(directory, caches, site);
+  await worker.run('install');
+  await worker.keep('/assets/stadium_phone.glb', '/assets/batter.glb', '/privacy.html', 'nonsense', 7);
+  expect(site.requests.filter(r => r.url.includes('stadium')).map(r => [new URL(r.url).pathname, r.cache])).toEqual([['/assets/stadium_phone.glb', 'default']]);
+  await worker.keep('/assets/stadium_phone.glb'); // already there
+  expect(site.requests.filter(r => r.url.includes('stadium'))).toHaveLength(1);
+  site.offline = true;
+  expect(await worker.text('/assets/stadium_phone.glb', 'cors')).toBe('Small');
+  await expect(worker.text('/assets/stadium.glb', 'cors')).rejects.toThrow('offline');
+  expect(loadedFiles([{ name: `${ORIGIN}/assets/a.glb?v=1` }, { name: `${ORIGIN}/assets/a.glb?v=1` }, { name: 'https://elsewhere.test/x.js' }], ORIGIN)).toEqual(['/assets/a.glb']);
 });

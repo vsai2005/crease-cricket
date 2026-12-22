@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AutoGraphics, desktopTier, graphicsChoice, matchPlan, PHONE_RATE, PhoneRate, pixelRatio, RefreshPacer, usesFullBatter } from '../apps/web/src/render/graphics';
+import { AutoGraphics, autoPicture, desktopTier, graphicsChoice, matchPlan, PHONE_RATE, PhoneRate, pixelRatio, RefreshPacer } from '../apps/web/src/render/graphics';
 
 describe('graphics budget', () => {
   it('caps density before applying the tier scale', () => {
@@ -127,13 +127,6 @@ describe('graphics budget', () => {
   });
 });
 
-it('downloads the full-detail batter only where it is drawn with its textures', () => {
-  // Phones draw it with its textures on every setting now (render/onePiece.ts: one call a player).
-  for (const tier of ['low', 'balanced', 'high', 'ultra']) expect(usesFullBatter(tier, true)).toBe(true);
-  for (const tier of ['balanced', 'high', 'ultra']) expect(usesFullBatter(tier, false)).toBe(true);
-  expect(usesFullBatter('low', false)).toBe(false);
-});
-
 it.each([[30,60],[60,120],[120,90],[90,60],[60,144]])('keeps camera draws capped across %i to %i Hz', (from,to)=>{
   const p=new RefreshPacer();
   const run=(hz:number,count:number)=>{
@@ -147,4 +140,10 @@ it.each([[30,60],[60,120],[120,90],[90,60],[60,144]])('keeps camera draws capped
   run(from,60);
   run(to,30);
   expect(run(to,to*2)).toBe(60);
+});
+
+it('gives webcam play on Auto the light picture, so that the body tracking keeps up', () => {
+  expect(autoPicture('balanced', true)).toBe('low');
+  expect(autoPicture('balanced', false)).toBe('balanced');
+  expect(autoPicture('low', false)).toBe('low');
 });

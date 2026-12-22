@@ -37,15 +37,11 @@ export function desktopTier(draws: readonly number[]): AutoTier {
   return draws.length > 0 && [...draws].sort((a,b) => a-b)[draws.length >> 1] > 40 ? 'low' : 'balanced';
 }
 
-/** The full-detail batter and its maps. The file is optional: see tools/build_pwa.mjs for how it is kept offline. */
+/** The full-detail batter and its maps, on every setting. The file is optional: see tools/build_pwa.mjs for how it is kept offline. */
 export const FULL_BATTER = '/assets/batter_premium.glb';
-export const TURF_SCAN = '/assets/textures/turf_scan.ktx2'; // real grass detail, loaded by the same tiers as the full batter
-
-/** Decided once, at page load. Phones draw the full-detail players too, each in one call (render/onePiece.ts); only a
- *  computer on Performance keeps the standard, smaller files. */
-export function usesFullBatter(tier: string, touch: boolean) {
-  return touch || tier !== 'low';
-}
+/** The stadium for the Performance setting, 5 MB instead of 15, and the single seats left out of it (tools/slim_stadium.mjs). */
+export const PHONE_STADIUM = '/assets/stadium_phone.glb', PHONE_SEATS = '/assets/stadium_seats.glb';
+export const TURF_SCAN = '/assets/textures/turf_scan.ktx2'; // real grass detail
 
 export function graphicsChoice(gfx: string | null, preference: GraphicsQuality | 'auto') {
   if (gfx === 'performance' || gfx === 'low') return 'low';
@@ -91,6 +87,12 @@ export class AutoGraphics {
     if (this.history.tier === this.tier) return;
     return this.tier = this.history.tier;
   }
+}
+
+/** What Auto draws a match with. In webcam play the picture shares the computer with the camera's body tracking: on the
+ *  reference laptop Performance reads the player 16 times a second and 80 ms late, Balanced 9 times and 130 ms late. */
+export function autoPicture(tier: AutoTier, webcam: boolean): AutoTier {
+  return webcam ? 'low' : tier;
 }
 
 /**

@@ -84,7 +84,7 @@ export interface LodOptions {
 }
 
 /** Player LODs install with the match; the crowd attaches later through `setCrowd` once it has streamed in. */
-export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D[], performanceTier=()=>false, phoneTier=()=>false, phoneDisplay=()=>false, cameraTier=()=>false, options: LodOptions = {}) {
+export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D[], performanceTier=()=>false, lightTier=()=>false, phoneDisplay=()=>false, options: LodOptions = {}) {
   if (!MeshoptSimplifier.supported) return undefined;
   await MeshoptSimplifier.ready;
   const cache = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
@@ -160,17 +160,14 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
   const slivers:THREE.Object3D[]=[], hiddenSlivers:THREE.Object3D[]=[];
   scene.traverse(o=>{if(/^Bat_[34]$/.test(o.name))slivers.push(o);});
   scene.onBeforeRender = (_renderer, _scene, camera) => {
-    const phone=phoneTier(),small=phoneDisplay();
-    // Performance camera play on a computer shares the batched distant stands and wickets, and keeps the textured
-    // pitch, turf and scoreboard.
-    const cameraLow=!phone&&cameraTier(),packed=phone||cameraLow;
+    const packed=lightTier(),small=phoneDisplay(); // packed: the Performance setting's way of drawing, on any device
     if(packed&&!ground)ground=phoneGround(scene,options.shell);
-    if((small||cameraLow)&&!wickets)wickets=phoneWickets(scene); // instanced stumps and bails (10 calls -> 2)
+    if((small||packed)&&!wickets)wickets=phoneWickets(scene); // instanced stumps and bails (10 calls -> 2)
     if(packed!==lastPacked){
       for(const bone of boneOnly)bone.visible=!packed;
       lastPacked=packed;
     }
-    wickets?.draw(small||cameraLow);
+    wickets?.draw(small||packed);
     ground?.show(packed,options.people?.());
     if(crowdLods?.crowd.visible)crowdLods.cull(camera);
     eye.setFromMatrixPosition(camera.matrixWorld);
@@ -179,7 +176,7 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
     if(shadeOf)shadeOf.opacity=options.night?(low?.2:.4):(low?.5:.66);
     // Phone, full scene (Balanced and up): distant players take the one-call flat path too. A fully drawn player is
     // ~12 calls (one per material); at 16 m and beyond the difference is not visible on a phone screen.
-    const flatFar=!phone&&phoneDisplay();
+    const flatFar=!packed&&small;
     if(flatFar)for(const {mesh,reach} of smallShadows){
       // The coat's own matrix stays at the origin (its vertices are posed), so it always counts as far.
       if(!mesh.castShadow||(mesh.name!=='Umpire_Jacket'&&at.setFromMatrixPosition(mesh.matrixWorld).distanceTo(eye)<reach))continue;
@@ -187,7 +184,7 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
     }
     let odd=false;
     seen.setFromProjectionMatrix(seenVP.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
-    if(phone){
+    if(packed){
       if(!priming)for(const o of slivers)if(o.visible&&at.setFromMatrixPosition(o.matrixWorld).distanceToSquared(eye)>144){o.visible=false;hiddenSlivers.push(o);}
     }
     for (const player of players) {
@@ -196,21 +193,19 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
       const shadow=player.onTurf(false);
       if(shadow)shadow.visible=false;
       // Outfielders are not in the sun's shadow map (it covers the pitch): on a computer theirs are pressed onto the turf.
-      if((options.night||(player.noSun&&!phone&&!small&&!low))&&!phone&&(root.visible||priming)&&(priming||(d2<70*70&&seen.intersectsSphere(patch.set(root.position,2.7))))){
+      if((options.night||(player.noSun&&!small&&!low))&&!packed&&(root.visible||priming)&&(priming||(d2<70*70&&seen.intersectsSphere(patch.set(root.position,2.7))))){
         const own=player.onTurf(true);
         if(own){own.visible=true;own.geometry=onGrass(longShot);}
       }
-      // Camera play: the striker always keeps the authored kit and skin; distant players are one draw each.
-      const distantCameraPlayer=cameraLow&&root!==roots[0]&&!!root.parent&&d2>16*16;
-      if((root.visible||priming)&&(phone||(flatFar&&d2>16*16)||distantCameraPlayer)){
+      if((root.visible||priming)&&(packed||(flatFar&&d2>16*16))){
         player.swapped=true;
         if(player.inOnePiece){
-          const whole=player.inOnePiece(),piece=(priming?(odd=!odd):d2<(phone?144:0))?whole.close:whole.distant;
+          const whole=player.inOnePiece(),piece=(priming?(odd=!odd):d2<(packed?144:0))?whole.close:whole.distant;
           piece.refresh();
           mesh.geometry=piece.geometry;
           mesh.material=piece.material;
-          // Phone Performance has no shadow map: the nearer players' shadows are pressed onto the turf.
-          const own=phone&&(priming||(d2<34*34&&seen.intersectsSphere(patch.set(root.position,2.7))))?player.onTurf(true):undefined;
+          // Performance has no shadow map: the nearer players' shadows are pressed onto the turf.
+          const own=packed&&(priming||(d2<34*34&&seen.intersectsSphere(patch.set(root.position,2.7))))?player.onTurf(true):undefined;
           if(own){own.visible=true;own.geometry=onGrass(longShot);}
           continue;
         }

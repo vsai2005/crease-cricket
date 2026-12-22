@@ -208,6 +208,15 @@ GFX_SESSION=batter bash tools/colab/gfx.sh stop
 
 `gfx.sh` sends `stadium.glb` as it was before the sun moved, and the job checks its hash: the seat shade must change only once.
 
+## The stadium for phones (2026-12-23)
+
+Cut from `stadium.glb` by `node tools/slim_stadium.mjs` (`--check` compares). Nothing is recompressed or drawn anew.
+
+| File | Bytes | Licence | SHA-256 |
+| --- | ---: | --- | --- |
+| `stadium_phone.glb`: no single seats, light map at half width and height | 4,908,008 | As `stadium.glb` | `ee0bee5ba9e827eded9e9325738c75f0c3983215ba5baa20c98e84e4a5919f29` |
+| `stadium_seats.glb`: the single seats, fetched only when a phone is set to better graphics | 5,288,192 | As `stadium.glb` | `94b5c82b5944fa134d51b30b2fc71d20c56b4e8ca7fe16b5a7ac361c9de5061f` |
+
 ## Sounds (2026-12-23)
 
 `tools/sounds.mjs` cuts both files from recordings that their own Freesound pages list as CC0 1.0 (read on 2026-12-23). It

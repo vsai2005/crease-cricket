@@ -40,8 +40,9 @@ import { turfVariationTexture } from './render/turfMaps';
 import { GrassCards } from './render/grassCards';
 import { addFloodlightGlow, BigScreen, ContactShadows } from './stadiumDressing';
 import { AMBIENT, DIRECTIONAL_LIGHT, FLOODLIGHT_EMISSIVE, gradedNeutral, NO_SHADOW_PROPS, shadowFrame, SKY_BACKGROUND, STANDS_AT_NIGHT, SUN_POSITION, skyPeakAzimuth, skyYawToKey, STADIUM_FOG, TONE_EXPOSURE, toneCurve, stadiumMSAA } from './stadiumLighting';
-import { FULL_BATTER, PHONE_DENSITY, pixelRatio, TURF_SCAN, usesFullBatter } from './render/graphics';
+import { FULL_BATTER, PHONE_DENSITY, PHONE_SEATS, PHONE_STADIUM, pixelRatio, TURF_SCAN } from './render/graphics';
 import { postTierFor } from './render/postfx';
+import { SEAT_BATCH } from './render/phoneLods';
 import { backgroundFielder, distantFieldDetail, SCALE_FLOOR } from './adaptive';
 import { BallVisibility, type BallVisibilityMode } from './ballVisibility';
 import { CROWD_PICTURES, crowdOfPeople, SEAT_LIGHT } from './render/crowdPeople';
@@ -667,15 +668,12 @@ export class Stadium {
   private tmpB = new THREE.Vector3();
   /** Replay mode: the snapshot is historical (no event side effects). */
   replaying = false;
-  /** Full-detail batter (tools/colab/job_premium.py): never requested by Performance or by the phone's flat-shaded Balanced. */
-  private readonly fullBatter: boolean;
   constructor(private host: HTMLElement, tier = 'balanced') {
-    this.fullBatter = usesFullBatter(tier, this.coarse);
+    this.slim = tier === 'low';
     const rq = new URLSearchParams(location.search);
-    this.cameraBatch = rq.get('cameraBatch') !== '0';
     this.night = matchTime(location.search, typeof localStorage === 'undefined' ? undefined : localStorage) === 'night';
     this.renderKnobs = { aa: rq.get('aa') !== '0', scale: Math.min(1, Math.max(0.3, Number(rq.get('rscale') ?? 0.7) || 0.7)), shadow: rq.get('rshadow') !== '0' };
-    this.renderer = new THREE.WebGLRenderer({ antialias: tier === 'low' && this.coarse && rq.get('aa') !== '0' /* cheap on phones, which draw in tiles; other settings smooth their own targets */, stencil: true, powerPreference: 'low-power' });
+    this.renderer = new THREE.WebGLRenderer({ antialias: tier === 'low' && rq.get('aa') !== '0' /* cheap on phones, which draw in tiles; other settings smooth their own targets */, stencil: true, powerPreference: 'low-power' });
     this.ballVisibility = new BallVisibility(this.renderer);
     this.ballVisibility.setAntialias(stadiumMSAA(this.quality, false, this.renderKnobs.aa));
     this.renderer.shadowMap.enabled = true;
@@ -761,7 +759,7 @@ export class Stadium {
   }
   private async loadModels(loader: GLTFLoader) {
     // The bar counts bytes, weighted by rough file size (MB): the stadium is about half of it all.
-    const weight=(p:string)=>p.includes('stadium')?15:p===FULL_BATTER?4:p.includes('fielder.glb')||p===SQUAD?2:1;
+    const weight=(p:string)=>p.includes('stadium_phone')?5:p.includes('stadium')?15:p===FULL_BATTER?4:p.includes('fielder.glb')||p===SQUAD?2:1;
     const parts=new Map<string,[done:number,weight:number]>();
     const report=()=>{let done=0,all=0;for(const [d,w] of parts.values()){done+=d*w;all+=w;}this.onProgress?.(all?done/all:0);};
     const get=(p:string)=>{
@@ -770,12 +768,12 @@ export class Stadium {
         .finally(()=>{parts.set(p,[1,weight(p)]);report();});
     };
     // Offline, the optional batter is there only if this device has used it before. The standard one is always saved.
-    const batter=this.fullBatter?get(FULL_BATTER).catch(e=>{console.warn('full-detail batter unavailable, using the standard one',e);return get('/assets/batter.glb');}):get('/assets/batter.glb');
+    const batter=get(FULL_BATTER).catch(e=>{console.warn('full-detail batter unavailable, using the standard one',e);return get('/assets/batter.glb');});
     // Optional too: without it the turf keeps its painted detail.
-    const scan=this.fullBatter&&this.ktx?this.ktx.loadAsync(assetUrl(TURF_SCAN)).catch(()=>undefined):undefined;
+    const scan=this.ktx?this.ktx.loadAsync(assetUrl(TURF_SCAN)).catch(()=>undefined):undefined;
     // The rest of the players in the same kit, with heads and hands of their own. Also optional.
-    const squadFile=this.fullBatter?get(SQUAD).catch(e=>{console.warn('full-detail squad unavailable, using the standard players',e);return undefined;}):undefined;
-    const [stadium, turfScan, squad, batterGltf, bowlerGltf, fielderGltf, fielderLod, equipment] = await Promise.all([get('/assets/stadium.glb'),scan,squadFile,batter,get('/assets/bowler.glb'),get('/assets/fielder.glb'),get('/assets/fielder_lod.glb'),get('/assets/equipment.glb')]);
+    const squadFile=get(SQUAD).catch(e=>{console.warn('full-detail squad unavailable, using the standard players',e);return undefined;});
+    const [stadium, turfScan, squad, batterGltf, bowlerGltf, fielderGltf, fielderLod, equipment] = await Promise.all([this.slim?get(PHONE_STADIUM).catch(e=>{console.warn('light stadium unavailable, using the full one',e);this.slim=false;return get('/assets/stadium.glb');}):get('/assets/stadium.glb'),scan,squadFile,batter,get('/assets/bowler.glb'),get('/assets/fielder.glb'),get('/assets/fielder_lod.glb'),get('/assets/equipment.glb')]);
     stadium.scene.updateMatrixWorld(true);
     const batches=new Map<string,{material:THREE.Material,geometries:THREE.BufferGeometry[],canopy:boolean}>();
     stadium.scene.traverse(o=>{if(o instanceof THREE.Mesh&&!Array.isArray(o.material)){
@@ -856,11 +854,7 @@ export class Stadium {
         material.color.set('#e9e7df'); material.roughness = .95; material.metalness = 0;
         material.emissive.set('#e9e7df'); material.emissiveIntensity = this.night ? 0 : .28;
       } else if (material.name === 'Stadium_SeatGold' || material.name === 'Stadium_SeatOrange' || material.name === 'Stadium_SeatRoyal') {
-        // Stage 8A: real seat plastics are less saturated and partly hidden by spectators; 35 % toward grey.
-        const c = material.color, l = c.r * .2126 + c.g * .7152 + c.b * .0722;
-        // Royal is most of the bowl (measured: the blue bands in the broadcast view), so it goes further, to a slate navy.
-        const royal = material.name === 'Stadium_SeatRoyal';
-        c.lerp(new THREE.Color(l, l, l), royal ? .55 : .35).multiplyScalar(royal ? .7 : .85); material.roughness = .62;
+        seatPlastic(material);
       }
     }
     stadium.scene.traverse(o=>{if(o instanceof THREE.Mesh)o.geometry.dispose();});
@@ -955,7 +949,7 @@ export class Stadium {
      }}
     this.nonStriker=spawn(batterGltf);if(!ownGrille)this.addGrille(this.nonStriker);this.nonStriker.root.position.set(1.1,0,-9.4);this.scene.add(this.nonStriker.root);
     const bat=equipment.scene.getObjectByName('Bat');
-    if ((this.quality !== 'low' || this.fullBatter) && bat) {
+    if (bat) {
       const blade: Record<string, THREE.Mesh> = {};
       bat.traverse(o => { if (o instanceof THREE.Mesh) blade[(o.material as THREE.Material).name] = o; });
       const willow = blade.Equipment_BatWillow, label = blade.Equipment_BatSticker;
@@ -1075,8 +1069,7 @@ export class Stadium {
     this.ball.castShadow=true;
     // Pass 9: the crowd streams in after the match is playable; it never blocks the lobby or the first ball.
     // Player LODs (and the phone path) are part of the match, so their materials are what precompile() sees.
-    this.lods = await installMatchLods(this.scene, this.shadowActors.map(a => a.root), ()=>this.quality==='low',()=>this.phonePerformance,()=>this.phoneDisplay,
-      ()=>this.cameraBatch && this.quality==='low' && this.cameraFieldBudget,
+    this.lods = await installMatchLods(this.scene, this.shadowActors.map(a => a.root), ()=>this.quality==='low',()=>this.lightPath,()=>this.phoneDisplay,
       {paint:root=>[...this.kitPaint].find(([a])=>a.root===root)?.[1],night:this.night,
         toSun:this.sun.position.clone().sub(this.sun.target.position),people:()=>!!this.people?.visible,
         shell:{toSun:this.sun.position.clone().sub(this.sun.target.position),night:this.night,sun:this.night?.62:1.35,sky:this.night?.42:.62}});
@@ -1099,7 +1092,7 @@ export class Stadium {
   }
   private people?:THREE.Mesh;
   private async loadCrowd(loader:GLTFLoader,stadiumScene:THREE.Object3D){
-    if(this.fullBatter&&this.ktx){
+    if(this.ktx){
       try{await this.loadPeople(this.ktx);return;}
       catch(e){console.warn('crowd pictures unavailable, using the standard crowd',e);}
     }
@@ -1165,14 +1158,15 @@ export class Stadium {
     if(import.meta.env.DEV)(window as unknown as {__crowdPlaced:number}).__crowdPlaced=placed;
   }
   private readonly coarse=matchMedia('(pointer: coarse)').matches;
-  private readonly cameraBatch:boolean;
   private get cameraFieldBudget(){
     return this.budget && !this.phoneDisplay && !this.replaying && !this.debug && !this.renderer.shadowMap.enabled;
   }
   get phoneDisplay(){return this.coarse&&!this.debug;}
-  /** The cheap phone path (unlit stand shell, flat players, lean animation) is Low only. Graphics V2 high-end step 1: a
-   * phone that Auto measured fast enough for Balanced (or a player's choice) draws the full scene, like a desktop. */
-  get phonePerformance(){return this.phoneDisplay&&this.quality==='low';}
+  /** The Performance setting's own way of drawing, made for phones: the stands in one piece with their baked light, each
+   * player in one call, no shadow map, nothing posed that the camera cannot see. A computer on Performance used to draw
+   * plainer players, flat turf and almost empty stands, and paid for more than twice the triangles. */
+  get lightPath(){return !this.debug&&this.quality==='low';}
+  get phonePerformance(){return this.coarse&&this.lightPath;}
   private readonly distantActors = new Set<Actor>();
   private readonly phoneFrustum=new THREE.Frustum();
   private readonly phoneVP=new THREE.Matrix4();
@@ -1187,7 +1181,28 @@ export class Stadium {
   private quality='balanced';private budget=false;private cameraActive=false;private sun!:THREE.DirectionalLight;
   /** Graphics tier: 'low' (Performance), 'balanced', 'high' (textured phone), 'ultra'. Ultra: 1.5x pixel ratio cap, 2048 shadows, denser
    * crowd and sharper ground textures. Camera play still steps down through the adaptive tiers (setRenderTier). */
+  /** Loaded without the single seats, which Performance never draws (tools/slim_stadium.mjs). */
+  private slim = false;
+  /** Better graphics, chosen later, draw them after all: fetched then. */
+  private async loadSeats() {
+    if (!this.slim) return;
+    this.slim = false;
+    try {
+      const file = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(assetUrl(PHONE_SEATS));
+      if (this.disposed) return;
+      file.scene.updateMatrixWorld(true);
+      file.scene.traverse(o => {
+        if (!(o instanceof THREE.Mesh) || !(o.material instanceof THREE.MeshStandardMaterial)) return;
+        const seats = new THREE.Mesh(floatGeometry(o.geometry).applyMatrix4(o.matrixWorld), o.material);
+        seatPlastic(o.material); o.material.vertexColors = !!seats.geometry.getAttribute('color');
+        seats.name = SEAT_BATCH; seats.matrixAutoUpdate = false; seats.receiveShadow = true; seats.visible = !this.lightPath;
+        this.scene.add(seats); o.geometry.dispose();
+      });
+      this.backdropVersion++;
+    } catch (e) { this.slim = true; console.warn('seats unavailable', e); }
+  }
   setQuality(quality:string) {
+    if (quality !== 'low') void this.ready?.then(() => { if (this.quality !== 'low') return this.loadSeats(); });
     const tierChanged=quality!==this.quality;this.quality=quality;
     this.ballVisibility.setAntialias(stadiumMSAA(quality, this.budget && !this.tierCrowd, this.renderKnobs.aa));
     const postTier = postTierFor(quality, this.budget || this.cameraActive);
@@ -1537,7 +1552,7 @@ export class Stadium {
       const lift = Math.max(0, p.y - .95);
       shadows.add(p.x, p.z, .95 + .5 * lift, .8 + .5 * lift, (sunShadows ? .24 : .3) / (1 + 2.5 * lift));
       // Retain local occlusion beneath nearby soles even with filtered sun shadows.
-      if (root.position.distanceToSquared(this.camera.position) > (this.phonePerformance?8:35) ** 2) continue;
+      if (root.position.distanceToSquared(this.camera.position) > (this.lightPath?8:35) ** 2) continue;
       for (const foot of ['foot_l', 'foot_r']) {
         const sole = rig.b(foot).getWorldPosition(this.shadowFoot);
         const fade = 1 - Math.max(0, sole.y - .1) / .28;
@@ -1559,7 +1574,7 @@ export class Stadium {
     const calm=s.phase!=='bowling';
     if(this.calmStance&&!calm)this.stanceStart=this.idleClock-this.calmClipTime(0); // continue from the held pose
     this.calmStance=calm;
-    if((this.phonePerformance||this.cameraFieldBudget)&&!lobby){
+    if((this.lightPath||this.cameraFieldBudget)&&!lobby){
       this.phoneFrame++;
       // Hysteresis keeps a single long frame from changing detail.
       this.phonePressure=THREE.MathUtils.clamp(this.phonePressure+(wallMs>41?2:wallMs<36?-1:0),0,36);
@@ -1570,7 +1585,7 @@ export class Stadium {
     if(this.people)this.people.visible=seats; // two triangles each: they stay, also on a phone that is short of time
     if(this.crowd){
       this.crowd.visible=showCrowd;
-      this.crowd.userData.seatCount=this.phonePerformance&&this.quality!=='high'?Math.min(180,this.crowd.userData.fullCount):this.crowd.userData.fullCount;
+      this.crowd.userData.seatCount=this.lightPath&&this.quality!=='high'?Math.min(180,this.crowd.userData.fullCount):this.crowd.userData.fullCount;
     }
     this.elapsed+=wallMs/1000;this.frame++;if(this.elapsed>=1){this.fps=Math.round(this.frame/this.elapsed);this.elapsed=0;this.frame=0;}
     const inHand=!this.debug&&(s.phase==='ready'||s.stage==='runup');
@@ -1593,7 +1608,7 @@ export class Stadium {
       const view=this.director.update(s,dt,{lobby,hand:this.hand,aspect:this.camera.aspect,replay:this.replaying});
       this.camera.position.copy(view.position);this.camera.lookAt(view.look);
       if(Math.abs(this.camera.fov-view.fov)>0.01){this.camera.fov=view.fov;this.camera.updateProjectionMatrix();}
-      if(this.phonePerformance||this.cameraFieldBudget){
+      if(this.lightPath||this.cameraFieldBudget){
         this.camera.updateMatrixWorld();
         this.phoneFrustum.setFromProjectionMatrix(this.phoneVP.multiplyMatrices(this.camera.projectionMatrix,this.camera.matrixWorldInverse));
       }
@@ -1776,16 +1791,16 @@ export class Stadium {
       this.batter.look.update(target?this.reflectedGaze:null,dt);
       root.scale.x=-root.scale.x;
     }else this.batter?.look.update(this.trackedGaze ? null : target, dt);
-    if(!this.phonePerformance)this.nonStriker?.look.update(target, dt);
+    if(!this.lightPath)this.nonStriker?.look.update(target, dt);
     this.fielders.forEach((actor, i) => {
       if (!actor.root.visible) return;
       // Eyes on the stumps before and through the throw, not on the ball in his own hand. Also drawn on Low.
       const aim = this.throwAims.get(actor);
-      if (!aim && ((this.phonePerformance && i > 0) || this.distantActors.has(actor))) return;
+      if (!aim && ((this.lightPath && i > 0) || this.distantActors.has(actor))) return;
       actor.look.update(aim ? this.aimEye.set(aim.x, AIM_HEIGHT, aim.z)
         : live || s.stage==='dead' || s.phase==='result' || (s.phase==='ready' && actor.poseSource==='field-walk') ? this.ball.position : target, dt);
     });
-    if(!this.phonePerformance)for (const umpire of this.umpires) umpire.look.update(target, dt);
+    if(!this.lightPath)for (const umpire of this.umpires) umpire.look.update(target, dt);
     // The bowler sights the batter through the release, then hands gaze back to the follow-through pose.
     const bowlerAim=this.bowler&&this.throwAims.get(this.bowler);
     this.bowler?.look.update(bowlerAim?this.aimEye.set(bowlerAim.x,AIM_HEIGHT,bowlerAim.z):s.stage==='in-play'?this.ball.position:beforeRelease && this.batter
@@ -1824,7 +1839,7 @@ export class Stadium {
     this.trackedGaze=false;
     // Reuse a complete solved stance, including both sockets and foot locks.
     // Never reuse it across a stroke, live tracking, movement or a hand change.
-    const idle=!this.replaying&&this.phonePerformance&&!this.liveBat&&progress<=0&&!s.manualBatting?.advance
+    const idle=!this.replaying&&this.lightPath&&!this.liveBat&&progress<=0&&!s.manualBatting?.advance
       &&!s.manualBatting?.leftBall&&(s.phase==='ready'||s.stage==='runup')&&this.dismissBlend===0
       &&!s.runners?.some(r=>r.id===0&&r.state!=='set');
     const reuse=idle&&this.stanceHand===this.hand&&this.phoneFrame%(this.leanPhone?4:2)!==0;
@@ -1837,7 +1852,7 @@ export class Stadium {
     this.bowler?.restorePose();
     for (const actor of this.fielders) {
       actor.restorePose();
-      if(!this.phonePerformance&&!this.cameraFieldBudget&&!actor.root.parent){this.scene.add(actor.root);actor.root.visible=true;}
+      if(!this.lightPath&&!this.cameraFieldBudget&&!actor.root.parent){this.scene.add(actor.root);actor.root.visible=true;}
     }
     for (const umpire of this.umpires) umpire.restorePose();
     // World-space reads update their own chains. The renderer propagates the final poses.
@@ -1936,7 +1951,7 @@ export class Stadium {
     if(this.mirrorClip&&!reuse)this.reflectStriker();
     // An idle runner samples poseRun at t=0 every draw. Once settled,
     // reuse it until the hand, direction or position changes.
-    const stationary=(this.phonePerformance||this.cameraFieldBudget)&&non&&non.state==='set'
+    const stationary=(this.lightPath||this.cameraFieldBudget)&&non&&non.state==='set'
       &&Math.abs(non.v)<.3&&this.nonStriker?.blend.settled('bat-run')
       &&this.nonStriker.root.rotation.y===(non.target==='striker'?0:Math.PI)
       &&Math.abs(non.x-this.nonStriker.root.position.x)<.001&&non.z===this.nonStriker.root.position.z;
@@ -2054,17 +2069,17 @@ export class Stadium {
       const st=this.umpState[i]??(this.umpState[i]={clip:'Ump_Stand',clock:0});
       if(st.clip!==wantClip){st.clip=wantClip;st.clock=0;}
       else st.clock+=this.lastDt;
-      if(this.phonePerformance&&st.clock>0&&(wantClip==='Ump_Stand'||wantClip==='Ump_Watch')
+      if(this.lightPath&&st.clock>0&&(wantClip==='Ump_Stand'||wantClip==='Ump_Watch')
         &&this.phoneFrame%4!==i&&s.phase!=='complete'&&!strolling)return;
       const clipTime=this.debug?.ump&&i===0
         ?(this.debug.k??0)*this.umpClipDuration(u,wantClip,1.2)
         :wantClip==='Ump_Stand'?this.idleClock+i*1.7:st.clock;
-      if(strolling){(w.speed>2.2?poseFielderRun:poseFielderWalk)(u.rig,w.speed>2.2?w.stride/4.68:w.stride/3.43);u.blend.apply('Ump_Walk',this.lastDt);if(!this.phonePerformance)u.lockGroundedFeet(this.lastDt,true);this.coat?.pose(u.rig,this.bowler?.rig,this.coatClock);return;}
+      if(strolling){(w.speed>2.2?poseFielderRun:poseFielderWalk)(u.rig,w.speed>2.2?w.stride/4.68:w.stride/3.43);u.blend.apply('Ump_Walk',this.lastDt);if(!this.lightPath)u.lockGroundedFeet(this.lastDt,true);this.coat?.pose(u.rig,this.bowler?.rig,this.coatClock);return;}
       if(!this.poseUmpClipAt(u,wantClip,clipTime,wantClip==='Ump_Stand')){
         poseUmpire(u.rig,this.idleClock+i*1.7,i===0?watching:0);
       }
       u.blend.apply(wantClip,this.lastDt,!!this.debug);
-      if(!this.debug&&!this.phonePerformance)u.lockGroundedFeet(this.lastDt,true);
+      if(!this.debug&&!this.lightPath)u.lockGroundedFeet(this.lastDt,true);
       if(i===0)this.coat?.pose(u.rig,this.bowler?.rig,this.coatClock);
     });
     this.distantActors.clear();
@@ -2103,7 +2118,7 @@ export class Stadium {
       // Release switches the whole field from walk-in to split. Keep the full
       // animation cadence for visible players, but don't reattach unseen rigs.
       const cullOnly=this.cameraFieldBudget && i>0 && (agent?.state==='walk-in'||agent?.state==='split');
-      if((this.phonePerformance||background||cullOnly)&&agent&&!agent.hasBall){
+      if((this.lightPath||background||cullOnly)&&agent&&!agent.hasBall){
         this.playerBounds.center.set(agent.x,.95,agent.z);
         if(!this.phoneFrustum.intersectsSphere(this.playerBounds)){
           // Invisible roots still traverse every bone in Three's matrix pass.
@@ -2113,7 +2128,7 @@ export class Stadium {
           return;
         }
       }
-      if(this.phoneFrame>1&&(this.phonePerformance||background)&&agent&&actor.root.visible&&actor.root.parent&&!agent.hasBall
+      if(this.phoneFrame>1&&(this.lightPath||background)&&agent&&actor.root.visible&&actor.root.parent&&!agent.hasBall
         &&(i>0||s.phase==='ready'||s.stage==='runup')
         &&(i===0||actor.root.position.distanceToSquared(this.camera.position)>12**2)
         &&(this.phoneFrame+i)%(this.leanPhone&&!background?4:2)!==0){
@@ -2185,7 +2200,7 @@ export class Stadium {
     actor.lockFeet=true;
     this.sampleFielderActor(actor,a,s,i,isBowler);
     actor.blend.apply(actor.poseSource,this.lastDt);
-    if((!this.phonePerformance&&!this.distantActors.has(actor))||isBowler||i===0)actor.lockGroundedFeet(this.lastDt,actor.lockFeet);
+    if((!this.lightPath&&!this.distantActors.has(actor))||isBowler||i===0)actor.lockGroundedFeet(this.lastDt,actor.lockFeet);
   }
 
   private sampleFielderActor(actor:Actor,a:FielderView,s:GameSnapshot,i:number,isBowler:boolean){
@@ -2407,6 +2422,12 @@ export function applyStadiumLightmap(material: THREE.MeshStandardMaterial, sunSh
 
 /** Graphics V2: a copy of the geometry with float attributes. Meshopt-compressed assets store quantized (normalized
  * integer) positions / normals / uvs, which applyMatrix4 and mergeGeometries cannot transform or combine. */
+/** Stage 8A: real seat plastics are less saturated and partly hidden by spectators; 35 % toward grey. Royal is most of the
+ * bowl (measured: the blue bands in the broadcast view), so it goes further, to a slate navy. */
+function seatPlastic(material: THREE.MeshStandardMaterial) {
+  const c = material.color, l = c.r * .2126 + c.g * .7152 + c.b * .0722, royal = material.name === 'Stadium_SeatRoyal';
+  c.lerp(new THREE.Color(l, l, l), royal ? .55 : .35).multiplyScalar(royal ? .7 : .85); material.roughness = .62;
+}
 export function floatGeometry(g: THREE.BufferGeometry): THREE.BufferGeometry {
   const out = g.clone();
   for (const [name, a] of Object.entries(out.attributes)) {

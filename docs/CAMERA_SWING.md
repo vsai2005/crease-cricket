@@ -26,5 +26,14 @@ the club would meet the ball. The videos are not in this repository.
 
 The laptop (Intel HD 6000) reached 12-16 poses a second with a sample age of about 85-105 ms at 24-30 pictures a second.
 
+Webcam play on Auto now draws with the Performance setting (`autoPicture` in `apps/web/src/render/graphics.ts`). Same laptop,
+same video, two balls per run, taken in turns:
+
+| Graphics | Poses a second | Age of a pose (median) |
+|---|---|---|
+| Balanced, two runs | 8.5 and 9.4 | 138 and 127 ms |
+| Performance, three runs | 15.8, 16.3 and 17.0 | 84, 81 and 80 ms |
+| Auto after the change, one run | 18.9 | 73 ms |
+
 **Human gate: open.** No person has yet played this in front of a real webcam. A video of a golf swing is not a cricket
 player reacting to a ball.

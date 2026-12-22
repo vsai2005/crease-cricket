@@ -20,7 +20,7 @@ const HASHED_NAME = /-[\\w-]{8}\\.(?:js|css|wasm)$|^\\/assets\\/players\\//;
 async function download(path) {
   const url = path.startsWith('/assets/') && !HASHED_NAME.test(path) ? key(path) : path;
   const get = async (cache) => {
-    const response = await fetch(new Request(url, { cache, integrity: ASSETS[path][1], redirect: 'error' }));
+    const response = await fetch(new Request(url, { cache, integrity: (ASSETS[path] ?? OPTIONAL[path])[1], redirect: 'error' }));
     if (!response.ok) throw new TypeError(path + ': ' + response.status);
     return response;
   };
@@ -44,6 +44,15 @@ self.addEventListener('install', (event) => {
 // An open page keeps the worker it started with, so an update cannot disturb a match. A page asks the new worker to take over
 // when it already runs that version itself (it names its own script), or when the player asked for the update (no script).
 self.addEventListener('message', (event) => {
+  // On a first visit the page loads before there is a worker. It names the optional files it uses, so that they are saved
+  // too and the game also starts offline the next time.
+  if (event.data?.type === 'crease:keep') {
+    const files = Array.isArray(event.data.files) ? event.data.files.filter((path) => typeof path === 'string' && has(OPTIONAL, path)) : [];
+    event.waitUntil(caches.open(CACHE_NAME).then((cache) => Promise.all(files.map(async (path) => {
+      if (!await cache.match(key(path))) await cache.put(key(path), await download(path)).catch(() => undefined);
+    }))).catch(() => undefined));
+    return;
+  }
   if (event.data?.type !== 'crease:take-over') return;
   const accepted = !event.data.script || has(ASSETS, event.data.script);
   event.ports[0]?.postMessage(accepted);
@@ -107,9 +116,10 @@ self.addEventListener('fetch', (event) => {
 // Skip benchmark-only pose models and the stadium source PNGs. Runtime maps are packed in stadium.glb.
 const NOT_PRECACHED = /^(?:models\/pose_landmarker_(?:full|heavy)\.task|assets\/textures\/stadium_[a-z_]+\.png)$/;
 
-// Downloaded only when used, then kept for offline play: the graphics settings' own files, and camera tracking. A manual
+// Downloaded only when used, then kept for offline play: the graphics settings' own files (a phone never needs the
+// computer's stadium of 15 MB), and camera tracking. A manual
 // match should not compete with unused pose models or three WASM variants.
-const OPTIONAL_ASSET = /^(?:assets\/(?:(?:batter|squad)_premium\.glb|textures\/(?:turf_scan|crowd_people)\.ktx2|stadium_seats_light\.bin|(?:mediapipe|pose\.worker|free)-[^/]+\.js)|models\/pose_landmarker_lite\.task|wasm\/vision_wasm_[^/]+\.(?:js|wasm))$/;
+const OPTIONAL_ASSET = /^(?:assets\/(?:(?:batter|squad)_premium\.glb|stadium(?:_phone|_seats)?\.glb|textures\/(?:turf_scan|crowd_people)\.ktx2|stadium_seats_light\.bin|(?:mediapipe|pose\.worker|free)-[^/]+\.js)|models\/pose_landmarker_lite\.task|wasm\/vision_wasm_[^/]+\.(?:js|wasm))$/;
 
 // Sources of packed maps and models of the asset viewer: in public/ for the tools, of no use to players.
 const NOT_SHIPPED = /^(?:textures\/stadium_[a-z_]+\.png|quaternius_base\.glb|athlete\.glb)$/;

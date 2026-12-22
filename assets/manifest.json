@@ -1795,6 +1795,34 @@
     "sha256": "6a5695fc2b551663a0a0b0a5e95248fe144bbd99359172bdb0a64a5d46656ed5"
   },
   {
+    "asset_id": "stadium-phone",
+    "category": "stadium",
+    "format": "GLB",
+    "path": "public/assets/stadium_phone.glb",
+    "author": "CREASE project",
+    "license": "Original project procedural work; scan inputs CC0 1.0",
+    "source_url": "tools/slim_stadium.mjs",
+    "acquired": "2026-12-23",
+    "modifications": "stadium.glb without its single seats (226,560 triangles) and with the light map without its first level (2048 instead of 4096). Meshes and the other maps are copied unchanged by tools/slim_stadium.mjs.",
+    "status": "Phones on their own setting. Falls back to stadium.glb.",
+    "bytes": 4908008,
+    "sha256": "ee0bee5ba9e827eded9e9325738c75f0c3983215ba5baa20c98e84e4a5919f29"
+  },
+  {
+    "asset_id": "stadium-seats",
+    "category": "stadium",
+    "format": "GLB",
+    "path": "public/assets/stadium_seats.glb",
+    "author": "CREASE project",
+    "license": "Original project procedural work; scan inputs CC0 1.0",
+    "source_url": "tools/slim_stadium.mjs",
+    "acquired": "2026-12-23",
+    "modifications": "The single seats of stadium.glb, copied unchanged by tools/slim_stadium.mjs.",
+    "status": "Optional: a phone that is set to better graphics after loading.",
+    "bytes": 5288192,
+    "sha256": "94b5c82b5944fa134d51b30b2fc71d20c56b4e8ca7fe16b5a7ac361c9de5061f"
+  },
+  {
     "license": "CC0-1.0",
     "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
     "license_path": "assets/licenses/cc0-1.0.txt",

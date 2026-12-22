@@ -106,6 +106,11 @@ export class BigScreen {
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(20.6, 7.6), mat);
     this.mesh.position.set(0, 23.5, -97.1); this.mesh.name = 'BigScreen';
     scene.add(this.mesh);
+    // The first use of a letter at a new size takes a slow phone up to 95 ms: every one is drawn here, while the game
+    // loads, and not in the frame of the first four.
+    for (const last of ['OUT', 'SIX', 'FOUR', '']) {
+      this.draw({ score: 1234567890, wickets: 1234567890, balls: 7, target: 1999999999, overs: 10, last, over: ['0', '1', '2', '3', '4', '5', '6', 'W', 'wd'] });
+    }
     this.draw({ score: 0, wickets: 0, balls: 0, target: 0, overs: 1, last: '', over: [] });
   }
   update(s: GameSnapshot) {

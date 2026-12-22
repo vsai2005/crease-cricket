@@ -15,6 +15,15 @@ export function askToTakeOver(worker: Pick<ServiceWorker, 'postMessage'>, script
   });
 }
 
+/** Files this page has loaded, by path. The worker keeps the optional ones among them for offline play. */
+export function loadedFiles(entries: readonly { name: string }[], origin: string): string[] {
+  return [...new Set(entries.map(e => new URL(e.name, origin)).filter(u => u.origin === origin).map(u => u.pathname))];
+}
+/** Once the game has loaded: ask the worker, as soon as there is one, to save what this device used. */
+export async function keepLoadedFiles(container: Pick<ServiceWorkerContainer, 'ready'>, files: string[]): Promise<void> {
+  (await container.ready).active?.postMessage({ type: 'crease:keep', files });
+}
+
 export interface AppUpdates {
   /** Looks for a new version. Call it only outside a match: the download would compete with the game. */
   check(): void;

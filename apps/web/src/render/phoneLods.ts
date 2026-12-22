@@ -103,6 +103,9 @@ function bakedLight(shader:{uniforms:Record<string,{value:unknown}>;vertexShader
 
 export interface ShellLight { toSun:THREE.Vector3; sun:number; sky:number; night:boolean }
 
+/** Single seats that arrived after the stadium (a phone set to better graphics). */
+export const SEAT_BATCH = 'stadium_batch_seats';
+
 // Keep the marked pitch and turf textured. Bake the remaining distant shell
 // into one opaque mesh, omitting individual seat plastics and thin steelwork.
 export function phoneGround(scene: THREE.Scene, light?: ShellLight) {
@@ -183,6 +186,7 @@ export function phoneGround(scene: THREE.Scene, light?: ShellLight) {
       if(mesh.visible===enabled)return;
       mesh.visible=enabled;
       for(const batch of batches)batch.visible=!enabled;
+      for(const o of scene.children)if(o.name===SEAT_BATCH)o.visible=!enabled;
     },
     /** The sightscreens change colour with the ball. */
     screens(colour:THREE.Color){screen.copy(colour);},
