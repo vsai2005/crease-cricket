@@ -1,4 +1,4 @@
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { sha256, versionOf } from './asset_versions.mjs';
@@ -111,6 +111,16 @@ const NOT_PRECACHED = /^(?:models\/pose_landmarker_(?:full|heavy)\.task|assets\/
 // match should not compete with unused pose models or three WASM variants.
 const OPTIONAL_ASSET = /^(?:assets\/(?:(?:batter|squad)_premium\.glb|textures\/(?:turf_scan|crowd_people)\.ktx2|stadium_seats_light\.bin|(?:mediapipe|pose\.worker|free)-[^/]+\.js)|models\/pose_landmarker_lite\.task|wasm\/vision_wasm_[^/]+\.(?:js|wasm))$/;
 
+// Sources of packed maps and models of the asset viewer: in public/ for the tools, of no use to players.
+const NOT_SHIPPED = /^(?:textures\/stadium_[a-z_]+\.png|quaternius_base\.glb|athlete\.glb)$/;
+
+export async function dropSources(directory) {
+  const folder = join(directory, 'assets');
+  const names = (await readdir(folder, { recursive: true })).map((name) => name.replaceAll('\\', '/')).filter((name) => NOT_SHIPPED.test(name));
+  await Promise.all(names.map((name) => rm(join(folder, name))));
+  return names.length;
+}
+
 async function readAssets(root, parent = []) {
   const folder = join(root, ...parent);
   const entries = await readdir(folder, { withFileTypes: true });
@@ -154,6 +164,7 @@ export async function buildPwa(outputDirectory = 'dist') {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  await dropSources(resolve(process.argv[2] ?? 'dist'));
   const { cacheName, assets } = await buildPwa(process.argv[2]);
   console.log(`Prepared ${assets.length} offline assets in ${cacheName}.`);
 }

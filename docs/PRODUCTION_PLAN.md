@@ -17,6 +17,8 @@ Each finished item is one commit and one local tag, so any of them can be undone
 | 2.3 Five bowlers who take turns | `checkpoint-2.3` | Built. Nobody bowls more than a fifth of the overs. Targets set again to match (`MATCH_LENGTH.md`) |
 | 2.4 Saved after every ball, "Continue match", Back pauses | `checkpoint-2.4` | Built and replayed in Chrome: left, reloaded during a ball, continued, finished |
 | 2.5 Error screen, lost graphics, screen stays on | `checkpoint-2.5` | Built and forced in Chrome: graphics lost three times, a game that fails in every frame, a failed download |
+| 2.6 No developer pages for players | `checkpoint-2.7` | Built. The Motion Lab needs `CREASE_LAB=1` at build time. The phone link stays, because part 10 below puts it on the public site |
+| 2.7 Privacy page, credits page, licence | `checkpoint-2.7` | Built. All rights reserved, contact on the GitHub page (owner's choice). A test fails when a library or outside source is missing |
 
 ## The owner's list, night of 23 December 2026
 

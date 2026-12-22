@@ -20,9 +20,12 @@ const versionedAssets = (): Plugin => {
   };
 };
 
+/** The Motion Lab is a developer page: served by the dev server, and built only with CREASE_LAB=1. */
+const lab: Record<string, string> = process.env.CREASE_LAB === '1' ? { motionLab: 'apps/motion-lab/index.html' } : {};
+
 export default defineConfig({
   server: { host: '127.0.0.1', port: 5173 },
   plugins: [phoneLink(), versionedAssets()],
   define: { __ASSET_VERSIONS__: JSON.stringify(versions) },
-  build: { chunkSizeWarningLimit: 1000, rollupOptions: { input: { game: 'index.html', motionLab: 'apps/motion-lab/index.html', phone: 'phone.html' } } },
+  build: { chunkSizeWarningLimit: 1000, rollupOptions: { input: { game: 'index.html', ...lab, phone: 'phone.html' } } },
 });
