@@ -125,3 +125,18 @@ it('skips duplicate and regressing timestamps before copying camera pixels',asyn
   expect(h.c.stats.results).toBe(2);
   h.c.stop();
 });
+
+it('uses the newest completed copy when bitmap promises resolve out of order',async()=>{
+  const finish: Array<(b:ImageBitmap)=>void>=[];
+  const h=await harness(idleFrames(spec,500),66,()=>new Promise(resolve=>finish.push(resolve)));
+  await h.run(2);
+  const old=vi.fn(), fresh=vi.fn();
+  finish[1]({close:fresh} as unknown as ImageBitmap);
+  await vi.advanceTimersByTimeAsync(0);
+  finish[0]({close:old} as unknown as ImageBitmap);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(old).toHaveBeenCalledOnce();
+  expect(h.c.stats.results).toBe(1);
+  expect(h.c.stats.dispatchAgeMs).toEqual([60]);
+  h.c.stop();
+});

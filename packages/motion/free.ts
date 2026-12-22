@@ -39,6 +39,7 @@ export interface FreeMotionCallbacks {
   onTiming?(cost:{dispatchAge:number; inference:number; age:number; trusted:boolean; stale:boolean}):void;
 }
 
+type PendingFrame = { time: number; media: number; ready?: boolean; shot?: Promise<ImageBitmap | null>; captureDelay?: number };
 const TRACKING_TIMEOUT_MS = 450;
 const SWING_TIMEOUT_MS = 900;
 /** Stage 6: a finished pose is used if it is at most this old (ms). The physics compensates up to 500 ms; the V2 rule
@@ -99,7 +100,7 @@ export class FreeMotionController {
   private dropped = 0;
   private confidence = 0;
   /** Frames waiting for inference, with their pixels captured at the callback (`shot`) so image and timestamp match. */
-  private gate = new LatestFrameGate<{ time: number; media: number; shot?: Promise<ImageBitmap | null>; captureDelay?: number }>();
+  private gate = new LatestFrameGate<PendingFrame>();
   private static release(f: { shot?: Promise<ImageBitmap | null> } | null) { void f?.shot?.then(b => b?.close()); }
   private lastResultAt = 0;
   private newestSeen: { time: number; media: number } | null = null;
@@ -248,11 +249,18 @@ export class FreeMotionController {
       const engine = this.engine, video = this.video;
       if (captures >= 2) { this.stats.captureSkipped++; arm(); return; }
       offeredMedia = mediaTime;
-      let shot: Promise<ImageBitmap | null> | undefined;
+      // A callback delayed past the hard limit cannot produce a usable pose.
+      if (performance.now()-time > POST_INFERENCE_MAX_AGE_MS) {
+        this.stats.droppedBefore++; this.dropped++; arm(); return;
+      }
+      const pending: PendingFrame = {time,media:mediaTime};
       if (engine?.capture && video && video.readyState >= 2) {
         const begin = performance.now();
         captures++;
-        shot = engine.capture(video).catch(() => null).finally(() => {
+        pending.shot = engine.capture(video).then(bitmap=>{
+          pending.ready=true;
+          return bitmap;
+        },()=>null).finally(() => {
           captures--;
           if (!signal.aborted) {
             this.stats.captureMs.push(performance.now()-begin);
@@ -260,7 +268,8 @@ export class FreeMotionController {
           }
         });
       }
-      FreeMotionController.release(this.gate.offer({ time, media: mediaTime, shot, captureDelay: shot && video ? (video.currentTime - mediaTime) * 1000 : undefined }));
+      if(pending.shot && video) pending.captureDelay=(video.currentTime-mediaTime)*1000;
+      FreeMotionController.release(this.gate.offer(pending));
       this.pump();
       arm();
     };
@@ -301,6 +310,12 @@ export class FreeMotionController {
     const shot = shotPromise ? await shotPromise : null;
     const dispatchAge = performance.now()-time;
     if (signal.aborted || document.visibilityState !== 'visible' || engine !== this.engine) { shot?.close(); return; }
+    // If two copies complete out of order, yield the worker to the newer
+    // pixels with their own timestamp. Never wait for an unfinished copy.
+    const newer=this.gate.peek();
+    if(shot && newer?.ready && newer.time>time && !FRESH_ONLY){
+      shot.close(); this.stats.droppedBefore++; this.dropped++; return;
+    }
     // A failed copy must not silently substitute newer pixels under the old timestamp.
     if ((shotPromise && !shot) || dispatchAge > POST_INFERENCE_MAX_AGE_MS) {
       shot?.close(); this.stats.droppedBefore++; this.dropped++; return;
