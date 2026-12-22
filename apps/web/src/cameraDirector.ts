@@ -13,7 +13,7 @@ import { insideRope, type GameSnapshot } from '../../../packages/cricket';
 
 export type CamState =
   | 'lobby' | 'batting' | 'delivery' | 'ball-follow' | 'ground-shot' | 'lofted' | 'fielding' | 'catch' | 'throw'
-  | 'wicket' | 'running' | 'result' | 'celebrate' | 'inspect' | 'replay';
+  | 'wicket' | 'running' | 'result' | 'celebrate' | 'inspect' | 'replay' | 'opening' | 'over-break';
 
 const BATTING_POS = new THREE.Vector3(1.8, 4.3, 19.8);
 const BATTING_LOOK = new THREE.Vector3(0, 1, -3);
@@ -25,6 +25,13 @@ const BATTING_FRAMES: Record<BattingView, { pos: THREE.Vector3; look: THREE.Vect
   broadcast: { pos: BATTING_POS, look: BATTING_LOOK, fov: 47 },
   close: { pos: new THREE.Vector3(1.1, 2.35, 14.6), look: new THREE.Vector3(-0.1, 0.95, -3), fov: 42 },
 };
+/** After the hit: 'follow' rides behind the ball like a television camera; 'still' stays behind the batter and only turns. */
+export type BallView = 'follow' | 'still';
+/** Seconds of the batting view after the hit, so the ball is seen leaving the bat; less for a ball hit square or behind,
+ * which leaves that picture sooner. */
+const LEAVES_BAT = 0.26, LEAVES_BAT_SQUARE = 0.1;
+/** A move longer than this is a cut to another camera, as on television, never a flight across the ground. */
+const CUT_DISTANCE = 15;
 /** The camera stays this far inside the rope: never in the stands. */
 const ROPE_MARGIN = 1;
 const MIN_HEIGHT = 2.2;
@@ -58,7 +65,7 @@ export class CameraDirector {
   state: CamState = 'lobby';
   stateTime = 0;
   private readonly pos = new Spring(3.2, 40);
-  private readonly look = new Spring(4.5, 70);
+  private readonly look = new Spring(4.5, 90);
   private fov = 47;
   private battingAspect = 1;
   private lastEventCount = 0;
@@ -67,6 +74,16 @@ export class CameraDirector {
   private focus: { kind: 'stumps'; end: 'striker' | 'bowler' } | { kind: 'fielder'; id: number } | null = null;
   inspectBearing: number | null = null;
   battingView: BattingView = 'broadcast';
+  ballView: BallView = 'follow';
+  /** The follow camera: direction of travel on the ground, when the ball was hit, the ball's measured velocity. */
+  private readonly along = new THREE.Vector3(0, 0, -1);
+  private hitAt = -1;
+  private overShown = 0;
+  private struck = false;
+  private readonly ballVel = new THREE.Vector3();
+  private readonly ballWas = new THREE.Vector3();
+  private readonly raw = new THREE.Vector3();
+  private readonly hitFrom = new THREE.Vector3(0, 1, 9.3);
   private get frame() { return BATTING_FRAMES[this.battingView]; }
   /** Replay (Stage 8A): side-on at the striker until the ball has passed the bat and left, then follow the ball. */
   private replayShot: 'side' | 'follow' = 'side';
@@ -88,15 +105,22 @@ export class CameraDirector {
     if (events.length < this.lastEventCount) this.lastEventCount = 0; // new delivery
     const fresh = events.slice(this.lastEventCount);
     this.lastEventCount = events.length;
-    const holding = this.clock < this.holdUntil;
+    const between = this.state === 'opening' || this.state === 'over-break';
+    const holding = this.clock < this.holdUntil && s.stage !== 'runup' && s.stage !== 'delivery' && (!between || s.phase === 'ready');
     for (const e of fresh) {
+      if (e.type === 'dismissal' && e.detail === 'caught') { this.set('catch', 1.6); return; }
       if (e.type === 'dismissal' || e.type === 'wicket-broken') { this.focus = { kind: 'stumps', end: e.end ?? 'striker' }; this.set('wicket', 1.6); return; }
       if (e.type === 'catch' || e.type === 'drop') { this.focus = { kind: 'fielder', id: e.fielder ?? -1 }; this.set('catch', 1.1); return; }
-      if (e.type === 'throw') { this.focus = { kind: 'stumps', end: e.end ?? 'striker' }; this.set('throw', 0.6); return; }
-      if ((e.type === 'collect' || e.type === 'dive' || e.type === 'misfield') && s.contact !== undefined) { this.focus = { kind: 'fielder', id: e.fielder ?? -1 }; if (!holding) this.set('fielding', 0.5); }
+      if (e.type === 'throw' && e.detail !== 'relay') { this.focus = { kind: 'stumps', end: e.end ?? 'striker' }; this.thrownFrom.set(e.x ?? 0, 0, e.z ?? 0); this.set('throw', 0.6); return; }
+      // A dive or a fumble leaves the ball running: the camera stays with the ball.
+      if (e.type === 'collect' && s.contact !== undefined) { this.focus = { kind: 'fielder', id: e.fielder ?? -1 }; if (!holding) this.set('fielding', 0.5); }
       if (e.type === 'bat') {
         const v = s.launchVelocity;
         const speed = v ? Math.hypot(v.x, v.y, v.z) : 0, elev = v ? Math.atan2(v.y, Math.hypot(v.x, v.z)) : 0;
+        this.hitAt = this.clock; this.struck = true;
+        const flat = v ? Math.hypot(v.x, v.z) : 0;
+        if (flat > 1) this.along.set(v!.x / flat, 0, v!.z / flat);
+        this.hitFrom.set(e.x ?? 0, 0, e.z ?? 9.3);
         if (speed > 15 && elev > 0.26) this.set('lofted');
         else if (speed > 6) this.set('ground-shot');
         else this.set('batting');
@@ -106,15 +130,28 @@ export class CameraDirector {
     if (s.phase === 'result') {
       // Stage 8A: a four or six cuts to a tight shot of the striker with the crowd behind (broadcast grammar).
       const last = s.history.at(-1);
+      // First the ball crosses the rope, or drops into the crowd.
+      if ((this.state === 'lofted' || this.state === 'ground-shot') && this.struck) { this.struck = false; this.holdUntil = this.clock + 0.7; return; }
       this.set(last && !last.wicket && last.runs >= 4 ? 'celebrate' : 'result'); return;
     }
     if (s.phase === 'complete') { this.set('result'); return; }
-    if (s.phase === 'ready' || s.stage === 'runup') { this.set('batting'); void hand; return; }
+    if (s.phase === 'ready' && s.stage !== 'runup' && this.ballView === 'follow') {
+      // The match opens with a slow look over the ground, and so does the change of ends after an over.
+      if (this.state === 'lobby') { this.set('opening', 1.9); return; }
+      const legal = s.balls ?? 0;
+      if (legal > 0 && legal % 6 === 0 && legal !== this.overShown && legal < (s.overs ?? 1) * 6) { this.overShown = legal; this.set('over-break', 2.6); return; }
+    }
+    if (s.phase === 'ready' || s.stage === 'runup') { this.set('batting'); this.struck = false; void hand; return; }
     if (s.stage === 'delivery') { this.set('delivery'); return; }
     const running = (s.runners ?? []).some(r => r.state === 'running' || r.state === 'turning');
     const held = (s.ballHeld ?? -1) >= 0;
-    if (held && running) { this.set('running'); return; }
+    // Held at the stumps with the batters still running: the side-on view of the crease. In the field: stay with the thrower.
+    if (held && running) {
+      const f = (s.fielders ?? []).find(f => f.id === s.ballHeld);
+      if (!f || Math.hypot(f.x, Math.abs(f.z) - 10.06) < 4) { this.set('running'); return; }
+    }
     if (held) { this.focus = { kind: 'fielder', id: s.ballHeld! }; this.set('fielding'); return; }
+    if (this.state === 'fielding' || this.state === 'catch') { this.set('ground-shot'); return; } // dropped or let through
     if (this.state === 'batting' || this.state === 'delivery') {
       // Unstruck ball past the batter (keeper / byes), or a slow defensive shot: follow the ball gently.
       this.set(s.launchVelocity ? 'ground-shot' : 'ball-follow');
@@ -128,10 +165,24 @@ export class CameraDirector {
     const previous = this.state;
     if (opts.replay) this.set('replay'); else this.choose(s, opts.lobby, hand);
     const ball = new THREE.Vector3(s.ball.x, s.ball.y, s.ball.z);
+    if (dt > 0) {
+      this.raw.copy(ball).sub(this.ballWas).divideScalar(dt);
+      if (this.raw.length() < 70) this.ballVel.lerp(this.raw, 1 - Math.exp(-dt / 0.05)); else this.ballVel.set(0, 0, 0);
+      this.ballWas.copy(ball);
+    }
+    this.look.stiffness = 4.5; this.pos.stiffness = 3.2;
     let fov = 47, cut = false;
     if (this.state === 'replay' && previous !== 'replay') { this.replayShot = 'side'; cut = true; }
     switch (this.state) {
       case 'lobby': this.wantPos.set(15, 9, 26); this.wantLook.set(0, 0.4, -7); fov = 47; cut = true; break;
+      case 'opening': case 'over-break': {
+        // Round and down over the ground, ending near the batting view so the last part is a short glide.
+        const opening = this.state === 'opening', k = Math.min(1, this.stateTime / (opening ? 1.9 : 2.6)), e = k * k * (3 - 2 * k);
+        const a = (opening ? 0.62 : -0.75) * (1 - e) * hand, d = THREE.MathUtils.lerp(opening ? 44 : 40, 24, e);
+        this.wantPos.set(Math.sin(a) * d, THREE.MathUtils.lerp(opening ? 17 : 13, 5.5, e), Math.cos(a) * d);
+        this.wantLook.set(0, 1, -3);
+        fov = 47; cut = true; break; // it follows this path exactly
+      }
       case 'batting': case 'delivery': {
         // Leave room at the striker's side for the batter and bat on narrow screens.
         const portrait = 1 - THREE.MathUtils.smoothstep(this.battingAspect, .46, .9);
@@ -160,41 +211,51 @@ export class CameraDirector {
         const v = s.launchVelocity ?? { x: 0, y: 0, z: 0 };
         this.wantLook.set(ball.x + v.x * 0.15, Math.max(0.5, ball.y * 0.6), ball.z + v.z * 0.15);
         this.clampField(this.wantLook, 3);
-        this.followFrom(this.wantLook, ball.y > 4 ? 11 : 8, 0.3);
-        fov = this.fovFor(this.wantPos.distanceTo(this.wantLook), 30, 52);
+        fov = this.follow(ball, ball.y > 3 ? 1 : 0);
+        this.wantPos.y = Math.max(8, this.wantPos.y);
         break;
       }
       case 'ball-follow': case 'ground-shot': case 'lofted': {
-        const v = s.launchVelocity ?? { x: 0, y: 0, z: 0 };
-        const lead = this.state === 'lofted' ? 0.55 : 0.35;
-        this.wantLook.set(ball.x + v.x * lead * 0.3, Math.max(0.5, ball.y * 0.6), ball.z + v.z * lead * 0.3);
-        this.clampField(this.wantLook, 3);
-        this.followFrom(this.wantLook, this.state === 'lofted' ? 11 : 8, 0.3);
-        fov = this.fovFor(this.wantPos.distanceTo(this.wantLook), 30, 52);
+        if (this.struck && this.clock - this.hitAt < (this.along.z < -0.6 ? LEAVES_BAT : LEAVES_BAT_SQUARE)) {
+          // Still the batting camera: it only starts to turn after the ball.
+          const f = this.frame;
+          this.wantPos.set(f.pos.x * hand, f.pos.y, f.pos.z);
+          this.wantLook.set(f.look.x * hand, f.look.y, f.look.z).lerp(ball, 0.25);
+          fov = f.fov; break;
+        }
+        fov = this.follow(ball, this.state === 'lofted' ? 1 : 0);
         break;
       }
       case 'fielding': case 'catch': {
         const f = this.fielder(s);
-        if (f) this.wantLook.set((f.x + ball.x) / 2, 1.0, (f.z + ball.z) / 2); else this.wantLook.copy(ball);
-        this.clampField(this.wantLook, 2);
-        this.followFrom(this.wantLook, this.state === 'catch' ? 6 : 7, this.state === 'catch' ? 0.5 : 0.4);
-        fov = this.fovFor(this.wantPos.distanceTo(this.wantLook), 28, 50);
+        // He turns to throw towards the wicket, so the camera stays on the wicket's side of him and sees his face.
+        this.wantLook.set(f ? f.x : ball.x, f ? (ball.y > 1.6 ? 1.5 : 1) : ball.y, f ? f.z : ball.z);
+        fov = this.follow(this.wantLook.clone(), 0, this.state === 'catch' ? 8.5 : 10);
         break;
       }
       case 'throw': {
-        const end = this.focus?.kind === 'stumps' ? this.focus.end : 'striker';
-        const sz = end === 'striker' ? 10.06 : -10.06;
-        this.wantLook.set(ball.x * 0.5, 1, (ball.z + sz) / 2);
-        this.followFrom(this.wantLook, 8, 0.3);
-        fov = 50; break;
+        // Behind the stumps the ball is thrown to: the thrower far off, the ball coming in, the man over the stumps ready.
+        const end = this.focus?.kind === 'stumps' ? this.focus.end : 'striker', sz = end === 'striker' ? 10.06 : -10.06;
+        if (this.ballView === 'still') { fov = this.follow(ball, 0); break; }
+        const u = this.along.set(this.thrownFrom.x, 0, this.thrownFrom.z - sz);
+        if (u.lengthSq() < 1) u.set(0, 0, -1); u.normalize();
+        // A little to the side, so the man at the stumps does not hide the thrower.
+        // A throw that misses runs on towards the camera: it backs away and keeps the ball in front of it.
+        const past = Math.max(0, -(ball.x * u.x + (ball.z - sz) * u.z)), back = 8 + (past > 0.8 ? 3 + past * 1.2 : 0);
+        this.wantPos.set(-u.x * back + u.z * 2.6, past > 0.8 ? 4.2 : 3.1, sz - u.z * back - u.x * 2.6);
+        const d = Math.hypot(ball.x, ball.z - sz);
+        this.wantLook.set(u.x * Math.min(9, d * .5), THREE.MathUtils.clamp(ball.y * .6, 1, 3.2), sz + u.z * Math.min(9, d * .5));
+        if (past > 0.8) this.wantLook.set(ball.x, 0.6, ball.z);
+        this.look.stiffness = 7; this.pos.stiffness = 5;
+        fov = 46; break;
       }
       case 'wicket': {
         const end = this.focus?.kind === 'stumps' ? this.focus.end : 'striker';
         const sz = end === 'striker' ? 10.06 : -10.06;
         // Side-on, low and close: the crease and the stumps for a close decision.
-        this.wantLook.set(0, 0.5, sz);
-        this.wantPos.set(9 * hand, 2.6, sz + (end === 'striker' ? -2.5 : 2.5));
-        fov = 40; break;
+        this.wantLook.set(0, 0.6, sz);
+        this.wantPos.set(7.5 * hand, 2.2, sz + (end === 'striker' ? -4 : 4));
+        fov = 36; break;
       }
       case 'running': {
         const rs = s.runners ?? [];
@@ -233,6 +294,14 @@ export class CameraDirector {
     // A cut (not a glide) into the celebration: the ball can be 60+ m from the batter, and a spring move that far is a
     // whip pan.
     if (this.state === 'celebrate' && previous !== 'celebrate') cut = true;
+    // Any other long move is a cut to another camera too, once: the new shot then moves smoothly.
+    // So is a turn to look the other way: gliding there would pass over the batter's head.
+    if (this.state !== 'result' && this.state !== 'inspect' && this.ballView === 'follow' && this.clock - this.cutAt > 0.6) {
+      const ax = this.look.value.x - this.pos.value.x, az = this.look.value.z - this.pos.value.z, bx = this.wantLook.x - this.wantPos.x, bz = this.wantLook.z - this.wantPos.z;
+      const turned = (ax * bx + az * bz) / Math.max(1e-6, Math.hypot(ax, az) * Math.hypot(bx, bz));
+      if (this.pos.value.distanceTo(this.wantPos) > CUT_DISTANCE || turned < 0.1) cut = true;
+    }
+    if (cut) this.cutAt = this.clock;
     if (cut || this.state === 'delivery' || (this.state === 'batting' && (previous === 'lobby' || s.stage === 'runup'))) {
       this.pos.snap(this.wantPos);
       this.look.snap(this.wantLook);
@@ -245,17 +314,44 @@ export class CameraDirector {
     return { position: this.pos.value, look: this.look.value, fov: this.fov };
   }
 
+  private cutAt = -9;
+  private readonly thrownFrom = new THREE.Vector3();
+
   /**
-   * Broadcast framing: the camera rides from a high anchor behind one end (the end opposite the subject) toward the
-   * subject by a fraction `approach`. Wide, horizon level, ball and field in view; never in the stands.
+   * The camera that goes where the ball goes: behind it, on the line from the bat, high enough to see the fielders, and
+   * further back as the ball travels. A ball in the air is looked at from lower down, against the stands. Returns the zoom.
    */
-  private followFrom(subject: THREE.Vector3, height: number, approach: number) {
-    const behindStriker = subject.z < 6;
-    const anchor = this.anchor.set(subject.x * 0.25, height + 4, behindStriker ? 30 : -30);
-    this.wantPos.copy(anchor).lerp(subject, approach);
-    this.wantPos.y = Math.max(height, this.wantPos.y);
+  private follow(subject: THREE.Vector3, air: number, near = 0): number {
+    const dx = subject.x - this.hitFrom.x, dz = subject.z - this.hitFrom.z, dist = Math.hypot(dx, dz);
+    if (this.ballView === 'still') {
+      const f = this.frame, h = Math.sign(this.wantPos.x) || 1;
+      this.wantPos.set(f.pos.x * h, 5.2, f.pos.z + 1.5);
+      this.wantLook.copy(subject); this.wantLook.y = Math.max(0.6, subject.y);
+      this.look.stiffness = 8;
+      return THREE.MathUtils.clamp(52 - dist * 0.42, 24, 52);
+    }
+    // The line of travel turns gently with the ball (a deflection, a fielder running round).
+    if (dist > 5) {
+      const k = Math.min(1, 0.06 + 0.5 / dist);
+      this.along.lerp(this.raw.set(dx / dist, 0, dz / dist), k * 0.35).normalize();
+    }
+    const back = near || (air ? THREE.MathUtils.clamp(11 + dist * 0.24, 11, 27) : THREE.MathUtils.clamp(9 + dist * 0.2, 9, 20));
+    const t = Math.max(-7.5, dist - back);
+    this.wantPos.set(this.hitFrom.x + this.along.x * t, 0, this.hitFrom.z + this.along.z * t);
+    // Right behind the batter he would hide the ball: start a step to the side.
+    const side = THREE.MathUtils.clamp(1 - (t + 7.5) / 12, 0, 1) * 1.6;
+    this.wantPos.x += -this.along.z * side; this.wantPos.z += this.along.x * side;
+    this.wantPos.y = near ? 2.9 : air ? THREE.MathUtils.clamp(3.4 + subject.y * 0.28 + dist * 0.03, 3.4, 11) : 3.6 + Math.min(4, dist * 0.075);
+    // The springs trail a moving target by about 2 / stiffness seconds: aim that far ahead of the ball.
+    // It starts to turn softly, then keeps up.
+    this.look.stiffness = 5 + 5 * THREE.MathUtils.smoothstep(this.clock - this.hitAt, 0.15, 0.8); this.pos.stiffness = 4.4;
+    this.wantLook.copy(subject);
+    if (!near) this.wantLook.addScaledVector(this.ballVel, Math.min(0.24, 1.7 / this.look.stiffness));
+    this.wantLook.y = near ? subject.y : Math.max(0.5, subject.y * 0.92 + this.ballVel.y * 0.12);
+    this.clampField(this.wantLook, -6);
+    const away = this.wantPos.distanceTo(subject);
+    return near ? 40 : THREE.MathUtils.clamp(56 - away * 1.05, 27, 48);
   }
-  private readonly anchor = new THREE.Vector3();
 
   private fielder(s: GameSnapshot) {
     const id = this.focus?.kind === 'fielder' ? this.focus.id : s.ballHeld ?? -1;

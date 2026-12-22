@@ -31,8 +31,8 @@ everything. "Done" means seen working. Webcam and phone play stay "ready to try"
 | 1 | Safe match: error screen, lost graphics, screen stays on, privacy and credits pages, licence, no developer pages | `checkpoint-2.5` to `2.7` | Done |
 | 2 | Batting controls: a new look for the buttons, a clean stick, the field on a round map of its own in a corner. Also a pitch map to bowl with | `checkpoint-3.1` | Done |
 | 3 | Fielders and keeper: look at the target, a real throwing action, catches, dives, the receiver ready at the stumps | `checkpoint-3.2` | Done |
-| 4 | Camera that follows the ball, like television | `checkpoint-3.3` | Working on it |
-| 5 | Batter, bowler, fielders and umpires: look and actions | `checkpoint-3.4` | |
+| 4 | Camera that follows the ball, like television | `checkpoint-3.3` | Done |
+| 5 | Batter, bowler, fielders and umpires: look and actions | `checkpoint-3.4` | Working on it |
 | 6 | Stadium, ground and light | `checkpoint-3.5` | |
 | 7 | Bat, ball and catching: physics, feel of a shot, sounds | `checkpoint-3.6` | |
 | 8 | Full match: toss, bat and bowl, chase | `checkpoint-3.7` | |

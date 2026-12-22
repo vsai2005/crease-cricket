@@ -28,7 +28,7 @@ import { cameraHint } from './missReason';
 import { autoOffset, ringView, slowMoScale } from './assistTime';
 import { Stadium } from './stadium';
 import type { BallVisibilityMode } from './ballVisibility';
-import type { BattingView } from './cameraDirector';
+import type { BallView, BattingView } from './cameraDirector';
 import { timingBar } from './timingBar';
 import './style.css';
 import './battingControls.css';
@@ -184,6 +184,7 @@ function App(){
  const activeBallVisibility=ballVisibility||(input==='camera'||coarsePointer?'high':'enhanced');
  // Playability V4: camera play defaults to the close batting view (the ball near the bat is ~2.4x larger on screen).
  const [battingView,setBattingView]=useState<BattingView|''>(()=>stored<BattingView|''>('crease.battingView','',['','close','broadcast']));
+ const [ballView,setBallView]=useState<BallView>(()=>stored<BallView|''>('crease.ballView','',['','follow','still'])||(matchMedia('(prefers-reduced-motion: reduce)').matches?'still':'follow'));
  const activeBattingView=battingView||(input==='camera'?'close':'broadcast');
  const [edgeHint,setEdgeHint]=useState<string|null>(null),edgeRef=useRef<string|null>(null);
  // Commentary caption: the line being spoken, shown for a few seconds (also when the browser has no voice).
@@ -205,6 +206,7 @@ function App(){
  useEffect(()=>{arena.current?.setPitchMarker(markerOn,markerStyle);},[markerOn,markerStyle,loaded]);
  useEffect(()=>{arena.current?.setBallVisibility(activeBallVisibility);},[activeBallVisibility,loaded]);
  useEffect(()=>{if(arena.current)arena.current.director.battingView=activeBattingView;},[activeBattingView,loaded]);
+ useEffect(()=>{if(arena.current)arena.current.director.ballView=ballView;},[ballView,loaded]);
  const autoRef=useRef(true),inputRef=useRef(input),readyRef=useRef(false); const controlRef=useRef(control);controlRef.current=control;
  useEffect(()=>{soundRef.current=sound;gameAudio.current.enabled=sound;},[sound]);
  useEffect(()=>{replaysRef.current=replaysOn;recorder.current.enabled=replaysOn;},[replaysOn]);
@@ -986,6 +988,7 @@ function App(){
     setBallVisibility(mode);store('crease.ballVisibility',mode);
    }}><option value="natural">Natural</option><option value="enhanced">Enhanced</option><option value="high">High Visibility</option></select></label>
    <label>Batting camera<select aria-label="Batting camera" value={activeBattingView} onChange={e=>{const v=e.target.value as BattingView;setBattingView(v);store('crease.battingView',v);}}><option value="close">Close · behind the batter</option><option value="broadcast">Broadcast · high and wide</option></select></label>
+   <label>Camera after the shot<select aria-label="Camera after the shot" value={ballView} onChange={e=>{const v=e.target.value as BallView;setBallView(v);store('crease.ballView',v);}}><option value="follow">Follow the ball · like television</option><option value="still">Stay behind the batter · calm</option></select></label>
    <label>Graphics<select aria-label="Graphics" value={quality} onChange={e=>setQuality(e.target.value as GraphicsPreference)}><option value="auto">Auto · {autoQuality==='low'?'Performance':autoQuality==='high'?'High (phone)':'Balanced'}</option><option value="low">Performance</option><option value="balanced">Balanced</option><option value="high">High (phone)</option><option value="ultra">Ultra</option></select></label><label className="check"><input type="checkbox" checked={batterySaver} onChange={e=>setBatterySaver(e.target.checked)}/> Battery saver · 30 FPS</label>
    <label>Ball pitch marker<select aria-label="Ball pitch marker" value={markerSetting} onChange={e=>setMarkerSetting(e.target.value as MarkerSetting)}><option value="auto">Auto · on in Easy, off in Natural</option><option value="on">Always on</option><option value="off">Off</option></select></label><label>Marker visibility<select aria-label="Marker visibility" value={markerStyle} onChange={e=>setMarkerStyle(e.target.value as 'subtle'|'bright')}><option value="bright">Bright</option><option value="subtle">Subtle</option></select></label><label>Body tracking<select aria-label="Body tracking" value={bodyMode} onChange={e=>{const v=e.target.value as BodyMode;setBodyMode(v);store('crease.bodyMode.v4',v);}}><option value="off">Bat only</option><option value="balanced">Full body (default) · you move, your batter moves</option></select></label><p className="tiny">Body tracking changes apply when the camera is next enabled.</p><label>Motion sensitivity <b>{sensitivity.toFixed(1)}×</b><input type="range" min="0.6" max="1.8" step="0.1" value={sensitivity} onChange={e=>setSensitivity(Number(e.target.value))} aria-label="Motion sensitivity"/></label><p className="tiny">Camera frames stay on this device. No account or server is needed for play. Motion recognition is an experimental arcade input.</p><button className="primary" onClick={()=>setSettings(false)}>Save settings <span>✓</span></button><p className="legal"><a href="/privacy.html" target="_blank" rel="noreferrer">Privacy</a> <a href="/credits.html" target="_blank" rel="noreferrer">Credits</a></p></section></div>}
   {!playing&&<footer><span>BUILT FOR THE LOVE OF THE GAME</span><span>LOCAL INFERENCE <i/> ZERO UPLOADS</span><nav><a href="/privacy.html">Privacy</a><a href="/credits.html">Credits</a>{import.meta.env.DEV&&<a href="/apps/motion-lab/">Motion lab ↗</a>}</nav></footer>}

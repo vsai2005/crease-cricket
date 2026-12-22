@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CameraDirector } from '../apps/web/src/cameraDirector';
-import type { GameSnapshot } from '../packages/cricket';
+import * as THREE from 'three';
+import { CricketGame, type GameSnapshot } from '../packages/cricket';
 
 // Minimal snapshots: the director reads only phase / stage / events / history / runners / ball.
 const snap = (over: Partial<GameSnapshot>): GameSnapshot => ({
@@ -58,5 +59,43 @@ describe('camera director: boundary celebration (Stage 8A)', () => {
     const away = d.update(r(-4, 8, 3.6, [bat]), 1 / 60, { ...opts, replay: true }); // struck, 13.5 m clear: cut to follow
     expect(away.position.x).not.toBeCloseTo(-9.15, 1);
     expect(away.position.y).toBeGreaterThanOrEqual(8);
+  });
+});
+
+describe('camera director: follows the ball after the hit', () => {
+  // A real ball, real field: where the ball is on the screen in every frame until it is dead.
+  const play = (shot: 'cover' | 'pull' | 'sweep' | 'loft', seed: number, ballView: 'follow' | 'still') => {
+    const g = new CricketGame({ seed, difficulty: 'practice' }), d = new CameraDirector(), cam = new THREE.PerspectiveCamera(47, 16 / 9, .1, 400);
+    d.ballView = ballView; d.battingView = 'close'; g.start();
+    const step = () => { g.update(1 / 30); const s = g.getSnapshot(), v = d.update(s, 1 / 30, opts); cam.position.copy(v.position); cam.lookAt(v.look); cam.fov = v.fov; cam.updateProjectionMatrix(); cam.updateMatrixWorld(); return s; };
+    const contact = g.getSnapshot().contactTime; while (g.getSnapshot().time < contact - .03) step();
+    g.swing(shot, .82);
+    let frames = 0, seen = 0, swings = 0, moved = 0; const was = cam.quaternion.clone(), at = new THREE.Vector3();
+    for (let i = 0; i < 360; i++) {
+      was.copy(cam.quaternion); at.copy(cam.position);
+      const s = step(); if (s.phase === 'result' || s.phase === 'ready') break; if (s.stage !== 'in-play') continue;
+      const p = new THREE.Vector3(s.ball.x, s.ball.y, s.ball.z).project(cam); frames++; if (p.z < 1 && Math.abs(p.x) < 1 && Math.abs(p.y) < 1) seen++;
+      const jump = at.distanceTo(cam.position); moved = Math.max(moved, jump);
+      if (jump < 4 && was.angleTo(cam.quaternion) * 30 > Math.PI) swings++; // half a turn a second, not a cut
+      expect(cam.position.y).toBeGreaterThan(2); expect(Math.hypot(cam.position.x / 64, cam.position.z / 70)).toBeLessThan(1.01);
+    }
+    return { seen: seen / frames, swings, moved };
+  };
+  it('keeps the ball in the picture without whipping round', () => {
+    for (const shot of ['cover', 'pull', 'sweep', 'loft'] as const) for (const seed of [2, 7]) {
+      const r = play(shot, seed, 'follow');
+      expect(r.seen, `${shot} ${seed}`).toBeGreaterThan(.95); expect(r.swings, `${shot} ${seed}`).toBeLessThan(3);
+    }
+  });
+  it('the calm camera stays behind the batter and only turns', () => {
+    const r = play('cover', 2, 'still');
+    expect(r.seen).toBeGreaterThan(.9); expect(r.moved).toBeLessThan(1);
+  });
+  it('opens the match with a look over the ground and is in place when the bowler runs in', () => {
+    const d = new CameraDirector(); d.update(snap({ phase: 'ready' }), 1 / 60, { ...opts, lobby: true });
+    const first = d.update(snap({ phase: 'ready', stage: undefined }), 1 / 60, opts).position.y;
+    expect(d.state).toBe('opening'); expect(first).toBeGreaterThan(10);
+    d.update(snap({ phase: 'bowling', stage: 'runup' }), 1 / 60, opts);
+    expect(d.state).toBe('batting');
   });
 });
