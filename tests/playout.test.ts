@@ -38,3 +38,18 @@ describe('bat playout', () => {
     expect(Math.hypot(a.tip.x - b.tip.x, a.tip.y - b.tip.y, a.tip.z - b.tip.z)).toBeLessThan(1e-6);
   });
 });
+
+it('holds a brief lost pose without carrying velocity through a missing observation',()=>{
+  const p=new BatPlayout();
+  for(const t of [0,50])p.push(t,swing(t).grip,swing(t).tip,t+60);
+  const last=p.sample(110)!;
+  p.lost(125);
+  expect(p.at(50)).toBeNull();
+  expect(p.sample(180)?.grip).toEqual(last.grip);
+  p.lost(230);
+  expect(p.sample(280)).toBeNull();
+  const next=swing(500);
+  p.push(500,next.grip,next.tip,560);
+  expect(p.sample(580)?.grip).toEqual(next.grip);
+  expect(p.missing).toBe(false);
+});

@@ -57,11 +57,26 @@ export class BatPlayout {
   /** A pause in samples longer than this restarts the playout at the newest sample (no slow-motion catch-up). */
   static readonly GAP_MS = 350;
 
-  reset(): void { this.hist = []; this.intervals = []; this.clock = null; this.lastRender = this.lastArrival = this.lastShownAt = -Infinity; this.shown = null; this.shownNewest = -Infinity; this.offGrip = { x: 0, y: 0, z: 0 }; this.angle = 0; this.predictMs = 90; }
+  private lostAt:number|null=null;
+  get missing(){return this.lostAt!==null;}
+  /** Freeze the last display pose through a brief dropout. Never use motion
+   * across a missing observation as velocity for extrapolation. */
+  lost(nowMs:number){
+    if(this.lostAt!==null)return;
+    this.lostAt=nowMs;
+    this.hist=[];
+    this.intervals=[];
+    this.clock=null;
+  }
+  reset(): void { this.lostAt=null; this.hist = []; this.intervals = []; this.clock = null; this.lastRender = this.lastArrival = this.lastShownAt = -Infinity; this.shown = null; this.shownNewest = -Infinity; this.offGrip = { x: 0, y: 0, z: 0 }; this.angle = 0; this.predictMs = 90; }
 
   /** A trusted camera bat sample (wall-clock capture time, ms) as sent to the physics. Untrusted samples are not drawn
    * from either: the playout holds the last trusted pose. */
   push(tMs: number, grip: Point, tip: Point, arrivalMs: number): void {
+    if(this.lostAt!==null){
+      if(arrivalMs-this.lostAt>150)this.reset();
+      this.lostAt=null;
+    }
     const last = this.hist.at(-1);
     if (last && tMs <= last.t) return;
     if (last) {
@@ -98,6 +113,10 @@ export class BatPlayout {
 
   /** The drawn bat at render time `nowMs`: measured trajectory, bounded damped extension, smooth reconciliation. */
   sample(nowMs: number): PlayoutSample | null {
+    if(this.lostAt!==null){
+      if(!this.shown || nowMs-this.lostAt>150)return null;
+      return {...this.shown,t:this.shownNewest,inferredMs:Math.max(1,nowMs-this.lostAt)};
+    }
     const t = this.timeAt(nowMs);
     if (t === null) return null;
     const newest = this.hist[this.hist.length - 1];

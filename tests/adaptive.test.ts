@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PoseWindow, usefulMinimum, distantFieldDetail, backgroundFielder, ADAPT, AdaptiveRender, SCALE_FLOOR, TIERS } from '../apps/web/src/adaptive';
+import { CameraCadence, PoseWindow, usefulMinimum, distantFieldDetail, backgroundFielder, ADAPT, AdaptiveRender, SCALE_FLOOR, TIERS } from '../apps/web/src/adaptive';
 
 describe('hardware-adaptive render tier', () => {
   it('steps decorative cost down under sustained low pose rate, one tier per window, crowd before shadows before scale', () => {
@@ -81,4 +81,27 @@ it('only trims distant outfield joint work before the live play',()=>{
   }
   for(const state of ['catch','dive','collect','intercept','throw','chase'])
     expect(distantFieldDetail(1,state,false,900)).toBe(false);
+});
+
+it('requires sustained rendering and tracking headroom for 60 Hz, then backs off',()=>{
+  const c=new CameraCadence();
+  const feed=(time:number,poses=26,cost=6)=>{
+    const fps=c.fps;
+    for(let i=0;i<fps;i++)c.draw(cost,1000/fps);
+    c.sample({posesPerSec:poses,ageP95Ms:90},time);
+  };
+  for(let i=1;i<=3;i++)feed(i*1000);
+  expect(c.fps).toBe(30);
+  feed(4000);
+  expect(c.fps).toBe(60);
+  feed(5000,13);
+  expect(c.fps).toBe(30);
+  for(let i=6;i<35;i++)feed(i*1000);
+  expect(c.fps).toBe(30);
+  for(let i=35;i<=38;i++)feed(i*1000);
+  expect(c.fps).toBe(60);
+  feed(39000,27,16);
+  expect(c.fps).toBe(30);
+  c.reset();
+  expect(c.fps).toBe(30);
 });

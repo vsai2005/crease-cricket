@@ -165,3 +165,28 @@ export class PoseWindow {
     return {posesPerSec:usable*1000/elapsed,ageP95Ms:ages[Math.ceil(ages.length*.95)-1]??0};
   }
 }
+
+/** Allow a desktop camera session to try 60 Hz only with sustained spare
+ * render and tracking time. A slow trial backs off for the next 30 s. */
+export class CameraCadence {
+  private fast=false;
+  private good=0;
+  private retryAt=0;
+  private draws=0;
+  private slow=0;
+  reset(){ this.fast=false; this.good=this.draws=this.slow=this.retryAt=0; }
+  get fps(){return this.fast?60:30;}
+  draw(costMs:number,intervalMs:number){
+    this.draws++;
+    if(costMs>10 || intervalMs>(this.fast?24:42)) this.slow++;
+  }
+  sample(s:WorkloadSample,now:number){
+    const eligible=this.draws>=(this.fast?50:28) && this.slow<=this.draws*.1 &&
+      s.posesPerSec>=(this.fast?18:24) && s.ageP95Ms<=(this.fast?140:110);
+    this.draws=this.slow=0;
+    if(!eligible){
+      if(this.fast)this.retryAt=now+30000;
+      this.fast=false;this.good=0;
+    }else if(now>=this.retryAt && ++this.good>=4) this.fast=true;
+  }
+}

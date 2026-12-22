@@ -41,7 +41,7 @@ import type { PoseFrame } from '../../../packages/motion-sdk/index';
 import { logEvent, recording } from './motionLog';
 import { GameAudio } from './audio';
 import { Commentator } from './commentary';
-import { AdaptiveRender, FrameScaler, PoseWindow, usefulMinimum } from './adaptive';
+import { AdaptiveRender, CameraCadence, FrameScaler, PoseWindow, usefulMinimum } from './adaptive';
 import { EngineClock } from './engineClock';
 import { AutoGraphics, graphicsChoice, RefreshPacer } from './render/graphics';
 import { DeliveryTiming } from './deliveryTiming';
@@ -392,8 +392,8 @@ function App(){
    let renderFps=Math.min(60,Math.max(10,Number(rq.get('rfps')??30)||30));
    // Hardware-adaptive render (camera play): off when a render knob is fixed in the URL or ?adapt=0.
    const adaptOn=rq.get('adapt')!=='0'&&!rq.has('rscale')&&!rq.has('rshadow')&&!rq.has('rfps');
-   const adaptive=new AdaptiveRender(),poseWindow=new PoseWindow();
-   function resetWindow(){poseWindow.reset();adaptive.clearHistory();}
+   const cadence=new CameraCadence(),adaptive=new AdaptiveRender(),poseWindow=new PoseWindow();
+   function resetWindow(){cadence.reset();poseWindow.reset();adaptive.clearHistory();}
    // Graphics V3 step 10: dynamic render scale from frame time (all modes), tried before a camera-play tier drop.
    // ?dscale=0 holds it at 1 (measurement tools).
    const dscaleOn=rq.get('dscale')!=='0',scaler=new FrameScaler();
@@ -423,8 +423,10 @@ function App(){
     }
     const ms=lastDraw?now-lastDraw:0;
     lastDraw=now;
-    const start=timings?performance.now():0;
+    const measureCamera=adaptOn&&!lobby&&inputRef.current==='camera';
+    const start=timings||measureCamera?performance.now():0;
     stadium.draw(s,drawDt,lobby,ms);drawDt=0;
+    if(measureCamera)cadence.draw(performance.now()-start,ms);
     if(timings&&!lobby){
      const end=performance.now();
      timings.draw(end,end-start);
@@ -571,7 +573,7 @@ function App(){
       // Camera setup (no physics yet) shows the latest pose.
       const o=liveOpts.current;
       const played=screenRef.current==='play'?batPlayout.current.sample(now):null;
-      const pose=played?null:motion.current.sampleBat(now);
+      const pose=played||(screenRef.current==='play'&&batPlayout.current.missing)?null:motion.current.sampleBat(now);
       const wb=played?{grip:played.grip,tip:played.tip}:pose&&(screenRef.current==='play'||screenRef.current==='camera')?batToWorld(pose,{hand:o.hand,mode:o.control,movement:o.movement,sensitivity:o.sensitivity,neutral:motion.current.neutral}):null;
       if(import.meta.env.DEV)(window as unknown as {__playoutBat:unknown}).__playoutBat=played;
       if(played){inferredFrames.current.push(played.inferredMs>0?1:0);if(inferredFrames.current.length>120)inferredFrames.current.shift();}
@@ -601,7 +603,11 @@ function App(){
     scaler.minScale=camPlay&&adaptOn?usefulMinimum(baseFloor,appliedCameraTier?.scale??1):baseFloor;
     if(camPlay&&adaptOn&&motion.current&&readyRef.current&&s.phase!=='paused'&&!settingsRef.current){
      const sample=poseWindow.sample(motion.current.stats,now,motion.current.quality.trusted.count);
-     if(sample)adaptive.update(sample,now);
+     if(sample){
+      adaptive.update(sample,now);
+      if(stadium.phoneDisplay||batterySaverRef.current||player.current.active||adaptive.tier.fps<30)cadence.reset();
+      else cadence.sample(sample,now);
+     }
     }else resetWindow();
     if(camPlay&&adaptOn&&s.phase==='ready'&&appliedCameraTier!==adaptive.tier){
      appliedCameraTier=adaptive.tier;
@@ -620,7 +626,8 @@ function App(){
     else if(arena.current)arena.current.replaying=false;
     const menuOpen=settingsRef.current||s.phase==='paused';
     const limit=stadium.phoneDisplay||batterySaverRef.current||menuOpen?30:0;
-    const cap=cameraSetup?8:camPlay?Math.min(renderFps,limit||Infinity):limit;
+    const cameraCap=adaptOn&&renderFps===30&&!player.current.active?cadence.fps:renderFps;
+    const cap=cameraSetup?8:camPlay?Math.min(cameraCap,limit||Infinity):limit;
     const drew=draw(drawSnap,now,cameraSetup?realDt:dt,cap,cameraSetup,!cameraSetup&&!menuOpen);
     // Playability V4 swing-now ring (camera Beginner / Easy): closes on the ball as it reaches the bat.
     const rg=ringEl.current;
@@ -738,7 +745,7 @@ function App(){
        if(pose.trusted)batPlayout.current.push(pose.timestamp,w.grip,w.tip,performance.now());
       }}
    },
-   onBatLost:ageMs=>{resetPhoneInput();if(screenRef.current==='play')engine.current.batLost(engineLag(ageMs));},
+   onBatLost:ageMs=>{batPoseRef.current=null;batPlayout.current.lost(performance.now());resetPhoneInput();if(screenRef.current==='play')engine.current.batLost(engineLag(ageMs));},
    onSwing:e=>{
     const accepted=screenRef.current==='play'&&readyRef.current&&!e.physicalOnly;
     logEvent({type:'swing',shot:e.shot,confidence:e.confidence,power:+e.power.toFixed(2),peakSpeed:+e.peakSpeed.toFixed(2),excursion:+(e.excursion??0).toFixed(2),dur:Math.round(e.endTime-e.startTime),intended:intendedRef.current,screen:screenRef.current,accepted});
