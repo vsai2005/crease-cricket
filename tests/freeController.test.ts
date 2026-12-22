@@ -140,3 +140,27 @@ it('uses the newest completed copy when bitmap promises resolve out of order',as
   expect(h.c.stats.dispatchAgeMs).toEqual([60]);
   h.c.stop();
 });
+
+it('dispatches a ready worker frame before callbacks and preserves result order',async()=>{
+  const frames=idleFrames(spec,500);
+  const h=await harness(frames,66,async()=>({close:vi.fn()} as unknown as ImageBitmap));
+  const engine=await vi.mocked(createPoseEngine).mock.results.at(-1)!.value;
+  const order:string[]=[];
+  let finish!:()=>void;
+  engine.infer=async(_:unknown,time:number)=>{
+    order.push('dispatch '+time);
+    if(order.length===1)await new Promise<void>(resolve=>{finish=resolve;});
+    return {frame:{...frames[0],timestamp:time},inferenceMs:45};
+  };
+  const record=h.c.quality.record.bind(h.c.quality);
+  vi.spyOn(h.c.quality,'record').mockImplementation((...args)=>{
+    order.push('result '+args[0].timestamp);
+    return record(...args);
+  });
+  await h.run(2);
+  expect(order).toEqual(['dispatch 6']);
+  finish();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(order).toEqual(['dispatch 6','dispatch 72','result 6','result 72']);
+  h.c.stop();
+});
