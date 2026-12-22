@@ -15,7 +15,7 @@ try {
     page.setDefaultTimeout(150000);
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
-    await page.goto(location + '?probe=1&gfx=' + gfx + '&dscale=0');
+    await page.goto(location + '?seed=2026&probe=1&gfx=' + gfx + '&dscale=0');
     await page.getByRole('button', {name:'Quick match'}).click();
     const start = page.getByRole('button', {name: /Start the (over|match)/});
     await start.waitFor();

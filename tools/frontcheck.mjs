@@ -3,7 +3,7 @@
 import { chromium } from '@playwright/test';
 const b = await chromium.launch({ channel: 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const p = await b.newPage({ viewport: { width: 320, height: 200 } });
-await p.goto('http://127.0.0.1:45173/');
+await p.goto('http://127.0.0.1:45173/?seed=2026');
 await p.waitForFunction(() => window.__arena?.bowler, null, { timeout: 120000 });
 await p.waitForTimeout(1500);
 console.log(await p.evaluate(() => {

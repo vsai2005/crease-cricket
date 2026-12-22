@@ -10,7 +10,7 @@ try{
   const game=await b.newPage({viewport:{width:1280,height:720}});
   const errors=[];
   game.on('pageerror',e=>errors.push(e.message));
-  await game.goto(base+'/?gfx=performance&delegate=cpu');
+  await game.goto(base+'/?seed=2026&gfx=performance&delegate=cpu');
   await game.getByRole('button',{name:/Quick match/}).click({timeout:120000});
   await game.getByLabel('Control mode').selectOption('camera');
   await game.getByRole('combobox',{name:'Session'}).selectOption('free');

@@ -1,7 +1,7 @@
 import { graphicsChrome } from './graphicsChrome.mjs';
 // Throttled phone probe: node tools/phone_probe.mjs [url] [seconds]
 // Reports load time, GPU renderer (to catch SwiftShader software rendering) and draws/s.
-const url = process.argv[2] ?? 'http://127.0.0.1:4173/';
+const url = process.argv[2] ?? 'http://127.0.0.1:4173/?seed=2026';
 const seconds = Number(process.argv[3] ?? 12);
 const browser = await graphicsChrome([], process.env.PROBE_SWIFTSHADER === '1');
 try {

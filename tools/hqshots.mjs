@@ -8,7 +8,7 @@ try {
   const page=await browser.newPage({viewport:{width:768,height:768}});
   page.on('pageerror',e=>console.error(e.message));
   page.on('console',m=>{if(m.type()==='error')console.error(m.text().slice(0,600))});
-  await page.goto('http://127.0.0.1:45173/?gfx=ultra&dscale=0',{waitUntil:'domcontentloaded'});
+  await page.goto('http://127.0.0.1:45173/?seed=2026&gfx=ultra&dscale=0',{waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>window.__arena?.umpires?.length,null,{timeout:180000});
   await page.evaluate(async()=>{const a=window.__arena;await a.ready;a.debug={pos:[0,2,0],look:[0,1,1],shot:'straight',progress:0}});
   await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));

@@ -5,7 +5,7 @@
 import { chromium } from '@playwright/test';
 const b = await chromium.launch({ channel: 'chrome', args: ['--ignore-gpu-blocklist'] });
 const p = await b.newPage({ viewport: { width: 640, height: 360 } });
-await p.goto('http://127.0.0.1:45173/?gfx=performance&dscale=0');
+await p.goto('http://127.0.0.1:45173/?seed=2026&gfx=performance&dscale=0');
 await p.waitForFunction(() => window.__arena?.umpires?.length, null, { timeout: 180000 });
 await p.evaluate(async () => { await window.__arena.ready; });
 const measure = () => p.evaluate(() => {

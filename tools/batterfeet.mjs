@@ -6,7 +6,7 @@ const [video, secsArg, query = ''] = process.argv.slice(2), secs = +(secsArg ?? 
 const args = ['--enable-unsafe-swiftshader', ...(keyboard ? [] : ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${video}`])];
 const b = await chromium.launch({ channel: 'chrome', args });
 const p = await (await b.newContext({ viewport: { width: 1000, height: 700 }, permissions: keyboard ? [] : ['camera'] })).newPage();
-await p.goto(`http://127.0.0.1:45173/?${query}`);
+await p.goto(`http://127.0.0.1:45173/?seed=2026&${query}`);
 await p.waitForFunction(() => !document.querySelector('.primary')?.disabled, null, { timeout: 120000 });
 await p.click('.primary'); await p.waitForTimeout(300);
 if (!keyboard) { await p.selectOption('select >> nth=2', 'camera'); await p.selectOption('select >> nth=5', 'free'); }

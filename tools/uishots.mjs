@@ -6,7 +6,7 @@ const b = await chromium.launch({ channel: 'chrome', args: ['--ignore-gpu-blockl
 const p = await b.newPage({ viewport: { width: +w, height: +h } });
 const errs = []; p.on('pageerror', e => errs.push(e.message));
 const shot = async name => p.screenshot({ path: `test-results/shots/${tag}-${name}.png` });
-await p.goto('http://127.0.0.1:45173/?gfx=balanced');
+await p.goto('http://127.0.0.1:45173/?seed=2026&gfx=balanced');
 await p.waitForFunction(() => !document.querySelector('.primary')?.disabled, null, { timeout: 120000 });
 await p.waitForTimeout(1500); await shot('lobby');
 await p.click('.primary'); await p.waitForTimeout(700); await shot('setup');

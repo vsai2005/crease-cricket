@@ -1,7 +1,7 @@
 import { chromium } from '@playwright/test';
 const b=await chromium.launch({channel:'chrome',args:['--enable-unsafe-swiftshader']});
 const p=await b.newPage({viewport:{width:1440,height:900}});
-await p.goto('http://127.0.0.1:45173/');
+await p.goto('http://127.0.0.1:45173/?seed=2026');
 await p.waitForFunction(()=>!document.querySelector('.primary')?.disabled,null,{timeout:60000});
 await p.click('.primary');await p.waitForTimeout(300);await p.click('.primary');await p.waitForTimeout(3000);
 const r=await p.evaluate(()=>{const a=window.__arena;const s={phase:'ready',time:0,shot:'straight',swingProgress:0,ball:{x:0,y:0,z:0}};

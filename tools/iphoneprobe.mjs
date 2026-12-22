@@ -9,7 +9,7 @@ try {
   const game = await browser.newPage({viewport:{width:1280,height:720}});
   game.setDefaultTimeout(30000);
   game.on('pageerror', e => errors.push(e.message));
-  await game.goto(base + '/?gfx=performance');
+  await game.goto(base + '/?seed=2026&gfx=performance');
   await game.getByRole('button',{name:/Quick match/}).click({timeout:120000});
   await game.getByLabel('Control mode').selectOption('camera');
   await expect(game.getByRole('combobox',{name:'Movement'})).toHaveValue('full');

@@ -13,7 +13,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
   const errors = [];
   page.on('pageerror', err => errors.push(err.message));
-  await page.goto(url + '?gfx=performance&probe=1');
+  await page.goto(url + '?seed=2026&gfx=performance&probe=1');
   for (const state of ['online', 'offline']) {
     if (state === 'offline') {
       await page.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 90000 });
@@ -59,7 +59,7 @@ try {
     const context = await browser.newContext({ viewport: { width: 960, height: 540 } });
     const visitor = await context.newPage();
     const open = async gfx => {
-      await visitor.goto(url + '?probe=1&gfx=' + gfx);
+      await visitor.goto(url + '?seed=2026&probe=1&gfx=' + gfx);
       await visitor.waitForFunction(() => window.__arena?.umpires?.length, null, { timeout: 180000 });
       await visitor.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 90000 });
       return visitor.evaluate(async optional => {

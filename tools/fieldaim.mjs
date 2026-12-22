@@ -8,7 +8,7 @@ const q = process.argv[2] || 'gfx=balanced', seeds = +(process.argv[3] ?? 24), d
 const b = await graphicsChrome();
 const p = await b.newPage(process.env.PHONE ? { viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true } : { viewport: { width: 480, height: 400 } });
 p.on('pageerror', e => console.error(e.message));
-await p.goto(`http://127.0.0.1:45173/?${q}&dscale=0`);
+await p.goto(`http://127.0.0.1:45173/?seed=2026&${q}&dscale=0`);
 await p.waitForFunction(() => window.__arena?.fielders?.length >= 10 && window.__arena.fieldMixers.size >= 10 && window.__arena.batter, null, { timeout: 180000 });
 await p.waitForTimeout(3000);
 const root = process.cwd();

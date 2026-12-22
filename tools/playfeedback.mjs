@@ -12,7 +12,7 @@ await p.addInitScript(() => {
   const synth = window.speechSynthesis;
   if (synth) { const orig = synth.speak.bind(synth); synth.speak = u => { window.__spoken.push({ text: u.text, t: +(document.getElementById('game-state')?.dataset.time ?? 0) }); try { orig(u); } catch { /* headless */ } }; }
 });
-await p.goto('http://127.0.0.1:45173/');
+await p.goto('http://127.0.0.1:45173/?seed=2026');
 await p.waitForFunction(() => !document.querySelector('.primary')?.disabled, null, { timeout: 90000 });
 await p.click('.primary'); await p.waitForTimeout(300);
 await p.selectOption('select >> nth=0', diff);

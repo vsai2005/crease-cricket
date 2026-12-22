@@ -4,7 +4,7 @@ import { chromium } from '@playwright/test';
 const browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] });
 try {
   const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
-  await page.goto('http://127.0.0.1:45173/');
+  await page.goto('http://127.0.0.1:45173/?seed=2026');
   await page.waitForFunction(() => window.__arena?.batter && window.__snap, null, { timeout: 120000 });
   const { rows, failures } = await page.evaluate(async () => {
     const { BATTING_GRIP: grip, gripFrame } = await import('/apps/web/src/battingGrip.ts');

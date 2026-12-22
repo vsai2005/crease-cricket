@@ -52,7 +52,7 @@ function toI420({ w, h, px }) {
 
 const b = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] });
 const p = await b.newPage({ viewport: { width: W, height: H } });
-await p.goto((process.env.CRICKET_E2E_URL ?? 'http://127.0.0.1:45173')+'/?gfx=performance');
+await p.goto((process.env.CRICKET_E2E_URL ?? 'http://127.0.0.1:45173')+'/?seed=2026&gfx=performance');
 await p.waitForFunction(() => !document.querySelector('.primary')?.disabled && window.__arena?.batter, null, { timeout: 90000 });
 await p.addStyleTag({ content: 'main>*:not(.world){display:none!important}.world-shade{display:none!important}' });
 // Script keyframes: [frame, batterX, cameraZ, swingProgress].

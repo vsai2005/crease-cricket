@@ -18,7 +18,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const b = await chromium.launch({ channel: 'chrome', args: ['--ignore-gpu-blocklist'] });
   try {
     const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
-    await p.goto(`http://127.0.0.1:45173/?gfx=${gfx}&tod=${tod}&dscale=0`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+    await p.goto(`http://127.0.0.1:45173/?seed=2026&gfx=${gfx}&tod=${tod}&dscale=0`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
     await p.waitForFunction(() => window.__arena?.umpires?.length, null, { timeout: 180000 });
     await p.evaluate(async () => { await window.__arena.ready; });
     await p.addStyleTag({ content: 'main>*:not(.world){display:none!important}.world-shade{display:none!important}' });

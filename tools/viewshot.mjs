@@ -4,7 +4,7 @@ import { graphicsChrome } from './graphicsChrome.mjs';
 const [out, gfx = 'ultra', pos = '0,9,-40', look = '0,1.2,9', w = 1280, h = 720] = process.argv.slice(2);
 const b = await graphicsChrome();
 const p = await b.newPage({ viewport: { width: +w, height: +h } });
-await p.goto(`http://127.0.0.1:45173/?gfx=${gfx}&dscale=0`);
+await p.goto(`http://127.0.0.1:45173/?seed=2026&gfx=${gfx}&dscale=0`);
 await p.waitForFunction(() => window.__arena?.umpires?.length, null, { timeout: 180000 });
 await p.evaluate(async () => { await window.__arena.ready; await window.__arena.extrasReady; });
 await p.addStyleTag({ content: 'main>*:not(.world){display:none!important}.world-shade{display:none!important}' });

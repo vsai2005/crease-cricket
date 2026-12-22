@@ -5,7 +5,7 @@ import { writeFileSync } from 'node:fs';
 const [shot = 'straight', tag = 'shot'] = process.argv.slice(2);
 const b = await chromium.launch({ channel: 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const p = await b.newPage({ viewport: { width: 360, height: 420 } });
-await p.goto('http://127.0.0.1:45173/');
+await p.goto('http://127.0.0.1:45173/?seed=2026');
 await p.waitForFunction(() => window.__arena?.batter, null, { timeout: 120000 });
 await p.addStyleTag({ content: 'main>*:not(.world){display:none!important}.world-shade{display:none!important}' });
 const frames = [];

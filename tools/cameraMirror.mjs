@@ -13,7 +13,7 @@ try {
     navigator.mediaDevices.getUserMedia = async () => { throw Error('Camera disabled by test'); };
   });
   const port = Number(process.env.PORT || 4173);
-  await page.goto(`http://127.0.0.1:${port}/?gfx=performance&probe=1`);
+  await page.goto(`http://127.0.0.1:${port}/?seed=2026&gfx=performance&probe=1`);
   await page.getByRole('button', { name: /Quick match/i }).first().click({ timeout: 120000 });
   await page.waitForFunction(() => !!window.__arena?.batter?.rig, null, { timeout: 90000 });
   const results = await page.evaluate(() => {

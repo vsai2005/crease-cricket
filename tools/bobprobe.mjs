@@ -4,7 +4,7 @@ import { graphicsChrome } from './graphicsChrome.mjs';
 const [gfx = 'performance', view = 'phone', secs = '4'] = process.argv.slice(2);
 const b = await graphicsChrome();
 const p = await b.newPage(view === 'phone' ? { viewport: { width: 844, height: 390 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true } : { viewport: { width: 1280, height: 720 } });
-await p.goto(`http://127.0.0.1:45173/?gfx=${gfx}`);
+await p.goto(`http://127.0.0.1:45173/?seed=2026&gfx=${gfx}`);
 const go = l => view === 'phone' ? l.tap() : l.click();
 const qm = p.getByRole('button', { name: 'Quick match' }); await qm.waitFor({ timeout: 180000 }); while (!(await qm.isEnabled())) await p.waitForTimeout(200);
 await go(qm);

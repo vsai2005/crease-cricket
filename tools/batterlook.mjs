@@ -5,7 +5,7 @@ const tag = process.argv[2] ?? 'x';
 const b = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] });
 const p = await b.newPage({ viewport: { width: 900, height: 900 } });
 const errs = []; p.on('pageerror', e => errs.push(e.message));
-await p.goto('http://127.0.0.1:45173/?gfx=ultra');
+await p.goto('http://127.0.0.1:45173/?seed=2026&gfx=ultra');
 await p.waitForFunction(() => !document.querySelector('.primary')?.disabled && window.__arena?.batter, null, { timeout: 120000 });
 await p.click('.primary'); await p.waitForTimeout(300); await p.click('.primary'); await p.waitForTimeout(1500);
 await p.evaluate(() => { for (const el of document.querySelectorAll('.score-hud, .bottom-hud, .delivery-label, header, .hud-top, .shot-card, .verdict-flash')) el.style.visibility = 'hidden'; });

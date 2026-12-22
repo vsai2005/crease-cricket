@@ -7,7 +7,7 @@ import { resolve } from 'node:path';
 const video = resolve(process.argv[2]), secs = +(process.argv[3] ?? 30), out = process.argv[4];
 const b = await chromium.launch({ channel: 'chrome', headless: !process.env.HEADED, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${video}`] });
 const p = await (await b.newContext({ viewport: { width: 1280, height: 720 }, permissions: ['camera'] })).newPage();
-await p.goto('http://127.0.0.1:45173/?body=balanced');
+await p.goto('http://127.0.0.1:45173/?seed=2026&body=balanced');
 await p.waitForFunction(() => !document.querySelector('.primary')?.disabled, null, { timeout: 90000 });
 await p.click('.primary'); await p.waitForTimeout(300);
 await p.selectOption('select >> nth=2', 'camera'); await p.selectOption('select >> nth=5', 'free');

@@ -12,7 +12,7 @@ const p = await b.newPage(phone
   ? { viewport: { width: 844, height: 390 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true }
   : { viewport: { width: 1280, height: 720 } });
 await p.addInitScript(v => { if (v) localStorage.setItem('crease.ballVisibility', v); else localStorage.removeItem('crease.ballVisibility'); }, vis);
-await p.goto(`http://127.0.0.1:45173/${gfx ? `?gfx=${gfx}` : ''}`);
+await p.goto(`http://127.0.0.1:45173/?seed=2026${gfx ? `&gfx=${gfx}` : ''}`);
 const tap = async loc => phone ? loc.tap() : loc.click();
 await tap(p.getByRole('button', { name: 'Quick match' }));
 const start = p.getByRole('button', { name: /Start the (over|match)/ });

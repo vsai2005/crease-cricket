@@ -14,7 +14,7 @@ const errors = [];
 const desk = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 desk.on('pageerror', e => errors.push(String(e).slice(0, 200)));
 const extra = process.env.SHOT_QUERY ? `&${process.env.SHOT_QUERY}` : ''; // e.g. SHOT_QUERY=tm=aces
-await desk.goto(`${url}?gfx=${gfx}&dscale=0${extra}`);
+await desk.goto(`${url}?seed=2026&gfx=${gfx}&dscale=0${extra}`);
 await desk.waitForFunction(() => window.__arena?.umpires?.length, null, { timeout: 180000 });
 await desk.evaluate(async () => { await window.__arena.ready; await window.__arena.extrasReady; });
 await desk.addStyleTag({ content: 'main>*:not(.world){display:none!important}.world-shade{display:none!important}' });
@@ -52,7 +52,7 @@ await shoot('5-fielder-dive', { mode: 'dive', k: 0.5 }, async () => {
 await desk.close();
 const phone = await browser.newPage({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 });
 phone.on('pageerror', e => errors.push(String(e).slice(0, 200)));
-await phone.goto(extra ? `${url}?${extra.slice(1)}` : url);
+await phone.goto(`${url}?seed=2026${extra}`);
 await phone.getByRole('button', { name: 'Quick match' }).tap({ timeout: 180000 });
 const start = phone.getByRole('button', { name: /Start the (over|match)/ });
 await start.waitFor({ timeout: 180000 });

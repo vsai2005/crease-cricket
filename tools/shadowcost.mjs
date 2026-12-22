@@ -5,7 +5,7 @@ import { chromium } from '@playwright/test';
 const [gfx = 'ultra', rounds = '6'] = process.argv.slice(2);
 const b = await chromium.launch({ channel: 'chrome', args: ['--ignore-gpu-blocklist', '--enable-gpu', '--disable-gpu-vsync', '--disable-frame-rate-limit'] });
 const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
-await p.goto(`http://127.0.0.1:45173/?gfx=${gfx}`);
+await p.goto(`http://127.0.0.1:45173/?seed=2026&gfx=${gfx}`);
 await p.waitForFunction(() => window.__arena?.umpires?.length, null, { timeout: 180000 });
 await p.evaluate(async () => { await window.__arena.ready; });
 await p.addStyleTag({ content: 'main>*:not(.world){display:none!important}.world-shade{display:none!important}' });

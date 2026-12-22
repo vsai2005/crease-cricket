@@ -4,7 +4,7 @@ import { chromium } from '@playwright/test';
 const balls = +(process.argv[2] ?? 2);
 const b = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] });
 const p = await b.newPage({ viewport: { width: 1000, height: 600 } });
-await p.goto('http://127.0.0.1:45173/');
+await p.goto('http://127.0.0.1:45173/?seed=2026');
 await p.waitForFunction(() => !document.querySelector('.primary')?.disabled && window.__arena?.bowler, null, { timeout: 120000 });
 await p.click('.primary'); await p.waitForTimeout(300); await p.click('.primary');
 await p.evaluate(() => {

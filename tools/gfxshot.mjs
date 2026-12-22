@@ -18,7 +18,7 @@ const b = await chromium.launch({ channel: 'chrome', args: ['--ignore-gpu-blockl
 try {
   const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
   const errors = []; p.on('pageerror', e => errors.push(String(e).slice(0, 300))); p.on('console', m => { if (m.type() === 'error') errors.push(m.text().slice(0, 300)); });
-  await p.goto(`http://127.0.0.1:45173/?gfx=${gfx}&tod=${tod}&dscale=0`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+  await p.goto(`http://127.0.0.1:45173/?seed=2026&gfx=${gfx}&tod=${tod}&dscale=0`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
   await p.waitForFunction(() => window.__arena?.umpires?.length, null, { timeout: 180000 });
   await p.evaluate(async () => { await window.__arena.ready; });
   await p.addStyleTag({ content: 'main>*:not(.world){display:none!important}.world-shade{display:none!important}' });

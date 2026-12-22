@@ -5,7 +5,7 @@ const p = await b.newPage({ viewport: { width: 640, height: 360 } });
 const errors = [];
 p.on('pageerror', e => errors.push(String(e).slice(0, 300)));
 p.on('console', m => { if (m.type() === 'error') errors.push(m.text().slice(0, 300)); });
-await p.goto('http://127.0.0.1:45173/');
+await p.goto('http://127.0.0.1:45173/?seed=2026');
 await p.waitForFunction(() => window.__arena?.batter, null, { timeout: 180000 });
 await p.waitForTimeout(3000);
 const info = await p.evaluate(() => {

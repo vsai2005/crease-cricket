@@ -2,7 +2,7 @@ import { chromium } from '@playwright/test';
 const b=await chromium.launch({channel:'chrome',args:['--enable-unsafe-swiftshader']});
 const p=await b.newPage({viewport:{width:1000,height:640}});
 const errs=[];p.on('pageerror',e=>errs.push(e.message));
-await p.goto('http://127.0.0.1:45173/');
+await p.goto('http://127.0.0.1:45173/?seed=2026');
 await p.waitForFunction(()=>!document.querySelector('.primary')?.disabled,null,{timeout:60000});
 await p.click('.primary');await p.waitForTimeout(300);await p.click('.primary');await p.waitForTimeout(500);
 await p.evaluate(()=>{window.__off=[-.04,.05,-.12,.0,-.04,.08];let n=0,done=false;

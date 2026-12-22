@@ -12,7 +12,7 @@ try {
   if(process.env.HQ_SOURCE)await page.route('**/apps/web/src/main.tsx',route=>route.continue({url:'http://127.0.0.1:45173/'+process.env.HQ_SOURCE+'/apps/web/src/main.tsx'}));
   page.on('pageerror',e=>console.error(e));
   page.on('console',m=>{if(m.type()==='error')console.error(m.text().slice(-600))});
-  await page.goto('http://127.0.0.1:45173/?gfx=ultra&dscale=0&tod=day');
+  await page.goto('http://127.0.0.1:45173/?seed=2026&gfx=ultra&dscale=0&tod=day');
   await page.waitForFunction(()=>window.__arena?.umpires?.length,null,{timeout:120000});
   await page.evaluate(async()=>{const a=window.__arena;await a.ready;a.debug={pos:[0,2,0],look:[0,1,1]};a.setDynamicScale(1)});
   const rows={

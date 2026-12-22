@@ -8,7 +8,7 @@ mkdirSync(out, { recursive: true });
 const b = await graphicsChrome();
 const p = await b.newPage({ viewport: { width: 1100, height: 700 } });
 const errs = []; p.on('pageerror', e => errs.push(e.message));
-await p.goto(`http://127.0.0.1:45173/?gfx=${gfx}`);
+await p.goto(`http://127.0.0.1:45173/?seed=2026&gfx=${gfx}`);
 await p.waitForFunction(() => !document.querySelector('.primary')?.disabled && window.__arena?.fielders?.length > 9 && window.__arena?.umpires?.length, null, { timeout: 180000 });
 await p.click('.primary'); await p.waitForTimeout(300); await p.click('.primary'); await p.waitForTimeout(2500);
 await p.addStyleTag({ content: 'main>*:not(.world){display:none!important}' });

@@ -7,7 +7,7 @@ mkdirSync(out, { recursive: true });
 const b = await graphicsChrome();
 const p = await b.newPage({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true });
 await p.addInitScript(() => localStorage.removeItem('crease.ballVisibility'));
-await p.goto(`${process.env.DF_ORIGIN ?? 'http://127.0.0.1:45173'}/${gfx ? `?gfx=${gfx}` : ''}`);
+await p.goto(`${process.env.DF_ORIGIN ?? 'http://127.0.0.1:45173'}/?seed=2026${gfx ? `&gfx=${gfx}` : ''}`);
 await p.getByRole('button', { name: 'Quick match' }).tap();
 const start = p.getByRole('button', { name: /Start the (over|match)/ }); await start.waitFor({ timeout: 180000 });
 while (!(await start.isEnabled())) await p.waitForTimeout(200);

@@ -11,7 +11,7 @@ const procedural = process.argv.includes('proc');
 const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 try {
   const page = await browser.newPage({ viewport: { width: 420, height: 420 } });
-  await page.goto(`http://127.0.0.1:45173/${procedural ? '?bowlclip=0' : ''}`);
+  await page.goto(`http://127.0.0.1:45173/?seed=2026${procedural ? '&bowlclip=0' : ''}`);
   await page.waitForFunction(() => window.__arena?.bowler, null, { timeout: 120000 });
   const checks = await checkBowling(page, procedural);
   console.log(JSON.stringify(checks, null, 2));

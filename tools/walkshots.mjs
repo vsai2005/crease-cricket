@@ -3,7 +3,7 @@
 import { chromium } from '@playwright/test';
 const b = await chromium.launch({ channel: 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const p = await b.newPage({ viewport: { width: 640, height: 400 } });
-await p.goto('http://127.0.0.1:45173/');
+await p.goto('http://127.0.0.1:45173/?seed=2026');
 await p.waitForFunction(() => !document.querySelector('.primary')?.disabled, null, { timeout: 90000 });
 await p.click('.primary'); await p.waitForTimeout(300); await p.click('.primary'); await p.waitForTimeout(800);
 await p.addStyleTag({ content: 'main>*:not(.world){display:none!important}.world-shade{display:none!important}' });

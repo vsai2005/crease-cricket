@@ -3,7 +3,7 @@ const shots=(process.env.SHOTS||'straight').split(',');const prog=(process.env.P
 const b=await chromium.launch({channel:'chrome',args:['--enable-unsafe-swiftshader']});
 const p=await b.newPage({viewport:{width:900,height:620}});
 p.on('pageerror',e=>console.log('pageerror',e.message));
-await p.goto('http://127.0.0.1:45173/');
+await p.goto('http://127.0.0.1:45173/?seed=2026');
 await p.waitForFunction(()=>!document.querySelector('.primary')?.disabled,null,{timeout:60000});
 await p.click('.primary');await p.waitForTimeout(300);await p.click('.primary');await p.waitForTimeout(1500);
 for(const sh of shots)for(const pr of prog)for(const [ang,dist] of [[0,1.1],[1.57,1.1],[3.14,1.3]]){

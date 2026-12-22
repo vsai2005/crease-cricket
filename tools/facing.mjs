@@ -4,7 +4,7 @@ import { chromium } from '@playwright/test';
 const q = process.argv[2] ?? '';
 const b = await chromium.launch({ channel: 'chrome', args: ['--use-angle=d3d11'] });
 const p = await b.newPage({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true });
-await p.goto(`http://127.0.0.1:45173/?${q || 'gfx=balanced'}`);
+await p.goto(`http://127.0.0.1:45173/?seed=2026&${q || 'gfx=balanced'}`);
 const qm = p.getByRole('button', { name: 'Quick match' }); await qm.waitFor({ timeout: 180000 }); while (!(await qm.isEnabled())) await p.waitForTimeout(200); await qm.tap();
 const st = p.getByRole('button', { name: /Start the (over|match)/ }); await st.waitFor({ timeout: 180000 }); while (!(await st.isEnabled())) await p.waitForTimeout(200); await st.tap();
 for (let n = 0; n < 40; n++) { await p.waitForTimeout(250);

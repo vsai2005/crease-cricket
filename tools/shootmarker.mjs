@@ -7,7 +7,7 @@ const balls = +(process.argv[2] ?? 4);
 const b = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] });
 const p = await b.newPage({ viewport: { width: 1280, height: 760 } });
 const errs = []; p.on('pageerror', e => errs.push(e.message));
-await p.goto('http://127.0.0.1:45173/');
+await p.goto('http://127.0.0.1:45173/?seed=2026');
 await p.waitForFunction(() => !document.querySelector('.primary')?.disabled, null, { timeout: 90000 });
 await p.click('.primary'); await p.waitForTimeout(300); await p.click('.primary'); await p.waitForTimeout(800);
 const st = () => p.evaluate(() => { const a = window.__arena, g = a?.scene.getObjectByName('PitchMarker'), n = document.getElementById('game-state'); return { phase: n.dataset.phase, ring: !!g?.visible, ringAt: g ? [+g.position.x.toFixed(3), +g.position.z.toFixed(3)] : null }; });

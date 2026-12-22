@@ -32,7 +32,7 @@ for(const tier of process.env.HQ_PERFORMANCE_ONLY ? ['performance'] : ['performa
  }}
  return route.continue();
  });
- await page.goto(origin+'/?gfx='+tier+'&dscale=0&tod=day',{waitUntil:'domcontentloaded'});
+ await page.goto(origin+'/?seed=2026&gfx='+tier+'&dscale=0&tod=day',{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.__arena?.umpires?.length,null,{timeout:180000});
  await page.evaluate(async()=>{const a=window.__arena;await a.ready;});
  if(reference==='pass6'){await page.waitForTimeout(1800);console.log(version,tier,'idle',await page.evaluate(async()=>{const a=window.__arena;let draws=0;const draw=a.draw.bind(a);a.draw=(...args)=>{draws++;return draw(...args)};await new Promise(r=>setTimeout(r,3000));a.draw=draw;return draws;}));}

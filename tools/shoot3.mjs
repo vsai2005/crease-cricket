@@ -4,7 +4,7 @@ const b=await chromium.launch({channel:'chrome',args:['--enable-unsafe-swiftshad
 const p=await b.newPage({viewport:{width:900,height:700}});
 p.on('pageerror',e=>console.log('pageerror',e.message));
 p.on('console',m=>{if(m.type()==='error')console.log('console',m.text())});
-await p.goto('http://127.0.0.1:45173/');
+await p.goto('http://127.0.0.1:45173/?seed=2026');
 await p.waitForFunction(()=>!document.querySelector('.primary')?.disabled,null,{timeout:60000});
 await p.click('.primary');await p.waitForTimeout(300);await p.click('.primary');await p.waitForTimeout(500);
 for(const spec of process.argv.slice(2)){

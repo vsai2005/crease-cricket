@@ -11,7 +11,7 @@ await mkdir(OUT, { recursive: true });
 const b = await chromium.launch({ channel: 'chrome', args: ['--ignore-gpu-blocklist'] });
 const p = await b.newPage({ viewport: { width: 960, height: 720 } });
 const errors = []; p.on('pageerror', e => errors.push(String(e).slice(0, 200)));
-await p.goto(`http://127.0.0.1:45173/?gfx=${gfx}&dscale=0`);
+await p.goto(`http://127.0.0.1:45173/?seed=2026&gfx=${gfx}&dscale=0`);
 await p.waitForFunction(() => window.__arena?.umpires?.length, null, { timeout: 180000 });
 await p.evaluate(async () => { await window.__arena.ready; window.__angles = await import('/apps/web/src/render/boneAngles.ts'); });
 await p.addStyleTag({ content: 'main>*:not(.world){display:none!important}.world-shade{display:none!important}' });

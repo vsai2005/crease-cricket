@@ -3,7 +3,7 @@ import { chromium } from '@playwright/test';
 const b = await chromium.launch({ channel: 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const p = await b.newPage({ viewport: { width: 480, height: 400 } });
 const errors = []; p.on('pageerror', e => errors.push(String(e).slice(0, 200))); p.on('console', m => { if (/umpire/.test(m.text())) errors.push(m.text().slice(0, 300)); });
-await p.goto('http://127.0.0.1:45173/');
+await p.goto('http://127.0.0.1:45173/?seed=2026');
 await p.waitForFunction(() => window.__arena?.umpires?.length === 2, null, { timeout: 120000 });
 await p.addStyleTag({ content: 'main>*:not(.world){display:none!important}.world-shade{display:none!important}' });
 const n = await p.evaluate(() => window.__arena.umpires?.length ?? 0);

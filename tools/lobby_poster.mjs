@@ -6,7 +6,7 @@ const url = process.argv[2] ?? 'http://127.0.0.1:45173/';
 const browser = await graphicsChrome();
 try {
   const page = await browser.newPage({ viewport: { width: 1920, height: 900 } });
-  await page.goto(`${url}?gfx=balanced&dscale=0&probe=1`);
+  await page.goto(`${url}?seed=2026&gfx=balanced&dscale=0&probe=1`);
   await page.waitForFunction(() => window.__arena);
   await page.evaluate(async () => { await window.__arena.extrasReady; });
   await page.waitForTimeout(1500);

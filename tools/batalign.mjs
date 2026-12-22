@@ -7,7 +7,7 @@ const video = (await import('node:path')).resolve(process.argv[2]), secs = +(pro
 const b = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${video}`] });
 const ctx = await b.newContext({ viewport: { width: 1280, height: 720 }, permissions: ['camera'] });
 const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
-await p.goto('http://127.0.0.1:45173/?physdiag=1' + (process.env.Q ? '&' + process.env.Q : ''));
+await p.goto('http://127.0.0.1:45173/?seed=2026&physdiag=1' + (process.env.Q ? '&' + process.env.Q : ''));
 await p.waitForFunction(() => !document.querySelector('.primary')?.disabled, null, { timeout: 90000 });
 await p.click('.primary'); await p.waitForTimeout(300);
 await p.selectOption('select >> nth=2', 'camera');

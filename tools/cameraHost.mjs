@@ -17,7 +17,7 @@ try {
     const errors = [];
     page.on('pageerror',e=>errors.push(e.message));
     page.setDefaultTimeout(120000);
-    await page.goto(new URL('/?gfx=performance&probe=1',base).href);
+    await page.goto(new URL('/?seed=2026&gfx=performance&probe=1',base).href);
     if (profile === 'iPhone 13') {
       await expect(page.locator('.rotate-notice')).toBeVisible();
       await page.setViewportSize(devices['iPhone 13 landscape'].viewport);

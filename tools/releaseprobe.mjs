@@ -8,7 +8,7 @@ const b = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swi
 try {
   const p = await b.newPage({ viewport: { width: 1280, height: 760 } });
   const errs = []; p.on('pageerror', e => errs.push(e.message));
-  await p.goto('http://127.0.0.1:45173/');
+  await p.goto('http://127.0.0.1:45173/?seed=2026');
   await p.waitForFunction(() => window.__arena?.bowler && !document.querySelector('.primary')?.disabled, null, { timeout: 90000 });
   const gates = await checkBowling(p);
   console.log(JSON.stringify(gates, null, 2));

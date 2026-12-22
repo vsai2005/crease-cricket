@@ -13,7 +13,7 @@ try {
     await page.route(/\/assets\/batter(?:_premium)?\.glb(?:\?.*)?$/, route =>
       route.fulfill({path: process.env.BATTER_FILE, contentType: 'model/gltf-binary'}));
   }
-  await page.goto(url + '?gfx=ultra&dscale=0');
+  await page.goto(url + '?seed=2026&gfx=ultra&dscale=0');
   await page.waitForFunction(() => window.__arena?.umpires?.length, null, { timeout: 180000 });
   await page.evaluate(async () => {
     const a = window.__arena;

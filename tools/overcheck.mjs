@@ -5,7 +5,7 @@ const budget = +(process.argv[2] ?? 360) * 1000;
 const b = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] });
 const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
 const errs = []; p.on('pageerror', e => errs.push(e.message));
-await p.goto('http://127.0.0.1:45173/');
+await p.goto('http://127.0.0.1:45173/?seed=2026');
 await p.getByRole('button', { name: 'Quick match' }).waitFor({ state: 'visible', timeout: 120000 });
 await p.waitForFunction(() => !document.querySelector('.primary')?.disabled, null, { timeout: 120000 });
 await p.getByRole('button', { name: 'Quick match' }).click();

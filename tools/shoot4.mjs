@@ -3,7 +3,7 @@ const hand=process.argv[2]||'left', key=process.argv[3]||'3';
 const b=await chromium.launch({channel:'chrome',args:['--enable-unsafe-swiftshader']});
 const p=await b.newPage({viewport:{width:1440,height:900}});
 p.on('pageerror',e=>console.log('pageerror',e.message));
-await p.goto('http://127.0.0.1:45173/');
+await p.goto('http://127.0.0.1:45173/?seed=2026');
 await p.waitForFunction(()=>!document.querySelector('.primary')?.disabled,null,{timeout:60000});
 await p.click('.primary');await p.waitForTimeout(300);
 await p.selectOption('select >> nth=1',hand);

@@ -3,7 +3,7 @@
 import { graphicsChrome } from './graphicsChrome.mjs';
 const b = await graphicsChrome();
 const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
-await p.goto(`http://127.0.0.1:45173/?gfx=${process.argv[2] ?? 'ultra'}`);
+await p.goto(`http://127.0.0.1:45173/?seed=2026&gfx=${process.argv[2] ?? 'ultra'}`);
 await p.waitForFunction(() => window.__arena?.umpires?.length && window.__arena?.fielders?.length > 9, null, { timeout: 180000 });
 await p.waitForTimeout(3000);
 console.log(JSON.stringify(await p.evaluate(() => {

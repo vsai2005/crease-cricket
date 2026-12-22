@@ -10,7 +10,7 @@ p.on('pageerror', e => errors.push(String(e).slice(0, 300)));
 p.on('console', m => { if (m.type() === 'error') errors.push(m.text().slice(0, 300)); });
 p.on('requestfailed', r => failed.push(r.url()));
 p.on('response', r => { if (r.status() >= 400) failed.push(`${r.status()} ${r.url()}`); });
-await p.goto('http://127.0.0.1:45173/');
+await p.goto('http://127.0.0.1:45173/?seed=2026');
 await p.waitForFunction(() => window.__arena?.batter, null, { timeout: 120000 });
 await p.waitForTimeout(2500);
 const info = await p.evaluate(() => { const r = window.__arena.renderer?.info; return r ? { calls: r.render.calls, triangles: r.render.triangles, textures: r.memory.textures, geometries: r.memory.geometries } : null; });

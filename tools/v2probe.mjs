@@ -3,7 +3,7 @@ const vid=process.argv[2], session=process.argv[3]||'free';
 const b=await chromium.launch({channel:'chrome',args:['--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream',`--use-file-for-fake-video-capture=${vid}`]});
 const p=await (await b.newContext({viewport:{width:1280,height:720},permissions:['camera']})).newPage();
 const errs=[];p.on('pageerror',e=>errs.push(e.message));
-await p.goto('http://127.0.0.1:45173/');await p.waitForFunction(()=>!document.querySelector('.primary')?.disabled,null,{timeout:90000});
+await p.goto('http://127.0.0.1:45173/?seed=2026');await p.waitForFunction(()=>!document.querySelector('.primary')?.disabled,null,{timeout:90000});
 await p.click('.primary');await p.waitForTimeout(300);
 await p.selectOption('select >> nth=2','camera');await p.waitForTimeout(200);
 await p.selectOption('select >> nth=5',session);
