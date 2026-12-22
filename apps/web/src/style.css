@@ -97,14 +97,6 @@ kbd{font-family:inherit;font-size:9px;opacity:.7;border:1px solid currentColor;p
 .phone-badge.ok{border-color:rgba(126,226,160,.7)}
 .phone-badge.off{border-color:rgba(255,178,122,.7);color:#ffd9bd}
 /* Round 3 player bowling panel */
-.bowl-panel{position:fixed;right:16px;bottom:16px;z-index:24;width:min(420px,calc(100vw - 32px));display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:14px;background:rgba(10,16,28,.86);border:1px solid rgba(255,255,255,.14);backdrop-filter:blur(6px)}
-.bowl-head{display:flex;justify-content:space-between;align-items:baseline}
-.bowl-row{display:flex;flex-wrap:wrap;gap:6px}
-.bowl-row button{flex:1 1 auto;padding:7px 8px;border-radius:9px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.05);color:#eef2f8;font:600 12px/1.1 inherit;cursor:pointer}
-.bowl-row button.on{background:#ffd640;color:#171204;border-color:#ffd640}
-.bowl-row kbd,.bowl-go kbd{margin-left:6px;font-size:10px;opacity:.65}
-.bowl-go{width:100%}
-.bowl-last{margin:0;font-size:13px;opacity:.85}
 /* Round 3 running: run-risk cue next to Run / Stay */
 .run-risk{align-self:center;margin-left:6px;padding:5px 9px;border-radius:999px;font:700 12px/1 inherit;letter-spacing:.04em}
 .run-risk.safe{background:#0d3323eb;color:#9ff0bd}

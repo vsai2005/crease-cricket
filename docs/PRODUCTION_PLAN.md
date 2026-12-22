@@ -28,9 +28,9 @@ everything. "Done" means seen working. Webcam and phone play stay "ready to try"
 
 | Order | Part | Checkpoint | State |
 |---|---|---|---|
-| 1 | Safe match: error screen, lost graphics, screen stays on, privacy and credits pages, licence, no developer pages | `checkpoint-2.5` to `2.7` | Working on it |
-| 2 | Batting controls: a new look for the buttons, a clean stick, the field on a round map of its own in a corner | `checkpoint-3.1` | |
-| 3 | Fielders and keeper: look at the target, a real throwing action, catches, dives, the receiver ready at the stumps | `checkpoint-3.2` | |
+| 1 | Safe match: error screen, lost graphics, screen stays on, privacy and credits pages, licence, no developer pages | `checkpoint-2.5` to `2.7` | Done |
+| 2 | Batting controls: a new look for the buttons, a clean stick, the field on a round map of its own in a corner. Also a pitch map to bowl with | `checkpoint-3.1` | Done |
+| 3 | Fielders and keeper: look at the target, a real throwing action, catches, dives, the receiver ready at the stumps | `checkpoint-3.2` | Working on it |
 | 4 | Camera that follows the ball, like television | `checkpoint-3.3` | |
 | 5 | Batter, bowler, fielders and umpires: look and actions | `checkpoint-3.4` | |
 | 6 | Stadium, ground and light | `checkpoint-3.5` | |

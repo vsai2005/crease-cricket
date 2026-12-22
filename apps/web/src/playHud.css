@@ -1,0 +1,178 @@
+/* The screen while a match is on (manual play): the score at the top left, pause and settings beside a round field map at
+   the top right, and nothing over the pitch. Comes last, so it settles what style.css and battingControls.css laid out. */
+.with-radar {
+  --radar: clamp(104px, 12.5vw, 168px);
+  --hud-gap: 14px;
+  --hud-top: max(14px, env(safe-area-inset-top));
+  --hud-right: max(18px, env(safe-area-inset-right));
+  --hud-left: max(18px, env(safe-area-inset-left));
+}
+.field-radar {
+  position: absolute;
+  top: var(--hud-top);
+  right: var(--hud-right);
+  z-index: 4;
+  width: var(--radar);
+  height: var(--radar);
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px #050c1a73, 0 6px 18px #02060f8c;
+  pointer-events: none;
+}
+.with-radar .wordmark, .with-radar .edition, .with-radar .local-indicator { display: none; }
+.with-radar .masthead { left: auto; right: calc(var(--hud-right) + var(--radar) + var(--hud-gap)); top: var(--hud-top); padding: 0; gap: 0; }
+.with-radar .header-actions { gap: 10px; }
+.with-radar .header-actions .icon-button {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: 1px solid #dbe9f75c;
+  background: #0a1529b8;
+  box-shadow: 0 3px 10px #02060f73;
+  font-size: 18px;
+}
+/* Input and frame rate are for testing (?perf shows them). */
+.with-radar .tracking-chip { display: none; }
+
+.with-radar .score-hud { top: var(--hud-top); left: var(--hud-left); right: auto; border-radius: 8px; border-color: #dbe9f733; }
+.with-radar .bottom-hud { top: calc(var(--hud-top) + 82px); bottom: auto; left: var(--hud-left); right: auto; border: 0; padding: 0; }
+.with-radar .over-history > div { margin-top: 5px; gap: 6px; }
+.with-radar .over-history > div > span { width: 28px; height: 28px; border-color: #ffffff6b; background: #0a1529a6; font-size: 13px; }
+.with-radar .over-history > div > span.done { background: #e8eef6; border-color: #e8eef6; }
+.with-radar .over-history > div > span.done.four { background: var(--gold); border-color: var(--gold); }
+.with-radar .over-history > div > span.done.six { background: var(--accent); border-color: var(--accent); }
+.with-radar .over-history > div > span.done.out { background: #c8402f; border-color: #c8402f; color: #fff; }
+
+.with-radar .interaction-bar {
+  top: var(--hud-top);
+  bottom: auto;
+  left: auto;
+  right: calc(var(--hud-right) + var(--radar) + var(--hud-gap) + 112px);
+  transform: none;
+}
+.with-radar .interaction-bar > button {
+  min-height: 46px;
+  padding: 0 16px;
+  border: 1px solid #dbe9f75c;
+  border-radius: 99px;
+  background: #0a1529b8;
+  box-shadow: 0 3px 10px #02060f73;
+  letter-spacing: .3px;
+}
+.with-radar .interaction-bar > button.go { background: var(--accent); border-color: #ffd0a6; }
+.with-radar .inspect-pad { position: absolute; top: 56px; right: 0; }
+
+.with-radar .shot-card { top: calc(var(--hud-top) + var(--radar) + 16px); right: var(--hud-right); border-radius: 8px; }
+.with-radar .shot-card b { text-transform: none; }
+.with-radar .shot-card b::first-letter { text-transform: uppercase; }
+.with-radar .delivery-label { left: var(--hud-left); }
+.with-radar .delivery-label h2 { margin: 4px 0; }
+.with-radar .commentary-caption { border-left: 0; border-radius: 99px; padding: 8px 18px; background: #081426c7; }
+.with-radar .commentary-caption .tiny { display: none; }
+
+/* A phone held sideways. */
+@media (max-height: 520px) and (orientation: landscape) {
+  .with-radar { --radar: 100px; --hud-gap: 10px; --hud-top: max(8px, env(safe-area-inset-top)); --hud-right: max(14px, env(safe-area-inset-right)); --hud-left: max(14px, env(safe-area-inset-left)); }
+  .with-radar .header-actions { gap: 8px; }
+  .with-radar .header-actions .icon-button { width: 44px; height: 44px; }
+  .with-radar .score-hud { transform: none; padding: 5px 4px 5px 7px; }
+  .with-radar .score-hud .team-mark { width: 24px; height: 28px; margin-right: 6px; font-size: 17px; }
+  .with-radar .score-hud > div { padding: 0 9px; }
+  .with-radar .score-hud > .team-mark { padding: 0; }
+  .with-radar .score-hud .sb-team { min-width: 0; padding-left: 0; }
+  .with-radar .score-hud .sb-team .tiny, .with-radar .score-hud .target, .with-radar .score-hud .sb-chase > small { display: none; }
+  .with-radar .score-hud .tiny { font-size: 8.5px; letter-spacing: .8px; }
+  .with-radar .score-hud .score { font-size: 30px; }
+  .with-radar .score-hud .score .wkts { font-size: 21px; }
+  .with-radar .score-hud strong { margin-top: 1px; font-size: 19px; white-space: nowrap; }
+  .with-radar .score-hud strong small { font-size: 10.5px; }
+  .with-radar .bottom-hud { top: calc(var(--hud-top) + 54px); }
+  .with-radar .over-history { display: flex; align-items: center; gap: 9px; }
+  .with-radar .over-history > div { margin-top: 0; gap: 4px; }
+  .with-radar .over-history > div > span { width: 21px; height: 21px; font-size: 11px; }
+  .with-radar .interaction-bar { right: calc(var(--hud-right) + var(--radar) + var(--hud-gap) + 104px); }
+  .with-radar .interaction-bar > button { min-width: 44px; min-height: 44px; padding: 0 12px; font-size: 14px; }
+  .with-radar .interaction-bar > button:not(.go) span { display: none; }
+  .with-radar .delivery-label { top: auto; bottom: 186px; width: 34%; transition: opacity .25s; }
+  .with-radar:has(#game-state[data-phase="bowling"]) .delivery-label, .with-radar:has(#game-state[data-phase="flight"]) .delivery-label { opacity: 0; }
+  .with-radar .delivery-label p { margin: 4px 0 0; }
+  .manual-batting:has(#game-state[data-phase="result"]) .delivery-label h2 { display: block; font-size: 27px; margin: 2px 0; }
+  .with-radar .commentary-caption { bottom: 14px; padding: 6px 14px; font-size: 13px; white-space: nowrap; }
+}
+/* The aiming stick has no use once the ball is hit. */
+.with-radar .bat-joystick { transition: opacity .2s; }
+.with-radar:has(#game-state[data-phase="flight"]) .bat-joystick { opacity: .3; }
+.with-radar .replay-tag { top: auto; bottom: 22px; }
+/* A phone: the three numbers that matter in one row, clear of the run buttons. */
+@media (max-height: 520px) and (orientation: landscape) {
+  .with-radar .shot-card { top: calc(var(--hud-top) + 86px); left: var(--hud-left); right: auto; display: flex; gap: 0; min-width: 0; padding: 5px 2px; transform: none; background: #0a1529c7; }
+  .with-radar .shot-card > div { padding: 0 10px; gap: 0; border-left: 1px solid var(--line); }
+  .with-radar .shot-card > div:first-child { border-left: 0; }
+  .with-radar .shot-card > div:nth-child(3), .with-radar .shot-card > div:nth-child(n + 5), .with-radar .shot-card small { display: none; }
+  .with-radar .shot-card .tiny { font-size: 8.5px; letter-spacing: .8px; }
+  .with-radar .shot-card b { font-size: 16px; white-space: nowrap; }
+  .with-radar .delivery-label p { letter-spacing: .5px; }
+}
+@media (max-width: 700px) and (orientation: landscape) { .with-radar .shot-card > div:nth-child(4) { display: none; } }
+@media (pointer: coarse) { .with-radar .interaction-bar kbd { display: none; } }
+
+/* Bowling: a small pitch to tap at the left, the ball and the field beside the big Bowl button at the right.
+   All of it steps aside while the ball is in play. */
+.bowl-panel { position: absolute; inset: 0; z-index: 8; pointer-events: none; transition: opacity .2s; }
+.bowl-panel.waiting { opacity: 0; visibility: hidden; }
+.bowl-aim { position: absolute; left: var(--hud-left); bottom: max(14px, env(safe-area-inset-bottom)); display: grid; gap: 6px; }
+.bowl-pick { justify-self: end; padding: 4px 11px; border-radius: 99px; background: #081426d9; font-size: 13px; }
+.bowl-pick small { margin-left: 7px; color: var(--gold); font-size: 12px; font-weight: 500; }
+.pitch-picker { position: relative; display: grid; gap: 3px; padding: 6px 6px 13px; border: 1px solid #dbe9f73d; border-radius: 10px; background: linear-gradient(90deg, #0a1529b8 0 78px, #2f7a3ad9 78px); pointer-events: auto; }
+.pitch-row { display: grid; grid-template-columns: 66px repeat(4, 42px); gap: 3px; align-items: stretch; }
+.pitch-row span { align-self: center; padding-left: 4px; font-size: 12px; font-weight: 600; }
+.pitch-row button { height: 36px; padding: 0; border: 1px solid #7a5f3575; border-radius: 4px; background: #cfb27dcf; }
+.pitch-row:nth-child(even) button { background: #c4a56dcf; }
+.pitch-row button.on { background: radial-gradient(circle at 50% 50%, #c02a22 0 26%, #fff 28% 36%, #ff9b3d 38%); border-color: #fff; box-shadow: 0 0 10px #ff9b3dcc; }
+.pitch-stumps { position: absolute; right: 109px; bottom: 3px; width: 16px; height: 12px; background: repeating-linear-gradient(90deg, #fff3d6 0 3px, transparent 3px 6.5px); }
+.left-handed .pitch-stumps { right: 64px; }
+.bowl-choices { position: absolute; right: calc(var(--hud-right) + 138px); bottom: max(14px, env(safe-area-inset-bottom)); display: grid; justify-items: end; gap: 7px; }
+.bowl-row { display: flex; align-items: center; gap: 5px; pointer-events: auto; }
+.bowl-row .tiny { margin-right: 4px; text-shadow: 0 1px 2px #040a16; color: #fff; }
+.bowl-row button { min-height: 44px; padding: 0 13px; border: 1px solid #dbe9f74d; border-radius: 99px; background: #0a1529cc; color: #f4f8ff; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.bowl-row button.on { border-color: #fff; background: #f3f7fc; color: #0b1426; }
+.bowl-type { flex-wrap: wrap; justify-content: flex-end; max-width: 330px; }
+.bowl-last { margin: 0; font-size: 13px; text-shadow: 0 1px 3px #040a16; }
+.bowl-go {
+  position: absolute;
+  right: var(--hud-right);
+  bottom: max(16px, env(safe-area-inset-bottom));
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  width: 116px;
+  height: 116px;
+  border: 2px solid #ffc48d;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% -12%, #ffffff80, #ffffff1f 44%, transparent 57%), radial-gradient(circle at 50% 42%, #ff962f, #a9540f 96%);
+  box-shadow: 0 0 0 3px #050c1a66, inset 0 -8px 14px #02081066, 0 5px 14px #02060f8c;
+  color: #fff;
+  font-size: 21px;
+  font-weight: 800;
+  text-shadow: 0 1px 2px #020814;
+  text-transform: uppercase;
+  pointer-events: auto;
+}
+.bowl-go svg { width: 36px; height: 36px; }
+.bowl-go:active { transform: scale(.94); }
+@media (pointer: coarse) { .bowl-go kbd { display: none; } }
+.with-radar:has(.bowl-panel) .commentary-caption { bottom: 14px; }
+@media (max-height: 520px) and (orientation: landscape) {
+  .pitch-row { grid-template-columns: 58px repeat(4, 38px); }
+  .pitch-row button { height: 32px; }
+  .pitch-picker { background: linear-gradient(90deg, #0a1529b8 0 68px, #2f7a3ad9 68px); }
+  .pitch-stumps { right: 99px; }
+  .left-handed .pitch-stumps { right: 58px; }
+  .bowl-type { max-width: 250px; }
+  .with-radar:has(.bowl-panel:not(.waiting)) .delivery-label { bottom: 246px; }
+  .with-radar:has(.bowl-panel) .delivery-label p, .bowl-last { display: none; }
+}
+@media (max-width: 700px) and (orientation: landscape) { .bowl-type { max-width: 190px; } .bowl-row .tiny { display: none; } .bowl-row button { padding: 0 10px; font-size: 12px; } }
+/* Desktop: the hints sit above the pitch map. */
+@media (min-height: 521px) { .with-radar:has(.bowl-panel) .delivery-label { bottom: 300px; } }

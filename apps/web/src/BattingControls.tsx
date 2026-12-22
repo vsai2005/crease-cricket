@@ -34,6 +34,18 @@ function placementStyle(layout: BattingLayout, id: LayoutControl, style: Control
 
 const RUN_GUARD_MS = 300;
 
+/** One drawn sign per button, so it is found without reading. */
+const ICONS: Record<BattingButton, ReactNode> = {
+  front: <><path d="M6.2 20.6 3.4 17.8l9.3-9.9c.8-.8 2-.9 2.8-.1l.7.7c.8.8.7 2-.1 2.8z" fill="currentColor" /><path d="m15.6 8.4 4-4" /><circle cx="6.2" cy="6.6" r="2.3" fill="currentColor" stroke="none" /></>,
+  back: <path d="M12 3.2 19 5.6v5.6c0 4.6-3 7.9-7 9.6-4-1.700-7-5-7-9.600V5.600z M12 7.500v9" />,
+  loft: <><path d="M3.500 19.500C6 10.500 11 5.500 18.500 5" /><path d="m14.500 2.700 4.600 2.200-2.600 4.300" /><path d="M3.500 20.500h6" /></>,
+  advance: <><path d="m6 17.500 6-5.500-6-5.500" /><path d="m12.500 17.500 6-5.500-6-5.500" /></>,
+  leave: <><circle cx="12" cy="12" r="8" /><path d="m6.500 17.500 11-11" /></>,
+  run: <><circle cx="14.800" cy="4.600" r="1.900" fill="currentColor" stroke="none" /><path d="m13 8.500-3.500 4 3.800 2.700-1.300 5.300M9.500 12.500 6 14M13 8.500 9.300 7.600 6.700 10M13 8.500l3 3 3-.7M10 16l-3 4.200" /></>,
+  stop: <path d="M8 11V5.700a1.300 1.300 0 0 1 2.600 0V10M10.600 10V4.300a1.300 1.300 0 0 1 2.600 0V10M13.200 10V5.300a1.300 1.300 0 0 1 2.600 0V12M15.800 11V8a1.300 1.300 0 0 1 2.600 0v6c0 4-2.600 6.800-6.200 6.800-2.700 0-4.300-1.300-5.500-3.600L4.300 13a1.300 1.300 0 0 1 2.300-1.300L8 13.800" />,
+};
+const Icon = ({ id }: { id: BattingButton }) => <svg className="bat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.900" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{ICONS[id]}</svg>;
+
 function ShotControl({ input, id, layout, confidence }: { input: BattingInput; id: BattingButton; layout: BattingLayout; confidence?: number }) {
   const label = controlLabel(id, input.style);
   // Run and Stop appear under the thumb that has just played the shot: ignore a second tap meant for the shot.
@@ -59,6 +71,7 @@ function ShotControl({ input, id, layout, confidence }: { input: BattingInput; i
     onClick={event => {
       if (event.detail === 0) input.press(id, eventPressTime(event.timeStamp, performance.timeOrigin), 'keyboard');
     }}>
+    <Icon id={id} />
     <span>{label}{loft !== undefined && <small>{loft ? 'On' : 'Off'}</small>}</span>
     <kbd className={input.lastDevice === 'gamepad' ? 'pad-hint' : undefined}>
       {input.lastDevice === 'gamepad' ? gamepadHint(id) : keyHint(input.keyboardBindings[id])}
@@ -66,13 +79,13 @@ function ShotControl({ input, id, layout, confidence }: { input: BattingInput; i
   </button>;
 }
 
-/** The field round the striker, under the aiming knob: pitch, fielders, and the aimed line (amber at a fielder). */
-function FieldMap({ dots, aim }: { dots: readonly MapDot[]; aim: MapDot }) {
-  const length = Math.hypot(aim.x, aim.y);
-  return <svg className="bat-field-map" viewBox="-1 -1 2 2" aria-hidden>
-    <rect x="-.045" y="-.5" width=".09" height=".5" rx=".02" className="pitch" />
-    {length > 0 && <line x1="0" y1="0" x2={aim.x / length * .96} y2={-aim.y / length * .96} className={aimCovered(dots, aim) ? 'covered' : 'clear'} />}
-    {dots.map((dot, index) => <circle key={index} cx={dot.x * .9} cy={-dot.y * .9} r=".065" />)}
+/** The stick's rim: four arrows, and a lit arc on the aimed side (amber when a fielder stands there). The field itself is
+ * on the round map in the corner (FieldRadar). */
+function StickRim({ aim, covered }: { aim: MapDot; covered: boolean }) {
+  const aimed = Math.hypot(aim.x, aim.y) > 0, turn = Math.atan2(aim.x, aim.y) * 180 / Math.PI;
+  return <svg className="bat-stick-rim" viewBox="-50 -50 100 100" aria-hidden>
+    {[0, 90, 180, 270].map(a => <path key={a} d="M-4-36 0-40.500 4-36" transform={`rotate(${a})`} />)}
+    {aimed && <path className={covered ? 'lit covered' : 'lit'} d="M-17.800-43.200A46.700 46.700 0 0 1 17.800-43.200" transform={`rotate(${turn})`} />}
   </svg>;
 }
 
@@ -119,9 +132,9 @@ function Joystick({ input, layout, field }: { input: BattingInput; layout: Batti
       input.lastDevice = 'keyboard';
       redraw(value => value + 1);
     }}>
-    <FieldMap dots={field} aim={input.aim} />
+    <StickRim aim={input.aim} covered={aimCovered(field, input.aim)} />
     <span className="bat-joystick-knob" aria-hidden style={{ left: `${50 + x * range}%`, top: `${50 - y * range}%` }} />
-    <span className="bat-joystick-caption" aria-hidden>{REGIONS[input.direction.sector]}</span>
+    {(x !== 0 || y !== 0) && <span className="bat-joystick-caption" aria-hidden>{REGIONS[input.direction.sector]}</span>}
   </button>;
 }
 
