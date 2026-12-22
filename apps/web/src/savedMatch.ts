@@ -10,7 +10,7 @@ export interface MatchSetup {
   role: 'bat' | 'bowl';
   difficulty: Difficulty;
   hand: 'left' | 'right';
-  control: ControlMode;
+  control: CameraControl;
   movement: 'compact' | 'full';
   overs: MatchOvers;
   target: number;
@@ -20,11 +20,14 @@ export interface MatchSetup {
   full?: FullMatch;
 }
 
+/** How the camera bats: the tracked bat itself, or ("swing") the batter's own strokes, played when the camera sees a swing. */
+export type CameraControl = ControlMode | 'swing';
+
 export function matchOptions(m: MatchSetup): CricketOptions {
-  const live = m.input === 'camera' && m.role !== 'bowl', helped = live && m.control !== 'natural', beginner = live && m.control === 'beginner';
+  const camera = m.input === 'camera' && m.role !== 'bowl', live = camera && m.control !== 'swing', helped = live && m.control !== 'natural', beginner = live && m.control === 'beginner';
   return {
     seed: m.seed, attack: m.attack, difficulty: m.difficulty, handedness: m.hand, overs: m.overs, target: m.target,
-    batControl: live ? 'live' : 'classic', readablePace: helped, assist: helped ? 0.12 : 0, swingAssist: helped, autoHit: beginner,
+    batControl: live ? 'live' : 'classic', readablePace: camera && m.control !== 'natural' && !(m.control === 'swing' && m.difficulty === 'pro'), assist: helped ? 0.12 : 0, swingAssist: helped, autoHit: beginner,
     startPace: beginner ? 'crawl' : undefined, timingScale: live ? 1.5 : 1,
     aiBatter: m.role === 'bowl' ? ({ practice: 'club', club: 'good', pro: 'pro' } as const)[m.difficulty] : undefined,
   };
@@ -45,7 +48,7 @@ type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 const KEY = 'crease.match.v1';
 const ALLOWED: { [K in keyof MatchSetup]?: readonly unknown[] } = {
   input: ['manual', 'camera'], role: ['bat', 'bowl'], difficulty: ['practice', 'club', 'pro'], hand: ['left', 'right'],
-  control: ['beginner', 'easy', 'natural'], movement: ['compact', 'full'], overs: MATCH_OVERS,
+  control: ['swing', 'beginner', 'easy', 'natural'], movement: ['compact', 'full'], overs: MATCH_OVERS,
 };
 const whole = (v: unknown) => Number.isInteger(v) && (v as number) >= 0;
 

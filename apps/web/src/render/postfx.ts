@@ -141,7 +141,9 @@ export class WebGLPostChain implements PostChain {
     if (tier === this.tier) return;
     this.tier = tier;
     this.teardown();
-    if (tier === 'off') { this.toneMappingOn(); return; }
+    // The composer switches the renderer's own clearing off for good. Without it the plain renderer drew each picture against
+    // the depths of the one before: once the camera left the batter, turf and stands were missing.
+    if (tier === 'off') { this.toneMappingOn(); this.renderer.autoClear = true; return; }
     this.toneMappingOff();
   }
 

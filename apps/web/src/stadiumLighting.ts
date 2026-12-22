@@ -16,8 +16,10 @@ export function shadowHalfSpan(state: CamState) {
 /** Scene props too small to need a sun shadow (their own shading / contact shadow is enough). */
 export const NO_SHADOW_PROPS = /^(PitchMarker|PitchMarkerRing|PitchMarkerFill|BigScreen|HandBall)$/;
 
-export function stadiumMSAA(quality: string, cameraActive: boolean, requested: boolean) {
-  return quality !== 'low' && !cameraActive && requested;
+/** Edge smoothing of the plain renderer. Webcam play has it too: with a person's swing as the picture, the pose rate was the
+ * same with it (16.4 and 14.3 a second) as without (11.8 and 13.7). It goes with the crowd at the last step (`short`). */
+export function stadiumMSAA(quality: string, short: boolean, requested: boolean) {
+  return quality !== 'low' && !short && requested;
 }
 
 /** Keep exposure and the stadium light balance shared between the composer and direct renderer. */

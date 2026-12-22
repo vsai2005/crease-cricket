@@ -17,8 +17,9 @@ export interface RenderTier { name: 'full' | 'balanced' | 'lean' | 'minimal'; sc
 
 export const TIERS: readonly RenderTier[] = [
   { name: 'full', scale: 0.8, shadows: true, crowd: true, fps: 30 },
-  { name: 'balanced', scale: 0.7, shadows: true, crowd: false, fps: 30 },
-  { name: 'lean', scale: SCALE_FLOOR, shadows: false, crowd: false, fps: 30 },
+  // The crowd is one call of flat pictures now (render/crowdPeople.ts), so it stays until the last step.
+  { name: 'balanced', scale: 0.7, shadows: true, crowd: true, fps: 30 },
+  { name: 'lean', scale: SCALE_FLOOR, shadows: false, crowd: true, fps: 30 },
   { name: 'minimal', scale: SCALE_FLOOR, shadows: false, crowd: false, fps: 24 },
 ];
 
@@ -26,8 +27,12 @@ export interface WorkloadSample { posesPerSec: number; ageP95Ms: number }
 
 /** Below this pose rate or above this sample age the render steps down; above / below the second pair it may step up. */
 export const ADAPT = { lowPoses: 14, highAge: 200, upPoses: 20, upAge: 160, downAfterMs: 3000, upAfterMs: 12000 } as const;
+/** When the camera only has to recognise a swing (the ball waits for it), fewer and later poses will do. A real swing was
+ * recognised every time at 9-11 poses a second and 140 ms. */
+export const ADAPT_SWING: Record<keyof typeof ADAPT, number> = { lowPoses: 9, highAge: 260, upPoses: 13, upAge: 210, downAfterMs: 3000, upAfterMs: 12000 };
 
 export class AdaptiveRender {
+  limits: Record<keyof typeof ADAPT, number> = ADAPT;
   index = 1; // start balanced: the measured Stage 6 camera-play setting
   /** Highest tier allowed (the player's graphics setting): 'full' (0) to 'minimal' (3). The
    * controller still steps DOWN below it when poses suffer; it never steps above it. Balanced and Ultra: 0 (as before).
@@ -51,15 +56,15 @@ export class AdaptiveRender {
   /** Feed one measurement window (about once a second). Returns the tier when it changed, else null. */
   update(s: WorkloadSample, nowMs: number): RenderTier | null {
     if (!Number.isFinite(s.posesPerSec) || s.posesPerSec < 0) return null;
-    const bad = s.posesPerSec < ADAPT.lowPoses || s.ageP95Ms > ADAPT.highAge;
-    const good = s.posesPerSec >= ADAPT.upPoses && s.ageP95Ms < ADAPT.upAge;
+    const L = this.limits, bad = s.posesPerSec < L.lowPoses || s.ageP95Ms > L.highAge;
+    const good = s.posesPerSec >= L.upPoses && s.ageP95Ms < L.upAge;
     if (bad) { if (this.badSince === -Infinity) this.badSince = nowMs; } else this.badSince = -Infinity;
     if (good) { if (this.goodSince === -Infinity) this.goodSince = nowMs; } else this.goodSince = -Infinity;
-    if (bad && nowMs - this.badSince >= ADAPT.downAfterMs && this.index < TIERS.length - 1) {
+    if (bad && nowMs - this.badSince >= L.downAfterMs && this.index < TIERS.length - 1) {
       if (this.beforeDrop?.()) { this.badSince = nowMs; return null; }
       this.index++; this.badSince = -Infinity; return this.tier;
     }
-    if (good && nowMs - this.goodSince >= ADAPT.upAfterMs && this.index > this.ceiling) {
+    if (good && nowMs - this.goodSince >= L.upAfterMs && this.index > this.ceiling) {
       this.index--; this.goodSince = -Infinity; return this.tier;
     }
     return null;

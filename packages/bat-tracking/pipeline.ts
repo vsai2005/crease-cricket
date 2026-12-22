@@ -2,6 +2,7 @@ import type { Handedness, MovementMode, PoseFrame } from '../motion-sdk/index.ts
 import { BodyTracker, toWorld, type BodyMode, type BodyState, type WorldBody } from '../body-tracking/index.ts';
 import { AutoCalibration, BatTracker, bodyFrame, ScaleTracker, type BatPose, type BodyFrame, type ControlMode } from './index.ts';
 import { SwingIntent, type NaturalSwingEvent } from './swing.ts';
+import { StrikeSense, type Strike } from './strike.ts';
 
 /** Undo a mirrored (selfie) camera feed so off/leg side stay correct. Browsers' getUserMedia frames are not mirrored. */
 export function unmirror(frame: PoseFrame): PoseFrame {
@@ -32,6 +33,8 @@ export interface TrackerOptions {
 }
 export interface TrackerOutput {
   body: BodyFrame | null; pose: BatPose | null; event: NaturalSwingEvent | null;
+  /** The strike of a swing, long before `event` names the whole of it. */
+  strike: Strike | null;
   /** Motion V3 full-body state (null when body tracking is off). */
   full: BodyState | null;
 }
@@ -42,6 +45,7 @@ export class FreeTracker {
   readonly bat = new BatTracker();
   readonly calibration = new AutoCalibration();
   readonly intent: SwingIntent;
+  readonly strike = new StrikeSense();
   readonly fullBody = new BodyTracker();
   private mappedState: BodyState | null = null;
   private mappedWorld: WorldBody | null = null;
@@ -61,9 +65,9 @@ export class FreeTracker {
   private rootScaleRef: number | null = null;
   constructor(public options: TrackerOptions) {
     this.intent = new SwingIntent(options.movement, options.control);
-    this.intent.sensitivity = options.sensitivity ?? 1;
+    this.intent.sensitivity = this.strike.sensitivity = options.sensitivity ?? 1;
   }
-  reset() { this.scale.reset(); this.bat.reset(); this.calibration.reset(); this.intent.forget(); this.fullBody.reset(); this.rootScaleRef = null; }
+  reset() { this.scale.reset(); this.bat.reset(); this.calibration.reset(); this.intent.forget(); this.strike.forget(); this.fullBody.reset(); this.rootScaleRef = null; }
 
   push(raw: PoseFrame): TrackerOutput {
     const frame = this.options.mirrored ? unmirror(raw) : raw;
@@ -79,8 +83,8 @@ export class FreeTracker {
       if (!full.identity.accept) {
         this.bat.clearFingerOffsets();
         // A single noisy scale estimate must not erase a stroke in progress.
-        if (full.identity.state === 'confirm') this.intent.reset();
-        return { body: null, pose: null, event: null, full };
+        if (full.identity.state === 'confirm') { this.intent.reset(); this.strike.reset(); }
+        return { body: null, pose: null, event: null, strike: null, full };
       }
     }
     const swinging = this.intent.swinging;
@@ -100,6 +104,7 @@ export class FreeTracker {
     if (!body) {
       this.bat.reset();
       this.intent.reset();
+      this.strike.reset();
     }
     const pose = body ? this.bat.update(frame, body) : null;
     if (full) full.released=this.bat.released;
@@ -109,6 +114,7 @@ export class FreeTracker {
     // timestamp for contact, while preventing that motion from arming a swing label.
     if (full?.repositioning) this.intent.reset();
     const event = pose && this.calibration.ready && !full?.repositioning ? this.intent.push(pose) : null;
-    return { body, pose, event, full };
+    const strike = pose && this.calibration.ready && !full?.repositioning ? this.strike.push(pose, this.calibration.neutral) : null;
+    return { body, pose, event, strike, full };
   }
 }

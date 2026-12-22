@@ -228,3 +228,35 @@
 .full-result .match-text{margin:2px 0 14px;font:600 20px/1.2 'Barlow Condensed',sans-serif;letter-spacing:.4px;color:var(--gold)}
 @media(max-height:500px){.toss-card,.break-card,.full-result{left:50%;right:auto;width:min(560px,94%);translate:-50% 0}.menu-card>.note{display:block;margin:6px 0;font-size:13px}.toss-card{--flight:-34px}.coin{width:76px;height:76px;margin:6px auto}.coin i{font-size:40px}.coin .tails b{height:36px;width:5px}.choice-row{margin:10px 0 2px}.innings-line{margin:7px 0;padding:6px 12px}.innings-line>b{font-size:27px}}
 @media(prefers-reduced-motion:reduce){.coin.up{animation:none}}
+
+/* Camera play: the player's own picture under the field map, and the figures of the shot on the left. */
+.with-radar .camera-mini { top: calc(var(--hud-top) + var(--radar) + 14px); right: var(--hud-right); width: var(--radar); height: auto; border-radius: 8px; overflow: hidden; }
+.with-radar .camera-mini > span { display: none; }
+.with-radar:has(.camera-mini) .shot-card { top: calc(var(--hud-top) + 150px); left: var(--hud-left); right: auto; }
+.with-radar .run-bar { bottom: 96px; }
+.with-radar:has(.run-bar) .commentary-caption { bottom: 152px; }
+.with-radar .run-bar button { border-radius: 99px; background: #0a1529d9; }
+.with-radar .run-bar button:first-child { background: var(--accent); }
+/* The batter stands in the middle of the picture: what the player reads stays left of them. */
+.with-radar:has(.camera-mini) .delivery-label { width: min(300px, 26vw); }
+.with-radar:has(.camera-mini) .delivery-label p { line-height: 1.5; }
+
+/* How to play in front of the camera. */
+.swing-tips { margin: 12px 0 14px; padding: 0; list-style: none; counter-reset: tip; display: grid; gap: 8px; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.swing-tips li { position: relative; padding-left: 30px; counter-increment: tip; }
+.swing-tips li::before { content: counter(tip); position: absolute; left: 0; top: 0; width: 20px; height: 20px; border-radius: 50%; background: #ff7a1826; color: #ffb37a; font: 700 12px/20px Inter, sans-serif; text-align: center; }
+.swing-tips b { color: var(--text); font-weight: 600; }
+@media (max-height: 520px) { .swing-tips { font-size: 12px; gap: 4px; margin: 6px 0 8px; } }
+
+/* The camera check on a phone held sideways: the steps on the left, the player's own picture beside them. */
+@media (max-height: 520px) and (orientation: landscape) {
+  .camera-card { top: 46px; left: 3%; right: auto; width: 54%; max-height: calc(100svh - 54px); padding: 12px 16px; overflow: auto; }
+  .camera-card h2 { display: none; }
+  .camera-card .primary, .camera-card .secondary { min-height: 44px; padding-block: 8px; margin-top: 8px; }
+  .camera-card .check { margin: 6px 0; }
+  .camera-card .calibration { margin: 8px 0; }
+  .camera-card .text-button { padding-block: 8px; }
+  .camera-setup { top: 50px; left: auto; right: 3%; bottom: auto; width: 38%; }
+  .position-guide { top: 6px; padding: 7px 14px; font-size: 14px; border-radius: 10px; max-width: 52vw; }
+  main:has(.camera-card) footer { display: none; }
+}

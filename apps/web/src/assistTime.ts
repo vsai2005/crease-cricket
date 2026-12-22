@@ -18,6 +18,29 @@ export function slowMoScale(s: TimeInput): number {
   return 1 - (1 - SLOW.factor) * into * (1 - out);
 }
 
+/**
+ * A camera shows a movement a sixth of a second after it was made, and the strike of a swing can only be told once the
+ * hands are down. So while a stroke may be coming and the ball is about to arrive, the ball waits (at a tenth of its
+ * speed): shortly for lifted hands, longer once they come down. The stroke is still timed against the ball as it ran before
+ * the wait (`swingTime`).
+ */
+export const WAIT = { factor: .1, from: -.12, to: .04, upMs: 350, downMs: 650 } as const;
+export function swingWait(s: TimeInput, stage: 'still' | 'up' | 'down', waitedMs: number): boolean {
+  const d = s.time - s.contactTime;
+  return stage !== 'still' && waitedMs < (stage === 'down' ? WAIT.downMs : WAIT.upMs) && s.phase === 'bowling' && s.releaseTime !== undefined && s.time > s.releaseTime && d > WAIT.from && d < WAIT.to;
+}
+
+/** A camera's picture carries a time a little after the movement in it (measured with a person's swing: 25-98 ms). What is
+ * left of it differs between cameras and is learned from the player's own swings (autoOffset). */
+export const CAMERA_LATE_MS = 40;
+
+/** When the ball began to wait: wall clock (ms), the delivery's clock (s), and how fast that clock ran until then. */
+export interface WaitStart { wallMs: number; time: number; speed: number }
+/** The delivery's clock at `wallMs`, as if the ball had not waited. `engineTime` is the real one at that moment. */
+export function swingTime(engineTime: number, wallMs: number, wait: WaitStart | null): number {
+  return wait && wallMs > wait.wallMs ? wait.time + (wallMs - wait.wallMs) / 1000 * wait.speed : engineTime;
+}
+
 export const RING = { lead: 1.0, maxScale: 4 } as const;
 /** Ring scale (1 = touching the ball) and opacity, or null when there is nothing to show. `now` at the moment. */
 export function ringView(s: TimeInput): { scale: number; opacity: number; now: boolean } | null {

@@ -1189,7 +1189,7 @@ export class Stadium {
    * crowd and sharper ground textures. Camera play still steps down through the adaptive tiers (setRenderTier). */
   setQuality(quality:string) {
     const tierChanged=quality!==this.quality;this.quality=quality;
-    this.ballVisibility.setAntialias(stadiumMSAA(quality, this.cameraActive, this.renderKnobs.aa));
+    this.ballVisibility.setAntialias(stadiumMSAA(quality, this.budget && !this.tierCrowd, this.renderKnobs.aa));
     const postTier = postTierFor(quality, this.budget || this.cameraActive);
     this.ballVisibility.setPostTier(postTier);
 

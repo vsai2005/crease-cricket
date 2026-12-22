@@ -36,9 +36,9 @@ everything. "Done" means seen working. Webcam and phone play stay "ready to try"
 | 6 | Stadium, ground and light | `checkpoint-3.5` | Done |
 | 7 | Bat, ball and catching: physics, feel of a shot, sounds | `checkpoint-3.6` | Done |
 | 8 | Full match: toss, bat and bowl, chase | `checkpoint-3.7` | Done |
-| 9 | Webcam play | `checkpoint-3.8` | Working on it |
+| 9 | Webcam play | `checkpoint-3.8` | Done |
 | 10 | Phone as bat on the public site, with a free helper on Azure | `checkpoint-3.9` | Built. Ready to try with a real phone |
-| 11 | Speed: frame rate, loading and a sharp picture on phones. The frame rate is also measured before and after each graphics part | `checkpoint-3.10` | |
+| 11 | Speed: frame rate, loading and a sharp picture on phones. The frame rate is also measured before and after each graphics part | `checkpoint-3.10` | Working on it |
 | 12 | Second round over all of it, whole test matches, every test, push, check of the live site | `checkpoint-4` | |
 
 ## The steps

@@ -7,6 +7,7 @@ import { CameraQuality } from './quality.ts';
 import { FreeTracker } from '../bat-tracking/pipeline.ts';
 import type { BatPose, CalibrationHint, ControlMode } from '../bat-tracking/index.ts';
 import type { NaturalSwingEvent } from '../bat-tracking/swing.ts';
+import type { Strike, StrikeStage } from '../bat-tracking/strike.ts';
 import { adaptiveFrameAgeLimit, adaptiveTrackingTimeoutMs, FrameClock, LatestFrameGate } from '../motion-core/index.ts';
 import type { Handedness, MotionDiagnostics, MotionState, MotionStatus, MovementMode } from '../motion-sdk/index.ts';
 import { createMainEngine, createPoseEngine, type PoseEngine } from '../pose-engine/index.ts';
@@ -33,6 +34,8 @@ export interface FreeMotionCallbacks {
   /** A frame was processed but produced no usable bat (tracking lost / another body): breaks contact sweeps. */
   onBatLost?(captureAgeMs: number): void;
   onSwing?(event: NaturalSwingEvent): void;
+  /** The strike of a swing, reported before the follow-through (bat-tracking/strike.ts). */
+  onStrike?(strike: Strike): void;
   onPlayerFrame?(frame: MotionDiagnostics['frame']): void;
   onDiagnostic?(diagnostic: MotionDiagnostics): void;
   /** Opt-in timing for one completed inference. No joint positions or images. */
@@ -42,6 +45,7 @@ export interface FreeMotionCallbacks {
 type PendingFrame = { time: number; media: number; ready?: ImageBitmap; shot?: Promise<ImageBitmap | null>; captureDelay?: number };
 const TRACKING_TIMEOUT_MS = 450;
 const SWING_TIMEOUT_MS = 900;
+const WATCH_MS = 100;
 /** Stage 6: a finished pose is used if it is at most this old (ms). The physics compensates up to 500 ms; the V2 rule
  * (discard results older than max(200 ms, 1.5 x median age)) threw away completed slow inferences and doubled gaps. */
 export const POST_INFERENCE_MAX_AGE_MS = 450;
@@ -94,6 +98,9 @@ export class FreeMotionController {
   private watchdog?: ReturnType<typeof setInterval>;
   private lastMediaTime = -Infinity;
   private lastGood = -Infinity;
+  /** Tracking counts as lost only after at least this long (ms). A stroke that is only recognised, not mirrored, can wait. */
+  patienceMs = 0;
+  private watchedAt = 0;
   private ages: number[] = [];
   private intervals: number[] = [];
   private lastArrival = -Infinity;
@@ -112,7 +119,7 @@ export class FreeMotionController {
 
   /** Freeze baseline learning while a delivery is live, so sensitivity cannot drift mid-ball. */
   setFrozen(frozen: boolean) { this.tracker.frozen = frozen; }
-  setSensitivity(value: number) { this.tracker.intent.sensitivity = value; }
+  setSensitivity(value: number) { this.tracker.intent.sensitivity = this.tracker.strike.sensitivity = value; }
   /** Visible bat pose for render time `tMs` (short ease toward the latest pose; no extrapolation). */
   sampleBat(tMs: number) { return this.tracker.bat.sampleAt(tMs); }
   get neutral() { return this.tracker.calibration.neutral; }
@@ -168,7 +175,8 @@ export class FreeMotionController {
     this.tracker.reset();
     this.lastGood = performance.now();
     this.report('calibrating', 'Stand comfortably with your hands visible.');
-    this.watchdog = setInterval(() => this.watch(), 100);
+    this.watchedAt = performance.now();
+    this.watchdog = setInterval(() => this.watch(), WATCH_MS);
     this.schedule();
   }
 
@@ -203,9 +211,13 @@ export class FreeMotionController {
 
   private watch() {
     if (!this.engine || this.state === 'error' || this.state === 'stopped') return;
-    const timeout = Math.max(adaptiveTrackingTimeoutMs(this.ages, TRACKING_TIMEOUT_MS), adaptiveTrackingTimeoutMs(this.intervals, TRACKING_TIMEOUT_MS),
+    // While the page itself stood still no pose could arrive: that time does not count against the player.
+    const now = performance.now(), stood = now - this.watchedAt - WATCH_MS;
+    this.watchedAt = now;
+    if (stood > WATCH_MS) this.lastGood = Math.min(now, this.lastGood + stood);
+    const timeout = Math.max(this.patienceMs, adaptiveTrackingTimeoutMs(this.ages, TRACKING_TIMEOUT_MS), adaptiveTrackingTimeoutMs(this.intervals, TRACKING_TIMEOUT_MS),
       this.tracker.intent.swinging ? SWING_TIMEOUT_MS : 0);
-    if (performance.now() - this.lastGood > timeout) {
+    if (now - this.lastGood > timeout) {
       const hint = this.tracker.calibration.hint;
       this.lose(hint === 'hands' ? 'Keep your hands visible.' : 'Step back into view.');
     }
@@ -380,8 +392,11 @@ export class FreeMotionController {
     const c = this.tracker.calibration;
     if (!c.ready) { this.report('calibrating', c.hint === 'hands' ? 'Keep your hands visible.' : c.hint === 'step-in' ? 'Stand comfortably in view.' : 'Hold on…'); return; }
     if (out.pose?.trusted && this.state !== 'ready') this.report('ready', 'Ready to play. Swing naturally.');
+    if (out.strike) this.callbacks.onStrike?.(out.strike);
     if (out.event) this.callbacks.onSwing?.(out.event);
   }
+  /** What the hands are doing now: a lifted or fast hand may be the start of a stroke. */
+  get strikeStage(): StrikeStage { const s = this.tracker.strike.stage; return s === 'still' && this.tracker.intent.swinging ? 'up' : s; }
 }
 
 /** Re-apply the sensor's native aspect when the browser cropped it (see cameraMode.ts). Best effort: a camera that

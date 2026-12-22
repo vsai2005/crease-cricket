@@ -1,14 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { CameraCadence, PoseWindow, usefulMinimum, distantFieldDetail, backgroundFielder, ADAPT, AdaptiveRender, SCALE_FLOOR, TIERS } from '../apps/web/src/adaptive';
+import { CameraCadence, PoseWindow, usefulMinimum, distantFieldDetail, backgroundFielder, ADAPT, ADAPT_SWING, AdaptiveRender, SCALE_FLOOR, TIERS } from '../apps/web/src/adaptive';
 
 describe('hardware-adaptive render tier', () => {
-  it('steps decorative cost down under sustained low pose rate, one tier per window, crowd before shadows before scale', () => {
+  it('steps decorative cost down under sustained low pose rate, one tier per window, scale before shadows before crowd', () => {
     const a = new AdaptiveRender(); let t = 0; const names: string[] = [];
     for (let i = 0; i < 20; i++) { t += 1000; const r = a.update({ posesPerSec: 9, ageP95Ms: 210 }, t); if (r) names.push(r.name); }
     expect(names).toEqual(['lean', 'minimal']);
-    expect(TIERS[1].crowd).toBe(false); expect(TIERS[1].shadows).toBe(true); expect(TIERS[2].shadows).toBe(false);
+    // The crowd is one draw call of flat pictures now, so an empty stadium no longer buys anything until the last step.
+    expect(TIERS.map(t => t.crowd)).toEqual([true, true, true, false]);
+    expect(TIERS[1].shadows).toBe(true); expect(TIERS[2].shadows).toBe(false);
     // Playability V4: the last tier saves by the frame cap, not by resolution (scale floor, see the next test).
     expect(TIERS[3].scale).toBe(TIERS[2].scale); expect(TIERS[3].fps).toBeLessThan(TIERS[2].fps);
+  });
+  it('keeps the picture at a pose rate that is still enough to recognise a swing', () => {
+    const a = new AdaptiveRender(), b = new AdaptiveRender(); a.limits = ADAPT_SWING;
+    for (let t = 1000; t < 30000; t += 1000) { a.update({ posesPerSec: 11, ageP95Ms: 190 }, t); b.update({ posesPerSec: 11, ageP95Ms: 190 }, t); }
+    expect(a.tier.crowd).toBe(true); expect(b.tier.name).toBe('minimal');
+    for (let t = 31000; t < 60000; t += 1000) a.update({ posesPerSec: 6, ageP95Ms: 300 }, t);
+    expect(a.tier.name).toBe('minimal');
   });
   it('never renders camera play below the scale floor, however long the pose rate stays low (the ball must stay visible)', () => {
     expect(SCALE_FLOOR).toBeGreaterThanOrEqual(0.6);

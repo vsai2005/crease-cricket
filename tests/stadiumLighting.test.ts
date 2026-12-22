@@ -15,7 +15,7 @@ describe('stadium rendering tiers', () => {
     }
   });
 
-  it('only allows MSAA outside camera use on Balanced, High and Ultra', () => {
+  it('smooths edges on Balanced, High and Ultra, and gives that up when webcam play is short of time', () => {
     for (const quality of ['low', 'balanced', 'high', 'ultra']) {
       expect(stadiumMSAA(quality, true, true)).toBe(false);
       expect(stadiumMSAA(quality, false, false)).toBe(false);
