@@ -103,13 +103,18 @@ export function seatBottomHand(rig: HumanRig, batQuat: THREE.Quaternion, origin:
   // positions analytically and rebuild the rig once at the final offset.
   const originOffset = body?.trackedHead ? V(body.side ?? 0, -body.drop, body.shift) : null;
   const offset = V(0, 0, 0);
+  // The camera reach loop only changes offset. Read each shoulder chain
+  // once, then recompute after applying the final pelvis correction.
+  const shoulders = originOffset ? arms.map(arm=>rig.root.worldToLocal(
+    rig.b(`upperarm_${arm.side}`).getWorldPosition(V(0,0,0)))) : null;
   // Translate the pelvis toward the intersection of the two reach spheres. Keep the bat and foot targets fixed.
   for (let i = 0; i < 12; i++) {
     const move = V(0, 0, 0);
     let excess = 0;
-    for (const arm of arms) {
+    for (let j=0;j<arms.length;j++) {
+      const arm=arms[j];
       if (!arm.palm) continue;
-      const shoulder = rig.root.worldToLocal(rig.b(`upperarm_${arm.side}`).getWorldPosition(V(0, 0, 0)));
+      const shoulder = shoulders?.[j] ?? rig.root.worldToLocal(rig.b(`upperarm_${arm.side}`).getWorldPosition(V(0, 0, 0)));
       const d = arm.pos.clone().sub(shoulder).sub(offset);
       const over = d.length() - (rig.limbLength(arm.side, 'arm') - 0.005);
       if (over > excess) { excess = over; move.copy(d).setLength(over); }

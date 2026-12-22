@@ -28,6 +28,7 @@ import { HumanRig } from './rig';
 import { BATTING_GRIP, batFrameFromTopHand, gripFrame } from './battingGrip';
 import { poseTrackingStep, poseBatter, poseBowler, poseFielder, poseCelebrate, poseRun, poseCatch, poseFielderRun, poseFielderWalk, poseFielderSlide, poseLongBarrier, poseBowlerRunup, poseUmpire, poseThrow, poseDismissed, poseBatterLive, poseBatterBody, seatBottomHand, type LiveBody } from './poses';
 import bowlingTiming from '../../../tools/cricket/bowling_timing.json';
+import { CameraBody } from './render/cameraBody';
 import type { WorldBody } from '../../../packages/body-tracking';
 import { CameraDirector, type CamState } from './cameraDirector';
 import { addPitchWear, addSurfaceDetail, setMowingDetail } from './surfaceDetail';
@@ -300,6 +301,7 @@ export class Stadium {
   private trackedGaze = false;
   /** Motion V3 tracked body (world offsets from the stance spot); null = V2 (body follows the bat). */
   private liveBody: WorldBody | null = null;
+  private readonly cameraBody = new CameraBody();
   /** Full-body grounding offset of the batter's root (m), smoothed (see the live-body pose). */
   private liveLift = 0;
   /** Pitch indicator: one ring on the pitch at the predicted first bounce (no trajectory). */
@@ -1188,7 +1190,7 @@ export class Stadium {
   }
 
   setLiveBat(bat:{grip:{x:number;y:number;z:number};tip:{x:number;y:number;z:number}}|null){this.liveBat=bat;}
-  setLiveBody(body:WorldBody|null){this.liveBody=body;}
+  setLiveBody(body:WorldBody|null){this.liveBody=body;if(!body)this.cameraBody.reset();}
   /** Bowler walk-back progress from main.tsx (k in 0..1; a new id restarts the walk from the current position). */
   setBowlerWalk(id:number,k:number){this.walkCmd.id=id;this.walkCmd.k=Math.max(0,Math.min(1,k));}
   /** Motion Lab: show the engine's bat collider (the exact physics shape) and the ball collider. */
@@ -1554,8 +1556,8 @@ export class Stadium {
         // hands. The bat is never moved to fit the body.
         trackedFeet=this.liveBody;
         this.trackedGaze=this.liveBody.headState==='tracked'||this.liveBody.headState==='estimated';
-        const w=this.liveBat,b=this.liveBody,h=this.hand==='left'?-1:1,root=this.batter.root;
-        root.position.set(-.65*h+b.root.x,this.liveLift,9.5+b.root.z);root.rotation.y=Math.PI;root.updateMatrixWorld(true);
+        const w=this.liveBat,b=this.cameraBody.sample(this.liveBody,this.lastDt),h=this.hand==='left'?-1:1,root=this.batter.root;
+        root.position.set(-.65*h+b.root.x,this.liveLift,9.5+b.root.z);root.rotation.y=Math.PI;root.updateWorldMatrix(true,false);
         const local=(x:number,y:number,z:number)=>root.worldToLocal(new THREE.Vector3(x,y,z));
         const foot=(f:{x:number;y:number;z:number}|null)=>f?local(-.65*h+f.x,.105+f.y,9.5+f.z):null;
         // Free hand: if the tracked wrists are far apart the bottom hand has let go of the bat -> follow its wrist.
@@ -1578,7 +1580,7 @@ export class Stadium {
          const target=THREE.MathUtils.clamp(root.position.y-off,-.3,.1);
          this.liveLift+=(target-this.liveLift)*Math.min(1,this.lastDt*(target>this.liveLift?30:12)); // up faster: never through the turf
          if(Math.abs(this.liveLift-root.position.y)>1e-4){
-           root.position.y=this.liveLift;root.updateMatrixWorld(true);
+           root.position.y=this.liveLift;root.updateWorldMatrix(true,false);
            const g2=local(w.grip.x,w.grip.y,w.grip.z),tip2=local(w.tip.x,w.tip.y,w.tip.z);
            lb.footL=foot(b.feet[0]);lb.footR=foot(b.feet[1]);
            if(lb.freeHand&&wl&&wr){const free=h===1?wr:wl,top=h===1?wl:wr;lb.freeHand=local(w.grip.x+free.x-top.x,w.grip.y+free.y-top.y,w.grip.z+free.z-top.z);}
@@ -1597,7 +1599,7 @@ export class Stadium {
         root.position.x+=(THREE.MathUtils.clamp(tx,-1.4,1.4)-root.position.x)*k;
         root.position.z+=(THREE.MathUtils.clamp(tz,9.0,10.1)-root.position.z)*k;
         root.position.y=0;this.liveLift=0; // full-body grounding does not apply in bat-only play
-        root.rotation.y=Math.PI;root.updateMatrixWorld(true);
+        root.rotation.y=Math.PI;root.updateWorldMatrix(true,false);
         const g=root.worldToLocal(this.tmpA.set(w.grip.x,w.grip.y,w.grip.z)).clone(),tip=root.worldToLocal(this.tmpB.set(w.tip.x,w.tip.y,w.tip.z)).clone();
         const {batQuat,batOrigin}=poseBatterLive(this.batter.rig,g,tip.sub(g).normalize(),this.hand);
         this.placeBat(this.batter,this.batPivot,batQuat,batOrigin);
