@@ -9,7 +9,7 @@ test('landscape touch controls, rendering budget and memory under 4x CPU throttl
   page.on('pageerror', e => errors.push(e.message));
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
-  await page.goto('/');
+  await page.goto('/?seed=2026');
   const quick = page.getByRole('button', { name: 'Quick match' });
   await expect(quick).toBeEnabled({ timeout: 150_000 });
   const snapshot = async (stage: string) => {

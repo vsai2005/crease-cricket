@@ -13,6 +13,7 @@ Each finished item is one commit and one local tag, so any of them can be undone
 | 1.1 Tests before each website update | `checkpoint-1.1` | Built. It first runs on GitHub at the next push |
 | 1.2 Azure settings file | `checkpoint-1.1` | Built. Same |
 | 2.1 Updates never end a match | `checkpoint-2.1` | Built and replayed in Chrome with two builds. It also covers most of the download work in step 3: a first visit is now 43 MB, an update about 7 MB |
+| 2.2 New balls in every match | `checkpoint-2.2` | Built. `?seed=2026` replays one match, for tests |
 
 ## The steps
 

@@ -14,7 +14,7 @@ for (const gfx of ['performance', 'balanced', 'ultra'] as const) {
     test.setTimeout(240_000);
     const errors: string[] = [];
     page.on('pageerror', e => errors.push(String(e)));
-    await page.goto(`/?gfx=${gfx}`);
+    await page.goto(`/?seed=2026&gfx=${gfx}`);
     await page.waitForFunction(() => (window as any).__arena?.umpires?.length, null, { timeout: 180_000 });
     await page.evaluate(async (v) => { const a = (window as any).__arena; await a.ready; a.debug = v; }, VIEW);
     await page.waitForTimeout(1500);
@@ -48,7 +48,7 @@ for (const gfx of ['performance', 'balanced', 'ultra'] as const) {
 test.describe('phone display pass', () => {
   test.use({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true });
   test('ball aids keep the low-tier drawing buffer at the scene resolution', async ({ page }) => {
-    await page.goto('/?gfx=performance');
+    await page.goto('/?seed=2026&gfx=performance');
     await page.waitForFunction(() => (window as any).__arena);
     const sizes = await page.evaluate(async () => {
       const a = (window as any).__arena;

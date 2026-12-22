@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test';
 
 test('bat clear of the legs and pads on every stance and stroke frame', async ({ page }) => {
   test.setTimeout(300_000);
-  await page.goto('/?gfx=performance&dscale=0');
+  await page.goto('/?seed=2026&gfx=performance&dscale=0');
   await page.waitForFunction(() => (window as any).__arena?.umpires?.length, null, { timeout: 180_000 });
   await page.evaluate(async () => { await (window as any).__arena.ready; });
   const worst: Record<string, number> = {};

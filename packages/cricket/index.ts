@@ -601,7 +601,10 @@ export class CricketGame {
     const release = this.bowlerRelease();
     return {
       tick: 0, stage: 'between', ball: Object.assign(ballAt(release, { x: 0, y: 0, z: 0 }), { wind: { ...this.wind } }), prevBall: { ...release }, prevOrientation: { x: 0, y: 0, z: 0, w: 1 }, overRope: false, oac: {}, held: -2,
-      fielders, runners: makeRunners(this.handedness, bowlerSideX(this.bowler)), rng: (this.seed ^ 0x5f3759df) | 0,
+      fielders, runners: makeRunners(this.handedness, bowlerSideX(this.bowler)),
+      // Fielding luck (catches, throws, run calls) is new for each ball. It used to restart from the same number, so one
+      // match dropped nearly every catch and the next held them all.
+      rng: ((this.seed ^ 0x5f3759df) + Math.imul(this.deliveryCount, 0x9e3779b9)) | 0,
       batTouched: false, bodyTouched: false, fielderTouched: false, bouncesAtBat: 0, possessed: false, contactT: -1, passedT: -1, releasedT: -1,
       wide: false, noBall: false, calls: [], pitchPoint: null, pitchPrediction: null, lbw: null, dismissal: null, boundary: 0,
       runsCompleted: 0, runActive: false, runDecisionT: 0, runCheckT: 0, crossedAtBoundary: false, throwRuns: null, runsDeclined: false, throwInfo: null, runReturned: false,

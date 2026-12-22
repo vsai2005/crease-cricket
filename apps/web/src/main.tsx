@@ -45,6 +45,7 @@ import { Commentator } from './commentary';
 import { AdaptiveRender, CameraCadence, FrameScaler, PoseWindow, usefulMinimum } from './adaptive';
 import { EngineClock } from './engineClock';
 import { currentOver, DEFAULT_OVERS, MATCH_OVERS, matchTarget, oversLabel, overTotals, type MatchOvers } from './matchLength';
+import { matchSeed } from './matchSeed';
 import { AutoGraphics, graphicsChoice, RefreshPacer } from './render/graphics';
 import { DeliveryTiming } from './deliveryTiming';
 import { PerfOverlay } from './perfOverlay';
@@ -741,7 +742,7 @@ function App(){
   if(selectedInput==='manual')stopMotion();
   try{
    const live=selectedInput==='camera'&&role!=='bowl',manual=selectedInput==='manual'&&role==='bat';
-   const game=await createCricketGame({seed:2026,autoRun:autoRunRef.current,difficulty,handedness:hand,overs:matchOvers,target:matchTarget(matchOvers,difficulty,role==='bowl'?'bowl':'bat'),batControl:live?'live':'classic',manualBatting:manual?manualOptions:undefined,readablePace:live&&control!=='natural',assist:live&&control!=='natural'?0.12:0,aiBatter:role==='bowl'?(difficulty==='practice'?'club':difficulty==='club'?'good':'pro'):undefined,swingAssist:live&&control!=='natural',autoHit:live&&control==='beginner',startPace:live&&control==='beginner'?'crawl':undefined,timingScale:live?1.5:1});
+   const game=await createCricketGame({seed:matchSeed(),autoRun:autoRunRef.current,difficulty,handedness:hand,overs:matchOvers,target:matchTarget(matchOvers,difficulty,role==='bowl'?'bowl':'bat'),batControl:live?'live':'classic',manualBatting:manual?manualOptions:undefined,readablePace:live&&control!=='natural',assist:live&&control!=='natural'?0.12:0,aiBatter:role==='bowl'?(difficulty==='practice'?'club':difficulty==='club'?'good':'pro'):undefined,swingAssist:live&&control!=='natural',autoHit:live&&control==='beginner',startPace:live&&control==='beginner'?'crawl':undefined,timingScale:live?1.5:1});
    if(!engineMounted.current||request!==engineRequest.current){game.dispose();return;}
    replaceEngine(game);setSnap(game.getSnapshot());lastPhase.current='';batting.reset();pitchPointer.current=null;skipReplay();recorder.current.clear();setFlash(null);ladder.current=LADDER_START;auto.current=0;
    if(selectedInput==='camera')navigate('camera');else enterPlay();

@@ -29,6 +29,14 @@ over instead of every ball. One over keeps the old card.
 On a phone held sideways the overs sit in one row, so the fixed button does not cover overs 6 to 10 (checked with sample
 scores at 844 × 390 and 667 × 375, not on a real phone).
 
+## A new match every time
+
+Every match used the seed 2026, so its balls could be learned by heart. Each match now gets a random seed (`matchSeed.ts`).
+Add `?seed=2026` to the address to replay one match: the browser tests and the tools in `tools/` do. Any whole number works.
+
+Fielding luck (catches, throws, run calls) used to restart from the same number on every ball. A simulated ten-over match
+could then drop 6 of 7 catches or hold 13 of 14. It now moves on with each ball. The first ball of a match is unchanged.
+
 ## Not done
 
 One bowler bowls the whole innings (in real cricket the bowler changes every over). A match is not saved if the page is closed.

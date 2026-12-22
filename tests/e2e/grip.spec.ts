@@ -6,7 +6,7 @@ import { expect, test } from '@playwright/test';
 
 test('bottom hand within 2 cm of the handle on every frame of every batting clip', async ({ page }) => {
   test.setTimeout(240_000);
-  await page.goto('/?gfx=performance&dscale=0');
+  await page.goto('/?seed=2026&gfx=performance&dscale=0');
   await page.waitForFunction(() => (window as any).__arena?.umpires?.length, null, { timeout: 180_000 });
   await page.evaluate(async () => { await (window as any).__arena.ready; });
   const worst: Record<string, number> = {};

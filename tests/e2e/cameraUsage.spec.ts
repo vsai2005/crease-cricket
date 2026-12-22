@@ -41,7 +41,7 @@ async function openGround(page: Page) {
     localStorage.setItem('crease.ballGap.v2', 'quick');
     localStorage.setItem('crease-settings', JSON.stringify({ state: { sound: false, commentary: false }, version: 0 }));
   });
-  await page.goto('/?gfx=performance');
+  await page.goto('/?seed=2026&gfx=performance');
   await expect(page.getByRole('button', { name: 'Quick match' })).toBeEnabled({ timeout: 120_000 });
   return resources;
 }

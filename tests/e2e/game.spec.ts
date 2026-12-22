@@ -4,7 +4,7 @@ import { MANUAL_WIND_UP_MS } from '../../packages/cricket/timing';
 test('stadium loads; a manual six-ball over completes and resets',async({page},testInfo)=>{
  test.setTimeout(180000);
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
- await page.goto('/?gfx=performance');
+ await page.goto('/?seed=2026&gfx=performance');
  await expect(page.getByRole('button',{name:'Quick match'})).toBeEnabled({timeout:60000});
  await page.screenshot({path:testInfo.outputPath('lobby-desktop.png')});
  // Keep the six-ball test bounded on software rendering by using the game's own settings.
@@ -50,7 +50,7 @@ test('stadium loads; a manual six-ball over completes and resets',async({page},t
 });
 
 test('mobile setup and settings stay usable',async({page})=>{
- await page.setViewportSize({width:390,height:844});await page.goto('/');
+ await page.setViewportSize({width:390,height:844});await page.goto('/?seed=2026');
  await expect(page.getByRole('button',{name:'Quick match'})).toBeEnabled({timeout:60000});
  await page.getByRole('button',{name:'Open settings'}).click();
  await page.getByLabel('Larger HUD text').check();await page.getByRole('button',{name:'Save settings'}).click();
@@ -62,7 +62,7 @@ test('mobile setup and settings stay usable',async({page})=>{
 
 test('camera permission failure has an explicit recoverable status',async({page})=>{
  await page.addInitScript(()=>{Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:()=>Promise.reject(new DOMException('Test denial','NotAllowedError'))});});
- await page.goto('/');await expect(page.getByRole('button',{name:'Quick match'})).toBeEnabled({timeout:60000});
+ await page.goto('/?seed=2026');await expect(page.getByRole('button',{name:'Quick match'})).toBeEnabled({timeout:60000});
  await page.getByRole('button',{name:'Quick match'}).click();
  await page.getByLabel('Control mode').selectOption('camera');await page.getByRole('button',{name:'Set up camera'}).click();
  await page.getByRole('button',{name:'Enable camera'}).click();

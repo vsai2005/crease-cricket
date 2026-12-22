@@ -6,7 +6,7 @@ const EVIDENCE = 'test-results/batting-ui';
 const timingLabel = /^(Early|Good|Perfect|Late)( · .+)?$/;
 
 async function openMatch(page: Page, style: 'easy' | 'pro' = 'pro') {
-  await page.goto('/?gfx=performance');
+  await page.goto('/?seed=2026&gfx=performance');
   await expect(page.getByRole('button', { name: 'Quick match' })).toBeEnabled({ timeout: 60_000 });
   await page.getByRole('button', { name: 'Open settings' }).click();
   // Controls v3 (deliberate): Easy is now the default, Pro keeps the front / back foot buttons.
