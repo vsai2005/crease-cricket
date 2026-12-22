@@ -1,4 +1,5 @@
 import { expect,it } from 'vitest';
+import { SwingIntent } from '../packages/bat-tracking/swing';
 import { FreeTracker } from '../packages/bat-tracking/pipeline';
 import { idleFrames,shotFrames,SHOT_PATHS } from '../packages/bat-tracking/synthetic';
 
@@ -95,4 +96,26 @@ it('recognizes a short noisy low flick at 20 Hz',()=>{
   const events=shotFrames('flick',spec,{fps:20,seed:28,amplitude:.86,durationMs:484})
     .map(frame=>tracker.push(frame).event?.shot).filter(Boolean);
   expect(events).toEqual(['flick']);
+});
+
+it.each(['left','right'] as const)('recognizes a clean press after noisy tracking at 11 Hz for %s batters',hand=>{
+  const spec={hand,torso:.22,cx:.5,cy:.38,noise:.04,seed:53,yawDeg:41};
+  const tracker=new FreeTracker({hand,control:'easy',movement:'full',body:'balanced'});
+  const events=shotFrames('defend',spec,{fps:11,seed:53,amplitude:1.07,durationMs:577})
+    .map(frame=>tracker.push(frame).event).filter(Boolean);
+  expect(events.map(e=>[e!.shot,e!.physicalOnly])).toEqual([['defend',true]]);
+});
+
+it.each(['gap','hidden wrist'])('never joins partial presses across a tracking interruption (%s)',reason=>{
+  const intent=new SwingIntent('full','easy');
+  const dir={x:0,y:-1,z:0};
+  for(let i=0;i<=10;i++){
+    const grip={x:0,y:-1,z:Math.min(i,8)*.06};
+    const event=intent.push({
+      timestamp:1000+i*100+(reason==='gap' && i>=4?120:0),
+      grip,dir,imageGrip:grip,imageTip:dir,trusted:true,confidence:1,tipSpeed:0,yawDeg:0,
+      handsSeen:reason==='hidden wrist' && i===4?1:2,
+    });
+    expect(event).toBeNull();
+  }
 });

@@ -184,16 +184,24 @@ function forwardPress(history:S[]): NaturalSwingEvent | null {
   const end=history[history.length-1], t=end.t;
   let i=0;
   while (t-history[i].t>900) i++;
+  if (end.g.y>-.55) return null;
+  // Ignore stillness and unrelated motion before the press. A low-rate
+  // camera can have a rejected observation before the relevant movement.
+  for (let j=history.length-1;j>=i;j--) {
+    if (history[j].single || history[j].speed>3.5) { i=j+1; break; }
+    if (j>i && history[j].t-history[j-1].t>170) { i=j; break; }
+  }
+  if(history.length-i<5)return null;
   const first=history[i];
-  if (history.length-i<5 || t-first.t<350 || end.g.z-first.g.z<.4 || end.g.y>-.55) return null;
+  if (t-first.t<350 || end.g.z-first.g.z<.4) return null;
   // Use progress across the window rather than total path length. Small
   // depth jitter accumulates into a long path on high-rate cameras.
   let middle=false, settled=false;
   const dz=end.g.z-first.g.z;
   for (let j=i;j<history.length;j++) {
     const p=history[j], progress=(p.g.z-first.g.z)/dz;
-    if (p.single || p.speed>3.5 || Math.hypot(p.g.x-first.g.x,p.g.y-first.g.y)>.24 ||
-        progress<-.2 || progress>1.2 || (j>i && p.t-history[j-1].t>170)) return null;
+    if (Math.hypot(p.g.x-first.g.x,p.g.y-first.g.y)>.24 ||
+        progress<-.2 || progress>1.2) return null;
     if (progress>.2 && progress<.8) middle=true;
     if (t-p.t>=55 && t-p.t<=180 && progress>.82) settled=true;
   }
