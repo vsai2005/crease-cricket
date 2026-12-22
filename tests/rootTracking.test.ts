@@ -168,3 +168,17 @@ describe('Motion V3 root position (synthetic pinhole, NOT real-camera accuracy)'
     expect(edge.nearEdge).toBe(true); expect(edge.edge).toBe('right');
   });
 });
+
+it('warns as fingertips approach either side of a portrait frame',()=>{
+  const root=new RootEstimator(), feet=new FootTracker();
+  for(let i=0;i<36;i++){
+    const f=renderPerson(1000+i*33,{...BASE,yawDeg:0},{aspect:9/16});
+    for (const id of [15,16,17,18,19,20]){
+      f.landmarks[id*4]=id===19 && i>=34 ? (i===34?.09:.91) : .5;
+      f.landmarks[id*4+3]=1;
+    }
+    const result=root.update(f,feet.planted);
+    feet.update(f,root);
+    if(i>=33) expect(result?.edge).toBe(i===33?null:i===34?'left':'right');
+  }
+});

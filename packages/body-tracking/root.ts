@@ -419,6 +419,19 @@ export class RootEstimator {
     const ids = [11, 12, 15, 16, 23, 24, 0];
     let minX = Infinity, maxX = -Infinity, minY = Infinity;
     for (const id of ids) { const p = landmark(frame, id); if (p.v < 0.3) continue; minX = Math.min(minX, p.x / a); maxX = Math.max(maxX, p.x / a); minY = Math.min(minY, p.y); }
+    // Warn while the outside fingers are visible. Give wrists and fingers
+    // a little extra clearance in the narrower portrait view.
+    const clearance = a < 1 ? .10 : .075;
+    for (const id of [15,16,17,18,19,20]) {
+      const p = landmark(frame,id);
+      if (p.v < MIN_VISIBILITY) continue;
+      minX = Math.min(minX,p.x/a);
+      maxX = Math.max(maxX,p.x/a);
+      if (p.x/a < clearance) return 'left';
+      if (p.x/a > 1-clearance) return 'right';
+      if (p.y < .05) return 'top';
+      if (p.y > .95) return 'bottom';
+    }
     if (minX < 0.06) return 'left';
     if (maxX > 0.94) return 'right';
     if (minY < 0.03) return 'top';

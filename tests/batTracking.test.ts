@@ -166,3 +166,23 @@ describe('shot recognition on synthetic replay (NOT real-human accuracy)', () =>
     expect(NATURAL_SHOTS).toContain('unclassified');
   });
 });
+
+it('keeps the grip stable across a brief fingertip crop and requires a visible wrist',()=>{
+  const tracker=new FreeTracker({hand:'right',movement:'full',control:'easy'});
+  const sample=(timestamp:number,visible:boolean,wrist=true)=>{
+    const frame=at([],{...base,noise:0},{x:0,y:-.6,z:.4});
+    for(const id of [15,16,17,18,19,20]){
+      frame.landmarks[id*4]=id<17?.92:.96;
+      frame.landmarks[id*4+1]=.5;
+      frame.landmarks[id*4+2]=0;
+      frame.landmarks[id*4+3]=(id<17?wrist:visible)?1:0;
+    }
+    return tracker.push({...frame,timestamp}).pose;
+  };
+  const start=sample(1000,true)!;
+  expect(sample(1066,false)!.imageGrip.x).toBeCloseTo(start.imageGrip.x,5);
+  expect(sample(1200,false)!.imageGrip.x).toBeLessThan(start.imageGrip.x-.01);
+  sample(1266,true);
+  expect(sample(1300,true,false)).toBeNull();
+  expect(sample(1333,false)!.imageGrip.x).toBeLessThan(start.imageGrip.x-.01);
+});

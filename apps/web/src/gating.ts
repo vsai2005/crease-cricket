@@ -35,5 +35,5 @@ export function framingHint(edge: string | null, portrait: boolean): string | nu
       ? `Move a little ${edge}. Landscape mode gives you more swing room.`
       : `Move a little ${edge} to stay in view.`;
   }
-  return edge === 'top' ? 'Step back to keep your head in view.' : 'Step back to keep your feet in view.';
+  return edge === 'top' ? 'Step back to keep your head and hands in view.' : 'Step back to keep your hands and feet in view.';
 }

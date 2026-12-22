@@ -77,6 +77,7 @@ export class FreeTracker {
       full = this.fullBody.update(frame, batBusy);
       // Not the active player (another person / a jump no one can make): this frame cannot move the bat.
       if (!full.identity.accept) {
+        this.bat.clearFingerOffsets();
         // A single noisy scale estimate must not erase a stroke in progress.
         if (full.identity.state === 'confirm') this.intent.reset();
         return { body: null, pose: null, event: null, full };
@@ -94,6 +95,7 @@ export class FreeTracker {
       else scale *= Math.min(1.4, Math.max(0.7, full.root.stableScale / this.rootScaleRef));
     }
     const body = bodyFrame(frame, this.options.hand, scale);
+    if (!body) this.bat.clearFingerOffsets();
     const pose = body ? this.bat.update(frame, body) : null;
     if (full) full.released=this.bat.released;
     if (pose && full) { const w = this.bodyWorld; if (w) pose.root = { ...w.bat }; }
