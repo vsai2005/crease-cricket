@@ -15,12 +15,17 @@ const variants = {
     rates:[9,14,22,37], seeds:[23,49,77],
     stroke:(seed:number)=>({amplitude:.92+(seed%10)*.02,durationMs:370+seed*3}),
   },
+  check: {
+    rates:[10,13,21,33], seeds:[34,58,74],
+    stroke:(seed:number)=>({amplitude:seed===34 ? .94 : seed===58 ? 1.04 : 1,durationMs:360+seed*4}),
+  },
   extra: {
     rates:[11,17,26,41], seeds:[31,53,68],
     stroke:(seed:number)=>({amplitude:seed===31 ? .9 : seed===53 ? 1.07 : 1,durationMs:365+seed*4}),
   },
 };
-const {rates,seeds,stroke}=process.argv.includes('--extra') ? variants.extra
+const {rates,seeds,stroke}=process.argv.includes('--check') ? variants.check
+  : process.argv.includes('--extra') ? variants.extra
   : process.argv.includes('--variation') ? variants.variation
   : process.argv.includes('--holdout') ? variants.holdout : variants.standard;
 for(const noise of [.004,.018,.04]){

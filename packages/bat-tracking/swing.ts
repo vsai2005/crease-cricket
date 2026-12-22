@@ -96,7 +96,7 @@ export class SwingIntent {
     // A controlled press can be too slow to arm the speed detector. Confirm
     // sustained forward travel without converting depth-only motion into a hit.
     if (this.control !== 'natural' && t >= this.refractoryUntil && pose.dir.y < -.75 &&
-        !s.single && this.speed < 1.2 && this.ring.length >= 6 && t-this.ring[0].t >= 750) {
+        !s.single && this.speed < 1.2 && this.ring.length >= 5 && t-this.ring[0].t >= 350) {
       const block = forwardPress(this.ring);
       if (block) {
         this.active = null;
@@ -137,6 +137,7 @@ export class SwingIntent {
     const ended = (this.lowSince !== -Infinity && t - this.lowSince >= settle) || timedOut;
     if (!ended) return null;
     const samples = this.active;
+    const history = this.ring;
     this.ring = [];
     this.active = null; this.above = 0;
     this.refractoryUntil = t + 300;
@@ -157,8 +158,16 @@ export class SwingIntent {
         && Math.hypot(g.x-g0.x,g.y-g0.y)<.2 && duration>=220 && duration<=900) {
       return {...classify(samples,path),shot:'defend',confidence:.65,physicalOnly:true,excursion};
     }
+    // A noisy speed spike can end the active window early. Recheck the
+    // continuous two-hand path, including the stance before the trigger.
+    if (this.control !== 'natural' && pose.handsSeen===2 && pose.dir.y<-.75 && planar<.28) {
+      const press=forwardPress(history);
+      if (press) return press;
+    }
     // Otherwise: clearly faster than the trigger AND far enough from where it started (jitter / fidgets fail both).
-    if (peak < start * 1.3 || excursion < th.minExcursion / sens) return null;
+    const shortFlick = this.control!=='natural' && g.x-g0.x<=-.55 && Math.abs(dz)<.3 &&
+      duration>=300 && duration<=950 && samples.every(p=>!p.single && p.g.y<-.7 && p.g.y> -1.4);
+    if (peak < start * 1.3 || (excursion < th.minExcursion / sens && !shortFlick)) return null;
     // One hidden wrist makes depth and hand swaps unreliable. Require a
     // visible sweep in the image plane before awarding timing assistance.
     if (samples.some(x=>x.single) && planar < th.minExcursion / sens * 1.15) {
@@ -176,17 +185,17 @@ function forwardPress(history:S[]): NaturalSwingEvent | null {
   let i=0;
   while (t-history[i].t>900) i++;
   const first=history[i];
-  if (t-first.t<750 || end.g.z-first.g.z<.4 || end.g.y>-.55) return null;
+  if (history.length-i<5 || t-first.t<350 || end.g.z-first.g.z<.4 || end.g.y>-.55) return null;
   // Use progress across the window rather than total path length. Small
   // depth jitter accumulates into a long path on high-rate cameras.
   let middle=false, settled=false;
   const dz=end.g.z-first.g.z;
   for (let j=i;j<history.length;j++) {
     const p=history[j], progress=(p.g.z-first.g.z)/dz;
-    if (p.single || p.speed>3 || Math.hypot(p.g.x-first.g.x,p.g.y-first.g.y)>.2 ||
+    if (p.single || p.speed>3.5 || Math.hypot(p.g.x-first.g.x,p.g.y-first.g.y)>.24 ||
         progress<-.2 || progress>1.2 || (j>i && p.t-history[j-1].t>170)) return null;
     if (progress>.2 && progress<.8) middle=true;
-    if (t-p.t>=75 && t-p.t<=180 && progress>.85) settled=true;
+    if (t-p.t>=55 && t-p.t<=180 && progress>.82) settled=true;
   }
   if (!middle || !settled) return null;
   const samples=history.slice(i);

@@ -95,7 +95,12 @@ export class FreeTracker {
       else scale *= Math.min(1.4, Math.max(0.7, full.root.stableScale / this.rootScaleRef));
     }
     const body = bodyFrame(frame, this.options.hand, scale);
-    if (!body) this.bat.clearFingerOffsets();
+    // Never connect two visible poses across a frame with neither hand.
+    // Keep the scale and calibration so the player can resume immediately.
+    if (!body) {
+      this.bat.reset();
+      this.intent.reset();
+    }
     const pose = body ? this.bat.update(frame, body) : null;
     if (full) full.released=this.bat.released;
     if (pose && full) { const w = this.bodyWorld; if (w) pose.root = { ...w.bat }; }

@@ -88,3 +88,11 @@ it.each([
     .map(frame=>tracker.push(frame).event?.shot).filter(Boolean);
   expect(events).toEqual([shot]);
 });
+
+it('recognizes a short noisy low flick at 20 Hz',()=>{
+  const hand='right',spec={hand,torso:.22,cx:.5,cy:.38,noise:.018,seed:28,yawDeg:16} as const;
+  const tracker=new FreeTracker({hand,control:'easy',movement:'full',body:'balanced'});
+  const events=shotFrames('flick',spec,{fps:20,seed:28,amplitude:.86,durationMs:484})
+    .map(frame=>tracker.push(frame).event?.shot).filter(Boolean);
+  expect(events).toEqual(['flick']);
+});
