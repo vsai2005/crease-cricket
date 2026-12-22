@@ -1,5 +1,15 @@
 # Resume context
 
+## Merged game · 2026-12-22 · feature/premium-graphics
+
+Camera batting (feature/camera-batting d02cd7a) and controls v3 with match length (a2c6439) are joined in 7fd4452. Continue
+from here, not from the two older branches. Choices made in the merge: full body is the default movement, desktop Balanced
+keeps its 0.8 minimum sharpness (`scaleFloor` in main.tsx), and the camera quality tiers apply to the match LODs.
+Checks: type check, lint and build pass; Vitest 1,156 passed, 9 skipped; browser tests 16 of 18 in the full run, during which the
+laptop slept for two minutes; the other two passed when run again.
+Next: [the production plan](PRODUCTION_PLAN.md). It lists what is missing before release, in order.
+Known and already live: publishing an update reloads the page during a match (`controllerchange` in main.tsx).
+
 ## Premium graphics · 2026-12-19 · feature/premium-graphics
 
 Start with the [Phase 0 measurements](GRAPHICS_V2.md#premium-graphics--phase-0--2026-12-19).

@@ -1,0 +1,197 @@
+# Production plan
+
+Written 2026-12-22 for the merged game: camera batting, manual controls v3 and matches of 1, 5 or 10 overs.
+This is a plan. Nothing in the steps below is built yet. The facts in "What is missing today" were checked that day in the
+code or in a production build.
+
+## The steps
+
+| Step | What players get | What the owner does |
+|---|---|---|
+| 1. Safe base | A broken update cannot reach the website | Approve the push |
+| 2. Release blockers | Every match is different, and a match is never lost | Choose a code licence |
+| 3. Phones and speed | Sharper picture, smoother play, faster start | Read numbers off a phone |
+| 4. Gameplay | Full match, first lesson, career, real sounds | Play it and comment |
+| 5. Graphics | Better stands and players, evening and night matches | Accept the pictures on a phone |
+| 6. Camera batting (Beta) | Faster, more accurate camera play | Play the webcam checks |
+| 7. Android app | An app that works offline | Open a Google Play account |
+| 8. Testers and launch | Public release | Find 12 testers for 14 days |
+
+Speed comes before graphics because every graphics gain costs frame time, and nothing has been measured on a real phone
+yet. Step 6 can run beside steps 3 to 5.
+
+## What is missing today
+
+| Finding | Effect on players | Step |
+|---|---|---|
+| The Azure workflow builds and deploys each push without running a test | A mistake goes straight to players | 1 |
+| There is no `staticwebapp.config.json`. The headers in `render.yaml` work only on Render | Azure gets none of our camera, cache or security settings | 1 |
+| When an update is published, the page reloads by itself, even during a match (`main.tsx`, `controllerchange`). Reproduced in Chrome | The match is lost and the player is back in the lobby | 2 |
+| A match is not saved when the page closes, and nothing handles the phone's Back button. Ten overs take roughly 15 to 20 minutes (estimate) | A phone call can cost the match | 2 |
+| Every match uses the seed 2026 (`main.tsx`, lines 98 and 733) | The balls repeat from match to match and can be learned by heart | 2 |
+| One bowler bowls all ten overs. Four bowlers and a bowling machine exist in `bowling.ts` | Repetitive, and against the rules of cricket | 2 |
+| No error screen, no recovery from a lost graphics context, no error reports | A crash is a blank page, and we never hear of it | 2 |
+| Nothing keeps the screen awake | The screen may turn off during camera play | 2 |
+| Phone-as-bat needs a relay that exists only on the development and home Wi-Fi servers | It cannot work on the public site | 2 |
+| The lobby footer links to the Motion Lab, a developer page | Confusing | 2 |
+| No licence file, privacy page or credits page | Google Play requires the privacy page | 2 |
+| Low draws 717 × 331 on an iPhone-size screen and stretches it 3.5 times, without edge smoothing. It can drop to 506 × 234 | The pixelated picture the owner reported | 3 |
+| A phone's first visit downloads 30.7 MB to play and then 41.5 MB again for offline use, 72 MB in total | Slow start, uses up mobile data | 3 |
+| Every update downloads the full 41.5 MB again, even if one file changed | The same, after each push | 3 |
+| `quaternius_base.glb` (5.6 MB) is in the offline copy, but only the asset viewer uses it | Wasted data | 3 |
+| All sound is generated in code | Thin bat, crowd and stadium sound | 4 |
+| Results are stored but never shown. No career, tournament or records | Little reason to come back | 4 |
+| Camera batting has never been tested with a real person (`HUMAN_TEST.md`) | Its accuracy in play is unknown | 6 |
+
+Download sizes are file sizes before the host compresses text, measured on the merged build at 844 × 390.
+
+## Step 1. Safe base
+
+- Bring the merged game to `main`. Type check, lint, build and 1,156 unit tests pass. In the full browser run 16 of 18 tests
+  passed. The laptop slept for two minutes during that run; the other two tests passed when run again.
+- Run type check, lint, unit tests and build in GitHub Actions, and deploy only when they pass. Try the browser tests there
+  too. If software graphics make them too slow, keep them on the laptop.
+- Add the Azure config: camera permission, file types, security headers and cache rules. Give the long cache only to files
+  with a hash in their name. Models such as `stadium.glb` have fixed names and would go stale.
+- Working rules: one agent per branch, merge often, one browser test at a time, lid open and charger in.
+
+Done when: a failing test stops a deploy.
+
+## Step 2. Release blockers
+
+- Never reload during a match. Show "Update ready" in the lobby instead.
+- Save after every ball and offer "Continue match". The Back button pauses the game.
+- A new seed for each match. Tests keep a fixed one.
+- At least five bowlers, pace and spin. No bowler bowls more than a fifth of the overs (two in ten).
+- An error screen with "Restart", recovery from a lost graphics context, and a wake lock during play.
+- Hide phone-as-bat on the public site until it has a hosted relay. Leave the Motion Lab and the asset viewer out of the
+  player build.
+- Privacy page, credits page (from `ASSET_MANIFEST.md`) and a code licence. The repository is public.
+- Split `main.tsx` into setup, match, camera and results as these parts are touched.
+
+Done when: ten matches in a row can start, be closed, resume and end without an error, and no two are the same.
+
+## Step 3. Phones and speed
+
+- Measure first, with `?perf=1`: the owner's phone, a cheap Android phone and a mid-range one.
+- Low: more pixels, light edge smoothing and a floor above 0.6, as far as the frame rate allows.
+- Auto: reach Balanced sooner on a good phone, and try again later after a step down.
+- Downloads: build the offline copy from files the game already has, fetch only changed files on an update, drop unused
+  files, compress `stadium.glb` (15.3 MB) and load by quality level.
+- Wrap today's game as a bare Android app and compare its speed with Chrome on the same phones. This settles the route for
+  step 7 early.
+- Play for 30 minutes and watch heat, battery and memory.
+
+Done when: a mid-range phone holds 30 frames a second for a full match with under 5 % of frames over 50 ms, and a first visit
+uses under 25 MB.
+
+## Step 4. Gameplay
+
+- A full match: toss, bat and bowl, chase, result, player of the match.
+- An interactive first lesson: aim, Hit, Defend, Loft, Run.
+- Bowlers with a plan, fields that react, computer batters with different styles, a choice of pitch.
+- Reasons to return: a short career, a tournament against fictional teams, a daily target, records, kit to unlock.
+- Recorded bat, crowd and stump sounds, CC0 or our own. The generated sound stays as the fallback.
+- Better feedback: why you missed, a wagon wheel, a replay to share.
+- Comfort: button size and side, colour-blind safe ball and timing colours, a Hindi version.
+
+Done when: five new players finish the lesson without help, and at least three start a second match on their own.
+
+## Step 5. Graphics
+
+- Pavilion, stands and concrete first. They look plainest now.
+- Players: faces, cloth folds, hands and gloves, more body and kit variety, better run, dive and throw motion.
+- Broadcast look: day, evening and night matches, ball trail, dust, wicket and boundary close-ups.
+- Pitch wear and footmarks that grow over the match.
+- Each change has before and after pictures and stays inside the draw call limits: phone Low 60, phone High 120, Ultra 300.
+- Original or CC0 assets only, made in Blender on the owner's existing Colab units.
+
+Done when: the owner accepts the pictures on a phone, and the speed from step 3 still holds.
+
+## Step 6. Camera batting (Beta)
+
+- A person plays the checks in `HUMAN_TEST.md`. This comes before any more tuning on generated swings.
+- Repeat the speed test on a quiet laptop. The latest slow run (21.8 draws and 9.3 trusted poses a second) overlapped with a
+  match test in the other folder.
+- Bring the age of the pose data from 134–164 ms to 100 ms or less, at 20 poses a second.
+- Tune on real players with landmark data only, never video, and only with their consent.
+- The twelve recognised strokes play as six engine shots. Add engine shots for the cut, flick and scoop.
+
+Done when: `HUMAN_TEST.md` passes with three people. Until then the menu says Beta.
+
+## Step 7. Android app
+
+- Wrap the web game with Capacitor. It keeps one codebase, puts the game files inside the app and gives native vibration
+  and wake lock. If the test in step 3 shows it is clearly slower than Chrome, use a Trusted Web Activity instead.
+- Build it in GitHub Actions, so the 8 GB laptop does not have to run Android Studio.
+- Google Play rules, read on 2026-12-22:
+  - target Android 16 (API 36);
+  - 16 KB memory pages, or updates are blocked from 1 February 2027;
+  - a base module of up to 500 MB, so our size fits;
+  - a privacy policy and the Data safety form, even when nothing is collected;
+  - crash rate under 1.09 % and freeze (ANR) rate under 0.47 %;
+  - a session is slow when over 25 % of its frames take longer than 50 ms.
+- Camera images stay on the device, which Google does not count as collected data. The policy should say so.
+- iPhone comes later. App Store uploads need Xcode 26, which needs macOS 15.6 or newer, and this Mac runs macOS 12. Until
+  then iPhone players use the website.
+
+Done when: the signed app plays a full match offline on two phones.
+
+## Step 8. Testers and launch
+
+- Personal Play accounts created after 13 November 2023 need 12 testers for 14 days in a row. Start looking for them early.
+- Store page: our own art, honest screenshots, no real players, teams or logos.
+- Ask before adding crash or usage reports, and keep them anonymous.
+- India's Online Gaming Act bans games played for money. Keep the game free of stakes and cash prizes. Get legal advice before
+  adding purchases, children's accounts or esports.
+- Release to a small share of players, watch crashes for a week, then widen.
+
+## Costs
+
+| Item | Cost |
+|---|---|
+| Website on Azure's free plan | Free up to 100 GB a month: about 1,400 first visits at today's 72 MB, 4,000 at 25 MB |
+| Automatic tests on GitHub | Free while the repository is public |
+| Google Play account | 25 US dollars, once |
+| iPhone app (later) | 99 US dollars a year, and a newer Mac or a cloud Mac |
+| Online multiplayer (not planned) | Servers, paid every month |
+
+## Not now
+
+- A rewrite in Unity or C#. It would rebuild everything that already works, and the problems above are pixels, downloads and
+  missing features, not the language.
+- Online multiplayer, money games, real player names or team logos.
+
+## Ready to release when
+
+| Check | Limit |
+|---|---|
+| Automated tests | All pass on a quiet machine |
+| Frame rate, mid-range phone, full match | 30 a second, under 5 % of frames over 50 ms |
+| First visit | Under 25 MB |
+| Crash and freeze rates in the closed test | Under 1.09 % and 0.47 % |
+| Matches | Different every time, can be resumed, survive an update |
+| New players | Finish the lesson without help |
+| Legal | Privacy page, credits page, Data safety form |
+| Camera mode | Passed `HUMAN_TEST.md`, or labelled Beta |
+
+The 25 MB and 5 % limits are our own, not Google's.
+
+## Sources
+
+- Google Play: [target API level](https://support.google.com/googleplay/android-developer/answer/11926878?hl=en),
+  [16 KB pages](https://developer.android.com/guide/practices/page-sizes),
+  [app size](https://support.google.com/googleplay/android-developer/answer/9859372),
+  [closed testing](https://support.google.com/googleplay/android-developer/answer/14151465?hl=en),
+  [Data safety](https://support.google.com/googleplay/android-developer/answer/10787469?hl=en),
+  [registration fee](https://support.google.com/googleplay/android-developer/answer/6112435?hl=en)
+- Speed and crashes: [Android vitals](https://developer.android.com/topic/performance/vitals),
+  [slow sessions](https://developer.android.com/games/optimize/vitals/slow-session)
+- App wrapper: [Capacitor 8 target SDK](https://capacitorjs.com/docs/v8/android/setting-target-sdk)
+- Apple: [upload requirements](https://developer.apple.com/news/upcoming-requirements/),
+  [Xcode system requirements](https://developer.apple.com/xcode/system-requirements/),
+  [developer program](https://developer.apple.com/programs/enroll/)
+- Hosting and tests: [Azure Static Web Apps quotas](https://learn.microsoft.com/en-my/azure/static-web-apps/quotas),
+  [configuration](https://learn.microsoft.com/azure/static-web-apps/configuration),
+  [GitHub Actions billing](https://docs.github.com/en/actions/concepts/billing-and-usage)
+- India: [Online Gaming Act and rules](https://www.lexology.com/library/detail.aspx?g=810a746c-4dc9-49e9-818c-5c85a517b1ed)
