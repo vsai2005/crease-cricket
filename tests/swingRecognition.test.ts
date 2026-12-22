@@ -74,3 +74,17 @@ it('shares a body mapping only while the same measurement is current',()=>{
   tracker.reset();
   expect(tracker.bodyWorld).toBeNull();
 });
+
+it.each([
+  ['cover','left',49,9,1.1,517],
+  ['cover','right',77,22,1.06,601],
+  ['flick','right',49,14,1.1,517],
+  ['flick','left',28,8,.86,484],
+  ['hook','left',71,50,1,620],
+] as const)('separates noisy %s paths for %s at seed %d', (shot,hand,seed,fps,amplitude,durationMs)=>{
+  const spec={hand,torso:.22,cx:.5,cy:.38,noise:.04,seed,yawDeg:seed-12};
+  const tracker=new FreeTracker({hand,control:'easy',movement:'full',body:'balanced'});
+  const events=shotFrames(shot,spec,{fps,seed,amplitude,durationMs})
+    .map(frame=>tracker.push(frame).event?.shot).filter(Boolean);
+  expect(events).toEqual([shot]);
+});

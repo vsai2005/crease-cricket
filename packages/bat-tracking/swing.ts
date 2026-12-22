@@ -211,7 +211,12 @@ function classify(samples: S[], path: number): NaturalSwingEvent {
   const sideHeight = wsum > 1e-6 ? hsum / wsum : minV;
   let shot: NaturalShot, margin: number;
   const m = (x: number, th: number, scale = 0.5) => Math.min(1, Math.abs(x - th) / scale);
-  if (peakSpeed < 2.6 && path < 1.1) { shot = 'defend'; margin = m(peakSpeed, 2.6, 1.2); }
+  // For a low, level stroke, noise can put the apparent backlift at the
+  // very end. Use total travel across the body before calling it a block.
+  const lowFlick = delta.x <= -.55 && delta.x > -1.3 && Math.abs(delta.z)<.4 &&
+    samples.every(s=>s.g.y < -.7 && s.g.y > -1.4);
+  if (lowFlick) { shot='flick'; margin=Math.min(m(delta.x,-.55),m(delta.x,-1.3)); }
+  else if (peakSpeed < 2.6 && path < 1.1) { shot = 'defend'; margin = m(peakSpeed, 2.6, 1.2); }
   // Depth alone cannot distinguish a cut from a late cut. A late cut
   // finishes low, while a normal cut can also move away from the camera.
   else if (du >= 0.45 && dd < -0.45 && last.g.y < -.85) { shot = 'late-cut'; margin = Math.min(m(du, 0.45), m(dd, -0.45, 0.3)); }
@@ -220,11 +225,19 @@ function classify(samples: S[], path: number): NaturalSwingEvent {
   else if ((minV < -1.4 || (minV < -1.15 && dd < -.45)) && rise > 1.2 && Math.abs(du) < 0.6) { shot = 'scoop'; margin = Math.min(m(rise, 1.2), m(Math.abs(du), 0.6, 0.3)); }
   else if (minV < -1.4 && Math.abs(du) >= 0.5) { shot = du < 0 ? 'sweep' : 'reverse-sweep'; margin = Math.min(m(Math.abs(du), 0.5), m(minV, -1.4, 0.3)); }
   else if (du <= -0.55) {
-    if (sideHeight > -0.3) { shot = 'hook'; margin = Math.min(m(du, -0.55), m(sideHeight, -0.3, 0.25)); }
+    if (sideHeight > -0.3 || (last.g.y > -.1 && samples.some(s=>s.g.y>0))) { shot = 'hook'; margin = Math.min(m(du, -0.55), m(sideHeight, -0.3, 0.25)); }
     else if ((path < 1.5 || (sideHeight < -.75 && last.g.y < -.7)) && Math.abs(du) < 1.1) { shot = 'flick'; margin = Math.min(m(path, 1.5), m(du, -1.1, .4)); }
     else { shot = 'pull'; margin = Math.min(m(du, -0.55), m(sideHeight, -0.3, 0.25)); }
   } else if (du >= 0.55) {
-    if (sideHeight > -0.62) { shot = 'cut'; margin = Math.min(m(sideHeight, -0.62, 0.2), m(du, 0.55)); }
+    // A cover drive dips below the waist after backlift and rises into
+    // the finish. Faster lateral travel can bias mean height toward a cut.
+    // The initial stance can be lower than the strike, especially when
+    // the camera misses contact. Find the dip after the lift separately.
+    const lift=samples.reduce((best,s,i)=>s.g.y>samples[best].g.y?i:best,0);
+    const high=samples[lift].g;
+    const dip=samples.slice(lift).reduce((low,s)=>Math.min(low,s.g.y),high.y);
+    const drive = high.y-dip > .25 && last.g.y-dip > .08 && last.g.z-high.z > .3;
+    if (sideHeight > -0.62 && !drive) { shot = 'cut'; margin = Math.min(m(sideHeight, -0.62, 0.2), m(du, 0.55)); }
     else { shot = 'cover'; margin = Math.min(m(du, 0.55), m(sideHeight, -0.62, 0.2)); }
   // A marginal high finish needs a second observation before adding loft.
   } else if (last.g.y > 0.3 && minV < -0.7 && (last.g.y > .5 || samples[samples.length-2]?.g.y > .3)) { shot = 'loft'; margin = Math.min(m(last.g.y, 0.3), m(Math.abs(du), 0.55, 0.3)); }
