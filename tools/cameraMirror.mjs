@@ -40,7 +40,7 @@ try {
       }));
   });
   console.table(results);
-  const { shifts, step } = await page.evaluate(() => {
+  const { shifts, step, matrixError, savedVisits } = await page.evaluate(() => {
     const arena = window.__arena, rig = arena.batter.rig;
     const snapshot = window.__engine.current.getSnapshot();
     arena.setLiveBat({ grip: { x: -.65, y: 1.24, z: 9.2 }, tip: { x: -.65, y: .5, z: 9.2 } });
@@ -56,6 +56,31 @@ try {
       return { hip: pos('pelvis'), left: pos('foot_l'), right: pos('foot_r'), bat: arena.batPivot.position.clone() };
     };
     const base = sample(.5);
+    // Compare the rendered skeleton with eager propagation on the same settled pose.
+    const matrices = () => {
+      rig.root.updateMatrixWorld(true);
+      return rig.capturePose().flatMap(({ bone }) => bone.matrixWorld.elements.slice());
+    };
+    const head = rig.b('Head'), update = head.updateMatrixWorld;
+    let visits = 0;
+    head.updateMatrixWorld = function(force) {
+      visits++;
+      return update.call(this, force);
+    };
+    sample(.5);
+    const liveVisits = visits;
+    const live = matrices();
+    const reset = rig.reset, offset = rig.offsetPelvis;
+    rig.reset = () => reset.call(rig, true);
+    rig.offsetPelvis = point => offset.call(rig, point, true);
+    visits = 0;
+    sample(.5);
+    const savedVisits = visits - liveVisits;
+    head.updateMatrixWorld = update;
+    const reference = matrices();
+    rig.reset = reset;
+    rig.offsetPelvis = offset;
+    const matrixError = Math.max(...live.map((value, i) => Math.abs(value - reference[i])));
     const shifts = [0, 1, .5].map(weight => {
       const pose = sample(weight);
       return { weight, shift: pose.hip.x - base.hip.x, bat: pose.bat.distanceTo(base.bat),
@@ -71,9 +96,13 @@ try {
     ] });
     arena.poseAll('straight', 0, snapshot);
     const after = pos('foot_l');
-    return { shifts, step: { travel: before.x-after.x, lift: after.y-before.y, drift: pos('foot_r').distanceTo(other) } };
+    return { shifts, matrixError, savedVisits, step: { travel: before.x-after.x, lift: after.y-before.y, drift: pos('foot_r').distanceTo(other) } };
   });
 
+  console.log('Maximum bone matrix difference', matrixError);
+  expect(matrixError).toBeLessThan(.0001);
+  console.log('Head updates avoided in 30 poses', savedVisits);
+  expect(savedVisits).toBeGreaterThanOrEqual(60);
   console.table(shifts);
   for (const { weight, shift, bat, slide } of shifts) {
     expect(shift).toBeCloseTo((2 * weight - 1) * .03, 3);

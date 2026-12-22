@@ -183,12 +183,13 @@ export class HumanRig {
   }
 
   /** Move the pelvis to its rest position plus a character-frame offset. */
-  offsetPelvis(offsetChar: THREE.Vector3) {
+  offsetPelvis(offsetChar: THREE.Vector3, updateChildren = true) {
     const pelvis = this.b('pelvis');
     const target = this.toWorld(this.restPelvisLocal.clone().add(offsetChar));
     pelvis.parent!.updateWorldMatrix(true, false);
     pelvis.position.copy(pelvis.parent!.worldToLocal(target));
-    pelvis.updateMatrixWorld(true);
+    if (updateChildren) pelvis.updateMatrixWorld(true);
+    else pelvis.updateWorldMatrix(false, false);
   }
 
   translatePelvis(offsetChar: THREE.Vector3) {
@@ -268,8 +269,12 @@ export type BodyPose = {
 };
 
 export function applyBody(rig: HumanRig, p: BodyPose, contacts?: [number, number]) {
-  rig.reset();
-  rig.offsetPelvis(new THREE.Vector3(p.side ?? 0, -p.drop, p.shift));
+  // The live pose reads individual chains through getWorldPosition and
+  // getWorldQuaternion. Leave final propagation to the renderer instead of
+  // traversing every bone before the torso and limb solvers replace them.
+  const updateChildren = !p.trackedHead;
+  rig.reset(updateChildren);
+  rig.offsetPelvis(new THREE.Vector3(p.side ?? 0, -p.drop, p.shift), updateChildren);
   // Spread torso turn across pelvis and spine; accumulate so children keep their parent's turn.
   const shares: [string, number][] = [['pelvis', 0.35], ['spine_01', 0.2], ['spine_02', 0.2], ['spine_03', 0.25]];
   // With a separate hip turn the pelvis takes it whole and the spine carries the remaining twist (0.3/0.3/0.4).
@@ -308,7 +313,7 @@ export function applyBody(rig: HumanRig, p: BodyPose, contacts?: [number, number
     }
     if (lower > 0) {
       p.drop += lower;
-      rig.offsetPelvis(new THREE.Vector3(p.side ?? 0, -p.drop, p.shift));
+      rig.offsetPelvis(new THREE.Vector3(p.side ?? 0, -p.drop, p.shift), updateChildren);
     }
   }
   // Legs: planted feet, knees forward along the foot direction.
