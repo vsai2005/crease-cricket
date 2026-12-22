@@ -79,7 +79,9 @@ export function crowdOfPeople(map: THREE.Texture, seats: Float32Array, light: Ui
       .replace('#include <uv_vertex>', `#include <uv_vertex>
         vGlow = glow; vTint = tint; vFan = fract(look.z * 7.13);
         float excited = crowdReaction * (.35 + .9 * look.w) - .1 * (1. - look.w);
-        float up = step(.5, excited);
+        float up = step(.5, excited);${night ? `
+        // Phones and cameras flash in the dark stands, many more when something happens.
+        if (fract(sin(dot(vec2(look.z * 9.7 + place.x, floor(crowdTime * 7.)), vec2(12.9898, 78.233))) * 43758.5453) > .99985 - .0016 * crowdReaction) vFan = 2.;` : ''}
         // Mirrored half the time. Half a texel stays clear at each edge of a picture.
         vec2 cell = vec2(mod(look.x, ${COLUMNS}.), floor(look.x / ${COLUMNS}.) + up * ${ROWS / 2}.);
         vec2 inside = vec2(look.y > 0. ? uv.x : 1. - uv.x, uv.y) * .992 + .004;
@@ -101,8 +103,9 @@ export function crowdOfPeople(map: THREE.Texture, seats: Float32Array, light: Ui
         vec3 colours = vFan < .42 ? vec3(.02, .13, .62) : vFan < .78 ? vec3(.86, .12, .012) : vec3(1.);
         diffuseColor.rgb *= vTint * 1.12 * mix(vec3(1.), colours, white);`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
-        reflectedLight.directDiffuse *= ${night ? '1.' : 'vGlow.x'};
-        reflectedLight.indirectDiffuse *= .35 + .65 * vGlow.y;`);
+        reflectedLight.directDiffuse *= ${night ? '.3' : 'vGlow.x'};
+        reflectedLight.indirectDiffuse *= .35 + .65 * vGlow.y;`)
+      .replace('#include <opaque_fragment>', night ? 'if (vFan > 1.5) outgoingLight = vec3(2.2, 2.3, 2.5);\n#include <opaque_fragment>' : '#include <opaque_fragment>');
   };
   material.customProgramCacheKey = () => 'crowd-people' + night;
   const mesh = new THREE.Mesh(geometry, material);

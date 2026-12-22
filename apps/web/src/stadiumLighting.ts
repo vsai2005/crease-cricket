@@ -55,7 +55,9 @@ export const DIRECTIONAL_LIGHT = {
   // Sun and sky in about the ratio of a clear afternoon (it was close to equal, which flattened faces and cloth). The fill
   // follows the camera (stadium.ts) and only lifts the faces that look away from the sun.
   day: { key: 4.5, fill: 0.3 },
-  night: { key: 2.65, fill: 0.63 },
+  // The playing area under floodlights is the brightest thing in the ground, and even all over: television asks for 1,000
+  // lux and more on the players from every side (Free TV Australia OP-31). The stands stay much darker.
+  night: { key: 3.1, fill: 2.9 },
 } as const;
 
 /** The HDRI provides ambient colour, with a broad hemisphere fill for shaded seating and players. */
@@ -64,12 +66,14 @@ export const AMBIENT = {
   // white in shade (the batting and broadcast cameras often look toward the sun).
   // Premium graphics: the sun no longer faces the batting camera, so the sky fill can drop to a natural level.
   day: { environment: 0.66, hemisphere: 0.16 },
-  night: { environment: 0.43, hemisphere: 0.40 },
+  night: { environment: 0.5, hemisphere: 0.62 },
 } as const;
 
 /** Graphics V3 step 9: sky backdrop brightness (scene.backgroundIntensity). Night is a dark sky under floodlights;
  * the environment lighting keeps AMBIENT's intensity. */
-export const SKY_BACKGROUND = { day: 0.9, night: 0.35 } as const;
+export const SKY_BACKGROUND = { day: 0.9, night: 0.2 } as const;
+/** How much of the floodlight falls on the stands. */
+export const STANDS_AT_NIGHT = 0.26;
 /** Graphics V2 (plan part 4): linear haze for the far stands only; the field (boundary ~75 m) is never fogged.
  * The old exponential fog put 11-24 % grey on the outfield at 100-150 m. */
 export const STADIUM_FOG = { day: { near: 220, far: 1100 }, night: { near: 200, far: 900 } } as const;

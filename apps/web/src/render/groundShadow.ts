@@ -4,8 +4,46 @@
  * darken once however many limbs cross there.
  */
 import * as THREE from 'three';
+import { LAMPS } from '../stadiumDressing';
 
 const LIFT = .012; // metres above the turf
+/** Under floodlights a player throws one faint shadow away from each of the four towers. Their light comes from a place, not
+ * a direction, so the pattern changes as he crosses the ground. One draw: `fourTimes` holds the body once per tower. */
+export function floodlitShadowMaterial(strength: number): THREE.MeshBasicMaterial {
+  const material = groundShadowMaterial(new THREE.Vector3(0, 1, 0), strength), towers = LAMPS.map(l => new THREE.Vector3(...l));
+  material.onBeforeCompile = shader => {
+    shader.uniforms.towers = { value: towers };
+    shader.vertexShader = 'uniform vec3 towers[4];\nattribute float tower;\n' + shader.vertexShader.replace('#include <project_vertex>', `
+      vec4 stand = modelMatrix * vec4(transformed, 1.);
+      vec3 beam = towers[int(tower + .5)] - stand.xyz;
+      stand.xyz -= beam * (max(stand.y - ${LIFT}, 0.) / beam.y);
+      stand.y = ${LIFT};
+      vec4 mvPosition = viewMatrix * stand;
+      gl_Position = projectionMatrix * mvPosition;`);
+  };
+  material.customProgramCacheKey = () => 'ground-shadow-floodlit';
+  return material;
+}
+const four = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
+export function fourTimes(source: THREE.BufferGeometry): THREE.BufferGeometry {
+  const made = four.get(source); if (made) return made;
+  const out = new THREE.BufferGeometry(), index = source.index!, count = source.attributes.position.count;
+  // Only the vertices this simplified body still uses.
+  const slot = new Int32Array(count).fill(-1), used: number[] = [];
+  for (let i = 0; i < index.count; i++) { const v = index.getX(i); if (slot[v] < 0) { slot[v] = used.length; used.push(v); } }
+  for (const name of ['position', 'skinIndex', 'skinWeight']) {
+    const a = source.attributes[name] as THREE.BufferAttribute, n = a.itemSize, data = name === 'skinIndex' ? new Uint16Array(used.length * 4 * n) : new Float32Array(used.length * 4 * n);
+    for (let k = 0; k < 4; k++) for (let i = 0; i < used.length; i++) for (let c = 0; c < n; c++) data[(k * used.length + i) * n + c] = a.getComponent(used[i], c);
+    out.setAttribute(name, new THREE.BufferAttribute(data, n));
+  }
+  const tower = new Float32Array(used.length * 4), tris = new (used.length * 4 > 65535 ? Uint32Array : Uint16Array)(index.count * 4);
+  for (let k = 0; k < 4; k++) { tower.fill(k, k * used.length, (k + 1) * used.length); for (let i = 0; i < index.count; i++) tris[k * index.count + i] = k * used.length + slot[index.getX(i)]; }
+  out.setAttribute('tower', new THREE.BufferAttribute(tower, 1)); out.setIndex(new THREE.BufferAttribute(tris, 1));
+  out.boundingSphere = source.boundingSphere;
+  four.set(source, out);
+  return out;
+}
+
 export function groundShadowMaterial(toSun: THREE.Vector3, strength: number): THREE.MeshBasicMaterial {
   const sun = toSun.clone().normalize();
   const material = new THREE.MeshBasicMaterial({

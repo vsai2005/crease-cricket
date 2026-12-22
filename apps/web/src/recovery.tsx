@@ -22,6 +22,11 @@ export function planReload(store: Store, playing: boolean, now = Date.now()): bo
   return true;
 }
 
+/** The page loads again because the player changed the time of day: back into the match if there is one. */
+export function planSwitch(store: Store, playing: boolean): void {
+  try { store.setItem(KEY, JSON.stringify({ ...read(store), resume: playing })); } catch { /* Not allowed: he starts at the lobby. */ }
+}
+
 /** Whether this page load should go straight back into the match (asked once). */
 export function takeResume(store: Store): boolean {
   const r = read(store);

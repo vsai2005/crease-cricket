@@ -59,8 +59,8 @@ export function onePiece(source: THREE.BufferGeometry, materials: THREE.Material
   const cloth = pick('cloth');
   uniforms.opClothNormal = { value: cloth?.normalMap ?? none() };
   uniforms.opClothShade = { value: cloth?.aoMap ?? none() };
-  uniforms.opSky = { value: new THREE.Color(night ? '#5a6c93' : '#a9c4ea') };
-  uniforms.opGround = { value: new THREE.Color(night ? '#2c3526' : '#66703c') };
+  uniforms.opSky = { value: new THREE.Color(night ? '#8b9cc4' : '#a9c4ea') };
+  uniforms.opGround = { value: new THREE.Color(night ? '#4a5836' : '#66703c') };
   Object.assign(uniforms, paint?.uniforms);
 
   const material = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, name: near ? 'OnePieceNear' : 'OnePiece' });
@@ -115,7 +115,7 @@ export function onePiece(source: THREE.BufferGeometry, materials: THREE.Material
       .replace('#include <lights_fragment_begin>', `#include <lights_fragment_begin>
         vec3 upward = normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz);
         float open = .5 + .5 * dot(normal, upward);
-        irradiance += mix(opGround, opSky, open) * ${night ? '1.5' : '2.35'} * shade;`)
+        irradiance += mix(opGround, opSky, open) * ${night ? '2.5' : '2.35'} * shade;`)
       .replace('#include <opaque_fragment>', `
         // Skin lets a little warm light through; everything catches the sky along its edge.
         float edge = 1. - saturate(dot(normal, normalize(vViewPosition)));

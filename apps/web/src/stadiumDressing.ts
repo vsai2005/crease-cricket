@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import type { GameSnapshot } from '../../../packages/cricket';
 
-const LAMPS: [number, number, number][] = [[66.4, 50.2, -75.9], [66.4, 50.2, 75.9], [-66.4, 50.2, 75.9], [-66.4, 50.2, -75.9]];
+export const LAMPS: [number, number, number][] = [[66.4, 50.2, -75.9], [66.4, 50.2, 75.9], [-66.4, 50.2, 75.9], [-66.4, 50.2, -75.9]];
 
 export function addFloodlightGlow(scene: THREE.Scene, night: boolean) {
   const cv = document.createElement('canvas'); cv.width = cv.height = 64;
@@ -18,9 +18,9 @@ export function addFloodlightGlow(scene: THREE.Scene, night: boolean) {
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
   return LAMPS.map(([x, y, z]) => {
     // Pulled 1.5 m toward the ground centre, so the glow sits in front of the lamp panel, not inside the tower.
-    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false, opacity: night ? .58 : .055 }));
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false, opacity: night ? .8 : .055 }));
     const k = 1 - 1.5 / Math.hypot(x, z);
-    sp.position.set(x * k, y, z * k); sp.scale.setScalar(night ? 14 : 6); sp.name = 'FloodlightGlow'; sp.renderOrder = 1;
+    sp.position.set(x * k, y, z * k); sp.scale.setScalar(night ? 26 : 6); sp.name = 'FloodlightGlow'; sp.renderOrder = 1;
     scene.add(sp); return sp;
   });
 }

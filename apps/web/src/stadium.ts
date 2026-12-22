@@ -1,4 +1,5 @@
 import { UmpireCoat } from './render/umpireCoat';
+import { matchTime } from './matchTime';
 import { UmpireWalk, WicketParty } from './render/wicketParty';
 import { accessories, arm, signal, type Signal } from './render/official';
 import { fieldDetail, receive } from './render/fieldPose';
@@ -38,7 +39,7 @@ import { addPitchWear, addSurfaceDetail, setMowingDetail } from './surfaceDetail
 import { turfVariationTexture } from './render/turfMaps';
 import { GrassCards } from './render/grassCards';
 import { addFloodlightGlow, BigScreen, ContactShadows } from './stadiumDressing';
-import { AMBIENT, DIRECTIONAL_LIGHT, FLOODLIGHT_EMISSIVE, gradedNeutral, NO_SHADOW_PROPS, shadowFrame, SKY_BACKGROUND, SUN_POSITION, skyPeakAzimuth, skyYawToKey, STADIUM_FOG, TONE_EXPOSURE, toneCurve, stadiumMSAA } from './stadiumLighting';
+import { AMBIENT, DIRECTIONAL_LIGHT, FLOODLIGHT_EMISSIVE, gradedNeutral, NO_SHADOW_PROPS, shadowFrame, SKY_BACKGROUND, STANDS_AT_NIGHT, SUN_POSITION, skyPeakAzimuth, skyYawToKey, STADIUM_FOG, TONE_EXPOSURE, toneCurve, stadiumMSAA } from './stadiumLighting';
 import { FULL_BATTER, PHONE_DENSITY, pixelRatio, TURF_SCAN, usesFullBatter } from './render/graphics';
 import { postTierFor } from './render/postfx';
 import { backgroundFielder, distantFieldDetail, SCALE_FLOOR } from './adaptive';
@@ -672,7 +673,7 @@ export class Stadium {
     this.fullBatter = usesFullBatter(tier, this.coarse);
     const rq = new URLSearchParams(location.search);
     this.cameraBatch = rq.get('cameraBatch') !== '0';
-    this.night = rq.get('tod') === 'night';
+    this.night = matchTime(location.search, typeof localStorage === 'undefined' ? undefined : localStorage) === 'night';
     this.renderKnobs = { aa: rq.get('aa') !== '0', scale: Math.min(1, Math.max(0.3, Number(rq.get('rscale') ?? 0.7) || 0.7)), shadow: rq.get('rshadow') !== '0' };
     this.renderer = new THREE.WebGLRenderer({ antialias: tier === 'low' && this.coarse && rq.get('aa') !== '0' /* cheap on phones, which draw in tiles; other settings smooth their own targets */, stencil: true, powerPreference: 'low-power' });
     this.ballVisibility = new BallVisibility(this.renderer);
@@ -693,15 +694,15 @@ export class Stadium {
     this.camera.lookAt(0, 1.1, -4);
     this.scene.add(new THREE.HemisphereLight(this.night ? '#c0d4ff' : '#d5e7ff', this.night ? '#777777' : '#8a8c6c' /* Graphics V2: green-brown ground bounce */, AMBIENT[this.night ? 'night' : 'day'].hemisphere));
     const directional = DIRECTIONAL_LIGHT[this.night ? 'night' : 'day'];
-    const sun = this.sun = new THREE.DirectionalLight(this.night ? '#dce7ff' : '#fff0d6', directional.key);
-    sun.position.fromArray(SUN_POSITION[this.night ? 'night' : 'day']); sun.castShadow = true;
+    const sun = this.sun = new THREE.DirectionalLight(this.night ? '#f1f5ff' : '#fff0d6', directional.key);
+    sun.position.fromArray(SUN_POSITION[this.night ? 'night' : 'day']); sun.castShadow = !this.night; // floodlit: four faint shadows on the turf instead (render/groundShadow.ts)
     sun.shadow.mapSize.set(1024, 1024); sun.shadow.normalBias = .015; sun.shadow.camera.layers.enable(SHADOW_LAYER);
     this.scene.add(sun);
     this.updateShadowCamera('lobby');
     // High-end step 2: a broadcast camera fill. The day sun stands behind the bowler, so from the batting camera every
     // player faced us in shade and fully drawn whites read grey; the fill now follows the camera (placed each frame in
     // draw), lighting what the viewer sees, as an outside-broadcast fill does.
-    const fill = this.fill = new THREE.DirectionalLight(this.night ? '#b7cdff' : '#d9e4ff', directional.fill);
+    const fill = this.fill = new THREE.DirectionalLight(this.night ? '#eef3ff' : '#d9e4ff', directional.fill);
     fill.position.set(30, 18, 20); this.scene.add(fill, fill.target);
     this.glowSprites = addFloodlightGlow(this.scene, this.night);
     // The mesh, seam and shadow retain their physical scale in every graphics mode.
@@ -811,7 +812,7 @@ export class Stadium {
       // The sightscreens face the field in open light, and their lightmap islands showed seams, bright wedges and a dark
       // streak across the panels (high-end step 2): drawn without it they are the even matte board a sightscreen is.
       if (material.name === 'Stadium_SightScreen' && material.aoMap) { material.aoMap = null; material.needsUpdate = true; }
-      if (material.aoMap) applyStadiumLightmap(material, this.night ? 0 : 0.8);
+      if (material.aoMap) applyStadiumLightmap(material, this.night ? 0 : 0.8, this.night ? STANDS_AT_NIGHT : 1);
       if (material.name === 'Stadium_Pitch' || material.name === 'Stadium_Grass') {
         if (!rebuiltGround) {
           material.color.multiplyScalar(.9);
@@ -1078,7 +1079,7 @@ export class Stadium {
       ()=>this.cameraBatch && this.quality==='low' && this.cameraFieldBudget,
       {paint:root=>[...this.kitPaint].find(([a])=>a.root===root)?.[1],night:this.night,
         toSun:this.sun.position.clone().sub(this.sun.target.position),people:()=>!!this.people?.visible,
-        shell:{toSun:this.sun.position.clone().sub(this.sun.target.position),night:this.night,sun:this.night?.85:1.35,sky:this.night?.5:.62}});
+        shell:{toSun:this.sun.position.clone().sub(this.sun.target.position),night:this.night,sun:this.night?.62:1.35,sky:this.night?.42:.62}});
     this.disposeLods = this.lods?.dispose;
     if (this.disposed) { this.disposeLods?.(); return; }
     this.pendingCrowd=()=>this.loadCrowd(loader,stadium.scene);
@@ -2378,13 +2379,13 @@ const CROWD_SEAT_OFFSET = -0.4;
 
 /** Graphics V3: shade a stadium material's DIRECT light by the baked sun visibility (lightmap G channel) as well as
  * its indirect light by the baked AO (R, three.js default). */
-export function applyStadiumLightmap(material: THREE.MeshStandardMaterial, sunShadow: number): void {
+export function applyStadiumLightmap(material: THREE.MeshStandardMaterial, sunShadow: number, direct = 1): void {
   material.aoMapIntensity = 0.8;
   material.onBeforeCompile = shader => {
-    shader.uniforms.lightmapSun = { value: sunShadow };
-    shader.fragmentShader = 'uniform float lightmapSun;\n' + shader.fragmentShader.replace('#include <aomap_fragment>', `#include <aomap_fragment>
+    shader.uniforms.lightmapSun = { value: sunShadow }; shader.uniforms.lightmapDirect = { value: direct };
+    shader.fragmentShader = 'uniform float lightmapSun, lightmapDirect;\n' + shader.fragmentShader.replace('#include <aomap_fragment>', `#include <aomap_fragment>
 #ifdef USE_AOMAP
-  float sunVisibility = mix(1.0, texture2D(aoMap, vAoMapUv).g, lightmapSun);
+  float sunVisibility = mix(1.0, texture2D(aoMap, vAoMapUv).g, lightmapSun) * lightmapDirect;
   reflectedLight.directDiffuse *= sunVisibility;
   reflectedLight.directSpecular *= sunVisibility;
 #endif`);

@@ -154,6 +154,7 @@ export class WebGLPostChain implements PostChain {
     const ultra = this.tier === 'ultra';
     const composer = new EffectComposer(this.renderer, { frameBufferType: THREE.HalfFloatType, multisampling: 0, stencilBuffer: true /* shadows pressed onto the turf darken once (groundShadow.ts) */ });
     this.renderPass = new RenderPass(scene, camera);
+    (this.renderPass as unknown as { clearPass: { setClearFlags(color: boolean, depth: boolean, stencil: boolean): void } }).clearPass.setClearFlags(true, true, true); // the stencil too, or last picture's shadows mask this one's
     composer.addPass(this.renderPass);
     if (ultra) {
       const ao = new N8AOPostPass(scene, camera, this.size.width, this.size.height);

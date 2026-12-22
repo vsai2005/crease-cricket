@@ -1,6 +1,6 @@
 import { phoneGround, phonePlayer, phoneWickets, type ShellLight } from './phoneLods';
 import * as THREE from 'three';
-import { groundShadow, groundShadowMaterial } from './groundShadow';
+import { floodlitShadowMaterial, fourTimes, groundShadow, groundShadowMaterial } from './groundShadow';
 import { onePiece, onePieceable, type OnePiece } from './onePiece';
 import type { KitPaint } from './teamKit';
 import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
@@ -90,7 +90,10 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
   const cache = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
   const distant = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
   const faces = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
-  const shadeOf = options.toSun && groundShadowMaterial(options.toSun, options.night ? .34 : .5);
+  const shadeOf = options.night ? floodlitShadowMaterial(.2) : options.toSun && groundShadowMaterial(options.toSun, .5);
+  // A shadow is only an outline: a third of the far body's triangles draw the same one.
+  const outlines = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
+  const onGrass = (g: THREE.BufferGeometry) => { let o = outlines.get(g); if (!o) { o = reduce(g, .34); if (options.night) o = fourTimes(o); outlines.set(g, o); } return o; };
   type Whole = { close: OnePiece; distant: OnePiece };
   const players = roots.flatMap(root => {
     const mesh = root.getObjectByName('CharacterMerged');
@@ -172,6 +175,8 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
     if(crowdLods?.crowd.visible)crowdLods.cull(camera);
     eye.setFromMatrixPosition(camera.matrixWorld);
     const low=performanceTier();
+    // Computers blend in linear light before the tone curve, where the same share of black looks weaker.
+    if(shadeOf)shadeOf.opacity=options.night?(low?.2:.4):(low?.5:.66);
     // Phone, full scene (Balanced and up): distant players take the one-call flat path too. A fully drawn player is
     // ~12 calls (one per material); at 16 m and beyond the difference is not visible on a phone screen.
     const flatFar=!phone&&phoneDisplay();
@@ -191,9 +196,9 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
       const shadow=player.onTurf(false);
       if(shadow)shadow.visible=false;
       // Outfielders are not in the sun's shadow map (it covers the pitch): on a computer theirs are pressed onto the turf.
-      if(player.noSun&&!phone&&!small&&!low&&(root.visible||priming)&&(priming||(d2<70*70&&seen.intersectsSphere(patch.set(root.position,2.7))))){
+      if((options.night||(player.noSun&&!phone&&!small&&!low))&&!phone&&(root.visible||priming)&&(priming||(d2<70*70&&seen.intersectsSphere(patch.set(root.position,2.7))))){
         const own=player.onTurf(true);
-        if(own){own.visible=true;own.geometry=longShot;}
+        if(own){own.visible=true;own.geometry=onGrass(longShot);}
       }
       // Camera play: the striker always keeps the authored kit and skin; distant players are one draw each.
       const distantCameraPlayer=cameraLow&&root!==roots[0]&&!!root.parent&&d2>16*16;
@@ -206,7 +211,7 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
           mesh.material=piece.material;
           // Phone Performance has no shadow map: the nearer players' shadows are pressed onto the turf.
           const own=phone&&(priming||(d2<34*34&&seen.intersectsSphere(patch.set(root.position,2.7))))?player.onTurf(true):undefined;
-          if(own){own.visible=true;own.geometry=longShot;}
+          if(own){own.visible=true;own.geometry=onGrass(longShot);}
           continue;
         }
         player.phone??=phonePlayer(longShot,materials);
@@ -255,6 +260,7 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
       if(whole)for(const piece of [whole.close,whole.distant]){piece.geometry.dispose();piece.material.dispose();}
     }
     for(const g of faces.values())g.dispose();
+    for(const g of outlines.values())g.dispose();
     for (const [near,far] of cache) { near.dispose(); far.dispose(); }
     for (const lod of distant.values()) lod.dispose();
     if (crowdLods) {
