@@ -82,7 +82,7 @@ kbd{font-family:inherit;font-size:9px;opacity:.7;border:1px solid currentColor;p
 .swing-ring{position:fixed;left:0;top:0;width:40px;height:40px;border-radius:50%;border:3px solid rgba(255,214,64,.95);box-shadow:0 0 12px rgba(255,214,64,.6),inset 0 0 8px rgba(255,214,64,.35);pointer-events:none;z-index:25;opacity:0;will-change:transform,width,height}
 .swing-ring.now{border-color:#fff;border-width:4px;box-shadow:0 0 18px 4px rgba(255,255,255,.85)}
 /* Free-Style phone pairing */
-.phone-pair{display:flex;flex-direction:column;gap:6px;margin:10px 0;padding:12px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid rgba(255,214,64,.35);font-size:14px;line-height:1.4}
+.phone-pair{display:flex;gap:16px;align-items:flex-start;margin:10px 0;padding:12px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid rgba(255,214,64,.35);font-size:14px;line-height:1.4}
 .phone-pair code{font-size:13px;word-break:break-all;color:#ffd640}
 .phone-pair .warn{color:#ffb27a}
 .phone-actions{display:flex;gap:12px}
@@ -91,9 +91,20 @@ kbd{font-family:inherit;font-size:9px;opacity:.7;border:1px solid currentColor;p
 @keyframes worldKick{0%{transform:translate(0,0)}20%{transform:translate(calc(var(--kick,3px)*-1),var(--kick,3px))}45%{transform:translate(var(--kick,3px),calc(var(--kick,3px)*-.5))}70%{transform:translate(calc(var(--kick,3px)*-.4),calc(var(--kick,3px)*.3))}100%{transform:translate(0,0)}}
 @media (prefers-reduced-motion:reduce){.world.kick{animation:none}}
 /* Realism loop 4: phone pairing QR and in-play phone badge */
-.phone-qr{align-self:flex-start;background:#fff;padding:4px;border-radius:8px;line-height:0}
+.phone-steps{flex:1;min-width:0}
+.phone-steps ol{margin:0;padding:0;list-style:none;display:grid;gap:8px}
+.phone-steps li{display:flex;gap:10px;opacity:.55}
+.phone-steps li b{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:12px;background:rgba(255,255,255,.14)}
+.phone-steps li.now{opacity:1}
+.phone-steps li.now b{background:#ffd640;color:#171204}
+.phone-steps li.done{opacity:.85}
+.phone-steps li.done b{background:#2f9e63;color:#fff}
+.phone-steps p{margin:10px 0 0}
+@media(max-width:520px){.phone-pair{flex-direction:column}}
+.phone-qr{flex:none;background:#fff;padding:4px;border-radius:8px;line-height:0}
 .phone-qr svg{width:148px;height:148px}
 .phone-badge{position:fixed;top:12px;right:12px;z-index:26;padding:6px 10px;border-radius:999px;font:600 12px/1.2 inherit;background:rgba(10,16,28,.72);border:1px solid rgba(255,255,255,.18);color:#eef2f8;pointer-events:none}
+.with-radar .phone-badge{top:auto;bottom:calc(14px + env(safe-area-inset-bottom))}
 .phone-badge.ok{border-color:rgba(126,226,160,.7)}
 .phone-badge.off{border-color:rgba(255,178,122,.7);color:#ffd9bd}
 /* Round 3 player bowling panel */

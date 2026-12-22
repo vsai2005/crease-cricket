@@ -12,7 +12,7 @@
     p { margin: 0; line-height: 1.45; opacity: .85; }
     label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
     input { font: 700 28px/1 ui-monospace, monospace; letter-spacing: .3em; padding: 12px; border-radius: 12px; border: 1px solid #334; background: #121b2e; color: #fff; text-align: center; }
-    button { font: 700 18px/1 inherit; padding: 18px; border-radius: 14px; border: 0; background: #ffd640; color: #171204; }
+    button { font-family: inherit; font-size: 18px; font-weight: 700; line-height: 1.2; padding: 18px; border-radius: 14px; border: 0; background: #ffd640; color: #171204; }
     button.secondary { background: #1c2740; color: #eef2f8; border: 1px solid #334a6e; }
     button.big { flex: 1; min-height: 18svh; font-size: 26px; }
     button:disabled { opacity: .45; }
@@ -20,20 +20,27 @@
     #impact { min-height:1.4em; font-size:24px; font-weight:800; color:#ffd640; text-align:center; }
     .feel {flex-direction:row;align-items:center;font-size:14px}
     #stats { font: 13px/1.4 ui-monospace, monospace; opacity: .7; }
+    .scanned .room, .playing .setup, body:not(.playing) .play, body:not(.playing) #pad { display: none; }
+    body.playing { height: 100svh; overflow: hidden; overscroll-behavior: none; }
+    #pad { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; border-radius: 22px; border: 2px solid #334a6e; background: #16213a; color: #eef2f8; text-align: center; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+    #pad b { font-size: 30px; } #pad small { font-size: 16px; font-weight: 500; opacity: .85; }
+    #pad.held { background: #ffd640; border-color: #ffd640; color: #171204; }
+    .row { display: flex; gap: 10px; } .row button { flex: 1; padding: 14px; font-size: 15px; }
   </style>
 </head>
 <body>
   <h1>CREASE <span>PHONE BAT</span></h1>
-  <p>Keep your game screen stationary. Connect this phone on the same Wi-Fi. Hold it securely and use gentle swings.</p>
-  <label>Room code (shown on the game screen)<input id="room" inputmode="numeric" maxlength="4" autocomplete="off" /></label>
-  <button id="start">Start</button>
+  <p class="setup">Use the same Wi-Fi as the game. Hold the phone tightly like a bat handle, with space around you, and swing gently.</p>
+  <label class="room">Room code (shown on the game screen)<input id="room" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" /></label>
+  <button id="start" class="setup">Start</button>
   <p id="status" role="status">Not connected.</p>
-  <p id="level"></p>
-  <button id="cal" class="big secondary" disabled>Calibrate<br /><small>point the phone at the screen, then tap</small></button>
+  <p id="level" class="setup"></p>
+  <button id="cal" class="big secondary setup" disabled>Calibrate<br /><small>point the phone at the screen, then tap</small></button>
+  <button id="pad" class="play"><b>Swing to play</b><small>Tap for the next ball</small><small>Hold your thumb here to hit it in the air</small></button>
   <p id="impact" role="status"></p>
   <label class="feel"><input type="checkbox" id="haptics" checked /><span id="feel">Vibrate on contact</span></label>
   <p id="stats"></p>
-  <button id="disconnect" class="secondary" hidden>Disconnect</button>
+  <div class="row"><button id="recal" class="secondary play">Calibrate again</button><button id="disconnect" class="secondary" hidden>Disconnect</button></div>
   <script type="module" src="/apps/phone/main.ts"></script>
 </body>
 </html>

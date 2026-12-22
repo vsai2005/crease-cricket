@@ -1,32 +1,37 @@
 /**
- * Free-Style (docs/FREESTYLE_PLAN.md): the phone page. Streams orientation (quaternion) and gyro rate to the game
- * through the LAN relay; answers clock pings; Calibrate tells the game "the bat points at the screen now".
- * Transport: WebSocket first; iPhone Safari refuses a WebSocket to the preview's self-signed certificate, so after
- * 2.5 s without a connection (or straight away on iOS) it switches to plain HTTPS requests: POSTed batches out,
- * long-polling in. Sensor data only goes to the game on the same network, through the local preview server.
+ * Free-Style (docs/FREESTYLE_PLAN.md): the phone page. Streams orientation (quaternion) and gyro rate to the game;
+ * answers clock pings; Calibrate tells the game "the bat points at the screen now".
+ * On the website (an 8-character room) it talks straight to the game (packages/phone-link/rtc.ts). On the local preview
+ * (a 4-digit room) it goes through the relay: WebSocket first; iPhone Safari refuses a WebSocket to the preview's
+ * self-signed certificate, so after 2.5 s without a connection (or straight away on iOS) it switches to plain HTTPS
+ * requests: POSTed batches out, long-polling in. Either way the motion goes only to the game.
  */
 import { ImpactReceiver } from '../../packages/phone-link/impact.ts';
+import { joinChannel, ONLINE_ROOM_RE, type CloseReason } from '../../packages/phone-link/rtc.ts';
 import { BAT_AXIS, rotate, eulerToQuat, ROOM_RE, type GameMsg, type Quat } from '../../packages/phone-link/protocol.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const roomEl = $<HTMLInputElement>('room'), startEl = $<HTMLButtonElement>('start'), calEl = $<HTMLButtonElement>('cal');
 const statusEl = $<HTMLParagraphElement>('status'), statsEl = $<HTMLParagraphElement>('stats');
-roomEl.value = (new URLSearchParams(location.search).get('room') ?? '').replace(/\D/g, '').slice(0, 4);
+const cleanRoom = (typed: string) => typed.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 8);
+roomEl.value = cleanRoom(new URLSearchParams(location.search).get('room') ?? '');
+// Scanned: there is nothing to type.
+document.body.classList.toggle('scanned', ROOM_RE.test(roomEl.value) || ONLINE_ROOM_RE.test(roomEl.value));
 const NL = String.fromCharCode(10);
 const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
 // Distinguish a new page clock and sequence from a transient socket reconnect.
 const session = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2,'0')).join('');
 let q: Quat | null = null, seq = 0, sent = 0, lastSend = 0, lastStats = performance.now(), listening = false;
-let orientationAt = -Infinity;
+let orientationAt = -Infinity, holding = false;
 let rate: [number, number, number] = [0, 0, 0];
 const say = (text: string, cls = '') => { statusEl.textContent = text; statusEl.className = cls; };
 
-/** One transport to the game: WebSocket or HTTP. */
-interface Link { send(msg: string): void; close(): void; readonly open: boolean; readonly kind: string }
+/** One transport to the game: direct, WebSocket or HTTP. */
+interface Link { send(msg: string, sure?: boolean): void; close(): void; readonly open: boolean; readonly kind: string }
 let link: Link | null = null, generation = 0;
 
-let lastAck=-Infinity, connectionStart=0, roomCode='', calibrated=false;
+let lastAck=-Infinity, connectionStart=0, calibrated=false, solo=false;
 let wake: WakeLockSentinel | undefined;
 const impacts=new ImpactReceiver();
 const haptics=$<HTMLInputElement>('haptics');
@@ -52,10 +57,11 @@ function onGameMessage(raw: string) {
   try { m = JSON.parse(raw) as GameMsg; } catch { return; }
   if (m?.t === 'ping' && Number.isFinite(m.a)) link?.send(JSON.stringify({ t: 'pong', session, a: m.a, b: performance.now() }));
   else if(m?.t==='received' && m.session===session && Number.isFinite(m.ts) && m.ts>=connectionStart && performance.now()-m.ts<1500){
+    solo=!!m.solo;
     if(!Number.isFinite(lastAck) || calibrated!==m.calibrated){
       calibrated=m.calibrated;
       if(calibrated) say('Calibrated. Play!','ok');
-      else say(`Connected to room ${roomCode} (${link?.kind}). Point the top edge at the game screen.`,'ok');
+      else say('Connected. Point the top edge at the game screen, then tap Calibrate.','ok');
     }
     lastAck=performance.now();
     refresh();
@@ -78,6 +84,7 @@ function refresh(){
   const fresh=link.open && !document.hidden && !!q && now-orientationAt<300 && now-lastSend<500;
   const acknowledged=now-lastAck<2500;
   const level=!!q && Math.abs(rotate(q,BAT_AXIS)[2])<.77;
+  document.body.classList.toggle('playing',calibrated && acknowledged && solo);
   calEl.disabled=!(fresh && acknowledged && level);
   hint.textContent=!fresh?'Waiting for motion. Check sensor access.':!acknowledged?'Waiting for the game. Check the room code.':calibrated?'Bat active':level?'Ready to calibrate':'Lower the phone until it is level.';
   if(!acknowledged && Number.isFinite(lastAck)){
@@ -133,12 +140,32 @@ function httpLink(room: string, gen: number): Link {
   return { kind: 'HTTPS', get open() { return open; }, send: m => { out.push(m); if (out.length > 48) out.splice(0, out.length - 48); }, close: () => { closed = true; } };
 }
 
+const WHY: Record<CloseReason, string> = {
+  'no-room': 'No game is waiting with this code. Check the code on the game screen.',
+  'no-service': 'Cannot reach the game site. Check the internet connection and try again.',
+  unreachable: 'Found the game but cannot reach it. Put both devices on the same Wi-Fi (no guest network, no VPN).',
+  lost: 'Connection lost. Reconnecting…',
+};
+/** Straight to the game (the website). A lost link opens again by itself: the game opens the same room again. */
+function directLink(room: string, gen: number): Link {
+  const channel = joinChannel(room, {
+    onOpen: () => { if (gen === generation) connected(); },
+    onMessage: m => { if (gen === generation) onGameMessage(m); },
+    onClose: why => {
+      if (gen !== generation) return;
+      say(WHY[why], 'bad');
+      if (why === 'lost' || why === 'unreachable') window.setTimeout(() => { if (gen === generation) connect(room); }, why === 'lost' ? 1500 : 4000);
+    },
+  });
+  return { kind: 'direct', get open() { return channel.open; }, send: (m, sure) => channel.send(m, sure), close: () => channel.close() };
+}
+
 function connect(room: string) {
   link?.close();
-  lastAck=-Infinity; calibrated=false; roomCode=room; connectionStart=performance.now(); calEl.disabled=true;
+  lastAck=-Infinity; calibrated=false; connectionStart=performance.now(); calEl.disabled=true;
   const gen = ++generation;
   say('Connecting…');
-  link = IOS ? httpLink(room, gen) : wsLink(room, gen, () => { say('Switching to the iPhone-friendly connection…'); link = httpLink(room, gen); });
+  link = ONLINE_ROOM_RE.test(room) ? directLink(room, gen) : IOS ? httpLink(room, gen) : wsLink(room, gen, () => { say('Switching to the iPhone-friendly connection…'); link = httpLink(room, gen); });
 }
 
 type PermissionApi = { requestPermission?: () => Promise<'granted' | 'denied'> };
@@ -155,14 +182,14 @@ function send() {
   const now = performance.now(), maxHz = link?.kind === 'HTTPS' ? 60 : 120;
   if (document.hidden || !link?.open || !q || now - orientationAt > 250 || now - lastSend < 1000 / maxHz) return;
   lastSend = now;
-  link.send(JSON.stringify({ t: 's', session, seq: seq++, ts: +now.toFixed(2), q: q.map(v => +v.toFixed(5)), r: rate.map(v => +v.toFixed(1)) }));
+  link.send(JSON.stringify({ t: 's', session, seq: seq++, ts: +now.toFixed(2), q: q.map(v => +v.toFixed(5)), r: rate.map(v => +v.toFixed(1)), ...(holding && { h: 1 }) }));
   sent++;
   if (now - lastStats > 1000) { statsEl.textContent = `${Math.round(sent * 1000 / (now - lastStats))} samples/s · ${link.kind} · gyro ${Math.round(Math.hypot(...rate))} °/s`; sent = 0; lastStats = now; }
 }
 
 startEl.onclick = async () => {
-  const room = roomEl.value.trim();
-  if (!ROOM_RE.test(room)) { say('Enter the 4-digit room code from the game screen.', 'bad'); return; }
+  const room = roomEl.value = cleanRoom(roomEl.value);
+  if (!ROOM_RE.test(room) && !ONLINE_ROOM_RE.test(room)) { say('Enter the room code from the game screen.', 'bad'); return; }
   if(!window.isSecureContext){say('Open the secure game link to enable motion.','bad');return;}
   const granted = await permissions().catch(()=>false);
   if (!granted) { say('Motion access was denied. iPhone: Settings > Safari > Motion & Orientation Access, then reload and tap Start.', 'bad'); return; }
@@ -176,12 +203,12 @@ startEl.onclick = async () => {
   connect(room); void keepAwake();
 };
 function disconnect(){
-  generation++; link?.close(); link=null; calibrated=false;
+  generation++; link?.close(); link=null; calibrated=false; holding=false; document.body.classList.remove('playing');
   window.clearTimeout(flashTimer); $('impact').textContent='';
   void wake?.release(); wake=undefined;
   calEl.disabled=true; roomEl.disabled=false; $('disconnect').hidden=true;
   startEl.textContent='Start'; hint.textContent=''; statsEl.textContent='';
-  say('Disconnected. Camera-only play is available.');
+  say('Disconnected.');
 }
 $('disconnect').onclick=disconnect;
 window.addEventListener('pagehide',disconnect);
@@ -190,4 +217,15 @@ document.addEventListener('visibilitychange',()=>{
   if(!document.hidden) void keepAwake();
   refresh();
 });
-calEl.onclick = () => { link?.send(JSON.stringify({ t: 'cal', session })); };
+const calibrate = () => { link?.send(JSON.stringify({ t: 'cal', session }), true); };
+calEl.onclick = calibrate;
+$('recal').onclick = calibrate;
+
+// The pad under the thumb while playing: a tap asks for the next ball, a held thumb plays the stroke in the air.
+const pad = $('pad');
+let holdFrom = 0;
+const lift = () => { holding = false; pad.classList.remove('held'); };
+pad.addEventListener('pointerdown', e => { e.preventDefault(); holding = true; holdFrom = performance.now(); pad.classList.add('held'); });
+pad.addEventListener('pointerup', () => { if (holding && performance.now() - holdFrom < 300) link?.send(JSON.stringify({ t: 'go', session }), true); lift(); });
+pad.addEventListener('pointercancel', lift);
+pad.addEventListener('contextmenu', e => e.preventDefault());

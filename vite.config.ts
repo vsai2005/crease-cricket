@@ -1,12 +1,13 @@
 import { defineConfig, type Plugin } from 'vite';
 import { attachPhoneRelay } from './packages/phone-link/relay.ts';
 import { assetVersions } from './tools/asset_versions.mjs';
+import { linkService } from './tools/link_service.mjs';
 
-/** Free-Style: the phone-as-bat WebSocket relay on the dev and LAN preview servers (not in the static deployment). */
+/** The phone link on the dev and LAN preview servers: the relay, and the website's own link service (api/). */
 const phoneLink = (): Plugin => ({
   name: 'crease-phone-link',
-  configureServer(server) { if (server.httpServer) server.middlewares.use(attachPhoneRelay(server.httpServer as never).http); },
-  configurePreviewServer(server) { if (server.httpServer) server.middlewares.use(attachPhoneRelay(server.httpServer as never).http); },
+  configureServer(server) { server.middlewares.use(linkService()); if (server.httpServer) server.middlewares.use(attachPhoneRelay(server.httpServer as never).http); },
+  configurePreviewServer(server) { server.middlewares.use(linkService()); if (server.httpServer) server.middlewares.use(attachPhoneRelay(server.httpServer as never).http); },
 });
 
 const versions = assetVersions();

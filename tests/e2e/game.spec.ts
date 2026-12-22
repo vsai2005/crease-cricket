@@ -1,8 +1,11 @@
 import { test, expect } from '@playwright/test';
+import { matchTarget } from '../../apps/web/src/matchLength';
 import { MANUAL_WIND_UP_MS } from '../../packages/cricket/timing';
 
 test('stadium loads; a manual six-ball over completes and resets',async({page},testInfo)=>{
- test.setTimeout(180000);
+ // An over takes longer since the batters really run and a wicket is celebrated: on software rendering, where the game's
+ // clock is slower than the wall's, it took 115 to 120 s.
+ test.setTimeout(300000);
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('/?seed=2026&gfx=performance');
  await expect(page.getByRole('button',{name:'Quick match'})).toBeEnabled({timeout:60000});
@@ -37,12 +40,12 @@ test('stadium loads; a manual six-ball over completes and resets',async({page},t
   },15);
  },MANUAL_WIND_UP_MS);
  await expect(page.locator('.verdict-flash')).toHaveText(/Perfect|Good|Early|Late/,{timeout:30000});
- await expect(page.locator('.results')).toBeVisible({timeout:120000});
+ await expect(page.locator('.results')).toBeVisible({timeout:220000});
  // The innings ends after six legal balls (extras add deliveries) or as soon as the target is reached.
  const deliveries=await page.locator('.result-balls>span').count();
  const score=Number((await page.locator('.result-score').innerText()).split('/')[0].trim());
  expect(Number.isFinite(score)&&score>=0).toBe(true);
- expect(deliveries>=6||score>=18).toBe(true);
+ expect(deliveries>=6||score>=matchTarget(1,'practice','bat')).toBe(true);
  await page.screenshot({path:testInfo.outputPath('results-desktop.png')});
  await page.getByRole('button',{name:'Play another over'}).click();
  await expect(page.locator('.score')).toHaveText(/^0\s*\/\s*0$/);

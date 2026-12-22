@@ -1,9 +1,11 @@
 /**
  * Free-Style phase 2 (docs/FREESTYLE_PLAN.md): the game's end of the phone link. Receives the phone's orientation and
- * gyro through the LAN relay, aligns clocks, maps orientation to the bat direction and detects swings from the gyro.
+ * gyro (straight from the phone on the website, through the relay on the local preview), aligns clocks, maps orientation to the bat direction and detects swings from the gyro.
  * Times handed to callbacks are on this page's performance.now() clock (ms), i.e. when the phone sampled them.
  */
 import { SampleTiming } from '../../../packages/motion/quality';
+import { hasRelay, hostChannel, newOnlineRoom, ONLINE_ROOM_RE, type Channel, type CloseReason } from '../../../packages/phone-link/rtc';
+import { StrokeReader, type PhoneStroke } from '../../../packages/phone-link/stroke';
 import { ClockSync, gyroMagnitude, parsePhoneMsg, PhoneBatModel, PhoneSwingDetector, type PhoneSwing, type Vec3 } from '../../../packages/phone-link/protocol';
 
 export type PhoneLinkState = 'connecting' | 'waiting-phone' | 'linked' | 'calibrated' | 'closed';
@@ -18,10 +20,29 @@ export interface PhoneLinkCallbacks {
   /** A swing crossed the minimum peak speed: its start, the predicted peak (game clock) and the
    * sweet-spot velocity so far. Lets the game commit the hit early so the drawn bat can meet the ball. */
   onSwingStart?(s: { startTime: number; predictedPeak: number; tipVel: Vec3 | null }): void;
+  /** The phone alone is the bat: a stroke decided part-way into the swing (game clock), and whether the thumb was held. */
+  onStroke?(s: PhoneStroke, hold: boolean): void;
+  /** A tap on the phone: go on. */
+  onGo?(): void;
+  /** Why there is no link, in the player's words; empty once there is hope again. */
+  onProblem?(text: string): void;
 }
 
-/** Random 4-digit room code. */
-export const newRoom = () => String(1000 + Math.floor(Math.random() * 9000));
+/** A code for the local relay (4 digits), or for the website (rtc.ts). */
+export const newRoom = (hostname = location.hostname, online = !hasRelay(hostname)) => online ? newOnlineRoom() : String(1000 + Math.floor(Math.random() * 9000));
+
+const PROBLEM: Partial<Record<CloseReason, string>> = {
+  unreachable: 'A phone answered but could not be reached. Put both on the same Wi-Fi (no guest network, no VPN).',
+  'no-service': 'The link service does not answer. Check the internet connection.',
+};
+/** The relay of the local preview, with the same face as the website's direct link. */
+function relayChannel(room: string, events: { onOpen(): void; onMessage(m: string): void; onClose(why: CloseReason): void }): Channel {
+  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/phone-link?room=${room}&role=game`);
+  ws.onopen = events.onOpen;
+  ws.onclose = () => events.onClose('lost');
+  ws.onmessage = e => events.onMessage(String(e.data));
+  return { get open() { return ws.readyState === WebSocket.OPEN; }, send: m => { if (ws.readyState === WebSocket.OPEN) ws.send(m); }, close: () => ws.close() };
+}
 
 /** How long without a phone sample before the phone counts as gone (the camera bat takes over again). */
 export const PHONE_STALE_MS = 300;
@@ -44,7 +65,8 @@ export class PhoneBatLink {
   readonly model = new PhoneBatModel();
   readonly clock = new ClockSync();
   private swings = new PhoneSwingDetector();
-  private ws: WebSocket | null = null;
+  private strokes = new StrokeReader();
+  private channel: Channel | null = null;
   private pinger = 0;
   private lastQ: [number, number, number, number] | null = null;
   private lastAck = -Infinity;
@@ -67,19 +89,26 @@ export class PhoneBatLink {
   get active(): boolean { return this.state === 'calibrated' && this.freshAt(performance.now()); }
 
   connect(): void {
-    const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/phone-link?room=${this.room}&role=game`);
-    this.ws = ws; this.set('connecting');
-    ws.onopen = () => { this.set('waiting-phone'); this.ping(); this.pinger = window.setInterval(() => this.ping(), 1000); };
-    // Realism loop 4: reconnect by itself (Wi-Fi blip, preview restart); the calibration is kept.
-    ws.onclose = () => { window.clearInterval(this.pinger); if (this.ws === ws) { this.set('closed'); if (!this.stopped) this.retry = window.setTimeout(() => { if (!this.stopped) this.connect(); }, 1500); } };
-    ws.onmessage = e => this.receive(String(e.data));
+    const online = ONLINE_ROOM_RE.test(this.room), from = this.state;
+    const channel: Channel = (online ? hostChannel : relayChannel)(this.room, {
+      onOpen: () => { if (this.channel !== channel) return; this.cb.onProblem?.(''); this.set('waiting-phone'); this.ping(); this.pinger = window.setInterval(() => this.ping(), 1000); },
+      onMessage: m => { if (this.channel === channel) this.receive(m); },
+      // Realism loop 4: reconnect by itself (Wi-Fi blip, preview restart, the phone's screen went off); the calibration is kept.
+      onClose: why => {
+        if (this.channel !== channel) return;
+        window.clearInterval(this.pinger); this.set('closed'); this.cb.onProblem?.(PROBLEM[why] ?? '');
+        if (!this.stopped) this.retry = window.setTimeout(() => { if (!this.stopped) this.connect(); }, why === 'no-service' ? 5000 : 1000);
+      },
+    });
+    // On the website the room is open as soon as it is made: the phone comes first and the link after it.
+    this.channel = channel; this.set(online ? from === 'closed' && this.session ? 'closed' : 'waiting-phone' : 'connecting');
   }
-  close(): void { this.stopped = true; window.clearTimeout(this.retry); window.clearInterval(this.pinger); const ws = this.ws; this.ws = null; ws?.close(); this.set('closed'); }
+  close(): void { this.stopped = true; window.clearTimeout(this.retry); window.clearInterval(this.pinger); const channel = this.channel; this.channel = null; channel?.close(); this.set('closed'); }
   /** Recalibrate from the phone's current orientation (same as the phone's Calibrate button). */
   calibrate(now = performance.now()): boolean {
     const ok = this.freshAt(now) && !!this.lastQ && this.model.calibrate(this.lastQ);
-    if (ok) { this.recent = []; this.swings.reset(); this.cb.onCalibrated?.(); this.set('calibrated'); }
-    this.send({ t: 'calibrated', session:this.session, ok });
+    if (ok) { this.recent = []; this.swings.reset(); this.strokes.reset(); this.cb.onCalibrated?.(); this.set('calibrated'); }
+    this.send({ t: 'calibrated', session:this.session, ok }, true);
     return ok;
   }
 
@@ -91,7 +120,7 @@ export class PhoneBatLink {
     const at=this.clock.ready ? now+this.clock.offset : this.lastTimestamp+now-this.lastSampleAt;
     this.send({t:'buzz',session:this.session,at,edge,ms:Math.max(5,Math.min(80,Math.round(ms)))});
   }
-  private send(m: unknown) { if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m)); }
+  private send(m: unknown, sure = false) { this.channel?.send(JSON.stringify(m), sure); }
   private ping() { this.send({ t: 'ping', a: performance.now() }); }
 
   /** Handle one message (public for tests). */
@@ -101,6 +130,7 @@ export class PhoneBatLink {
     if (m.t !== 's' && this.session !== m.session) return;
     if (m.t === 'pong') { this.clock.add(m.a, m.b, now); return; }
     if (m.t === 'cal') { this.calibrate(now); return; }
+    if (m.t === 'go') { this.cb.onGo?.(); return; }
     if (this.session && !m.session) return;
     if (m.session && m.session !== this.session) {
       if (this.retired.has(m.session)) return;
@@ -133,7 +163,7 @@ export class PhoneBatLink {
     if (this.state === 'waiting-phone' || this.state === 'connecting' || this.state === 'closed') this.set(this.model.calibrated ? 'calibrated' : 'linked');
     if(m.session && now-this.lastAck>=750){
       this.lastAck=now;
-      this.send({t:'received',session:m.session,ts:m.ts,calibrated:this.model.calibrated});
+      this.send({t:'received',session:m.session,ts:m.ts,calibrated:this.model.calibrated,...(this.cb.onStroke && {solo:true})});
     }
     this.lastSampleAt = now;
     this.sampledAt = now - Math.max(0, age ?? 0);
@@ -142,6 +172,11 @@ export class PhoneBatLink {
     const at = this.sampledAt;
     const dir = this.model.batDir(m.q);
     if (dir) { this.cb.onDir?.(dir, at); this.recent.push({ ts: m.ts, dir }); if (this.recent.length > 40) this.recent.shift(); }
+    if (this.cb.onStroke) {
+      const s = dir && this.strokes.push(m.ts, dir);
+      if (s) { const by = at - m.ts; this.cb.onStroke({ ...s, startTime: s.startTime + by, contactTime: s.contactTime + by }, !!m.hold); }
+      return;
+    }
     // A tentative waggle may animate the blade but must never reserve a stroke.
     const wasActive = this.swings.confirmedStart !== null;
     const sw = this.swings.push(m.ts, gyroMagnitude(m.r));

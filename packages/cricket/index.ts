@@ -934,10 +934,10 @@ export class CricketGame {
   }
 
   /** Commit a button stroke using the original event time, converted to seconds on this delivery's clock. */
-  swingManual(shot: Shot, clip: BattingClip, angle: number, press: number): boolean {
+  swingManual(shot: Shot, clip: BattingClip, angle: number, press: number, power = 1): boolean {
     const w = this.world, arrival = w.manualArrival;
     if (!this.options.manualBatting || this.batControl !== 'classic' || !arrival || !SHOTS.includes(shot)
-      || !Number.isFinite(angle) || !Number.isFinite(press) || press < this.releaseT
+      || !Number.isFinite(angle) || !Number.isFinite(power) || !Number.isFinite(press) || press < this.releaseT
       || (this.phase !== 'bowling' && this.phase !== 'flight') || w.stroke || w.manualLeave
       || w.batTouched || w.bodyTouched || w.verdict || press > arrival.last + 0.25) return false;
     const error = timingError(press * 1000, MANUAL_WIND_UP_MS, this.manualOffsetMs, arrival.contact * 1000);
@@ -950,7 +950,7 @@ export class CricketGame {
     // A press after the reachable plane still animates and gets feedback, but cannot strike the ball.
     const quality = press > lastImpact ? 'miss' : timing.quality;
     const stroke: Swing = {
-      shot, power: 1, inputTime: press, timingError: error / 1000, quality,
+      shot, power, inputTime: press, timingError: error / 1000, quality,
       impactTime: quality === 'miss' ? press + MANUAL_WIND_UP_MS / 1000 : impact,
       manual: { angle, timing, clip, confidence: this.battingConfidence.get(this.innings.striker) },
     };

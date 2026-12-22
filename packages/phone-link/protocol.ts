@@ -10,11 +10,13 @@ export type Vec3 = { x: number; y: number; z: number };
 
 /** Phone -> game messages. `ts` is the phone's performance.now() (ms) when the sample was taken. */
 export type PhoneMsg =
-  | { t: 's'; session?: string; seq: number; ts: number; q: Quat; r: readonly [number, number, number] }
+  | { t: 's'; session?: string; seq: number; ts: number; q: Quat; r: readonly [number, number, number]; /** The thumb is held on the pad: play it in the air. */ hold?: boolean }
   | { t: 'pong'; session?: string; a: number; b: number }
-  | { t: 'cal'; session?: string };
+  | { t: 'cal'; session?: string }
+  /** A tap on the pad: the next ball, please. */
+  | { t: 'go'; session?: string };
 /** Game -> phone messages. */
-export type GameMsg = { t:'received'; session:string; ts:number; calibrated:boolean } | { t: 'ping'; a: number } | { t: 'calibrated'; session?: string; ok: boolean } | { t: 'buzz'; session?: string; ms: number; at:number; edge:boolean };
+export type GameMsg = { t:'received'; session:string; ts:number; calibrated:boolean; /** The phone alone is the bat: no camera takes part. */ solo?:boolean } | { t: 'ping'; a: number } | { t: 'calibrated'; session?: string; ok: boolean } | { t: 'buzz'; session?: string; ms: number; at:number; edge:boolean };
 
 export const MAX_MESSAGE_BYTES = 512;
 export const ROOM_RE = /^\d{4}$/;
@@ -37,10 +39,10 @@ export function parsePhoneMsg(raw: string): PhoneMsg | null {
     if (n < 0.5 || n > 1.5) return null;
     const r = o.r as number[];
     if (r.some(v => Math.abs(v) > 20000)) return null; // deg/s: beyond any phone gyro range
-    return { t: 's', session, seq: o.seq, ts: o.ts, q: [q[0] / n, q[1] / n, q[2] / n, q[3] / n], r: [r[0], r[1], r[2]] };
+    return { t: 's', session, seq: o.seq, ts: o.ts, q: [q[0] / n, q[1] / n, q[2] / n, q[3] / n], r: [r[0], r[1], r[2]], ...(o.h === 1 && { hold: true }) };
   }
   if (o.t === 'pong') return fin(o.a) && fin(o.b) ? { t: 'pong', session, a: o.a, b: o.b } : null;
-  if (o.t === 'cal') return { t: 'cal', session };
+  if (o.t === 'cal' || o.t === 'go') return { t: o.t, session };
   return null;
 }
 
