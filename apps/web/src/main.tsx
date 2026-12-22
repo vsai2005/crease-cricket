@@ -419,7 +419,7 @@ function App(){
     const measure=scale&&!lobby&&!stadium.replaying&&preference.current==='auto'&&inputRef.current!=='camera';
     if(!pacer.due(cap)){
      if(measure){const decision=graphics.sample(call);if(decision)setAutoQuality(decision);}
-     return;
+     return false;
     }
     const ms=lastDraw?now-lastDraw:0;
     lastDraw=now;
@@ -436,6 +436,7 @@ function App(){
      const value=scaler.update(ms,now);
      if(value!==null){stadium.setDynamicScale(value);logEvent({type:'render-scale',scale:value});}
     }
+    return true;
    }
    const requestedQuality=()=>preference.current==='auto'?graphics.tier:preference.current;
    function applyGraphics(phase:GameSnapshot['phase'],view:Screen){
@@ -620,12 +621,25 @@ function App(){
     const menuOpen=settingsRef.current||s.phase==='paused';
     const limit=stadium.phoneDisplay||batterySaverRef.current||menuOpen?30:0;
     const cap=cameraSetup?8:camPlay?Math.min(renderFps,limit||Infinity):limit;
-    draw(drawSnap,now,cameraSetup?realDt:dt,cap,cameraSetup,!cameraSetup&&!menuOpen);
+    const drew=draw(drawSnap,now,cameraSetup?realDt:dt,cap,cameraSetup,!cameraSetup&&!menuOpen);
     // Playability V4 swing-now ring (camera Beginner / Easy): closes on the ball as it reaches the bat.
-    {const rg=ringEl.current;if(rg){const rv=inputRef.current==='camera'&&controlRef.current!=='natural'&&screenRef.current==='play'&&!player.current.active?ringView(drawSnap):null;
-     const bs=rv?arena.current?.ballScreen():null;
-     if(!rv||!bs||!host.current)rg.style.opacity='0';
-     else{const hr=host.current.getBoundingClientRect(),size=Math.max(22,bs.r*5)*rv.scale;rg.style.opacity=String(rv.opacity);rg.style.width=rg.style.height=`${size}px`;rg.style.transform=`translate(${hr.left+bs.x-size/2}px,${hr.top+bs.y-size/2}px)`;rg.classList.toggle('now',rv.now);}}}
+    const rg=ringEl.current;
+    if(rg){
+     const show=inputRef.current==='camera'&&controlRef.current!=='natural'&&screenRef.current==='play'&&!player.current.active;
+     // The projected ball only changes after a scene draw. Keep the ring in
+     // sync with it without forcing layout on skipped display refreshes.
+     if(!show)rg.style.opacity='0';
+     else if(drew){
+      const rv=ringView(drawSnap),bs=rv?stadium.ballScreen():null;
+      if(!rv||!bs||!host.current)rg.style.opacity='0';
+      else{
+       const hr=host.current.getBoundingClientRect(),size=Math.max(22,bs.r*5)*rv.scale;
+       rg.style.opacity=String(rv.opacity);rg.style.width=rg.style.height=`${size}px`;
+       rg.style.transform=`translate(${hr.left+bs.x-size/2}px,${hr.top+bs.y-size/2}px)`;
+       rg.classList.toggle('now',rv.now);
+      }
+     }
+    }
     // The cursor and automation clock follow simulation, even between React commits.
     const leanHud=stadium.phonePerformance&&manualBatter()&&!physDiag;
     if(leanHud&&stateOutput){
@@ -634,7 +648,10 @@ function App(){
     }
     ui+=realDt;
     const changed=hudStage!==s.stage||hudPhase!==s.phase||hudCanRun!==s.manualBatting?.canRun;
-    const hudInterval=!leanHud ? .08 : s.phase==='flight' ? .16 : s.phase==='ready' ? .4 : 1;
+    // Keep stage changes immediate. During a busy delivery the score
+    // rarely changes, while the ball and timing ring have their own clock.
+    const quietHud=camPlay&&s.phase==='bowling'&&!physDiag&&appliedCameraTier?.shadows===false;
+    const hudInterval=quietHud ? .16 : !leanHud ? .08 : s.phase==='flight' ? .16 : s.phase==='ready' ? .4 : 1;
     if(ui>hudInterval||changed){
      hudStage=s.stage;hudPhase=s.phase;hudCanRun=s.manualBatting?.canRun;
      setPrepLeft(s.phase==='ready'&&view==='play'&&!freeBat()?{walk:!atMarkRef.current,left:Math.max(0,atMarkRef.current?settle-auto.current:walkT-readyFor.current)}:null);setSnap(s);setFps(arena.current?.fps??0);if(physDiag){const a=[...physMs.current].sort((x,y)=>x-y);setPhysP95(a.length?a[Math.floor(a.length*.95)]:0);}ui=0;}

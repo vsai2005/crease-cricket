@@ -35,6 +35,11 @@ const browser=await chromium.launch({channel:'chrome',args:['--enable-unsafe-swi
   '--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--use-file-for-fake-video-capture='+file]});
 try{
   const page=await browser.newPage({viewport:{width:1280,height:720}});
+  if(process.argv.includes('--cpu-pressure')){
+    const session=await page.context().newCDPSession(page);
+    await session.send('Emulation.setCPUThrottlingRate',{rate:2});
+    console.log('Chrome CPU slowdown 2x');
+  }
   page.setDefaultTimeout(120000);
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
