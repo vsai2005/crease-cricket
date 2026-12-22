@@ -168,6 +168,7 @@ kbd{font-family:inherit;font-size:9px;opacity:.7;border:1px solid currentColor;p
   .results .result-overs li.w strong{transform:translateX(-6px)}
   .results .result-bowlers{display:none}
 }
+.crash{display:grid;place-items:center;background:linear-gradient(160deg,#15243b,#071020)}.crash .menu-card{position:static;width:min(490px,92vw)}.crash .menu-card>p{display:block}
 .update-ready{display:flex;align-items:center;gap:14px;min-height:44px;margin:0 0 18px;padding:10px 16px;border:1px solid var(--gold);background:#0b1426e6;color:var(--text);font-size:13px}
 .update-ready b{color:var(--gold)}
 /* A match that was left: the score under the button's name. */

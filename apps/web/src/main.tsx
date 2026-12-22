@@ -48,6 +48,7 @@ import { currentOver, DEFAULT_OVERS, MATCH_OVERS, matchTarget, oversLabel, overT
 import { matchSeed } from './matchSeed';
 import { clearMatch, matchOptions, matchScore, readMatch, writeMatch, type MatchSetup, type SavedMatch } from './savedMatch';
 import { BackButton } from './backButton';
+import { CrashGuard, CrashScreen, planReload, ScreenAwake, takeResume } from './recovery';
 import { bowlerFigures, bowlerType, figuresText } from './bowlers';
 import { AutoGraphics, graphicsChoice, RefreshPacer } from './render/graphics';
 import { DeliveryTiming } from './deliveryTiming';
@@ -108,6 +109,8 @@ function App(){
  const deliveryTiming=useRef<DeliveryTiming|null>(null);
  const motion=useRef<FreeMotionController|null>(null), cameraRequest=useRef(0), screenRef=useRef<Screen>('lobby'), auto=useRef(0), soundRef=useRef(true), audio=useRef<AudioContext|null>(null);
  const [screen,setScreen]=useState<Screen>('lobby'),[loaded,setLoaded]=useState(false),[progress,setProgress]=useState(0),[drawn,setDrawn]=useState(false),[crowdIn,setCrowdIn]=useState(false),[error,setError]=useState('');
+ /** The game cannot go on: shown instead of it (recovery.tsx). */
+ const [crash,setCrash]=useState<{title?:string;text:string}|null>(null);
  const [snap,setSnap]=useState(()=>engine.current.getSnapshot()),[difficulty,setDifficulty]=useState<Difficulty>('practice'),[hand,setHand]=useState<'right'|'left'>('right'),[mode,setMode]=useState<'compact'|'full'>('full'),[input,setInput]=useState<'manual'|'camera'>('manual');
  // Round 3 player bowling: the player bowls to an AI batter (keyboard / pointer).
  const [role,setRole]=useState<'bat'|'bowl'>('bat'),roleRef=useRef<'bat'|'bowl'>('bat');roleRef.current=role;
@@ -430,12 +433,20 @@ function App(){
    adaptive.beforeDrop=()=>{if(!dscaleOn||!scaler.stepDown())return false;scaleDue=true;return true;};
    if(import.meta.env.DEV)(window as unknown as {__scaler:FrameScaler}).__scaler=scaler;if(import.meta.env.DEV)(window as unknown as {__adaptive:AdaptiveRender}).__adaptive=adaptive;
    let stadium:Stadium;
-   try{stadium=new Stadium(host.current,qualityRef.current);}catch(e){setError(`WebGL is unavailable: ${String(e)}`);return;}
+   try{stadium=new Stadium(host.current,qualityRef.current);}catch(e){console.error(e);setCrash({title:'No 3D graphics.',text:'This browser could not start 3D graphics (WebGL 2). Close other tabs and restart, update the browser, or try another one.'});return;}
    arena.current=stadium;stadium.setQuality(qualityRef.current);
    if(import.meta.env.DEV||new URLSearchParams(location.search).has('probe')){(window as unknown as {__arena:Stadium}).__arena=stadium;(window as unknown as {__engine:typeof engine}).__engine=engine;}
    stadium.onProgress=f=>{if(alive)setProgress(p=>Math.max(p,Math.round(f*20)*5));};
    stadium.extrasReady.catch(()=>undefined).then(()=>{if(alive)setCrowdIn(true);window.dispatchEvent(new Event('crease:loaded'));});
-   stadium.ready.then(()=>{if(alive){worldReady=true;setLoaded(true);}}).catch(e=>{if(alive)setError(`3D asset load failed: ${e.message}`);});
+   stadium.ready.then(()=>{if(alive){worldReady=true;setLoaded(true);}}).catch(e=>{console.error(e);if(alive)setCrash({title:'The stadium did not load.',text:'Part of the game could not be downloaded. Check your internet connection and restart.'});});
+   // Lost graphics: load again and go on with the match, as soon as someone is looking.
+   let lost=false;
+   const reloadLost=()=>{if(!lost||document.hidden||!alive)return;alive=false;
+    if(planReload(sessionStorage,screenRef.current==='play'))location.reload();
+    else setCrash({title:'The picture was lost.',text:'This device ran out of graphics memory. Close other apps or tabs and restart. Your match is saved up to the last ball. Settings, Graphics, Performance needs the least memory.'});};
+   // No pause first: it steps back in the browser's history, and that cancels the reload.
+   stadium.onContextLost=()=>{lost=true;reloadLost();};
+   let failures=0;
    engineMounted.current=true;
    const pacer=new RefreshPacer();
    let match:CricketGame|undefined;
@@ -496,6 +507,10 @@ function App(){
     id=0;
     if(!alive||document.hidden)return;
     id=requestAnimationFrame(frame);
+    // One bad frame is reported and skipped. A game that fails in every frame says so.
+    try{play(now);failures=0;}catch(e){reportError(e);if(++failures>30){alive=false;if(screenRef.current==='play')pause();setCrash({text:'Something went wrong in the game. Your match is saved up to the last ball.'});}}
+   };
+   const play=(now:number)=>{
     const elapsed=last?now-last:0,realDt=Math.min(elapsed/1000,MAX_FRAME_DT);
     last=now;
     pacer.observe(elapsed,inputRef.current==='camera');
@@ -734,6 +749,7 @@ function App(){
    };
    const visibility=()=>{
     if(document.hidden)pageHide();
+    else if(lost)reloadLost();
     else if(!id)id=requestAnimationFrame(frame);
    };
    window.addEventListener('pageshow',visibility);
@@ -743,7 +759,7 @@ function App(){
    return()=>{perf?.dispose();alive=false;engineMounted.current=false;cameraRequest.current++;motion.current?.stop();motion.current=null;clearMotionDebug();engine.current.dispose();cancelAnimationFrame(id);arena.current?.dispose();phone.current?.close();document.removeEventListener('keydown',key);document.removeEventListener('keyup',keyUp);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('blur',clearInput);window.removeEventListener('pagehide',pageHide);window.removeEventListener('pageshow',visibility);};
  },[]);
  useEffect(()=>{arena.current?.setHandedness(hand);},[hand,loaded]);
- async function begin(saved?:SavedMatch){
+ async function begin(saved?:SavedMatch,wait=false){
   const seed=matchSeed(),setup:MatchSetup=saved?.setup??{input:inputRef.current,role,difficulty,hand,control,movement:mode,overs:matchOvers,target:matchTarget(matchOvers,difficulty,role),seed,attack:bowlingAttack(matchOvers,seed)};
   const request=++engineRequest.current;
   if(setup.input==='manual')stopMotion();
@@ -753,15 +769,15 @@ function App(){
    if(saved&&!game.restore(saved.state)){game.dispose();clearMatch(battingStorage());navigate('setup');setError('Your last match could not be continued. Please start a new one.');return;}
    matchNow.current=setup;
    replaceEngine(game);setSnap(game.getSnapshot());lastPhase.current='';batting.reset();pitchPointer.current=null;skipReplay();recorder.current.clear();setFlash(null);ladder.current=saved?.ladder??LADDER_START;auto.current=0;
-   if(setup.input==='camera')navigate('camera');else enterPlay();
+   if(setup.input==='camera')navigate('camera');else{enterPlay();if(wait)pause();}
   }catch(e){if(engineMounted.current&&request===engineRequest.current)setError(`Physics initialization failed: ${String(e)}`);}
  }
  /** Go on with the match that was left, with the choices it was started with. */
- function continueMatch(saved:SavedMatch){
+ function continueMatch(saved:SavedMatch,wait=false){
   const m=saved.setup;
   inputRef.current=m.input;setInput(m.input);roleRef.current=m.role;setRole(m.role);sessionRef.current='match';setSession('match');
   setDifficulty(m.difficulty);setHand(m.hand);setControl(m.control);setMode(m.movement);setMatchOvers(m.overs);setBowlField(saved.state.field??'auto');
-  void begin(saved);
+  void begin(saved,wait);
  }
  /** After every ball: what it takes to go on later. The innings' last ball leaves nothing to continue. */
  function keepMatch(){
@@ -857,6 +873,15 @@ function App(){
   return()=>{window.removeEventListener('popstate',popped);document.removeEventListener('fullscreenchange',fullscreen);};
  },[pause]);
  useEffect(()=>{back.current?.setDepth(depth);},[depth]);
+ // The screen stays on while someone plays, also while a camera player walks back into the picture.
+ const [awake]=useState(()=>new ScreenAwake()),stayAwake=screen==='camera'||playing&&(!paused||input==='camera');
+ useEffect(()=>{
+  const ask=()=>{if(!document.hidden)void awake.set(stayAwake);};
+  ask();document.addEventListener('visibilitychange',ask);return()=>document.removeEventListener('visibilitychange',ask);
+ },[awake,stayAwake]);
+ useEffect(()=>()=>void awake.set(false),[awake]);
+ // Back after lost graphics: straight into the match, paused.
+ useEffect(()=>{if(!loaded||!takeResume(sessionStorage))return;const saved=readMatch(battingStorage());if(saved)continueMatch(saved,true);},[loaded]);
  const lr=snap.lastResult;
  const resultText=!lr?'':lr.wicket?`WICKET · ${(lr.dismissal??lr.outcome??'out').replace('-',' ').toUpperCase()}`:lr.extra==='wide'?`WIDE${lr.runs>1?` +${lr.runs}`:''}`:lr.extra==='no-ball'?`NO BALL +${lr.runs}`:lr.outcome==='six'?'SIX!':lr.outcome==='four'?'FOUR!':lr.runs===0?'DOT BALL':`+${lr.runs} ${lr.extra==='bye'?'BYES':lr.extra==='leg-bye'?'LEG BYES':'RUNS'}`;
  const lv=snap.launchVelocity,contact=snap.contact;
@@ -888,6 +913,7 @@ function App(){
  const tbar=manualHud?null:timingBar(snap);
  const runRisk=snap.phase==='flight'&&(input==='camera'||snap.manualBatting?.canRun)?engine.current.runRisk():null;
  const riskLabel=runRisk&&<span className={`run-risk ${runRisk.level}`} role="status" title="Fielders' time to the stumps minus yours">{runRisk.level==='safe'?'SAFE':runRisk.level==='risky'?'RISKY':'DANGER'} {runRisk.margin>=0?'+':''}{runRisk.margin.toFixed(1)} s</span>;
+ if(crash)return <CrashScreen {...crash}/>;
  return <main className={`${large?'large-type':''} ${playing?'is-playing':''} ${manualHud?'manual-batting':''}`}>
   <div className="world" ref={host}/><div className={`world-poster ${drawn&&(crowdIn||playing)?'gone':''}`} aria-hidden="true"/><div className="world-shade"/>
   {!playing&&!drawn&&!error&&<div className="load-bar" role="progressbar" aria-label="Loading the stadium" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}><span>{progress<100?`Loading the stadium · ${progress}%`:'Getting the players ready…'}</span><div><i className={progress<100?'':'busy'} style={{width:`${progress}%`}}/></div></div>}<output hidden id="game-state" data-phase={snap.phase} data-stage={snap.stage} data-time={snap.time} data-contact={snap.manualBatting?.arrival?.contact??snap.contactTime} data-frame-p95={telemetry.current.snapshot().frame.p95Ms} data-frame-samples={telemetry.current.snapshot().frame.samples}/>
@@ -968,7 +994,7 @@ function App(){
 }
 function saveResult(score:number,wickets:number){const r=indexedDB.open('crease',1);r.onupgradeneeded=()=>r.result.createObjectStore('innings',{autoIncrement:true});r.onsuccess=()=>{const db=r.result;const tx=db.transaction('innings','readwrite');tx.objectStore('innings').add({score,wickets,date:Date.now()});tx.oncomplete=()=>db.close();};}
 const asset=new URLSearchParams(location.search).get('asset');
-createRoot(document.getElementById('root')!).render(asset?<React.Suspense fallback={<p>Loading asset…</p>}><AssetViewer name={asset}/></React.Suspense>:<App/>);
+createRoot(document.getElementById('root')!).render(asset?<React.Suspense fallback={<p>Loading asset…</p>}><AssetViewer name={asset}/></React.Suspense>:<CrashGuard><App/></CrashGuard>);
 // Phones play full screen in landscape (Sai): browsers hide the address bar only in fullscreen, which needs a tap,
 // and Android allows the orientation lock only in fullscreen. So every tap re-enters fullscreen if the player left it
 // (back gesture, app switch), then locks landscape. iPhone Safari has no page fullscreen: the home-screen app is

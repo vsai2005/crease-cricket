@@ -16,6 +16,28 @@ Each finished item is one commit and one local tag, so any of them can be undone
 | 2.2 New balls in every match | `checkpoint-2.2` | Built. `?seed=2026` replays one match, for tests |
 | 2.3 Five bowlers who take turns | `checkpoint-2.3` | Built. Nobody bowls more than a fifth of the overs. Targets set again to match (`MATCH_LENGTH.md`) |
 | 2.4 Saved after every ball, "Continue match", Back pauses | `checkpoint-2.4` | Built and replayed in Chrome: left, reloaded during a ball, continued, finished |
+| 2.5 Error screen, lost graphics, screen stays on | `checkpoint-2.5` | Built and forced in Chrome: graphics lost three times, a game that fails in every frame, a failed download |
+
+## The owner's list, night of 23 December 2026
+
+The owner asked for every part of the game at the level of the best cricket games: easy and fun on Practice, realistic and
+hard on Pro. Each part goes the same way: research, plan, build, look at it on screen, checkpoint. Then a second round over
+everything. "Done" means seen working. Webcam and phone play stay "ready to try" until a person has played them.
+
+| Order | Part | Checkpoint | State |
+|---|---|---|---|
+| 1 | Safe match: error screen, lost graphics, screen stays on, privacy and credits pages, licence, no developer pages | `checkpoint-2.5` to `2.7` | Working on it |
+| 2 | Batting controls: a new look for the buttons, a clean stick, the field on a round map of its own in a corner | `checkpoint-3.1` | |
+| 3 | Fielders and keeper: look at the target, a real throwing action, catches, dives, the receiver ready at the stumps | `checkpoint-3.2` | |
+| 4 | Camera that follows the ball, like television | `checkpoint-3.3` | |
+| 5 | Batter, bowler, fielders and umpires: look and actions | `checkpoint-3.4` | |
+| 6 | Stadium, ground and light | `checkpoint-3.5` | |
+| 7 | Bat, ball and catching: physics, feel of a shot, sounds | `checkpoint-3.6` | |
+| 8 | Full match: toss, bat and bowl, chase | `checkpoint-3.7` | |
+| 9 | Webcam play | `checkpoint-3.8` | |
+| 10 | Phone as bat on the public site, with a free helper on Azure | `checkpoint-3.9` | |
+| 11 | Speed: frame rate, loading and a sharp picture on phones. The frame rate is also measured before and after each graphics part | `checkpoint-3.10` | |
+| 12 | Second round over all of it, whole test matches, every test, push, check of the live site | `checkpoint-4` | |
 
 ## The steps
 

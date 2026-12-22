@@ -639,6 +639,7 @@ export class Stadium {
     this.renderer.toneMapping = tone === 'neutral' ? gradedNeutral() : tone === 'aces' ? THREE.ACESFilmicToneMapping : THREE.AgXToneMapping;
     this.renderer.toneMappingExposure = TONE_EXPOSURE[tone];
     host.appendChild(this.renderer.domElement);
+    this.renderer.domElement.addEventListener('webglcontextlost', () => { if (!this.disposed) this.onContextLost?.(); });
     const fogRange = STADIUM_FOG[this.night ? 'night' : 'day'];
     this.scene.fog = this.fog = new THREE.Fog(this.night ? '#788ca9' : '#c9cdd0', fogRange.near, fogRange.far);
     this.scene.background = this.fog.color.clone();
@@ -688,6 +689,8 @@ export class Stadium {
     const textures = this.ktx = new PlayerTextures().setTranscoderPath('/basis/').setWorkerLimit(2).detectSupport(this.renderer);
     await this.loadModels(new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(textures));
   }
+  /** The browser took the graphics card away: nothing drawn so far survives. */
+  onContextLost?: () => void;
   /** Download progress of the 3D files, 0 to 1. */
   onProgress?: (fraction: number) => void;
   private ktx?: PlayerTextures;
