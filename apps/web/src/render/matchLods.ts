@@ -117,14 +117,17 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
     const cameraLow=!phone && cameraTier(), packed=phone || cameraLow;
     // High keeps the batch for wickets, but uses the real stand materials.
     // Give the striker priority, then the first nearby actor when the camera cuts away.
-    if(phone && !high) ground ??= phoneGround(scene);
+    // Share the batched distant stands with Performance camera play.
+    // Preserve the textured pitch, turf and scoreboard on both paths.
+    const simpleStands = cameraLow || (phone && !high);
+    if(simpleStands) ground ??= phoneGround(scene);
     if(packed) wickets ??= phoneWickets(scene);
     if(packed!==lastPacked){
       for(const bone of boneOnly)bone.visible=!packed;
       lastPacked=packed;
     }
     wickets?.draw(packed);
-    ground?.(phone && !high);
+    ground?.(simpleStands);
     if(crowdLods?.crowd.visible)crowdLods.cull(camera);
     eye.setFromMatrixPosition(camera.matrixWorld);
     const low=performanceTier();
@@ -135,7 +138,7 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
       if (close) detailed = true;
       const d2=root.position.distanceToSquared(eye);
       // The striker always keeps the authored kit and skin. Batch distant characters
-      // into one draw each while keeping close-ups and the ground textured.
+      // into one draw each while keeping close-ups and turf textured.
       const distantCameraPlayer=cameraLow && root!==roots[0] && root.parent && d2>16*16;
       if(root.visible && ((phone && !close) || distantCameraPlayer)){
         player.phone??=phonePlayer(longShot,materials);
@@ -160,6 +163,7 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
   const dispose = () => {
     scene.onBeforeRender=()=>{};
     scene.onAfterRender=()=>{};
+    ground?.(false);
     wickets?.dispose();
     flat.dispose();
     for(const p of players)p.phone?.geometry.dispose();

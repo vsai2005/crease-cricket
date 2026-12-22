@@ -19,6 +19,14 @@ it('keeps the striker and close players textured, then restores the original sce
   const wicket=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial());
   wicket.material.name='Equipment_StumpWood';
   scene.add(wicket);
+  const batch=(name:string)=>{
+    const mesh=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial());
+    mesh.name='stadium_batch';
+    mesh.material.name=name;
+    scene.add(mesh);
+    return mesh;
+  };
+  const stand=batch('Stadium_Concrete'),pitch=batch('Pitch'),grass=batch('Grass'),score=batch('ScoreboardScreen');
   let enabled=true;
   const lod=await installMatchLods(scene,[striker.root,near.root,far.root],()=>true,()=>false,()=>false,()=>enabled);
   const args=[{} as THREE.WebGLRenderer,scene,camera,wicket.geometry,wicket.material,new THREE.Group()] as const;
@@ -27,11 +35,14 @@ it('keeps the striker and close players textured, then restores the original sce
   expect(near.mesh.material).toBe(near.materials);
   expect(far.mesh.material).toBeInstanceOf(THREE.MeshLambertMaterial);
   expect(wicket.visible).toBe(false);
+  expect(stand.visible).toBe(false);
+  for(const mesh of [pitch,grass,score])expect(mesh.visible).toBe(true);
   scene.onAfterRender(...args);
   expect(far.mesh.material).toBe(far.materials);
   enabled=false;
   scene.onBeforeRender(...args);
   expect(wicket.visible).toBe(true);
+  expect(stand.visible).toBe(true);
   expect(far.mesh.material).toBe(far.materials);
   expect(far.mesh.geometry.groups.length).toBeGreaterThan(0);
   scene.onAfterRender(...args);
