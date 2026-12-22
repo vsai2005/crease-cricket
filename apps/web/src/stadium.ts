@@ -30,6 +30,7 @@ import { HumanRig } from './rig';
 import { BATTING_GRIP, batFrameFromTopHand, gripFrame } from './battingGrip';
 import { poseTrackingStep, poseBatter, poseBowler, poseFielder, poseCelebrate, poseRun, poseCatch, poseFielderRun, poseFielderWalk, poseFielderSlide, poseLongBarrier, poseBowlerRunup, poseUmpire, poseThrow, poseDismissed, poseBatterLive, poseBatterBody, seatBottomHand, type LiveBody } from './poses';
 import bowlingTiming from '../../../tools/cricket/bowling_timing.json';
+import { CameraBody } from './render/cameraBody';
 import type { WorldBody } from '../../../packages/body-tracking';
 import { CameraDirector, type CamState } from './cameraDirector';
 import { addPitchWear, addSurfaceDetail, setMowingDetail } from './surfaceDetail';
@@ -39,7 +40,7 @@ import { addFloodlightGlow, BigScreen, ContactShadows } from './stadiumDressing'
 import { AMBIENT, DIRECTIONAL_LIGHT, FLOODLIGHT_EMISSIVE, gradedNeutral, NO_SHADOW_PROPS, shadowFrame, SKY_BACKGROUND, SUN_POSITION, skyPeakAzimuth, skyYawToKey, STADIUM_FOG, TONE_EXPOSURE, toneCurve, stadiumMSAA } from './stadiumLighting';
 import { FULL_BATTER, pixelRatio, TURF_SCAN, usesFullBatter } from './render/graphics';
 import { postTierFor } from './render/postfx';
-import { SCALE_FLOOR } from './adaptive';
+import { backgroundFielder, distantFieldDetail, SCALE_FLOOR } from './adaptive';
 import { BallVisibility, type BallVisibilityMode } from './ballVisibility';
 import { CROWD_PICTURES, crowdOfPeople, SEAT_LIGHT } from './render/crowdPeople';
 import { applyCrowdVat, CrowdReaction, crowdInstanceAttributes, loadCrowdVat, vatIndexChannel } from './render/crowdVat';
@@ -172,9 +173,16 @@ class Actor {
     for (const { lock } of this.legs) lock.restore();
   }
 
-  lockGroundedFeet(dt: number, enabled: boolean): boolean {
+  lockGroundedFeet(dt: number, enabled: boolean, tracked?: WorldBody): boolean {
     let changed = false;
-    for (const { lock, groundAnkle } of this.legs) {
+    for (let i=0; i<this.legs.length; i++) {
+      const {lock,groundAnkle}=this.legs[i];
+      // Camera ankles already include contact hysteresis, a world-space
+      // anchor and a release blend. A second lock can erase the first step.
+      if (tracked?.feet[i] && (tracked.footInfluence?.[i] ?? 1) > 0) {
+        lock.reset();
+        continue;
+      }
       if (lock.update(dt, groundAnkle * this.root.scale.y, enabled)) changed = true;
     }
     return changed;
@@ -315,8 +323,10 @@ export class Stadium {
   /** Live tracked bat in world metres (same transform the physics uses); null = classic animation. */
   private liveBat: { grip: { x: number; y: number; z: number }; tip: { x: number; y: number; z: number } } | null = null;
   private wasLive = false;
+  private trackedGaze = false;
   /** Motion V3 tracked body (world offsets from the stance spot); null = V2 (body follows the bat). */
   private liveBody: WorldBody | null = null;
+  private readonly cameraBody = new CameraBody();
   /** Full-body grounding offset of the batter's root (m), smoothed (see the live-body pose). */
   private liveLift = 0;
   /** Pitch indicator: one ring on the pitch at the predicted first bounce (no trajectory). */
@@ -614,6 +624,7 @@ export class Stadium {
   constructor(private host: HTMLElement, tier = 'balanced') {
     this.fullBatter = usesFullBatter(tier, this.coarse);
     const rq = new URLSearchParams(location.search);
+    this.cameraBatch = rq.get('cameraBatch') !== '0';
     this.night = rq.get('tod') === 'night';
     this.renderKnobs = { aa: rq.get('aa') !== '0', scale: Math.min(1, Math.max(0.3, Number(rq.get('rscale') ?? 0.7) || 0.7)), shadow: rq.get('rshadow') !== '0' };
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'low-power' });
@@ -654,7 +665,13 @@ export class Stadium {
     if (new URLSearchParams(location.search).get('physdiag') === '1') { this.diag = new PhysicsDiagnostics(); this.scene.add(this.diag.group); }
     this.ready = Promise.all([this.load(), this.addSky()])
       .then(() => { if (new URLSearchParams(location.search).get('kit') === 'coloured') this.setKit('coloured'); })
-      .then(() => this.precompile());
+      .then(async () => {
+        await this.precompile();
+        if (!this.disposed) {
+          try { await this.ballVisibility.prepareOverlay(); }
+          catch (error) { console.warn('Ball overlay precompile skipped', error); }
+        }
+      });
     // Pass 9: the crowd and runtime LODs stream in once the lobby has painted, then their shaders compile off the
     // main thread. Nothing in play waits for them (the crowd is optional and LODs swap in when installed).
     this.extrasReady = this.ready
@@ -993,7 +1010,8 @@ export class Stadium {
     this.ball.castShadow=true;
     // Pass 9: the crowd streams in after the match is playable; it never blocks the lobby or the first ball.
     // Player LODs (and the phone path) are part of the match, so their materials are what precompile() sees.
-    this.lods = await installMatchLods(this.scene, this.shadowActors.map(a => a.root), ()=>this.quality==='low',()=>this.phonePerformance,()=>this.phoneDisplay);
+    this.lods = await installMatchLods(this.scene, this.shadowActors.map(a => a.root), ()=>this.quality==='low',()=>this.phonePerformance,()=>this.phoneDisplay,
+      ()=>this.cameraBatch && this.quality==='low' && this.cameraFieldBudget);
     this.disposeLods = this.lods?.dispose;
     if (this.disposed) { this.disposeLods?.(); return; }
     this.pendingCrowd=()=>this.loadCrowd(loader,stadium.scene);
@@ -1079,10 +1097,15 @@ export class Stadium {
     if(import.meta.env.DEV)(window as unknown as {__crowdPlaced:number}).__crowdPlaced=placed;
   }
   private readonly coarse=matchMedia('(pointer: coarse)').matches;
+  private readonly cameraBatch:boolean;
+  private get cameraFieldBudget(){
+    return this.budget && !this.phoneDisplay && !this.replaying && !this.debug && !this.renderer.shadowMap.enabled;
+  }
   get phoneDisplay(){return this.coarse&&!this.debug;}
   /** The cheap phone path (unlit stand shell, flat players, lean animation) is Low only. Graphics V2 high-end step 1: a
    * phone that Auto measured fast enough for Balanced (or a player's choice) draws the full scene, like a desktop. */
   get phonePerformance(){return this.phoneDisplay&&this.quality==='low';}
+  private readonly distantActors = new Set<Actor>();
   private readonly phoneFrustum=new THREE.Frustum();
   private readonly phoneVP=new THREE.Matrix4();
   private readonly playerBounds=new THREE.Sphere(new THREE.Vector3(),2.9);
@@ -1330,7 +1353,7 @@ export class Stadium {
   }
 
   setLiveBat(bat:{grip:{x:number;y:number;z:number};tip:{x:number;y:number;z:number}}|null){this.liveBat=bat;}
-  setLiveBody(body:WorldBody|null){this.liveBody=body;}
+  setLiveBody(body:WorldBody|null){this.liveBody=body;if(!body)this.cameraBody.reset();}
   /** Bowler walk-back progress from main.tsx (k in 0..1; a new id restarts the walk from the current position). */
   setBowlerWalk(id:number,k:number){this.walkCmd.id=id;this.walkCmd.k=Math.max(0,Math.min(1,k));}
   /** Motion Lab: show the engine's bat collider (the exact physics shape) and the ball collider. */
@@ -1427,7 +1450,7 @@ export class Stadium {
     const calm=s.phase!=='bowling';
     if(this.calmStance&&!calm)this.stanceStart=this.idleClock-this.calmClipTime(0); // continue from the held pose
     this.calmStance=calm;
-    if(this.phonePerformance&&!lobby){
+    if((this.phonePerformance||this.cameraFieldBudget)&&!lobby){
       this.phoneFrame++;
       // Hysteresis keeps a single long frame from changing detail.
       this.phonePressure=THREE.MathUtils.clamp(this.phonePressure+(wallMs>41?2:wallMs<36?-1:0),0,36);
@@ -1459,7 +1482,7 @@ export class Stadium {
       const view=this.director.update(s,dt,{lobby,hand:this.hand,aspect:this.camera.aspect,replay:this.replaying});
       this.camera.position.copy(view.position);this.camera.lookAt(view.look);
       if(Math.abs(this.camera.fov-view.fov)>0.01){this.camera.fov=view.fov;this.camera.updateProjectionMatrix();}
-      if(this.phonePerformance){
+      if(this.phonePerformance||this.cameraFieldBudget){
         this.camera.updateMatrixWorld();
         this.phoneFrustum.setFromProjectionMatrix(this.phoneVP.multiplyMatrices(this.camera.projectionMatrix,this.camera.matrixWorldInverse));
       }
@@ -1613,8 +1636,8 @@ export class Stadium {
   private readonly bladeEnd = new THREE.Vector3();
   private readonly bladeClosest = { d: 0, c1: new THREE.Vector3(), c2: new THREE.Vector3() };
 
-  private lockBatterFeet(actor: Actor, enabled: boolean) {
-    if (!actor.lockGroundedFeet(this.lastDt, enabled)) return;
+  private lockBatterFeet(actor: Actor, enabled: boolean, tracked?: WorldBody) {
+    if (!actor.lockGroundedFeet(this.lastDt, enabled, tracked)) return;
     const start = this.batPivot.localToWorld(this.bladeStart.set(0, -BLADE_START, 0));
     const end = this.batPivot.localToWorld(this.bladeEnd.set(0, -BLADE_END, 0));
     for (const { thigh, calf, foot } of actor.legs) {
@@ -1641,13 +1664,13 @@ export class Stadium {
       if(target)this.reflectedGaze.copy(target).x=2*root.position.x-target.x;
       this.batter.look.update(target?this.reflectedGaze:null,dt);
       root.scale.x=-root.scale.x;
-    }else this.batter?.look.update(target, dt);
+    }else this.batter?.look.update(this.trackedGaze ? null : target, dt);
     if(!this.phonePerformance)this.nonStriker?.look.update(target, dt);
     this.fielders.forEach((actor, i) => {
       if (!actor.root.visible) return;
       // Eyes on the stumps before and through the throw, not on the ball in his own hand. Also drawn on Low.
       const aim = this.throwAims.get(actor);
-      if (this.phonePerformance && !aim && i > 0) return;
+      if (!aim && ((this.phonePerformance && i > 0) || this.distantActors.has(actor))) return;
       actor.look.update(aim ? this.aimEye.set(aim.x, AIM_HEIGHT, aim.z)
         : live || s.stage==='dead' || s.phase==='result' || (s.phase==='ready' && actor.poseSource==='field-walk') ? this.ball.position : target, dt);
     });
@@ -1686,6 +1709,7 @@ export class Stadium {
 
   private poseAll(shot:Shot,progress:number,s:GameSnapshot){
     this.trackBall(s);
+    this.trackedGaze=false;
     // Reuse a complete solved stance, including both sockets and foot locks.
     // Never reuse it across a stroke, live tracking, movement or a hand change.
     const idle=!this.replaying&&this.phonePerformance&&!this.liveBat&&progress<=0&&!s.manualBatting?.advance
@@ -1701,7 +1725,7 @@ export class Stadium {
     this.bowler?.restorePose();
     for (const actor of this.fielders) {
       actor.restorePose();
-      if(!this.phonePerformance&&!actor.root.parent){this.scene.add(actor.root);actor.root.visible=true;}
+      if(!this.phonePerformance&&!this.cameraFieldBudget&&!actor.root.parent){this.scene.add(actor.root);actor.root.visible=true;}
     }
     for (const umpire of this.umpires) umpire.restorePose();
     // World-space reads update their own chains. The renderer propagates the final poses.
@@ -1711,6 +1735,7 @@ export class Stadium {
     const striker=runners.find(r=>r.id===0),non=runners.find(r=>r.id===1);
     const strikerRunning=!!striker&&striker.state!=='set'&&striker.state!=='backing-up'&&striker.state!=='out';
     if(this.batter&&!reuse){
+      let trackedFeet: WorldBody | undefined;
       const runs=this.debug?.runT!==undefined;
       const lr=s.lastResult;
       const strikerOut=s.phase==='result'&&!!lr?.wicket&&!(lr.dismissal==='run-out'&&striker?.state!=='out');
@@ -1729,20 +1754,22 @@ export class Stadium {
       }else if(this.liveBat&&this.liveBody&&!this.debug){
         // Motion V3: the tracked body owns the batter (root, turn, lean, crouch, head, feet); the tracked bat owns the
         // hands. The bat is never moved to fit the body.
-        const w=this.liveBat,b=this.liveBody,h=this.hand==='left'?-1:1,root=this.batter.root;
-        root.position.set(-.65*h+b.root.x,this.liveLift,9.5+b.root.z);root.rotation.y=Math.PI;root.updateMatrixWorld(true);
+        trackedFeet=this.liveBody;
+        this.trackedGaze=this.liveBody.headState==='tracked'||this.liveBody.headState==='estimated';
+        const w=this.liveBat,b=this.cameraBody.sample(this.liveBody,this.lastDt),h=this.hand==='left'?-1:1,root=this.batter.root;
+        root.position.set(-.65*h+b.root.x,this.liveLift,9.5+b.root.z);root.rotation.y=Math.PI;root.updateWorldMatrix(true,false);
         const local=(x:number,y:number,z:number)=>root.worldToLocal(new THREE.Vector3(x,y,z));
         const foot=(f:{x:number;y:number;z:number}|null)=>f?local(-.65*h+f.x,.105+f.y,9.5+f.z):null;
         // Free hand: if the tracked wrists are far apart the bottom hand has let go of the bat -> follow its wrist.
         const wl=b.wrists[0],wr=b.wrists[1];let freeHand:THREE.Vector3|null=null;
-        if(wl&&wr&&Math.hypot(wl.x-wr.x,wl.y-wr.y,wl.z-wr.z)>.32){
+        if(wl&&wr&&(b.released??(Math.hypot(wl.x-wr.x,wl.y-wr.y,wl.z-wr.z)>.32))){
           const free=h===1?wr:wl;
           const top=h===1?wl:wr;
           // Anchor the released hand to the current tracked grip, not the previous animated neck position.
           freeHand=local(w.grip.x+free.x-top.x,w.grip.y+free.y-top.y,w.grip.z+free.z-top.z);
         }
         const g=local(w.grip.x,w.grip.y,w.grip.z),tip=local(w.tip.x,w.tip.y,w.tip.z);
-        const lb:LiveBody={hipsTurn:b.hipsTurn,shouldersTurn:b.shouldersTurn,leanFwd:b.leanFwd,leanSide:b.leanSide,drop:b.drop,headYaw:b.headYaw,headPitch:b.headPitch,headRoll:b.headRoll,footL:foot(b.feet[0]),footR:foot(b.feet[1]),footInfluence:b.footInfluence,footHeading:b.footHeading,freeHand};
+        const lb:LiveBody={bends:b.bends,hipsTurn:b.hipsTurn,shouldersTurn:b.shouldersTurn,leanFwd:b.leanFwd,leanSide:b.leanSide,drop:b.drop,headYaw:b.headYaw,headPitch:b.headPitch,headRoll:b.headRoll,footL:foot(b.feet[0]),footR:foot(b.feet[1]),planted:b.planted,weight:b.weight,footInfluence:b.footInfluence,footHeading:b.footHeading,freeHand};
         let {batQuat,batOrigin}=poseBatterBody(this.batter.rig,g,tip.sub(g).normalize(),this.hand,lb);
         // Grounding (Playability V4): the tracked body can lift the pelvis above the standing height, so the feet hung
         // 3-6 cm above the turf. Lower (or raise) the whole batter until the lower foot rests on the ground (ankle
@@ -1753,7 +1780,7 @@ export class Stadium {
          const target=THREE.MathUtils.clamp(root.position.y-off,-.3,.1);
          this.liveLift+=(target-this.liveLift)*Math.min(1,this.lastDt*(target>this.liveLift?30:12)); // up faster: never through the turf
          if(Math.abs(this.liveLift-root.position.y)>1e-4){
-           root.position.y=this.liveLift;root.updateMatrixWorld(true);
+           root.position.y=this.liveLift;root.updateWorldMatrix(true,false);
            const g2=local(w.grip.x,w.grip.y,w.grip.z),tip2=local(w.tip.x,w.tip.y,w.tip.z);
            lb.footL=foot(b.feet[0]);lb.footR=foot(b.feet[1]);
            if(lb.freeHand&&wl&&wr){const free=h===1?wr:wl,top=h===1?wl:wr;lb.freeHand=local(w.grip.x+free.x-top.x,w.grip.y+free.y-top.y,w.grip.z+free.z-top.z);}
@@ -1772,7 +1799,7 @@ export class Stadium {
         root.position.x+=(THREE.MathUtils.clamp(tx,-1.4,1.4)-root.position.x)*k;
         root.position.z+=(THREE.MathUtils.clamp(tz,9.0,10.1)-root.position.z)*k;
         root.position.y=0;this.liveLift=0; // full-body grounding does not apply in bat-only play
-        root.rotation.y=Math.PI;root.updateMatrixWorld(true);
+        root.rotation.y=Math.PI;root.updateWorldMatrix(true,false);
         const g=root.worldToLocal(this.tmpA.set(w.grip.x,w.grip.y,w.grip.z)).clone(),tip=root.worldToLocal(this.tmpB.set(w.tip.x,w.tip.y,w.tip.z)).clone();
         const {batQuat,batOrigin}=poseBatterLive(this.batter.rig,g,tip.sub(g).normalize(),this.hand);
         this.placeBat(this.batter,this.batPivot,batQuat,batOrigin);
@@ -1792,10 +1819,14 @@ export class Stadium {
         }
       }
       if (this.debug) for (const { lock } of this.batter.legs) lock.reset();
-      else this.lockBatterFeet(this.batter, this.dismissBlend <= 0.001 && !strikerRunning && !s.manualBatting?.advance);
+      else this.lockBatterFeet(this.batter, this.dismissBlend <= 0.001 && !strikerRunning && !s.manualBatting?.advance, trackedFeet);
     }
     if(this.mirrorClip&&!reuse)this.reflectStriker();
-    const stationary=this.phonePerformance&&non&&non.state==='set'&&this.nonStriker
+    // An idle runner samples poseRun at t=0 every draw. Once settled,
+    // reuse it until the hand, direction or position changes.
+    const stationary=(this.phonePerformance||this.cameraFieldBudget)&&non&&non.state==='set'
+      &&Math.abs(non.v)<.3&&this.nonStriker?.blend.settled('bat-run')
+      &&this.nonStriker.root.rotation.y===(non.target==='striker'?0:Math.PI)
       &&Math.abs(non.x-this.nonStriker.root.position.x)<.001&&non.z===this.nonStriker.root.position.z;
     if(this.nonStriker&&!this.debug&&(!stationary||this.runnerHand!==this.hand))
       this.poseRunner(this.nonStriker,this.batPivot2,non,true);
@@ -1910,6 +1941,7 @@ export class Stadium {
       if(!this.debug&&!this.phonePerformance)u.lockGroundedFeet(this.lastDt,true);
       if(i===0)this.coat?.pose(u.rig,this.bowler?.rig,this.coatClock);
     });
+    this.distantActors.clear();
     this.fielders.forEach((actor,i)=>{
       if(this.debug){
         actor.poseSource='field-debug';
@@ -1935,7 +1967,17 @@ export class Stadium {
         return;
       }
       const agent=i===0?keeper:outfield[i-1];
-      if(this.phonePerformance&&agent&&!agent.hasBall){
+      const distance2=agent ? (agent.x-this.camera.position.x)**2+(agent.z-this.camera.position.z)**2 : 0;
+      const background=this.cameraFieldBudget && agent && backgroundFielder(i,agent.state,agent.hasBall,distance2);
+      if(this.cameraFieldBudget && agent && s.phase==='bowling' &&
+          distantFieldDetail(i,agent.state,agent.hasBall,distance2)){
+        this.distantActors.add(actor);
+        for(const {lock} of actor.legs)lock.reset();
+      }
+      // Release switches the whole field from walk-in to split. Keep the full
+      // animation cadence for visible players, but don't reattach unseen rigs.
+      const cullOnly=this.cameraFieldBudget && i>0 && (agent?.state==='walk-in'||agent?.state==='split');
+      if((this.phonePerformance||background||cullOnly)&&agent&&!agent.hasBall){
         this.playerBounds.center.set(agent.x,.95,agent.z);
         if(!this.phoneFrustum.intersectsSphere(this.playerBounds)){
           // Invisible roots still traverse every bone in Three's matrix pass.
@@ -1945,10 +1987,10 @@ export class Stadium {
           return;
         }
       }
-      if(this.phoneFrame>1&&this.phonePerformance&&agent&&actor.root.visible&&actor.root.parent&&!agent.hasBall
+      if(this.phoneFrame>1&&(this.phonePerformance||background)&&agent&&actor.root.visible&&actor.root.parent&&!agent.hasBall
         &&(i>0||s.phase==='ready'||s.stage==='runup')
         &&(i===0||actor.root.position.distanceToSquared(this.camera.position)>12**2)
-        &&(this.phoneFrame+i)%(this.leanPhone?4:2)!==0){
+        &&(this.phoneFrame+i)%(this.leanPhone&&!background?4:2)!==0){
         actor.root.position.set(agent.x,actor.root.position.y,agent.z);
         return;
       }
@@ -2014,7 +2056,7 @@ export class Stadium {
     actor.lockFeet=true;
     this.sampleFielderActor(actor,a,s,i,isBowler);
     actor.blend.apply(actor.poseSource,this.lastDt);
-    if(!this.phonePerformance||isBowler||i===0)actor.lockGroundedFeet(this.lastDt,actor.lockFeet);
+    if((!this.phonePerformance&&!this.distantActors.has(actor))||isBowler||i===0)actor.lockGroundedFeet(this.lastDt,actor.lockFeet);
   }
 
   private sampleFielderActor(actor:Actor,a:FielderView,s:GameSnapshot,i:number,isBowler:boolean){

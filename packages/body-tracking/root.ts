@@ -128,8 +128,9 @@ export class RootEstimator {
   private footRef: { fy: number; z: number } | null = null;
   /** Same spike filter for the shoulder-vs-hip relative depth (MediaPipe z), which also moves the bat. */
   private dzs: number[] = [];
-  /** Torso shape (image lean angle, shoulder-width / torso ratio) of the previous frame, for the pose-change gate. */
-  private shape: { t: number; lean: number; ratio: number } | null = null;
+  // At high frame rates, differentiating consecutive noisy landmarks can hold depth indefinitely.
+  // Measure shape change over at least one 30 Hz interval when history permits.
+  private shapes: (TorsoShape & { t: number })[] = [];
   /** Torso shape changing faster than this (rad/s, ratio/s) means "pose changing": depth updates pause. */
   static readonly POSE_RATE = { lean: 0.6, ratio: 0.8 };
   /** Raw camera model of the current frame (null when the body was not measured this frame). */
@@ -144,14 +145,14 @@ export class RootEstimator {
   constructor(vfovDeg = DEFAULT_VFOV_DEG) { this.f = 0.5 / Math.tan(vfovDeg * Math.PI / 360); }
 
   reset() {
-    this.ref = null; this.refFrames = []; this.zs = []; this.fys = []; this.groundAnchors = []; this.footRef = null; this.dzs = []; this.shape = null; this.cur = null; this.setPitch([]); this.last = null; this.track.reset();
+    this.ref = null; this.refFrames = []; this.zs = []; this.fys = []; this.groundAnchors = []; this.footRef = null; this.dzs = []; this.shapes = []; this.cur = null; this.setPitch([]); this.last = null; this.track.reset();
     for (const c of [this.px, this.py, this.pz, this.sx, this.sy, this.sz]) c.reset();
     this.bz.reset(); this.bodyCue = null; this.bodyMisses = 0;
   }
   /** Re-centre: the player's current position becomes the reference (no character jump: outputs snap to 0). */
   recenter() {
     this.ref = null; this.refFrames = []; this.groundAnchors = []; this.footRef = null;
-    this.zs = []; this.dzs = []; this.fys = []; this.shape = null; this.setPitch([]);
+    this.zs = []; this.dzs = []; this.fys = []; this.shapes = []; this.setPitch([]);
   }
   get calibrated() { return this.ref !== null; }
   get hasCameraPitch() { return this.pitchCalibrated && this.cur !== null; }
@@ -361,11 +362,15 @@ export class RootEstimator {
     // both (it only scales the body); a swing, bend or turn changes them quickly.
     const lean = Math.atan2(sm.x - hm.x, hm.y - sm.y), ratio = Math.hypot(ls.x - rs.x, ls.y - rs.y) / l2;
     let poseChanging = false;
-    if (this.shape && frame.timestamp > this.shape.t) {
-      const dt = (frame.timestamp - this.shape.t) / 1000;
-      poseChanging = Math.abs(lean - this.shape.lean) / dt > RootEstimator.POSE_RATE.lean || Math.abs(ratio - this.shape.ratio) / dt > RootEstimator.POSE_RATE.ratio;
+    const t = frame.timestamp;
+    if (this.shapes.length && t <= this.shapes[this.shapes.length-1].t) this.shapes = [];
+    while (this.shapes.length > 1 && t - this.shapes[1].t >= 33) this.shapes.shift();
+    const prior = this.shapes[0];
+    if (prior) {
+      const dt = (t - prior.t) / 1000;
+      poseChanging = Math.abs(lean - prior.lean) / dt > RootEstimator.POSE_RATE.lean || Math.abs(ratio - prior.ratio) / dt > RootEstimator.POSE_RATE.ratio;
     }
-    this.shape = { t: frame.timestamp, lean, ratio };
+    this.shapes.push({ t, lean, ratio });
     // Ground contact: lowest visible point (ankle, heel, toe) of either foot (the nearer foot). Whether it is planted is
     // decided by its own steadiness below, not the foot tracker's plant state: that re-plants only after a dwell, which
     // delayed the return from a 20 cm step by 2.7 s (0.96 s without it), with no false movement on still recordings.
@@ -410,9 +415,23 @@ export class RootEstimator {
 
   private edgeOf(frame: PoseFrame, r: Raw): RootSample['edge'] {
     const a = frame.aspectRatio > 0 ? frame.aspectRatio : 4 / 3;
-    const ids = [11, 12, 23, 24, 0];
+    // In portrait framing a side-on batter can lose both wrists before the torso approaches the edge.
+    const ids = [11, 12, 15, 16, 23, 24, 0];
     let minX = Infinity, maxX = -Infinity, minY = Infinity;
     for (const id of ids) { const p = landmark(frame, id); if (p.v < 0.3) continue; minX = Math.min(minX, p.x / a); maxX = Math.max(maxX, p.x / a); minY = Math.min(minY, p.y); }
+    // Warn while the outside fingers are visible. Give wrists and fingers
+    // a little extra clearance in the narrower portrait view.
+    const clearance = a < 1 ? .10 : .075;
+    for (const id of [15,16,17,18,19,20]) {
+      const p = landmark(frame,id);
+      if (p.v < MIN_VISIBILITY) continue;
+      minX = Math.min(minX,p.x/a);
+      maxX = Math.max(maxX,p.x/a);
+      if (p.x/a < clearance) return 'left';
+      if (p.x/a > 1-clearance) return 'right';
+      if (p.y < .05) return 'top';
+      if (p.y > .95) return 'bottom';
+    }
     if (minX < 0.06) return 'left';
     if (maxX > 0.94) return 'right';
     if (minY < 0.03) return 'top';

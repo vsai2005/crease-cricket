@@ -8,6 +8,7 @@ import { createLocalTelemetry } from '../packages/telemetry/index.ts';
 interface PrecacheManifest {
   version: string;
   cacheName: string;
+  optional: Array<{ url: string }>;
   assets: Array<{ url: string; bytes: number; sha256: string }>;
 }
 
@@ -67,7 +68,7 @@ describe('versioned precache', () => {
       'models/pose_landmarker_lite.task': 'Lite', 'wasm/vision_wasm_internal.wasm': 'Vision',
     };
     const directory = await buildFixture({ ...files, 'assets/textures/stadium_grass_color.png': 'Source only' });
-    const { cacheName } = await buildPwa(directory);
+    const { cacheName, optional } = await buildPwa(directory);
     const responses = Object.fromEntries(Object.entries(files).map(([path, data]) => ['/' + path, data]));
     const cache = {
       addAll: vi.fn(async (_requests: Request[]) => undefined),
@@ -100,7 +101,10 @@ describe('versioned precache', () => {
       await operation;
     }
     const [requests] = cache.addAll.mock.calls[0];
-    expect(requests.map(({ url }) => url)).toEqual(Object.keys(responses).sort().map((path) => prefix + path));
+    // The cache fixture includes camera files from a prior online session.
+    const deferred=['/assets/free-A.js','/models/pose_landmarker_lite.task','/wasm/vision_wasm_internal.wasm'];
+    expect(optional.map(a=>a.url)).toEqual(deferred);
+    expect(requests.map(({ url }) => url)).toEqual(Object.keys(responses).filter(p=>!deferred.includes(p)).sort().map((path) => prefix + path));
     expect(requests.every(({ cache, redirect }) => cache === 'reload' && redirect === 'error')).toBe(true);
     expect(caches.delete.mock.calls).toEqual([['crease-precache-old']]);
     expect(claim).toHaveBeenCalledOnce();
@@ -132,8 +136,11 @@ describe('versioned precache', () => {
   });
 });
 
-it('saves the full-detail players, crowd and turf scan only after a page has asked for them', async () => {
-  const directory = await buildFixture({ 'index.html': 'Game', 'assets/batter.glb': 'Standard', 'assets/batter_premium.glb': 'Full', 'assets/squad_premium.glb': 'Squad', 'assets/textures/turf_scan.ktx2': 'Scan', 'assets/textures/crowd_people.ktx2': 'Crowd', 'assets/stadium_seats_light.bin': 'Light' });
+it.each(['assets/batter_premium.glb','assets/squad_premium.glb','assets/textures/turf_scan.ktx2','assets/textures/crowd_people.ktx2',
+  'assets/stadium_seats_light.bin','assets/free-abc.js','assets/mediapipe-x.js','assets/pose.worker-A.js',
+  'models/pose_landmarker_lite.task','wasm/vision_wasm_internal.wasm','wasm/vision_wasm_module_internal.js',
+  'wasm/vision_wasm_nosimd_internal.wasm'])('saves %s only after a successful request', async (path) => {
+  const directory = await buildFixture({ 'index.html': 'Game', 'assets/batter.glb': 'Standard', [path]: 'Full' });
   const first = await buildPwa(directory);
   expect(first.assets.map(({ url }) => url)).toEqual(['/assets/batter.glb', '/index.html']);
   const stored = new Map<string, Response>();
@@ -153,20 +160,20 @@ it('saves the full-detail players, crowd and turf scan only after a page has ask
   const ask = () => {
     let job: Promise<Response> | undefined;
     listeners.get('fetch')!({
-      request: { url: prefix + '/assets/batter_premium.glb?v=1', mode: 'cors', method: 'GET', headers: new Headers() },
+      request: { url: prefix + '/' + path + '?v=1', mode: 'cors', method: 'GET', headers: new Headers() },
       respondWith: (response) => { job = response; },
     });
     return job!;
   };
   fetch.mockRejectedValueOnce(new TypeError('offline'));
-  await expect(ask()).rejects.toThrow('offline'); // the game then loads the standard batter
+  await expect(ask()).rejects.toThrow('offline');
   fetch.mockResolvedValueOnce(new Response('missing', { status: 404 }));
   expect((await ask()).status).toBe(404);
   expect(stored.size).toBe(0);
   cache.put.mockRejectedValueOnce(new DOMException('full', 'QuotaExceededError'));
   for (let i = 0; i < 3; i++) expect(await (await ask()).text()).toBe('Full');
   expect(fetch).toHaveBeenCalledTimes(4); // two failures, one unsaved download, one saved; the last is from the cache
-  await writeFile(join(directory, 'assets', 'batter_premium.glb'), 'Newer');
+  await writeFile(join(directory, path), 'Newer');
   expect((await buildPwa(directory)).version).not.toBe(first.version);
 });
 

@@ -1,0 +1,3 @@
+{"noise":0.004,"attempts":288,"matched":283,"wrong":5,"missing":0,"duplicates":0,"idleSeconds":240,"idleShots":0,"medianLabelDelayMs":375}
+{"noise":0.018,"attempts":288,"matched":270,"wrong":6,"missing":12,"duplicates":0,"idleSeconds":240,"idleShots":0,"medianLabelDelayMs":400}
+{"noise":0.04,"attempts":288,"matched":240,"wrong":21,"missing":27,"duplicates":0,"idleSeconds":240,"idleShots":0,"medianLabelDelayMs":400}

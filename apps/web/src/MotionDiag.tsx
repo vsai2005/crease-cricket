@@ -4,6 +4,7 @@ import { clearLog, downloadLog, getLog, logEvent, recording } from './motionLog'
 import type { BatPose } from '../../../packages/bat-tracking';
 import type { LiveContact } from '../../../packages/cricket';
 import type { BodyState } from '../../../packages/body-tracking';
+import type { CameraQuality, SampleTiming } from '../../../packages/motion/quality';
 import type { PipelineStats } from '../../../packages/motion/free';
 
 type P3 = { x: number; y: number; z: number };
@@ -15,7 +16,7 @@ const SHOTS = ['none', 'straight', 'cover', 'pull', 'sweep', 'defend', 'loft'];
 const ms = (v: number | null | undefined) => (v == null ? '–' : v.toFixed(0));
 
 /** On-screen motion diagnostics: recognised shot, tracking confidence, latency, FPS; logs swings + 5 s summaries locally. */
-export function MotionDiag({ telemetry, status, fps, last, intendedRef, extra, poseCount, bat, contact, body, pitch, rejects, pipeline, inferredShare }: {
+export function MotionDiag({ telemetry, status, fps, last, intendedRef, extra, poseCount, bat, contact, body, pitch, rejects, pipeline, inferredShare, quality }: {
   telemetry: ReturnType<typeof createLocalTelemetry>;
   status: { state: string; confidence: number; calibration: number; message: string; backend?: string; delegate?: string };
   fps: number; last: LastSwing; intendedRef: React.MutableRefObject<string>; extra: Record<string, unknown>; poseCount: React.MutableRefObject<number>; bat?: React.MutableRefObject<BatPose | null>; contact?: LiveContact | null;
@@ -26,6 +27,7 @@ export function MotionDiag({ telemetry, status, fps, last, intendedRef, extra, p
   /** Bat samples the engine rejected for contact this delivery, by reason. */
   rejects?: Record<string, number>;
   /** Stage 6 capture / inference counters from the motion controller. */
+  quality: () => { camera?: ReturnType<CameraQuality['summary']>; phone?: ReturnType<SampleTiming['summary']> & { state:string; active:boolean; bestRttMs:number|null } };
   pipeline?: () => PipelineStats | null;
   /** Share of recent drawn-bat frames that were inferred (beyond the newest measurement) rather than measured. */
   inferredShare?: () => number | null;
@@ -48,12 +50,13 @@ export function MotionDiag({ telemetry, status, fps, last, intendedRef, extra, p
   const s = telemetry.snapshot();
   // Frame age is measured from camera capture to pose result, so it already includes inference time.
   const lat = s.frameAge.averageMs;
+  const { camera, phone } = open ? quality() : {camera:undefined,phone:undefined};
   const swings = getLog().filter(e => e.type === 'swing' && e.intended !== 'none');
   const hit = swings.filter(e => e.intended === e.shot).length;
   return <aside className={`motion-diag ${open ? '' : 'collapsed'}`} aria-label="Motion diagnostics">
     <button className="diag-toggle" onClick={() => setOpen(o => !o)}>{open ? 'Diagnostics ▾' : 'Diag ▸'}</button>
     {open && <div className="diag-body">
-      <div><b>{status.state}</b> · conf <b>{Math.round(status.confidence * 100)}%</b> · calib {Math.round(status.calibration * 100)}%</div>
+      <div><b>{status.state}</b> · conf <b>{Math.round((camera?.confidence ?? status.confidence) * 100)}%</b> · calib {Math.round(status.calibration * 100)}%</div>
       <div>Engine: <b>{status.backend ?? 'not started'}{status.delegate ? ` · ${status.delegate}` : ''}</b> · poses <b>{rate.current.perSec.toFixed(1)}/s</b> (need ≥8 for shot type)</div>
       <div className="diag-msg">{status.message}</div>
       {(() => { const p = pipeline?.(); if (!p) return null; const now = performance.now(), prev = pipeRef.current;
@@ -78,11 +81,13 @@ export function MotionDiag({ telemetry, status, fps, last, intendedRef, extra, p
       <div>Shot: <b>{last ? `${last.shot.toUpperCase()}${last.confidence !== undefined ? ` (${Math.round(last.confidence * 100)}%)` : ''}` : '–'}</b>{last ? ` · pwr ${last.power.toFixed(2)} · dir ${last.direction.toFixed(2)}` : ''}</div>
       <div>FPS game <b>{fps}</b></div>
       <div>Inference {ms(s.inference.averageMs)} ms (p95 {ms(s.inference.p95Ms)}) · frame age {ms(s.frameAge.averageMs)} ms</div>
+      {camera && <div>Trusted bat <b>{camera.trusted.perSecond.toFixed(1)}/s</b> (last 2 s) · {camera.trusted.count}/{camera.fresh} fresh frames · low confidence {camera.uncertain} · missing {camera.missing} · last trusted {ms(camera.trusted.silenceMs)} ms ago</div>}
+      {phone && <div>Phone {phone.active ? 'active' : phone.state} · {phone.perSecond.toFixed(1)}/s · best round trip {ms(phone.bestRttMs)} ms · estimated send-to-game p50 {ms(phone.medianMs)} p95 {ms(phone.p95Ms)} ms · last packet {ms(phone.silenceMs)} ms ago</div>}
       <div>Camera→pose <b>{ms(lat)} ms</b> · motion→display ≈ <b>{lat == null || !fps ? '–' : (lat + 1000 / fps).toFixed(0)} ms</b> (target ≤115) · dropped {s.droppedFrames}</div>
       <label>Intended shot <select value={intended} onChange={e => { setIntended(e.target.value); intendedRef.current = e.target.value; }}>{SHOTS.map(x => <option key={x}>{x}</option>)}</select></label>
       <div>Match <b>{hit}/{swings.length}</b>{swings.length ? ` (${Math.round(100 * hit / swings.length)}%)` : ''}</div>
       <label><input type="checkbox" defaultChecked={recording.on} onChange={e => { recording.on = e.target.checked; if (e.target.checked) logEvent({ type: 'note', note: 'recording-start', options: extra }); }} /> Record my landmark sequence on this device (no video, not uploaded)</label>
-      <div className="diag-actions"><button onClick={() => downloadLog(extra)}>Download log</button><button onClick={() => { clearLog(); setTick(t => t + 1); }}>Clear</button></div>
+      <div className="diag-actions"><button onClick={() => downloadLog({...extra, ...quality()})}>Download log</button><button onClick={() => { clearLog(); setTick(t => t + 1); }}>Clear</button></div>
     </div>}
   </aside>;
 }

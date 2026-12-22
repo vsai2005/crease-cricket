@@ -175,14 +175,39 @@ export interface BatPose {
   root?: Vec3;
 }
 export const TRUST_MIN = 0.6;
-/** Bat length in torso lengths (0.86 m bat / ~0.5 m torso). */
-export const BAT_LENGTH_T = 1.7;
+/** Nominal torso length for body-relative measurements, in metres. */
+export const BODY_TO_METRES = 0.5;
+export const BAT_LENGTH_M = 0.84;
+export const BAT_LENGTH_T = BAT_LENGTH_M / BODY_TO_METRES;
 
-function handCenter(frame: PoseFrame, w: number, i: number, p: number): Lm | null {
-  const W = landmark(frame, w); if (W.v < MIN_VISIBILITY) return null;
-  const pts = [W, landmark(frame, i), landmark(frame, p)].filter(q => q.v >= MIN_VISIBILITY);
-  const n = pts.length;
-  return { x: pts.reduce((s, q) => s + q.x, 0) / n, y: pts.reduce((s, q) => s + q.y, 0) / n, z: pts.reduce((s, q) => s + q.z, 0) / n, v: W.v };
+// A cropped fingertip should not shift the grip to the wrist on one frame.
+// Retain only the small hand-centre offset while the wrist itself is visible.
+class HandCenter {
+  private offset: Vec3 | null = null;
+  private measured = -Infinity;
+  reset() { this.offset = null; }
+  update(frame: PoseFrame, w: number, i: number, p: number, scale: number): Lm | null {
+    const wrist = landmark(frame, w);
+    if (wrist.v < MIN_VISIBILITY) { this.reset(); return null; }
+    const index = landmark(frame, i), pinky = landmark(frame, p);
+    const visible = [wrist,index,pinky].filter(q => q.v >= MIN_VISIBILITY);
+    const n = visible.length;
+    const center = { ...mul(visible.reduce((a,b)=>add(a,b),v3()),1/n), v:wrist.v };
+    if (n === 3) {
+      const offset = v3(center.x-wrist.x, center.y-wrist.y, center.z-wrist.z);
+      this.offset = Math.hypot(offset.x,offset.y,offset.z*DEPTH_TRUST) <= scale*.3 ? offset : null;
+      this.measured = frame.timestamp;
+    } else if (this.offset) {
+      const age = frame.timestamp-this.measured;
+      const x = frame.landmarks[w*4];
+      if (age>=0 && age<160 && Math.min(x,1-x,wrist.y,1-wrist.y)<.12) {
+        const weight = clamp((160-age)/80,0,1);
+        return {...add(mul(center,1-weight),mul(add(wrist,this.offset),weight)),v:wrist.v};
+      }
+      this.reset();
+    }
+    return center;
+  }
 }
 
 /**
@@ -194,6 +219,8 @@ export class BatTracker {
   // the bat tip 17.5 cm (7 poses/s) / 34.5 cm (30 poses/s) behind the unfiltered estimate mid-swing; 3 / 2.5 -> 9.0 /
   // 15.0 cm. Real MediaPipe inference of a still body (rendered avatar): sideways tip spread 2.80 cm (old) vs 2.81 cm;
   // beta 6 / 5 had been tried first and measured 4.66 cm, so the intermediate value was chosen.
+  private leftCenter = new HandCenter();
+  private rightCenter = new HandCenter();
   private gripF = new OneEuro3(1.6, 3);
   private dirF = new OneEuro3(1.2, 2.5);
   private last: BatPose | null = null;
@@ -201,14 +228,27 @@ export class BatTracker {
   private lastDir: Vec3 = v3(0.25, -0.9, 0.35);
   /** Right-hand minus left-hand position (image units) from the last pose where both were visible. */
   private handOffset: Vec3 | null = null;
+  released = false;
   private handOffsetT = -Infinity;
-  reset() { this.gripF.reset(); this.dirF.reset(); this.last = this.prev = null; this.handOffset = null; }
+  clearFingerOffsets() { this.leftCenter.reset(); this.rightCenter.reset(); }
+  reset() { this.clearFingerOffsets(); this.gripF.reset(); this.dirF.reset(); this.last = this.prev = null; this.handOffset = null; this.released=false; this.lastDir=v3(.25,-.9,.35); }
   get latest() { return this.last; }
 
   update(frame: PoseFrame, body: BodyFrame): BatPose | null {
-    let L = handCenter(frame, LM.lWrist, LM.lIndex, LM.lPinky), R = handCenter(frame, LM.rWrist, LM.rIndex, LM.rPinky);
+    let L = this.leftCenter.update(frame, LM.lWrist, LM.lIndex, LM.lPinky, body.scale), R = this.rightCenter.update(frame, LM.rWrist, LM.rIndex, LM.rPinky, body.scale);
     const handsSeen = ((L ? 1 : 0) + (R ? 1 : 0)) as 0 | 1 | 2;
     if (!handsSeen) return null;
+    // Hysteresis keeps the lower hand from repeatedly grabbing the handle at the boundary.
+    const topLeft = body.handSign === 1;
+    if (L && R) {
+      const separation = Math.hypot(L.x-R.x,L.y-R.y,(L.z-R.z)*DEPTH_TRUST)*BODY_TO_METRES/body.scale;
+      this.released = separation > (this.released ? .23 : .32);
+    }
+    if (this.released) {
+      this.handOffset=null;
+      if(topLeft) R=null; else L=null;
+      if(!L && !R) return null;
+    }
     // A hand flickering in and out of view must not make the grip jump by half the hand separation: for up to 600 ms
     // keep the hidden hand at its last offset from the visible one (lower confidence, never invented beyond that).
     if (L && R) { this.handOffset = v3(R.x - L.x, R.y - L.y, R.z - L.z); this.handOffsetT = frame.timestamp; }
@@ -223,6 +263,7 @@ export class BatTracker {
     // Bat direction ~ forearm direction (elbow -> wrist) blended with the hand axis (wrist -> index knuckle).
     let dirImg = v3();
     for (const [e, w, i] of [[LM.lElbow, LM.lWrist, LM.lIndex], [LM.rElbow, LM.rWrist, LM.rIndex]] as const) {
+      if(this.released && (w===LM.lWrist)!==topLeft) continue;
       const E = landmark(frame, e), W = landmark(frame, w), I = landmark(frame, i);
       if (W.v < MIN_VISIBILITY) continue;
       if (E.v >= MIN_VISIBILITY) dirImg = add(dirImg, norm(v3(W.x - E.x, W.y - E.y, (W.z - E.z) * DEPTH_TRUST)));
@@ -317,15 +358,12 @@ export class AutoCalibration {
 export type ControlMode = 'beginner' | 'easy' | 'natural';
 export interface BatWorld { grip: Vec3; tip: Vec3; dir: Vec3; trusted: boolean; timestamp: number }
 
-/** Metres per torso length. */
-export const BODY_TO_METRES = 0.5;
-export const BAT_LENGTH_M = 0.86;
 /** World grip position when the player's hands are at their learned neutral position (right-hander; x mirrors). */
 export const NEUTRAL_GRIP_WORLD = v3(-0.12, 0.95, 9.15);
-/** Movement gain: Easy amplifies so small, comfortable movements cover the hitting zone. */
+/** Full movement preserves reach across assistance settings. Compact amplifies small movements. */
 export const MODE_GAIN: Record<ControlMode, Record<MovementMode, number>> = {
-  beginner: { compact: 1.7, full: 1.35 },
-  easy: { compact: 1.7, full: 1.35 },
+  beginner: { compact: 1.7, full: 1 },
+  easy: { compact: 1.7, full: 1 },
   natural: { compact: 1.25, full: 1.0 },
 };
 

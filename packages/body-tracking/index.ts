@@ -11,6 +11,7 @@
  * game world x = -camera x, world z = +camera z (away from the bowler), y = y. This is the same for both batting hands
  * (a step to the player's physical left is a step to the same side on screen); handedness only changes the stance.
  */
+import { BendTracker, type Bends } from './bends.ts';
 import type { PoseFrame } from '../motion-sdk/index.ts';
 import { DEPTH_TRUST, landmark, MIN_VISIBILITY, type Vec3 } from '../bat-tracking/index.ts';
 import { FootTracker, type FootState } from './feet.ts';
@@ -29,6 +30,8 @@ export { JointTrack, SlowChannel, type TrackState } from './track.ts';
 export type BodyMode = 'off' | 'balanced';
 
 export interface BodyState {
+  released?: boolean;
+  bends?: Bends;
   t: number;
   identity: IdentityResult;
   root: RootSample | null;
@@ -46,6 +49,7 @@ export interface BodyState {
 }
 
 export class BodyTracker {
+  private bends = new BendTracker();
   readonly identity = new IdentityGate();
   readonly root = new RootEstimator();
   readonly feet = new FootTracker();
@@ -56,7 +60,7 @@ export class BodyTracker {
   last: BodyState | null = null;
   set frozen(v: boolean) { this.root.frozen = v; }
 
-  reset() { this.identity.reset(); this.root.reset(); this.feet.reset(); this.orientation.reset(); this.projection.reset(); this.support.reset(); this.wristTracks.forEach(w => w.reset()); this.last = null; }
+  reset() { this.identity.reset(); this.root.reset(); this.feet.reset(); this.orientation.reset(); this.projection.reset(); this.bends.reset(); this.support.reset(); this.wristTracks.forEach(w => w.reset()); this.last = null; }
 
   /** @param batBusy the bat is swinging (from the bat tracker): root depth holds (see DepthGate). */
   update(frame: PoseFrame, batBusy = false): BodyState {
@@ -65,8 +69,8 @@ export class BodyTracker {
     const identity = this.identity.update(frame);
     if (!identity.accept) {
       // Another body (or nobody): nothing here moves. Holds age into 'estimated' / 'lost' on the next accepted frame.
-      this.projection.reset();
-      return this.last = { ...(this.last ?? empty(t)), t, identity, repositioning: false, processMs: performance.now() - t0 };
+      this.projection.reset(); this.bends.reset();
+      return this.last = { ...(this.last ?? empty(t)), t, identity, bends: undefined, repositioning: false, processMs: performance.now() - t0 };
     }
     // Foot-stepping evidence is not passed (see DepthGate): the hidden back foot made it unreliable on real inference.
     const repositioning = this.projection.update(frame);
@@ -86,7 +90,7 @@ export class BodyTracker {
     if (weight !== null) weight = this.support.update(weight, t);
     else this.support.reset();
     return this.last = {
-      t, identity, root, orientation, feet, wrists, wristStates: [this.wristTracks[0].state, this.wristTracks[1].state], weight,
+      t, identity, root, orientation, feet, wrists, bends:this.bends.update(frame,p=>this.root.toLevelVector(p)), wristStates: [this.wristTracks[0].state, this.wristTracks[1].state], weight,
       repositioning, processMs: performance.now() - t0,
     };
   }
@@ -123,6 +127,8 @@ export const PLAY_SPACE = {
 };
 
 export interface WorldBody {
+  released?: boolean;
+  bends?: Bends;
   /** Pelvis ground offset from the stance spot (world metres; y unused). Clamped to PLAY_SPACE. */
   root: Vec3;
   /** Offset to add to the tracked bat grip and tip (world metres): the shoulder-midpoint displacement, consistent with
@@ -135,9 +141,12 @@ export interface WorldBody {
   leanFwd: number; leanSide: number;
   /** Head angles in the character frame (radians): yaw absolute (0 = looking at the bowler), pitch + down, roll. */
   headYaw: number; headPitch: number; headRoll: number;
+  headState?: TrackState;
   /** Foot positions as world offsets from the stance spot (y = lift above the turf), or null (not tracked). */
   feet: [Vec3 | null, Vec3 | null];
   planted: [boolean, boolean];
+  /** Estimated share of support on the right foot, when both ankles are reliable. */
+  weight?: number | null;
   /** Retargeting weight for each foot. Briefly occluded contacts hold before yielding to the stance. */
   footInfluence?: [number, number];
   footHeading?: [number | undefined, number | undefined];
@@ -171,13 +180,14 @@ export function toWorld(s: BodyState | null): WorldBody | null {
     z: clamp(f.position.z, root.z - 0.8, root.z + 0.8),
   } : null) as WorldBody['feet'];
   const influence = (f: FootState | null) => !f || f.state === 'lost' ? 0
-    : f.state === 'unavailable' ? clamp(f.confidence / 0.55, 0, 1) : f.recoveryInfluence ?? 1;
+    : f.recoveryInfluence ?? 1;
   return {
-    root, bat, drop,
+    root, bat, drop, released:s.released, bends:s.bends,
     hipsTurn: (o?.hipsYaw ?? 0) * D2R, shouldersTurn: (o?.shouldersYaw ?? 0) * D2R,
     leanFwd: (o?.leanFwd ?? 0) * D2R, leanSide: (o?.leanSide ?? 0) * D2R,
+    headState: o?.head.state ?? 'lost',
     headYaw: ((o?.shouldersYaw ?? 0) + (o?.head.yaw ?? 0)) * D2R, headPitch: (o?.head.pitch ?? 0) * D2R, headRoll: (o?.head.roll ?? 0) * D2R,
-    feet, planted: [!!feet[0] && !!s.feet[0]?.planted, !!feet[1] && !!s.feet[1]?.planted],
+    feet, weight: s.weight, planted: [!!feet[0] && !!s.feet[0]?.planted, !!feet[1] && !!s.feet[1]?.planted],
     footInfluence: [influence(s.feet[0]), influence(s.feet[1])],
     footHeading: [s.feet[0]?.heading, s.feet[1]?.heading],
     wrists: s.wrists.map((w, i) => w && s.wristStates[i] !== 'lost' && s.wristStates[i] !== 'unavailable'

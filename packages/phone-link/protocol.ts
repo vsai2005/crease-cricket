@@ -10,11 +10,11 @@ export type Vec3 = { x: number; y: number; z: number };
 
 /** Phone -> game messages. `ts` is the phone's performance.now() (ms) when the sample was taken. */
 export type PhoneMsg =
-  | { t: 's'; seq: number; ts: number; q: Quat; r: readonly [number, number, number] }
-  | { t: 'pong'; a: number; b: number }
-  | { t: 'cal' };
+  | { t: 's'; session?: string; seq: number; ts: number; q: Quat; r: readonly [number, number, number] }
+  | { t: 'pong'; session?: string; a: number; b: number }
+  | { t: 'cal'; session?: string };
 /** Game -> phone messages. */
-export type GameMsg = { t: 'ping'; a: number } | { t: 'calibrated'; ok: boolean } | { t: 'buzz'; ms: number };
+export type GameMsg = { t:'received'; session:string; ts:number; calibrated:boolean } | { t: 'ping'; a: number } | { t: 'calibrated'; session?: string; ok: boolean } | { t: 'buzz'; session?: string; ms: number; at:number; edge:boolean };
 
 export const MAX_MESSAGE_BYTES = 512;
 export const ROOM_RE = /^\d{4}$/;
@@ -29,16 +29,18 @@ export function parsePhoneMsg(raw: string): PhoneMsg | null {
   try { m = JSON.parse(raw); } catch { return null; }
   if (!m || typeof m !== 'object') return null;
   const o = m as Record<string, unknown>;
+  if (o.session !== undefined && (typeof o.session !== 'string' || !/^[a-f0-9]{16}$/.test(o.session))) return null;
+  const session = o.session as string | undefined;
   if (o.t === 's') {
-    if (!fin(o.seq) || !fin(o.ts) || !finArr(o.q, 4) || !finArr(o.r, 3)) return null;
+    if (!fin(o.seq) || !Number.isSafeInteger(o.seq) || o.seq < 0 || !fin(o.ts) || !finArr(o.q, 4) || !finArr(o.r, 3)) return null;
     const q = o.q as number[], n = Math.hypot(q[0], q[1], q[2], q[3]);
     if (n < 0.5 || n > 1.5) return null;
     const r = o.r as number[];
     if (r.some(v => Math.abs(v) > 20000)) return null; // deg/s: beyond any phone gyro range
-    return { t: 's', seq: o.seq, ts: o.ts, q: [q[0] / n, q[1] / n, q[2] / n, q[3] / n], r: [r[0], r[1], r[2]] };
+    return { t: 's', session, seq: o.seq, ts: o.ts, q: [q[0] / n, q[1] / n, q[2] / n, q[3] / n], r: [r[0], r[1], r[2]] };
   }
-  if (o.t === 'pong') return fin(o.a) && fin(o.b) ? { t: 'pong', a: o.a, b: o.b } : null;
-  if (o.t === 'cal') return { t: 'cal' };
+  if (o.t === 'pong') return fin(o.a) && fin(o.b) ? { t: 'pong', session, a: o.a, b: o.b } : null;
+  if (o.t === 'cal') return { t: 'cal', session };
   return null;
 }
 
@@ -101,6 +103,7 @@ export class PhoneBatModel {
  */
 export class ClockSync {
   private samples: { rtt: number; offset: number }[] = [];
+  reset() { this.samples = []; }
   add(a: number, b: number, c: number): void {
     const rtt = c - a;
     if (!(rtt >= 0) || rtt > 2000) return;
@@ -128,6 +131,7 @@ export class PhoneSwingDetector {
   private readonly start: number; private readonly minPeak: number; private readonly maxMs: number; private readonly cooldownMs: number;
   constructor(start = 220, minPeak = 380, maxMs = 650, cooldownMs = 450) { this.start = start; this.minPeak = minPeak; this.maxMs = maxMs; this.cooldownMs = cooldownMs; }
   /** Start time (phone ms) of a swing in progress, or null. */
+  get confirmedStart() { return this.cur && this.cur.peak >= this.minPeak ? this.cur.start : null; }
   get startedAt(): number | null { return this.cur ? this.cur.start : null; }
   push(ts: number, dps: number): PhoneSwing | null {
     if (!Number.isFinite(ts) || !Number.isFinite(dps)) return null;

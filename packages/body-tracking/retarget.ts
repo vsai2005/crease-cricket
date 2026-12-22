@@ -13,7 +13,7 @@
 import type { PoseFrame } from '../motion-sdk/index.ts';
 import { landmark, MIN_VISIBILITY, type Vec3 } from '../bat-tracking/index.ts';
 import type { RootEstimator } from './root.ts';
-import { clamp, JointTrack, SlowChannel, type TrackState } from './track.ts';
+import { clamp, HOLD_LOST_MS, JointTrack, SlowChannel, type TrackState } from './track.ts';
 
 export const LIMITS = {
   twist: 60, leanFwd: [-25, 65] as const, leanSide: [-35, 35] as const,
@@ -49,7 +49,8 @@ class YawChannel {
   }
 }
 
-type HeadAngles = Pick<Orientation['head'], 'yaw' | 'pitch' | 'roll' | 'confidence'>;
+type HeadAngles = Pick<Orientation['head'], 'yaw' | 'roll' | 'confidence'> & {pitch:number|null};
+const neutralHead = () => ({ pitch:0, roll:0, n:0, start:-Infinity });
 
 export class OrientationEstimator {
   private hips = new YawChannel(1.2, 0.5, 2, 400);
@@ -61,11 +62,12 @@ export class OrientationEstimator {
   private hRoll = new SlowChannel(1.4, 0.6, 2, 300);
   private headTrack = new JointTrack<HeadAngles>();
   private bodyTrack = new JointTrack<number>();
-  private neutral: { pitch: number; roll: number; n: number } = { pitch: 0, roll: 0, n: 0 };
+  private neutral = neutralHead();
+  private lastPitch = -Infinity;
   last: Orientation | null = null;
   reset() {
     for (const c of [this.hips, this.shoulders, this.fwd, this.side, this.hYaw, this.hPitch, this.hRoll]) c.reset();
-    this.headTrack.reset(); this.bodyTrack.reset(); this.neutral = { pitch: 0, roll: 0, n: 0 }; this.last = null;
+    this.headTrack.reset(); this.bodyTrack.reset(); this.neutral = neutralHead(); this.lastPitch = -Infinity; this.last = null;
   }
 
   /** Use the leveled root projection when calibrated, with the existing image-relative fallback. */
@@ -82,7 +84,17 @@ export class OrientationEstimator {
     };
     const shouldersOk = ls.v >= MIN_VISIBILITY && rs.v >= MIN_VISIBILITY;
     const bodyOk = shouldersOk && lh.v >= MIN_VISIBILITY && rh.v >= MIN_VISIBILITY;
-    if (!bodyOk) return this.hold(t, shouldersOk && this.last ? this.headAngles(frame, m, this.last.shouldersYaw) : null);
+    if (!bodyOk) {
+      if (!shouldersOk || !this.last) return this.hold(t);
+      // Keep the last pelvis and lean when hips leave the frame. Visible shoulders
+      // can still twist, so the head must be measured against their current angle.
+      const hipsYaw = this.last.hipsYaw;
+      const turn = this.shoulders.update(lineYaw(m(ls), m(rs)), t);
+      const twist = clamp(wrapDeg(turn - hipsYaw), -LIMITS.twist, LIMITS.twist);
+      const shouldersYaw = wrapDeg(hipsYaw + twist);
+      this.last = { ...this.last, shouldersYaw, twist };
+      return this.hold(t, this.headAngles(frame, m, shouldersYaw));
+    }
     this.bodyTrack.update(1, Math.min(ls.v, rs.v, lh.v, rh.v), t);
     const S = [m(ls), m(rs)], Hh = [m(lh), m(rh)];
     const hipsYaw = this.hips.update(lineYaw(Hh[0], Hh[1]), t);
@@ -114,13 +126,22 @@ export class OrientationEstimator {
     const sample = this.headTrack.update(head, head?.confidence ?? 0, t);
     let hy = this.hYaw.value, hp = this.hPitch.value, hr = this.hRoll.value;
     if (head) {
-      if (this.neutral.n < 15 && head.confidence >= .65 && Math.abs(head.yaw) < 25) {
+      // Bound calibration by elapsed time as well as samples. A slow camera
+      // should not learn the first intentional nod as the resting position.
+      const ref = this.neutral;
+      if (head.pitch !== null && head.confidence >= .65 && Math.abs(head.yaw) < 25 &&
+          (ref.n === 0 || (ref.n < 15 && t-ref.start < 500 &&
+            Math.abs(head.pitch-ref.pitch) < 6 && Math.abs(head.roll-ref.roll) < 6))) {
+        if (!ref.n) ref.start = t;
         const n = ++this.neutral.n;
         this.neutral.pitch += (head.pitch - this.neutral.pitch) / n;
         this.neutral.roll += (head.roll - this.neutral.roll) / n;
       }
       hy = this.hYaw.update(head.yaw, t);
-      hp = this.hPitch.update(head.pitch - this.neutral.pitch, t);
+      if (head.pitch !== null) {
+        this.lastPitch = t;
+        hp = this.hPitch.update(head.pitch - this.neutral.pitch, t);
+      } else if (t-this.lastPitch >= HOLD_LOST_MS) hp = this.hPitch.update(0,t);
       hr = this.hRoll.update(head.roll - this.neutral.roll, t);
     } else if (!sample || this.headTrack.state === 'lost') {
       hy = this.hYaw.update(0, t); hp = this.hPitch.update(0, t); hr = this.hRoll.update(0, t);
@@ -133,14 +154,20 @@ export class OrientationEstimator {
     const L = (id: number) => landmark(frame, id);
     const nose = L(0), le = L(7), re = L(8), ley = L(2), rey = L(5);
     if (nose.v < MIN_VISIBILITY) return null;
-    const pair = Math.min(le.v, re.v) >= MIN_VISIBILITY ? [le, re] : [ley, rey];
+    const usable = (p: ReturnType<typeof L>) => p.v >= MIN_VISIBILITY &&
+      Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z);
+    const ears = usable(le) && usable(re);
+    const pair = ears ? [le, re] : [ley, rey];
+    if (!usable(nose) || !pair.every(usable)) return null;
     const confidence = Math.min(nose.v, pair[0].v, pair[1].v);
     if (confidence < MIN_VISIBILITY) return null;
     const [l, r] = pair.map(project), n = project(nose);
     const yaw = wrapDeg(lineYaw(l, r) - shouldersYaw);
     const mid = { x: (l.x + r.x) / 2, y: (l.y + r.y) / 2, z: (l.z + r.z) / 2 };
     const fwdLen = Math.hypot(n.x - mid.x, n.z - mid.z);
-    const pitch = Math.atan2(-(n.y - mid.y), Math.max(1e-3, fwdLen)) * R2D;
+    // The eyes are much closer to the nose than the ears. They give yaw
+    // and roll but using their midpoint for pitch creates a false downward nod.
+    const pitch = ears && fwdLen > .025 ? Math.atan2(-(n.y - mid.y), fwdLen) * R2D : null;
     const roll = Math.atan2(-(l.y - r.y), Math.max(1e-3, Math.hypot(l.x - r.x, l.z - r.z))) * R2D;
     return { yaw, pitch, roll, confidence };
   }

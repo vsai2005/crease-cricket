@@ -1,0 +1,4 @@
+{"name":"normal","labels":[{"shot":"straight","physicalOnly":false,"peak":9246,"estimatedClipSeconds":8.78}]}
+{"name":"dim","labels":[{"shot":"loft","physicalOnly":false,"peak":9001,"estimatedClipSeconds":8.59}]}
+{"name":"bright","labels":[{"shot":"straight","physicalOnly":false,"peak":9238,"estimatedClipSeconds":8.85}]}
+{"name":"low-resolution","labels":[{"shot":"straight","physicalOnly":false,"peak":9508,"estimatedClipSeconds":8.85}]}

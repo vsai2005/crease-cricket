@@ -183,12 +183,13 @@ export class HumanRig {
   }
 
   /** Move the pelvis to its rest position plus a character-frame offset. */
-  offsetPelvis(offsetChar: THREE.Vector3) {
+  offsetPelvis(offsetChar: THREE.Vector3, updateChildren = true) {
     const pelvis = this.b('pelvis');
     const target = this.toWorld(this.restPelvisLocal.clone().add(offsetChar));
     pelvis.parent!.updateWorldMatrix(true, false);
     pelvis.position.copy(pelvis.parent!.worldToLocal(target));
-    pelvis.updateMatrixWorld(true);
+    if (updateChildren) pelvis.updateMatrixWorld(true);
+    else pelvis.updateWorldMatrix(false, false);
   }
 
   translatePelvis(offsetChar: THREE.Vector3) {
@@ -232,7 +233,16 @@ const pitch = (r: number) => new THREE.Quaternion().setFromAxisAngle(new THREE.V
 const roll = (r: number) => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), r);
 export const D2R = Math.PI / 180;
 
+export function guidedPole(base: THREE.Vector3, guide?: {x:number;y:number;z:number}|null) {
+  if(!guide) return base;
+  const measured=new THREE.Vector3(guide.x,guide.y,guide.z);
+  // Avoid an elbow or knee flipping when landmarks swap under occlusion.
+  if(base.clone().normalize().dot(measured)<-.35) return base;
+  return base.normalize().lerp(measured,.65).normalize();
+}
+
 export type BodyPose = {
+  bends?: import('../../../packages/body-tracking/bends').Bends;
   /** Total torso turn about vertical (character frame, radians; negative turns to character right). */
   turn: number;
   /** Forward lean of the spine (radians). */
@@ -255,11 +265,16 @@ export type BodyPose = {
   /** Lateral pelvis offset (character frame x, m): the reach solve moves the hips toward the hands. */
   side?: number;
   headRoll?: number;
+  trackedHead?: boolean;
 };
 
-export function applyBody(rig: HumanRig, p: BodyPose) {
-  rig.reset();
-  rig.offsetPelvis(new THREE.Vector3(p.side ?? 0, -p.drop, p.shift));
+export function applyBody(rig: HumanRig, p: BodyPose, contacts?: [number, number]) {
+  // The live pose reads individual chains through getWorldPosition and
+  // getWorldQuaternion. Leave final propagation to the renderer instead of
+  // traversing every bone before the torso and limb solvers replace them.
+  const updateChildren = !p.trackedHead;
+  rig.reset(updateChildren);
+  rig.offsetPelvis(new THREE.Vector3(p.side ?? 0, -p.drop, p.shift), updateChildren);
   // Spread torso turn across pelvis and spine; accumulate so children keep their parent's turn.
   const shares: [string, number][] = [['pelvis', 0.35], ['spine_01', 0.2], ['spine_02', 0.2], ['spine_03', 0.25]];
   // With a separate hip turn the pelvis takes it whole and the spine carries the remaining twist (0.3/0.3/0.4).
@@ -272,13 +287,40 @@ export function applyBody(rig: HumanRig, p: BodyPose) {
     rig.orient(name, cum);
   }
   const hr = -(p.headRoll ?? 0);
-  rig.orient('neck_01', yaw(p.headYaw * 0.4).multiply(pitch(p.headPitch * 0.4)).multiply(roll(hr * 0.4)));
-  rig.orient('Head', yaw(p.headYaw * 0.6).multiply(pitch(p.headPitch * 0.6)).multiply(roll(hr * 0.6)));
+  if (p.trackedHead) {
+    // orient() sets a character-space rotation. The head needs the full target,
+    // with the neck partway from the actual torso toward that target.
+    const desired = yaw(p.headYaw).multiply(pitch(p.headPitch)).multiply(roll(hr));
+    rig.orient('neck_01', cum.slerp(desired, .4));
+    rig.orient('Head', desired);
+  } else {
+    rig.orient('neck_01', yaw(p.headYaw * 0.4).multiply(pitch(p.headPitch * 0.4)).multiply(roll(hr * 0.4)));
+    rig.orient('Head', yaw(p.headYaw * 0.6).multiply(pitch(p.headPitch * 0.6)).multiply(roll(hr * 0.6)));
+  }
+  // Fit the stance once before the arm reach solve. A wide step may need a
+  // little more knee bend to bring both planted ankles within leg reach.
+  if (contacts && (contacts[0] || contacts[1])) {
+    let lower = 0;
+    const scale = rig.root.getWorldScale(new THREE.Vector3()).x;
+    for (const side of ['l', 'r'] as const) {
+      const influence = contacts[side === 'l' ? 0 : 1];
+      if (!influence) continue;
+      const foot = side === 'l' ? p.footL : p.footR;
+      const hip = rig.root.worldToLocal(rig.b('thigh_' + side).getWorldPosition(new THREE.Vector3()));
+      const reach = (rig.limbLength(side, 'leg') - .003) / scale;
+      const height = Math.sqrt(Math.max(0, reach ** 2 - (hip.x-foot.x) ** 2 - (hip.z-foot.z) ** 2));
+      lower = Math.max(lower, Math.min(.16, hip.y - foot.y - height) * influence);
+    }
+    if (lower > 0) {
+      p.drop += lower;
+      rig.offsetPelvis(new THREE.Vector3(p.side ?? 0, -p.drop, p.shift), updateChildren);
+    }
+  }
   // Legs: planted feet, knees forward along the foot direction.
   for (const side of ['l', 'r'] as Side[]) {
     const foot = side === 'l' ? p.footL : p.footR, fy = side === 'l' ? p.footYawL : p.footYawR;
     const target = rig.toWorld(foot);
-    const pole = new THREE.Vector3(0, 0, 1).applyQuaternion(yaw(fy)).applyQuaternion(rig.root.getWorldQuaternion(new THREE.Quaternion()));
+    const pole = guidedPole(new THREE.Vector3(0, 0, 1).applyQuaternion(yaw(fy)),p.bends?.[side==="l"?2:3]).applyQuaternion(rig.root.getWorldQuaternion(new THREE.Quaternion()));
     const e = rig.ik(side, 'leg', target, pole);
     setWorldQuaternion(e, rig.toWorldQuat(yaw(fy).multiply(rig.restRootQuat(`foot_${side}`))));
   }

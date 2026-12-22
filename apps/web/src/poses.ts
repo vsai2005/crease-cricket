@@ -3,7 +3,7 @@ import { BOWL_CLIP_RELEASE, bowlingPlantTime, type BowlerStyle } from '../../../
 import type { Shot } from '../../../packages/cricket';
 import { BATTING_CONTACT_PROGRESS } from '../../../packages/animation';
 import { BATTING_GRIP, battingElbowPole, gripFrame } from './battingGrip';
-import { applyArms, applyBody, D2R, pitch, roll, setWorldQuaternion, yaw, type ArmTarget, type BodyPose, type HumanRig } from './rig';
+import { guidedPole, applyArms, applyBody, D2R, pitch, roll, setWorldQuaternion, yaw, type ArmTarget, type BodyPose, type HumanRig } from './rig';
 
 /**
  * Character frame: +Z forward (toward the bowler for the batter), +X character-left, -X character-right,
@@ -99,14 +99,23 @@ export function seatBottomHand(rig: HumanRig, batQuat: THREE.Quaternion, origin:
     return { side, foot, target: foot.getWorldPosition(V(0, 0, 0)), pole, rotation: foot.getWorldQuaternion(new THREE.Quaternion()) };
   });
   let moved = false;
+  // Camera reach changes only translation. Evaluate candidate shoulder
+  // positions analytically and rebuild the rig once at the final offset.
+  const originOffset = body?.trackedHead ? V(body.side ?? 0, -body.drop, body.shift) : null;
+  const offset = V(0, 0, 0);
+  // The camera reach loop only changes offset. Read each shoulder chain
+  // once, then recompute after applying the final pelvis correction.
+  const shoulders = originOffset ? arms.map(arm=>rig.root.worldToLocal(
+    rig.b(`upperarm_${arm.side}`).getWorldPosition(V(0,0,0)))) : null;
   // Translate the pelvis toward the intersection of the two reach spheres. Keep the bat and foot targets fixed.
   for (let i = 0; i < 12; i++) {
     const move = V(0, 0, 0);
     let excess = 0;
-    for (const arm of arms) {
+    for (let j=0;j<arms.length;j++) {
+      const arm=arms[j];
       if (!arm.palm) continue;
-      const shoulder = rig.root.worldToLocal(rig.b(`upperarm_${arm.side}`).getWorldPosition(V(0, 0, 0)));
-      const d = arm.pos.clone().sub(shoulder);
+      const shoulder = shoulders?.[j] ?? rig.root.worldToLocal(rig.b(`upperarm_${arm.side}`).getWorldPosition(V(0, 0, 0)));
+      const d = arm.pos.clone().sub(shoulder).sub(offset);
       const over = d.length() - (rig.limbLength(arm.side, 'arm') - 0.005);
       if (over > excess) { excess = over; move.copy(d).setLength(over); }
     }
@@ -116,19 +125,28 @@ export function seatBottomHand(rig: HumanRig, batQuat: THREE.Quaternion, origin:
       body.side = clamp((body.side ?? 0) + move.x, -0.55, 0.55);
       body.shift = clamp(body.shift + move.z, -0.45, 0.55);
       body.drop = clamp(body.drop - move.y, -0.14, 0.65);
-      applyBody(rig, body);
+      if (originOffset) {
+        const x = body.side - originOffset.x, y = -body.drop - originOffset.y, z = body.shift - originOffset.z;
+        if (offset.x === x && offset.y === y && offset.z === z) break;
+        offset.set(x, y, z);
+      } else applyBody(rig, body);
     } else {
       rig.translatePelvis(move);
     }
   }
+  if (moved && originOffset && body) applyBody(rig, body);
   if (moved) for (const f of feet) {
     rig.ik(f.side, 'leg', f.target, f.pole);
     setWorldQuaternion(f.foot, f.rotation);
   }
   for (const arm of arms) {
-    if (!arm.palm) continue;
+    if (!arm.palm) {
+      const guide=body?.bends?.[arm.side==='l'?0:1];
+      if(guide) arm.pole=guidedPole(V(arm.side==='l'?-.6:.6,-1,-.2),guide);
+      continue;
+    }
     const shoulder = rig.root.worldToLocal(rig.b(`upperarm_${arm.side}`).getWorldPosition(V(0, 0, 0)));
-    arm.pole = battingElbowPole(shoulder, arm.pos, topSide, arm.side === topSide);
+    arm.pole = guidedPole(battingElbowPole(shoulder, arm.pos, topSide, arm.side === topSide),body?.bends?.[arm.side==='l'?0:1]);
   }
   applyArms(rig, arms);
   for (const arm of arms) {
@@ -505,10 +523,13 @@ export function poseBatterLive(rig: HumanRig, grip: THREE.Vector3, blade: THREE.
 
 /** Tracked body, character frame (root faces the bowler). Angles in radians; feet are ankle targets (character frame). */
 export type LiveBody = {
+  bends?: BodyPose['bends'];
   hipsTurn: number; shouldersTurn: number; leanFwd: number; leanSide: number; drop: number;
   headYaw: number; headPitch: number; headRoll: number;
   /** Ankle targets in the character frame, or null to use the bat-driven stance (Compact framing: legs not visible). */
   footL: THREE.Vector3 | null; footR: THREE.Vector3 | null;
+  planted?: [boolean, boolean];
+  weight?: number | null;
   footInfluence?: [number, number];
   footHeading?: [number | undefined, number | undefined];
   /** Free (non-top) hand target in the character frame when the player has let go of the bat, else null. */
@@ -524,7 +545,9 @@ export function poseBatterBody(rig: HumanRig, grip: THREE.Vector3, blade: THREE.
   const h = hand === 'left' ? -1 : 1, frontL = h === 1;
   const C = THREE.MathUtils.clamp;
   const hipsTurn = C(b.hipsTurn, -2.0, 2.0);
-  const turn = hipsTurn + C(b.shouldersTurn - hipsTurn, -60 * D2R, 60 * D2R);
+  // A turn across the camera's ±180° boundary must preserve the short twist.
+  const relative = (a:number,b:number) => Math.atan2(Math.sin(a-b),Math.cos(a-b));
+  const turn = hipsTurn + C(relative(b.shouldersTurn,b.hipsTurn), -60 * D2R, 60 * D2R);
   // Bat-driven stance feet (V2 rule) when the legs are not tracked.
   const fwd = C(grip.z - 0.36, -0.4, 0.7), low = C(1.0 - grip.y, -0.8, 0.9);
   const stride = C(fwd * 0.7 + Math.max(0, low) * 0.3, -0.05, 0.6);
@@ -540,15 +563,28 @@ export function poseBatterBody(rig: HumanRig, grip: THREE.Vector3, blade: THREE.
   };
   const stanceYaw = (front: boolean) => h * (front ? -62 : -88) * D2R + (hipsTurn + 62 * D2R * h) * 0.5;
   const body: BodyPose = {
-    turn, hipTurn: hipsTurn,
+    turn, hipTurn: hipsTurn, bends:b.bends,
     lean: C(b.leanFwd, -25 * D2R, 65 * D2R), sideLean: C(b.leanSide, -35 * D2R, 35 * D2R),
     drop: C(b.drop, 0, 0.55), shift: 0,
     footL: foot(b.footL, frontL, b.footInfluence?.[0]), footR: foot(b.footR, !frontL, b.footInfluence?.[1]),
     footYawL: footYaw(b.footHeading?.[0], stanceYaw(frontL), b.footInfluence?.[0]),
     footYawR: footYaw(b.footHeading?.[1], stanceYaw(!frontL), b.footInfluence?.[1]),
-    headYaw: C(b.headYaw, turn - 80 * D2R, turn + 80 * D2R), headPitch: C(b.headPitch, -40 * D2R, 50 * D2R), headRoll: C(b.headRoll, -35 * D2R, 35 * D2R),
+    trackedHead: true, headYaw: turn + C(relative(b.headYaw,b.shouldersTurn), -80 * D2R, 80 * D2R), headPitch: C(b.headPitch, -40 * D2R, 50 * D2R), headRoll: C(b.headRoll, -35 * D2R, 35 * D2R),
   };
-  applyBody(rig, body);
+  // Most weight transfer already comes from the tracked pelvis. Add a small
+  // balance correction toward the loaded ankle only for an asymmetric stance.
+  const contact = (i: 0 | 1) => b.planted?.[i] && (i ? b.footR : b.footL)
+    ? b.footInfluence?.[i] ?? 1 : 0;
+  const left = contact(0), right = contact(1);
+  if (b.weight != null) {
+    const bias = C(2 * b.weight - 1, -1, 1);
+    const ankle = bias > 0 ? body.footR : body.footL;
+    const amount = Math.abs(bias) * (bias > 0 ? right : left);
+    const k = amount * Math.min(.15, .03 / Math.max(.001, Math.hypot(ankle.x, ankle.z)));
+    body.side = ankle.x * k;
+    body.shift = ankle.z * k;
+  }
+  applyBody(rig, body, [left, right]);
   const batQuat = batQuatFromBlade(blade);
   const topSide = frontL ? 'l' : 'r';
   const batOrigin = originFromGrip(grip, batQuat);

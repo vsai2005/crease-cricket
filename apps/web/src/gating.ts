@@ -19,3 +19,21 @@ export function pausesPlay(state: MotionState): boolean {
 export function shouldAutoResume(input: InputMode, pausedByTracking: boolean, state: MotionState, phase: string): boolean {
   return input === 'camera' && pausedByTracking && state === 'ready' && phase === 'paused';
 }
+
+export function cameraSetupReady(ready: boolean, timingTest: boolean, pairing: boolean) {
+  return ready && !timingTest && !pairing;
+}
+
+/** Tracking uses sensor coordinates. The front-camera preview and skeleton are mirrored. */
+export function framingHint(edge: string | null, portrait: boolean): string | null {
+  if (!edge) return null;
+  if (edge === 'near') return 'You are close to the camera. Step back a little.';
+  if (edge === 'far') return 'You are far from the camera. Step closer.';
+  if (edge === 'left' || edge === 'right') {
+    // Moving toward sensor-left returns a player at preview-right to the centre.
+    return portrait
+      ? `Move a little ${edge}. Landscape mode gives you more swing room.`
+      : `Move a little ${edge} to stay in view.`;
+  }
+  return edge === 'top' ? 'Step back to keep your head and hands in view.' : 'Step back to keep your hands and feet in view.';
+}

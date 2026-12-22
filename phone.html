@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5" />
   <meta name="theme-color" content="#0b1220" />
   <title>CREASE · Phone bat</title>
   <style>
@@ -14,20 +14,26 @@
     input { font: 700 28px/1 ui-monospace, monospace; letter-spacing: .3em; padding: 12px; border-radius: 12px; border: 1px solid #334; background: #121b2e; color: #fff; text-align: center; }
     button { font: 700 18px/1 inherit; padding: 18px; border-radius: 14px; border: 0; background: #ffd640; color: #171204; }
     button.secondary { background: #1c2740; color: #eef2f8; border: 1px solid #334a6e; }
-    button.big { flex: 1; min-height: 34svh; font-size: 26px; }
+    button.big { flex: 1; min-height: 18svh; font-size: 26px; }
     button:disabled { opacity: .45; }
     #status { font-weight: 600; } .ok { color: #7ee2a0; } .bad { color: #ff8a7a; }
+    #impact { min-height:1.4em; font-size:24px; font-weight:800; color:#ffd640; text-align:center; }
+    .feel {flex-direction:row;align-items:center;font-size:14px}
     #stats { font: 13px/1.4 ui-monospace, monospace; opacity: .7; }
   </style>
 </head>
 <body>
   <h1>CREASE <span>PHONE BAT</span></h1>
-  <p>Same Wi-Fi as the game. Hold the phone like a bat handle: top of the phone = the blade.</p>
+  <p>Keep your game screen stationary. Connect this phone on the same Wi-Fi. Hold it securely and use gentle swings.</p>
   <label>Room code (shown on the game screen)<input id="room" inputmode="numeric" maxlength="4" autocomplete="off" /></label>
   <button id="start">Start</button>
   <p id="status" role="status">Not connected.</p>
+  <p id="level"></p>
   <button id="cal" class="big secondary" disabled>Calibrate<br /><small>point the phone at the screen, then tap</small></button>
+  <p id="impact" role="status"></p>
+  <label class="feel"><input type="checkbox" id="haptics" checked /><span id="feel">Vibrate on contact</span></label>
   <p id="stats"></p>
+  <button id="disconnect" class="secondary" hidden>Disconnect</button>
   <script type="module" src="/apps/phone/main.ts"></script>
 </body>
 </html>

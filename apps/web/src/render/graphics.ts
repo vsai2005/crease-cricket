@@ -137,6 +137,7 @@ export class AutoGraphics {
   }
 }
 
+const REFRESH_RATES = [30, 50, 60, 75, 90, 100, 120, 144, 165, 180, 240];
 // Calibrate from the fast end of startup rAF intervals so asset loading stalls
 // don't look like a slow display. Count missed refreshes without catch-up bursts.
 export class RefreshPacer {
@@ -145,15 +146,35 @@ export class RefreshPacer {
   private ticks = 0;
   private remaining = 0;
 
-  observe(ms: number) {
+  private candidate = 0;
+  private changes = 0;
+  observe(ms: number, followDisplay = false) {
     if (this.samples.length < 30 && ms >= 4 && ms <= 36) {
       this.samples.push(ms);
       if (this.samples.length === 30) {
         const measured = 1000 / this.samples.sort((a,b) => a-b)[3];
-        this.hz = [30, 50, 60, 75, 90, 100, 120, 144, 165, 180, 240].reduce((a,b) =>
+        this.hz = REFRESH_RATES.reduce((a,b) =>
           Math.abs(a-measured) < Math.abs(b-measured) ? a : b);
       }
     }
+    // Startup may run at 30 Hz while a mobile browser is loading assets,
+    // or a window can move from a laptop panel to an external monitor.
+    // Require repeated fast callbacks before changing cadence. A single
+    // short frame after a stall must not double the draw rate.
+    if (followDisplay && this.samples.length === 30 && ms >= 4 && ms <= 36) {
+      const measured = 1000/ms;
+      const next = REFRESH_RATES.reduce((a,b) => Math.abs(a-measured)<Math.abs(b-measured)?a:b);
+      if (next === this.hz || Math.abs(measured-next) > .06*next) this.changes=0;
+      else {
+        this.changes = next === this.candidate ? this.changes+1 : 1;
+        this.candidate = next;
+        if (this.changes >= 18) {
+          this.hz = next;
+          this.changes = 0;
+          this.remaining = 0;
+        }
+      }
+    } else this.changes=0;
     this.ticks = Math.max(1, Math.round(ms * this.hz / 1000));
   }
 

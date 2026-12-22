@@ -2,9 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { CricketGame, createCricketGame, MAX_FRAME_DT, type GameSnapshot, type Difficulty } from '../../../packages/cricket';
 import type { FreeMotionController } from '../../../packages/motion/free';
-import { BAT_LENGTH_M, batToWorld, NEUTRAL_GRIP_WORLD, type BatPose, type ControlMode } from '../../../packages/bat-tracking';
+import { BAT_LENGTH_M, batToWorld, type BatPose, type ControlMode } from '../../../packages/bat-tracking';
 import type { BowlLine, BowlRequest } from '../../../packages/cricket';
-import { GripFollower, newRoom, PhoneBatLink, SWEET_LEVER_M, type PhoneLinkState } from './phoneBat';
+import { CameraGrip, newRoom, PhoneBatLink, PHONE_STALE_MS, SWEET_LEVER_M, type PhoneLinkState } from './phoneBat';
 import { cameraShape, guideShape, phoneShape } from './swingShape';
 import { warpBat } from './contactWarp';
 import { encodeQr, qrSvg } from '../../../packages/phone-link/qr';
@@ -34,7 +34,7 @@ import './battingControls.css';
 const AssetViewer=React.lazy(()=>import('./AssetViewer').then(module=>({default:module.AssetViewer})));
 import { useSettingsStore, type GraphicsPreference, type GraphicsQuality } from '../../../packages/ui';
 import { createLocalTelemetry } from '../../../packages/telemetry';
-import { canProgress, pausesPlay, shouldAutoResume } from './gating';
+import { cameraSetupReady, framingHint, canProgress, pausesPlay, shouldAutoResume } from './gating';
 import { MotionDiag, type LastSwing } from './MotionDiag';
 import { PositionGuide } from './PositionGuide';
 import { CameraOverlay, type LabView } from './CameraOverlay';
@@ -42,10 +42,11 @@ import type { PoseFrame } from '../../../packages/motion-sdk/index';
 import { logEvent, recording } from './motionLog';
 import { GameAudio } from './audio';
 import { Commentator } from './commentary';
-import { AdaptiveRender, FrameScaler } from './adaptive';
+import { AdaptiveRender, CameraCadence, FrameScaler, PoseWindow, usefulMinimum } from './adaptive';
 import { EngineClock } from './engineClock';
 import { currentOver, DEFAULT_OVERS, MATCH_OVERS, matchTarget, oversLabel, overTotals, type MatchOvers } from './matchLength';
 import { AutoGraphics, graphicsChoice, RefreshPacer } from './render/graphics';
+import { DeliveryTiming } from './deliveryTiming';
 import { PerfOverlay } from './perfOverlay';
 
 /** Most game time one rendered frame may simulate: six 1/120 s physics steps. */
@@ -97,9 +98,10 @@ function App(){
  engine.current??=new CricketGame({seed:2026,difficulty:'practice',target:18});
  const engineRequest=useRef(0), engineMounted=useRef(false);
  function replaceEngine(game:CricketGame){engine.current.dispose();engine.current=game;}
+ const deliveryTiming=useRef<DeliveryTiming|null>(null);
  const motion=useRef<FreeMotionController|null>(null), cameraRequest=useRef(0), screenRef=useRef<Screen>('lobby'), auto=useRef(0), soundRef=useRef(true), audio=useRef<AudioContext|null>(null);
  const [screen,setScreen]=useState<Screen>('lobby'),[loaded,setLoaded]=useState(false),[progress,setProgress]=useState(0),[drawn,setDrawn]=useState(false),[crowdIn,setCrowdIn]=useState(false),[error,setError]=useState('');
- const [snap,setSnap]=useState(()=>engine.current.getSnapshot()),[difficulty,setDifficulty]=useState<Difficulty>('practice'),[hand,setHand]=useState<'right'|'left'>('right'),[mode,setMode]=useState<'compact'|'full'>('compact'),[input,setInput]=useState<'manual'|'camera'>('manual');
+ const [snap,setSnap]=useState(()=>engine.current.getSnapshot()),[difficulty,setDifficulty]=useState<Difficulty>('practice'),[hand,setHand]=useState<'right'|'left'>('right'),[mode,setMode]=useState<'compact'|'full'>('full'),[input,setInput]=useState<'manual'|'camera'>('manual');
  // Round 3 player bowling: the player bowls to an AI batter (keyboard / pointer).
  const [role,setRole]=useState<'bat'|'bowl'>('bat'),roleRef=useRef<'bat'|'bowl'>('bat');roleRef.current=role;
  const [bowlField,setBowlField]=useState<FieldKind>('auto');
@@ -107,6 +109,9 @@ function App(){
  function startBall(){
   if(roleRef.current==='bowl')engine.current.requestDelivery(bowlPickRef.current);
   if(engine.current.getSnapshot().phase!=='ready')return;
+  // Every ball reuses the same engine timestamps. Retire the previous
+  // contact before that timestamp can be reached again.
+  clearImpact();
   engine.current.start();
   if(manualBatter()){engineClock.current.reset();engineClock.current.record(performance.now(),0);}
  }
@@ -138,9 +143,9 @@ function App(){
  const poseCount=useRef(0),frameRef=useRef<PoseFrame|null>(null),[autoStart,setAutoStart]=useState(true),[autoCount,setAutoCount]=useState<number|null>(null);
  const [calib,setCalib]=useState<null|{beat:number}|{offset:number|null}>(null),calibRef=useRef<null|{beats:number[];peaks:number[]}>(null),swingOffset=useRef(loadOffset());
  const ladder=useRef<Ladder>(LADDER_START),[hitGlow,setHitGlow]=useState(0);
- const [control,setControl]=useState<ControlMode>('beginner'),[sensitivity,setSensitivity]=useState(1),[session,setSession]=useState<'match'|'free'>('match');
+ const [control,setControl]=useState<ControlMode>('easy'),[sensitivity,setSensitivity]=useState(1),[session,setSession]=useState<'match'|'free'>('match');
  const lastWorldBat=useRef<{grip:{x:number;y:number;z:number};tip:{x:number;y:number;z:number}}|null>(null);
- const batPoseRef=useRef<BatPose|null>(null),liveOpts=useRef({hand:'right' as 'left'|'right',control:'easy' as ControlMode,movement:'compact' as 'compact'|'full',sensitivity:1}),sessionRef=useRef<'match'|'free'>('match');
+ const batPoseRef=useRef<BatPose|null>(null),liveOpts=useRef({hand:'right' as 'left'|'right',control:'easy' as ControlMode,movement:'full' as 'compact'|'full',sensitivity:1}),sessionRef=useRef<'match'|'free'>('match');
  useEffect(()=>{liveOpts.current={hand,control,movement:mode,sensitivity};motion.current?.setSensitivity(sensitivity);gestures.current.setHandedness(hand);},[hand,control,mode,sensitivity]);
  useEffect(()=>{sessionRef.current=session;},[session]);
  const showDiag=useRef(new URLSearchParams(location.search).get('diag')!=='0').current;
@@ -218,12 +223,13 @@ function App(){
   frameRef.current=null;batPoseRef.current=null;lastWorldBat.current=null;batPlayout.current.reset();
   edgeRef.current=null;setEdgeHint(null);gestures.current.reset();setGestureHint('');
   setStatus({state:'stopped',message,confidence:0,calibration:0});
+  resetPhoneInput();
   clearMotionDebug();
  }
  function navigate(s:Screen){
   engineRequest.current++;
   screenRef.current=s;
-  if(s!=='camera'&&s!=='play'){stopMotion();gameAudio.current.setAmbience(false);}
+  if(s!=='camera'&&s!=='play'){stopMotion();if(phone.current)stopPhone();gameAudio.current.setAmbience(false);}
   setScreen(s);
  }
  function changeInput(next:typeof input){
@@ -238,7 +244,7 @@ function App(){
  const freeBat=()=>sessionRef.current==='free'&&inputRef.current==='camera';
  /** Free-bat practice (camera only): the bat follows you, but no delivery is bowled. */
  /** The first ball is not bowled instantly: the normal preparation period applies (automatic or Space / tap). */
- function enterPlay(){navigate('play');readyFor.current=0;walkNeeded.current=false;auto.current=0;}
+ function enterPlay(){if(calibRef.current||(screenRef.current==='camera'&&phone.current&&!phone.current.active))return;navigate('play');readyFor.current=0;walkNeeded.current=false;auto.current=0;}
  const [batting]=useState(()=>new BattingInput(handleBattingAction,battingStorage()));
  const [battingLayout,setBattingLayout]=useState(()=>loadBattingLayout(battingStorage()));
  const [manualOffset,setManualOffset]=useState(loadInputOffset);
@@ -282,7 +288,7 @@ function App(){
   if(manualBatter()){engineClock.current.reset();engineClock.current.record(performance.now(),s.time);}
   setSnap(s);
  }
- function resetSession(){commentary.current?.stop();engine.current.reset();setSnap(engine.current.getSnapshot());batting.reset();pitchPointer.current=null;skipReplay();recorder.current.clear();heldRef.current=false;setHeld(false);setInspect(null);if(phone.current)stopPhone();}
+ function resetSession(){clearImpact();commentary.current?.stop();engine.current.reset();setSnap(engine.current.getSnapshot());batting.reset();pitchPointer.current=null;skipReplay();recorder.current.clear();heldRef.current=false;setHeld(false);setInspect(null);if(phone.current)stopPhone();}
  function leave(){resetSession();navigate('lobby');}
  /** Stop the bowler (gesture or button): allowed before the delivery commitment point only. */
  function holdBowler(reason='button'){const s=engine.current.getSnapshot();if(s.phase==='bowling'){if(!engine.current.holdBowler()){cancelRef.current=`${reason}: rejected (past the commitment point)`;return false;}cancelRef.current=`${reason}: run-up stopped at ${s.time.toFixed(2)} s`;}else if(s.phase!=='ready')return false;else cancelRef.current=`${reason}: held before the run-up`;heldRef.current=true;setHeld(true);auto.current=0;setSnap(engine.current.getSnapshot());return true;}
@@ -304,31 +310,68 @@ function App(){
  // Free-Style phases 1-2 (docs/FREESTYLE_PLAN.md): a linked, calibrated phone drives the bat's direction and the swing
  // timing; the camera keeps giving the grip position. Without phone samples for 300 ms the camera bat takes over.
  const lastHit=useRef<{t:number;point:{x:number;y:number;z:number};edge?:boolean}|null>(null),hitStopUntil=useRef(0);
+ function clearImpact(){
+  lastHit.current=null;
+  hitStopUntil.current=0;
+ }
  const reducedMotion=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
- const phone=useRef<PhoneBatLink|null>(null),camGrip=useRef(new GripFollower()),[phoneRoom,setPhoneRoom]=useState<string|null>(null),[phoneState,setPhoneState]=useState<PhoneLinkState|'off'>('off');
- const phoneOn=()=>!!phone.current?.active;
- function phoneDir(dir:PhoneVec,atMs:number){if(screenRef.current!=='play')return;const hs=liveOpts.current.hand==='left'?-1:1;
-  const grip=camGrip.current.at(performance.now())??{x:NEUTRAL_GRIP_WORLD.x*hs,y:NEUTRAL_GRIP_WORLD.y,z:NEUTRAL_GRIP_WORLD.z},tip={x:grip.x+dir.x*BAT_LENGTH_M,y:grip.y+dir.y*BAT_LENGTH_M,z:grip.z+dir.z*BAT_LENGTH_M};
-  const q=phoneQueue.current;if(q.length<64&&atMs>(q.at(-1)?.atMs??phoneLastAt.current))q.push({grip,tip,atMs});}
- // Phone samples arrive between frames: queue them and hand them to the engine after each engine update, when the
- // engine clock has caught up with their capture times (each lands at its own time, strictly in order).
- const phoneQueue=useRef<{grip:PhoneVec;tip:PhoneVec;atMs:number}[]>([]),phoneLastAt=useRef(-Infinity);
- function flushPhone(){const q=phoneQueue.current;if(!q.length)return;const nowMs=performance.now();
-  for(const p of q){if(p.atMs<=phoneLastAt.current)continue;phoneLastAt.current=p.atMs;if(screenRef.current!=='play')continue;engine.current.batSample(p.grip,p.tip,engineLag(nowMs-p.atMs),true);batPlayout.current.push(p.atMs,p.grip,p.tip,nowMs);}
-  q.length=0;}
+ const phone=useRef<PhoneBatLink|null>(null),camGrip=useRef(new CameraGrip()),[phoneRoom,setPhoneRoom]=useState<string|null>(null),[phoneState,setPhoneState]=useState<PhoneLinkState|'off'>('off');
+ // A connected phone only owns the bat after a rotation was paired with a fresh hand.
+ const phoneOn=()=>!!phone.current?.active && camGrip.current.paired(performance.now(),phoneLastAt.current);
+ type PhoneSample = {dir:PhoneVec;atMs:number};
+ const phoneQueue=useRef<PhoneSample[]>([]),phoneLastAt=useRef(-Infinity);
+ function resetPhoneInput(){
+  phoneQueue.current.length=0;
+  phoneLastAt.current=-Infinity;
+  camGrip.current.reset();
+ }
+ function phoneDir(dir:PhoneVec,atMs:number){
+  if(screenRef.current!=='play')return;
+  const q=phoneQueue.current;
+  if(atMs<=(q.at(-1)?.atMs??phoneLastAt.current))return;
+  if(q.length>=64)q.shift();
+  q.push({dir,atMs});
+ }
+ // Process buffered rotations after the engine clock catches up to the camera.
+ function flushPhone(){
+  const q=phoneQueue.current;
+  if(!q.length)return;
+  const now=performance.now();
+  if(screenRef.current==='play'&&phone.current?.active&&camGrip.current.sample(now)){
+   for(const p of q){
+    if(p.atMs<=phoneLastAt.current || now-p.atMs>=PHONE_STALE_MS)continue;
+    // A matching camera sample may have arrived since this rotation was queued.
+    const camera=camGrip.current.sample(now,p.atMs);
+    if(!camera)continue;
+    const {grip,body}=camera, {dir}=p;
+    const tip={x:grip.x+dir.x*BAT_LENGTH_M,y:grip.y+dir.y*BAT_LENGTH_M,z:grip.z+dir.z*BAT_LENGTH_M};
+    phoneLastAt.current=p.atMs;
+    engine.current.batSample(grip,tip,engineLag(now-p.atMs),true,body,'phone');
+    batPlayout.current.push(p.atMs,grip,tip,now);
+   }
+  }
+  q.length=0;
+ }
  function phoneSwing(sw:PhoneSwing&{tipVel:PhoneVec|null}){setLastSwing({shot:'straight',power:sw.power,direction:0,at:Date.now(),confidence:1});
-  if(screenRef.current!=='play'||!readyRef.current)return;const lagS=engineLag(performance.now()-sw.peakTime),shape=guideShape(sw.tipVel?phoneShape(sw.tipVel,liveOpts.current.hand==='left'?-1:1):{angleDeg:0,elevDeg:4,speed:sw.peakDps*Math.PI/180*SWEET_LEVER_M},controlRef.current),ok=engine.current.refineSwing(shape)||engine.current.swing('straight',sw.power,lagS,shape);
+  if(screenRef.current!=='play'||!readyRef.current||!camGrip.current.sample(performance.now(),sw.peakTime))return;const lagS=engineLag(performance.now()-sw.peakTime),shape=guideShape(sw.tipVel?phoneShape(camGrip.current.refineVelocity(sw.tipVel,performance.now(),sw.peakTime),liveOpts.current.hand==='left'?-1:1):{angleDeg:0,elevDeg:4,speed:sw.peakDps*Math.PI/180*SWEET_LEVER_M},controlRef.current),ok=engine.current.refineSwing(shape)||engine.current.swing('straight',sw.power,lagS,shape);
   if(import.meta.env.DEV){const g=window as unknown as {__swings?:unknown[]};(g.__swings??=[]).push({src:'phone',ok,lag:+lagS.toFixed(3),reject:engine.current.swingReject});}}
  // Physics V2: commit the hit as soon as the phone's gyro sees a swing start (timed at its predicted peak), so the drawn
  // bat can bend onto the ball before the impact; the full swing then refines the shot's shape if it is still ahead.
- function phoneSwingStart(st:{predictedPeak:number;tipVel:PhoneVec|null}){if(screenRef.current!=='play'||!readyRef.current||controlRef.current==='natural')return;
-  const k=engine.current.inputTimeScale||1,lagS=-Math.max(0,(st.predictedPeak-performance.now())/1000)*k,v=st.tipVel;
+ function phoneSwingStart(st:{startTime:number;predictedPeak:number;tipVel:PhoneVec|null}){if(screenRef.current!=='play'||!readyRef.current||!camGrip.current.sample(performance.now(),st.startTime)||controlRef.current==='natural')return;
+  const age=performance.now()-st.predictedPeak;
+  // A batched rotation can arrive after its predicted peak. Preserve that timing on the engine clock.
+  const lagS=age>=0?engineLag(age):age/1000*(engine.current.inputTimeScale||1),v=st.tipVel;
   const prov=v?phoneShape({x:v.x*2.2,y:v.y*2.2,z:v.z*2.2},liveOpts.current.hand==='left'?-1:1):{angleDeg:0,elevDeg:4,speed:18};
   const ok=engine.current.swing('straight',.8,lagS,guideShape({...prov,speed:Math.max(14,prov.speed)},controlRef.current));
   if(import.meta.env.DEV){const g=window as unknown as {__swings?:unknown[]};(g.__swings??=[]).push({src:'phone-start',ok,lag:+lagS.toFixed(3),reject:engine.current.swingReject});}}
  function phoneQr(room:string){try{return qrSvg(encodeQr(`${location.protocol}//${location.host}/phone.html?room=${room}`),4);}catch{return '';}}
- function startPhone(){phone.current?.close();const room=newRoom(),link=new PhoneBatLink(room,{onState:setPhoneState,onDir:phoneDir,onSwing:phoneSwing,onSwingStart:phoneSwingStart});phone.current=link;setPhoneRoom(room);link.connect();}
- function stopPhone(){phone.current?.close();phone.current=null;setPhoneRoom(null);setPhoneState('off');}
+ function startPhone(){phone.current?.close();const room=newRoom(),link=new PhoneBatLink(room,{onCalibrated:()=>{
+    phoneQueue.current.length=0;
+    phoneLastAt.current=-Infinity;
+    engine.current.resetBatSweep();
+    batPlayout.current.reset();
+  },onState:s=>{if(s!=='calibrated')resetPhoneInput();setPhoneState(s);},onDir:phoneDir,onSwing:phoneSwing,onSwingStart:phoneSwingStart});phone.current=link;setPhoneRoom(room);link.connect();}
+ function stopPhone(){resetPhoneInput();phone.current?.close();phone.current=null;setPhoneRoom(null);setPhoneState('off');}
  /** Wall-clock -> engine-timeline mapping for camera samples. */
  const engineClock=useRef(new EngineClock());
  function engineLag(ageMs:number){const lag=engineClock.current.lagOf(performance.now()-ageMs);return lag??ageMs/1000;}
@@ -347,6 +390,8 @@ function App(){
    if(!host.current)return;
    let alive=true,id=0,last=0,ui=0,balls=0,worldReady=false;
    const perf=new URLSearchParams(location.search).has('perf')?new PerfOverlay(document.body):null;
+   const timings=perf&&new URLSearchParams(location.search).has('probe')?new DeliveryTiming():null;
+   deliveryTiming.current=timings;
    let lastScreen:Screen|undefined,lastBackdrop=-1,lastDraw=0,lastCall=0,drawCap=0,drawDt=0;
    // Events already handled this delivery, keyed by content: a latency rewind replaces the tail of the event list, and
    // the list is capped, so a running count would skip or repeat events.
@@ -358,7 +403,8 @@ function App(){
    let renderFps=Math.min(60,Math.max(10,Number(rq.get('rfps')??30)||30));
    // Hardware-adaptive render (camera play): off when a render knob is fixed in the URL or ?adapt=0.
    const adaptOn=rq.get('adapt')!=='0'&&!rq.has('rscale')&&!rq.has('rshadow')&&!rq.has('rfps');
-   const adaptive=new AdaptiveRender();let adaptAcc=0,adaptResults=-1;
+   const cadence=new CameraCadence(),adaptive=new AdaptiveRender(),poseWindow=new PoseWindow();
+   function resetWindow(){cadence.reset();poseWindow.reset();adaptive.clearHistory();}
    // Graphics V3 step 10: dynamic render scale from frame time (all modes), tried before a camera-play tier drop.
    // ?dscale=0 holds it at 1 (measurement tools).
    const dscaleOn=rq.get('dscale')!=='0',scaler=new FrameScaler();
@@ -377,7 +423,7 @@ function App(){
    const pacer=new RefreshPacer();
    let match:CricketGame|undefined;
    let appliedCameraTier:typeof adaptive.tier|undefined;
-   function resetDraw(){pacer.reset();lastDraw=lastCall=drawDt=0;lastBackdrop=-1;}
+   function resetDraw(){timings?.reset();resetWindow();perf?.reset();pacer.reset();lastDraw=lastCall=drawDt=0;lastBackdrop=-1;}
    function draw(s:GameSnapshot,now:number,dt:number,cap:number,lobby:boolean,scale:boolean){
     drawDt+=dt;
     if(cap!==drawCap){drawCap=cap;lastDraw=0;pacer.reset();}
@@ -387,22 +433,29 @@ function App(){
     const measure=scale&&!lobby&&!stadium.replaying&&preference.current==='auto'&&inputRef.current!=='camera';
     if(!pacer.due(cap)){
      if(measure){const decision=graphics.sample(call);if(decision)setAutoQuality(decision);}
-     return;
+     return false;
     }
     const ms=lastDraw?now-lastDraw:0;
     lastDraw=now;
     if(scaleDue){scaleDue=false;stadium.setDynamicScale(scaler.scale);}
-    const work0=performance.now();
+    const measureCamera=adaptOn&&!lobby&&inputRef.current==='camera';
+    const start=performance.now();
     stadium.draw(s,drawDt,lobby,ms);drawDt=0;
-    if(measure){const decision=graphics.sample(call,ms,performance.now()-work0);if(decision)setAutoQuality(decision);}
+    const end=performance.now();
+    if(measureCamera)cadence.draw(end-start,ms);
+    if(timings&&!lobby)timings.draw(end,end-start);
+    if(!lobby)perf?.draws.record(end);
+    if(measure){const decision=graphics.sample(call,ms,end-start);if(decision)setAutoQuality(decision);}
     if(scale&&dscaleOn){
      scaler.budgetMs=1000/(cap||60);
      const value=scaler.update(ms,now);
      if(value!==null){scaleDue=true;logEvent({type:'render-scale',scale:value});}
     }
+    return true;
    }
    // On a desktop an Auto decision waits for the next match: the grass, kit and light must not change during an over.
    let autoTier=graphics.tier;
+   const scaleFloor=()=>qualityRef.current==='ultra'?0.7:qualityRef.current==='balanced'&&!graphics.touch?0.8:0.6;
    const requestedQuality=()=>preference.current==='auto'?(graphics.touch?graphics.tier:autoTier):preference.current;
    function applyGraphics(phase:GameSnapshot['phase'],view:Screen){
     const requested=requestedQuality();
@@ -410,7 +463,7 @@ function App(){
      stadium.setQuality(requested);qualityRef.current=requested;
     }
     if(scaledQuality!==qualityRef.current){
-     scaledQuality=qualityRef.current;scaler.minScale=scaledQuality==='ultra'?0.7:scaledQuality==='balanced'&&!graphics.touch?0.8:0.6;
+     scaledQuality=qualityRef.current;scaler.minScale=scaleFloor();
      scaler.reset();
      if(dscaleOn&&scaledQuality==='low')scaler.scale=0.85;
      scaleDue=false;stadium.setDynamicScale(view==='play'?scaler.scale:1);
@@ -428,7 +481,7 @@ function App(){
     id=requestAnimationFrame(frame);
     const elapsed=last?now-last:0,realDt=Math.min(elapsed/1000,MAX_FRAME_DT);
     last=now;
-    pacer.observe(elapsed);
+    pacer.observe(elapsed,inputRef.current==='camera');
     if(!worldReady)return;
     const view=screenRef.current;
     if(view==='play'&&match!==engine.current){
@@ -444,7 +497,7 @@ function App(){
     }
     const cameraSetup=view==='camera';
     if(view!=='play'&&!(cameraSetup&&video.current?.srcObject)){
-     appliedCameraTier=undefined;adaptAcc=0;adaptResults=-1;
+     appliedCameraTier=undefined;resetWindow();
      stadium.setCameraBudget(false,cameraSetup);
      stadium.setLiveBat(null);stadium.setLiveBody(null);stadium.replaying=false;
      if(view==='results'||stadium.debug||lastBackdrop!==stadium.backdropVersion){
@@ -464,9 +517,16 @@ function App(){
      // catch-up spiralled to 180 ms updates at the delivery). Longer frames lose time; EngineClock maps input exactly.
      engine.current.update(Math.min(dt,MAX_PLAY_DT));
      if(physDiag){physMs.current.push(performance.now()-p0);if(physMs.current.length>240)physMs.current.shift();}
-     perf?.frame(elapsed,performance.now()-p0,stadium);
+     perf?.frame(elapsed,performance.now()-p0,stadium,motion.current);
     }
     const s=engine.current.getSnapshot();engineClock.current.record(manualBatter()?now:performance.now(),s.time);
+    if(timings){
+     if(view!=='play'||s.phase==='paused'||player.current.active)timings.reset();
+     else{
+      const sample=timings.transition(s.stage,performance.now());
+      if(sample)console.info('crease-delivery '+JSON.stringify({...sample,delegate:motion.current?.delegate}));
+     }
+    }
     if(view==='play')applyGraphics(s.phase,view);
     if(manualBatter())batting.pollGamepad(standardGamepad(),performance.now(),manualEnabled()&&(s.phase==='ready'||s.phase==='bowling'||s.phase==='flight'));
     flushPhone();
@@ -481,8 +541,8 @@ function App(){
       // Physics V2 step 4: impact feel (hit-stop, camera kick, phone buzz; the bat shudders on an edge in the warp).
       if(screenRef.current==='play'&&!player.current.active){const f=impactFeel(e.detail??'good',e.value??0);const nowMs=performance.now();
        if(f.stopMs>0&&!reducedMotion)hitStopUntil.current=nowMs+f.stopMs;
-       if(host.current&&!reducedMotion){host.current.style.setProperty('--kick',`${f.kickPx}px`);host.current.classList.remove('kick');void host.current.offsetWidth;host.current.classList.add('kick');}
-       if(phoneOn())phone.current?.buzz(f.buzzMs);}}
+       if(f.kickPx>0&&host.current&&!reducedMotion){host.current.style.setProperty('--kick',`${f.kickPx}px`);host.current.classList.remove('kick');void host.current.offsetWidth;host.current.classList.add('kick');}
+       if(phoneOn())phone.current?.buzz(f.buzzMs,f.shudder);}}
      if(e.type==='verdict'&&screenRef.current==='play'){const v=s.verdict&&s.verdict.kind===e.detail?s.verdict:{kind:e.detail as BatVerdict,timing:e.value??null};// Playability V4 feedback: how early / late in ms, a screen glow on a good hit and (camera Easy) the pace ladder.
       const feedback=s.manualBatting?.feedback, timing=s.manualBatting?.timing;
       if(feedback&&timing&&manualBatter()){
@@ -527,18 +587,20 @@ function App(){
       // In play the drawn bat is the authoritative bat playout (packages/cricket/playout.ts): the samples the physics
       // received, interpolated exactly as the collision sweep does, at a playout time just behind the newest sample.
       // Camera setup (no physics yet) shows the latest pose.
-      const pose=motion.current.sampleBat(now),o=liveOpts.current;
+      const o=liveOpts.current;
       const played=screenRef.current==='play'?batPlayout.current.sample(now):null;
+      const pose=played||(screenRef.current==='play'&&batPlayout.current.missing)?null:motion.current.sampleBat(now);
       const wb=played?{grip:played.grip,tip:played.tip}:pose&&(screenRef.current==='play'||screenRef.current==='camera')?batToWorld(pose,{hand:o.hand,mode:o.control,movement:o.movement,sensitivity:o.sensitivity,neutral:motion.current.neutral}):null;
       if(import.meta.env.DEV)(window as unknown as {__playoutBat:unknown}).__playoutBat=played;
       if(played){inferredFrames.current.push(played.inferredMs>0?1:0);if(inferredFrames.current.length>120)inferredFrames.current.shift();}
       // Physics V2 step 1: the drawn bat (and the hands, by IK) bends to meet the ball at a committed impact and holds on
       // the contact point for a moment (contactWarp.ts). Drawing only: the physics bat is untouched.
       let drawnBat=wb&&screenRef.current==='play'&&warpOn?warpBat(wb,{time:s.time,ball:s.ball,pendingImpact:engine.current.pendingImpactTime,lastHit:lastHit.current}):wb;
-      {const lh=lastHit.current,sh=lh?.edge&&drawnBat?shudder(s.time-lh.t):0;if(sh&&drawnBat)drawnBat={...drawnBat,tip:{x:drawnBat.tip.x+sh,y:drawnBat.tip.y,z:drawnBat.tip.z+sh*.5}};}
+      {const lh=lastHit.current,sh=!reducedMotion&&lh?.edge&&drawnBat?shudder(s.time-lh.t):0;if(sh&&drawnBat)drawnBat={...drawnBat,tip:{x:drawnBat.tip.x+sh,y:drawnBat.tip.y,z:drawnBat.tip.z+sh*.5}};}
       lastWorldBat.current=wb;if(!player.current.active)arena.current?.setLiveBat(drawnBat?{grip:drawnBat.grip,tip:drawnBat.tip}:null);
       const bw=wb&&!player.current.active?motion.current.bodyWorld:null;arena.current?.setLiveBody(bw);
-      const edge=bw?.nearEdge?bw.edge:null;if(edge!==edgeRef.current){edgeRef.current=edge;setEdgeHint(edge);}
+      const root=motion.current.body?.root;
+      const edge=!player.current.active && root?.nearEdge ? root.edge : null;if(edge!==edgeRef.current){edgeRef.current=edge;setEdgeHint(edge);}
       motion.current.setFrozen(s.phase==='bowling'||s.phase==='flight');
     }else{arena.current?.setLiveBat(null);arena.current?.setLiveBody(null);}
     if(view==='play'&&s.phase==='complete'){setSnap(s);skipReplay();navigate('results');if(phone.current)stopPhone();saveResult(s.score,s.wickets);return;}
@@ -553,14 +615,23 @@ function App(){
     // Once a second: accepted poses and p95 sample age from the motion pipeline drive the render tier.
     // The graphics setting is the adaptive controller's ceiling (Ultra may reach 'full', Performance stays at 'lean' or below).
     adaptive.setCeiling(qualityRef.current==='low'?2:0);
-    if(camPlay&&adaptOn&&motion.current){adaptAcc+=dt;if(adaptAcc>=1){const st=motion.current.stats;
-      if(adaptResults>=0){const n=st.results-adaptResults,ages=st.ages.slice(-Math.max(3,n)).sort((x,y)=>x-y);
-        adaptive.update({posesPerSec:n/adaptAcc,ageP95Ms:ages.length?ages[Math.floor(ages.length*.95)]:0},now);
-      }
-      adaptResults=st.results;adaptAcc=0;}}
-    else{adaptAcc=0;adaptResults=-1;}
+    const baseFloor=scaleFloor();
+    scaler.minScale=camPlay&&adaptOn?usefulMinimum(baseFloor,appliedCameraTier?.scale??1):baseFloor;
+    if(camPlay&&adaptOn&&motion.current&&readyRef.current&&s.phase!=='paused'&&!settingsRef.current){
+     const sample=poseWindow.sample(motion.current.stats,now,motion.current.quality.trusted.count);
+     if(sample){
+      adaptive.update(sample,now);
+      if(stadium.phoneDisplay||batterySaverRef.current||player.current.active||adaptive.tier.fps<30)cadence.reset();
+      else cadence.sample(sample,now);
+     }
+    }else resetWindow();
     if(camPlay&&adaptOn&&s.phase==='ready'&&appliedCameraTier!==adaptive.tier){
      appliedCameraTier=adaptive.tier;
+     scaler.minScale=usefulMinimum(baseFloor,appliedCameraTier.scale);
+     if(dscaleOn&&scaler.scale<scaler.minScale){
+      scaler.scale=scaler.minScale;
+      scaleDue=true; // applied with the next draw: resizing on its own shows a blank frame
+     }
      stadium.setRenderTier(appliedCameraTier);renderFps=appliedCameraTier.fps;
      logEvent({type:'render-tier',tier:appliedCameraTier.name});
     }
@@ -571,17 +642,31 @@ function App(){
     else if(arena.current)arena.current.replaying=false;
     const menuOpen=settingsRef.current||s.phase==='paused';
     const limit=stadium.phoneDisplay||batterySaverRef.current||menuOpen?30:0;
-    const cap=cameraSetup?8:camPlay?Math.min(renderFps,limit||Infinity):limit;
+    const cameraCap=adaptOn&&renderFps===30&&!player.current.active?cadence.fps:renderFps;
+    const cap=cameraSetup?8:camPlay?Math.min(cameraCap,limit||Infinity):limit;
     // Controls v2: while the manual batter aims (stick or swipe off centre), an arrow on the turf shows the shot direction.
     {const aim=batting.aim,show=manualBatter()&&!player.current.active&&(s.phase==='ready'||s.phase==='bowling')&&Math.hypot(aim.x,aim.y)>.25;
      if(show){const a=batting.direction.angle*Math.PI/180,side=batting.hand==='left'?-1:1;arena.current?.setAimArrow({x:Math.sin(a)*side,z:-Math.cos(a)},batting.hand==='left'?.65:-.65);}
      else arena.current?.setAimArrow(null,0);}
-    draw(drawSnap,now,cameraSetup?realDt:dt,cap,cameraSetup,!cameraSetup&&!menuOpen);
+    const drew=draw(drawSnap,now,cameraSetup?realDt:dt,cap,cameraSetup,!cameraSetup&&!menuOpen);
     // Playability V4 swing-now ring (camera Beginner / Easy): closes on the ball as it reaches the bat.
-    {const rg=ringEl.current;if(rg){const rv=inputRef.current==='camera'&&controlRef.current!=='natural'&&screenRef.current==='play'&&!player.current.active?ringView(drawSnap):null;
-     const bs=rv?arena.current?.ballScreen():null;
-     if(!rv||!bs||!host.current)rg.style.opacity='0';
-     else{const hr=host.current.getBoundingClientRect(),size=Math.max(22,bs.r*5)*rv.scale;rg.style.opacity=String(rv.opacity);rg.style.width=rg.style.height=`${size}px`;rg.style.transform=`translate(${hr.left+bs.x-size/2}px,${hr.top+bs.y-size/2}px)`;rg.classList.toggle('now',rv.now);}}}
+    const rg=ringEl.current;
+    if(rg){
+     const show=inputRef.current==='camera'&&controlRef.current!=='natural'&&screenRef.current==='play'&&!player.current.active;
+     // The projected ball only changes after a scene draw. Keep the ring in
+     // sync with it without forcing layout on skipped display refreshes.
+     if(!show)rg.style.opacity='0';
+     else if(drew){
+      const rv=ringView(drawSnap),bs=rv?stadium.ballScreen():null;
+      if(!rv||!bs||!host.current)rg.style.opacity='0';
+      else{
+       const hr=host.current.getBoundingClientRect(),size=Math.max(22,bs.r*5)*rv.scale;
+       rg.style.opacity=String(rv.opacity);rg.style.width=rg.style.height=`${size}px`;
+       rg.style.transform=`translate(${hr.left+bs.x-size/2}px,${hr.top+bs.y-size/2}px)`;
+       rg.classList.toggle('now',rv.now);
+      }
+     }
+    }
     // The cursor and automation clock follow simulation, even between React commits.
     const leanHud=stadium.phonePerformance&&manualBatter()&&!physDiag;
     if(leanHud&&stateOutput){
@@ -590,7 +675,10 @@ function App(){
     }
     ui+=realDt;
     const changed=hudStage!==s.stage||hudPhase!==s.phase||hudCanRun!==s.manualBatting?.canRun;
-    const hudInterval=!leanHud ? .08 : s.phase==='flight' ? .16 : s.phase==='ready' ? .4 : 1;
+    // Keep stage changes immediate. During a busy delivery the score
+    // rarely changes, while the ball and timing ring have their own clock.
+    const quietHud=camPlay&&s.phase==='bowling'&&!physDiag&&appliedCameraTier?.shadows===false;
+    const hudInterval=quietHud ? .16 : !leanHud ? .08 : s.phase==='flight' ? .16 : s.phase==='ready' ? .4 : 1;
     if(ui>hudInterval||changed){
      hudStage=s.stage;hudPhase=s.phase;hudCanRun=s.manualBatting?.canRun;
      setPrepLeft(s.phase==='ready'&&view==='play'&&!freeBat()?{walk:!atMarkRef.current,left:Math.max(0,atMarkRef.current?settle-auto.current:walkT-readyFor.current)}:null);setSnap(s);setFps(arena.current?.fps??0);if(physDiag){const a=[...physMs.current].sort((x,y)=>x-y);setPhysP95(a.length?a[Math.floor(a.length*.95)]:0);}ui=0;}
@@ -634,7 +722,7 @@ function App(){
    const keyUp=(e:KeyboardEvent)=>batting.keyUp(e.code);
    document.addEventListener('keydown',key);
    document.addEventListener('keyup',keyUp);document.addEventListener('visibilitychange',visibility);window.addEventListener('blur',clearInput);window.addEventListener('pagehide',pageHide);
-   return()=>{alive=false;engineMounted.current=false;cameraRequest.current++;motion.current?.stop();motion.current=null;clearMotionDebug();engine.current.dispose();cancelAnimationFrame(id);arena.current?.dispose();phone.current?.close();document.removeEventListener('keydown',key);document.removeEventListener('keyup',keyUp);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('blur',clearInput);window.removeEventListener('pagehide',pageHide);window.removeEventListener('pageshow',visibility);};
+   return()=>{perf?.dispose();alive=false;engineMounted.current=false;cameraRequest.current++;motion.current?.stop();motion.current=null;clearMotionDebug();engine.current.dispose();cancelAnimationFrame(id);arena.current?.dispose();phone.current?.close();document.removeEventListener('keydown',key);document.removeEventListener('keyup',keyUp);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('blur',clearInput);window.removeEventListener('pagehide',pageHide);window.removeEventListener('pageshow',visibility);};
  },[]);
  useEffect(()=>{arena.current?.setHandedness(hand);},[hand,loaded]);
  async function begin(){
@@ -659,22 +747,30 @@ function App(){
   catch(e){if(request===cameraRequest.current)setStatus({state:'error',message:`Could not load camera controls: ${String(e)}`,confidence:0,calibration:0});return;}
   if(request!==cameraRequest.current||document.hidden||video.current!==preview)return;
   const m=new Controller({
+   onTiming:deliveryTiming.current?cost=>deliveryTiming.current?.pose(cost):undefined,
    // Stale results (older than the pipeline's age limit) never drive gestures (Stage 7 audit P1): only fresh poses can
    // hold or ready the bowler or inspect the field.
-   onDiagnostic:d=>{poseCount.current++;frameRef.current=d.frame;if(!d.stale)handleGesture(d.frame);if(import.meta.env.DEV)(window as unknown as {__lastPose:unknown}).__lastPose={frame:d.frame,stale:!!d.stale,age:d.frameAgeMs};telemetry.current.recordInference(d);if(recording.on&&d.frame.landmarks.length)logEvent({type:'pose',capture:Math.round(d.frame.timestamp*10)/10,age:Math.round(d.frameAgeMs),aspect:d.frame.aspectRatio,stale:!!d.stale,lm:Array.from(d.frame.landmarks,v=>Math.round(v*1e4)/1e4)});},
+   onDiagnostic:d=>{poseCount.current++;frameRef.current=d.frame;if(import.meta.env.DEV)(window as unknown as {__lastPose:unknown}).__lastPose={frame:d.frame,stale:!!d.stale,age:d.frameAgeMs};telemetry.current.recordInference(d);if(recording.on&&d.frame.landmarks.length)logEvent({type:'pose',capture:Math.round(d.frame.timestamp*10)/10,age:Math.round(d.frameAgeMs),aspect:d.frame.aspectRatio,stale:!!d.stale,lm:Array.from(d.frame.landmarks,v=>Math.round(v*1e4)/1e4)});},
+   onPlayerFrame:handleGesture,
    onBat:(pose,ageMs,body)=>{
     batPoseRef.current=pose;
     // Physics gets every real pose at its capture time (latency compensated); untrusted poses cannot create contact.
     // The capture time is converted onto the engine's timeline (engineClock.ts): the wall-clock age misplaced samples
     // whenever the engine clock lagged the wall (long frames, pauses).
-    if(screenRef.current==='play'){const o=liveOpts.current;const w=batToWorld(pose,{hand:o.hand,mode:o.control,movement:o.movement,sensitivity:o.sensitivity,neutral:m.neutral});camGrip.current.push(w.grip,performance.now());if(!phoneOn())engine.current.batSample(w.grip,w.tip,engineLag(ageMs),pose.trusted,engineBody(body,o.hand));
-      const nowMs=performance.now();if(pose.trusted&&!phoneOn())batPlayout.current.push(nowMs-ageMs,w.grip,w.tip,nowMs);}
+    if(screenRef.current==='play'){const o=liveOpts.current;const w=batToWorld(pose,{hand:o.hand,mode:o.control,movement:o.movement,sensitivity:o.sensitivity,neutral:m.neutral});const tracked=engineBody(body,o.hand);
+      camGrip.current.update(w.grip,pose.timestamp,performance.now(),pose.trusted,tracked);
+      if(!pose.trusted&&phone.current?.active){resetPhoneInput();engine.current.batLost(engineLag(ageMs));}
+      else if(!phoneOn()){
+       engine.current.batSample(w.grip,w.tip,engineLag(ageMs),pose.trusted,tracked);
+       if(pose.trusted)batPlayout.current.push(pose.timestamp,w.grip,w.tip,performance.now());
+      }}
    },
-   onBatLost:ageMs=>{if(screenRef.current==='play'&&!phoneOn())engine.current.batLost(engineLag(ageMs));},
+   onBatLost:ageMs=>{batPoseRef.current=null;batPlayout.current.lost(performance.now());resetPhoneInput();if(screenRef.current==='play')engine.current.batLost(engineLag(ageMs));},
    onSwing:e=>{
-    const accepted=screenRef.current==='play'&&readyRef.current;
+    const accepted=screenRef.current==='play'&&readyRef.current&&!e.physicalOnly;
     logEvent({type:'swing',shot:e.shot,confidence:e.confidence,power:+e.power.toFixed(2),peakSpeed:+e.peakSpeed.toFixed(2),excursion:+(e.excursion??0).toFixed(2),dur:Math.round(e.endTime-e.startTime),intended:intendedRef.current,screen:screenRef.current,accepted});
     setLastSwing({shot:e.shot,power:e.power,direction:e.delta.x,at:Date.now(),confidence:e.confidence});
+    if(e.physicalOnly)return;
     if(calibRef.current){calibRef.current.peaks.push(e.peakTime);return;} // timing test: measure only
     if(!accepted||phoneOn())return; // a linked phone's gyro times the swings instead
     const classic=TO_CLASSIC[e.shot];engine.current.liveShot=classic;
@@ -690,13 +786,24 @@ function App(){
   motion.current=m;if(import.meta.env.DEV)(window as unknown as {__motion:FreeMotionController}).__motion=m;
   try{await m.start(preview);}catch(e){if(request===cameraRequest.current)setError(String(e));}
  }
+ const testingTiming=!!(calib&&'beat' in calib);
+ const [phoneFresh,setPhoneFresh]=useState(false);
+ useEffect(()=>{
+   if(screen!=='camera'||phoneState!=='calibrated'){setPhoneFresh(false);return;}
+   const refresh=()=>setPhoneFresh(!!phone.current?.active);
+   refresh();const id=setInterval(refresh,100);
+   return()=>clearInterval(id);
+ },[screen,phoneState,phoneRoom]);
+ const pairing=!!phoneRoom && (phoneState!=='calibrated'||!phoneFresh);
+ const framing=framingHint(edgeHint,screen==='camera'&&videoAspect<1);
+ const setupReady=cameraSetupReady(status.state==='ready',testingTiming,pairing);
  useEffect(()=>{
    // Auto-start: once calibration completes on the camera screen, count 3-2-1 and bowl the first ball. Any loss of "ready" cancels it.
-   if(!(screen==='camera'&&status.state==='ready'&&autoStart&&!settings)){setAutoCount(null);return;}
+   if(!(screen==='camera'&&setupReady&&autoStart&&!settings)){setAutoCount(null);return;}
    let n=3;setAutoCount(n);
    const id=setInterval(()=>{n--;if(n<=0){clearInterval(id);setAutoCount(null);if(readyRef.current&&!document.hidden&&screenRef.current==='camera')enterPlay();}else setAutoCount(n);},1000);
    return()=>clearInterval(id);
- },[screen,status.state,autoStart,settings]);
+ },[screen,setupReady,autoStart,settings]);
  useEffect(()=>{
    // Paused because tracking dropped: once the player is back in stance and tracking is ready, count 3-2-1 and resume.
    if(!(screen==='play'&&shouldAutoResume(input,trackPaused.current,status.state as never,snap.phase))){setResumeIn(null);return;}
@@ -741,7 +848,7 @@ function App(){
   {screen==='lobby'&&<aside className="ground-tag"><span className="eyebrow">YOUR HOME GROUND</span><h2>Horizon Oval</h2><p>Fictional ground · Evening session</p><div className="ground-line"/><span className="tiny">ORIGINAL STADIUM / PROCEDURAL ATHLETES</span></aside>}
   {screen==='setup'&&<section className="menu-card panel-enter"><div className="eyebrow">PREPARE YOUR INNINGS</div><h2>Make it your game.</h2><p>{role==='bowl'?`The computer needs ${matchTarget(matchOvers,difficulty,'bowl')} in ${oversLabel(matchOvers)}. Stop it.`:`Score ${matchTarget(matchOvers,difficulty,'bat')} in ${oversLabel(matchOvers)} to win.`}</p><div className="form-grid"><label>Match length<select value={matchOvers} onChange={e=>changeMatchOvers(Number(e.target.value) as MatchOvers)}>{MATCH_OVERS.map(n=><option key={n} value={n}>{n===1?'1 over · quick':n===5?'5 overs · about 10 minutes':'10 overs · about 20 minutes'}</option>)}</select></label><label>Difficulty<select value={difficulty} onChange={e=>setDifficulty(e.target.value as Difficulty)}><option value="practice">Practice · generous timing</option><option value="club">Quick match · Club</option><option value="pro">Quick match · Pro</option></select></label><label>Batting hand<select value={hand} onChange={e=>setHand(e.target.value as 'left'|'right')}><option value="right">Right-handed</option><option value="left">Left-handed</option></select></label><label>Control mode<select value={input} onChange={e=>changeInput(e.target.value as typeof input)}><option value="manual">Keyboard / pointer · manual</option><option value="camera">Camera · air batting</option></select></label><label>Movement<select value={mode} onChange={e=>setMode(e.target.value as 'compact'|'full')}><option value="compact">Compact / seated</option><option value="full">Full body</option></select></label>{input==='camera'&&<><label>Bat control<select value={control} onChange={e=>setControl(e.target.value as ControlMode)}><option value="beginner">Beginner · any swing near the ball hits</option><option value="easy">Easy · swing on time to hit</option><option value="natural">Natural · your real bat path</option></select></label><label>Session<select value={session} onChange={e=>setSession(e.target.value as 'match'|'free')}><option value="match">Play deliveries</option><option value="free">Free bat · practise, no ball</option></select></label></>}<label>You play<select value={role} onChange={e=>{setRole(e.target.value as 'bat'|'bowl');if(e.target.value==='bowl')changeInput('manual');}}><option value="bat">Bat · face the bowler</option><option value="bowl">Bowl · to an AI batter (keyboard)</option></select></label></div><div className="notice">{input==='manual'?'Aim with the direction stick and choose a shot. Open Settings to change your controls.':'Use gentle air swings in a clear space. No physical bat is needed. Camera inference runs on this device.'}</div><button className="primary" disabled={!loaded} onClick={()=>void begin()}> {!loaded?'Preparing the stadium…':input==='camera'?'Set up camera':matchOvers===1?'Start the over':'Start the match'} <span>→</span></button><button className="text-button" onClick={()=>navigate('lobby')}>← Back to ground</button></section>}
   {input==='camera'&&(screen==='camera'||playing)&&<div className={`camera-preview ${screen==='camera'?'camera-setup':'camera-mini'}`} style={{aspectRatio:String(videoAspect)}}><video ref={video} muted autoPlay playsInline onLoadedMetadata={fitPreview} onResize={fitPreview}/>{status.state!=='stopped'&&<CameraOverlay frameRef={frameRef} batRef={batPoseRef} video={video} lab={labActive?lab:null} body={()=>motion.current?.body??null}/>}<span>{status.message}</span></div>}
-  {screen==='camera'&&<section className="menu-card camera-card panel-enter"><div className="eyebrow">CAMERA CHECK</div><h2>Get in view.</h2><p>Stand comfortably with your hands visible. Any stance, facing any way. Then swing naturally.</p><div className="calibration"><div style={{width:`${status.calibration*100}%`}}/></div><p role="status">{status.message} · {Math.round(status.confidence*100)}% confidence</p><label className="check"><input type="checkbox" checked={autoStart} onChange={e=>setAutoStart(e.target.checked)}/> Start automatically when tracking is ready</label>{autoCount!==null&&<p className="auto-count" role="status">You are in position. Starting in {autoCount}…</p>}<button className="primary" onClick={()=>void connect()}>Enable camera <span>↗</span></button><button className="secondary" disabled={status.state!=='ready'||!!(calib&&'beat' in calib)} onClick={()=>runCalibration()}>Timing test (10 s)</button>{phoneRoom?<div className="phone-pair" role="status"><strong>Phone bat (beta) · room {phoneRoom}</strong>{/* Realism loop 4: scan instead of typing the link (SVG from our own encoder: no user text inside). */}<div className="phone-qr" aria-label="QR code with the phone link" dangerouslySetInnerHTML={{__html:phoneQr(phoneRoom)}}/><span>Scan with the phone camera, or on your phone (same Wi-Fi) open <code>{location.protocol}//{location.host}/phone.html?room={phoneRoom}</code>, tap Start, hold it like a bat pointing at this screen, tap Calibrate.</span>{/^(localhost|127\.)/.test(location.hostname)&&<span className="warn">Open the game from its Wi-Fi address (shown when the preview starts), not localhost, so the phone can reach it.</span>}<span>Status: {phoneState==='calibrated'?`calibrated · ${phone.current?.hz??0} samples/s`:phoneState==='linked'?'phone connected, waiting for Calibrate':phoneState==='waiting-phone'?'waiting for the phone…':phoneState==='closed'?'no phone relay here: the phone bat works on the Wi-Fi preview (npm run mobile), not on the hosted site':phoneState}</span><span className="tiny">iPhone: open the link in Safari, tap Show Details, then visit this website (certificate warning), then Start and Allow motion access. It switches to an iPhone-friendly connection by itself.</span><div className="phone-actions"><button className="text-button" disabled={phoneState!=='linked'&&phoneState!=='calibrated'} onClick={()=>phone.current?.calibrate()}>Recalibrate</button><button className="text-button" onClick={stopPhone}>Stop phone</button></div></div>:<button className="text-button" onClick={startPhone}>Use phone as bat (beta)</button>}{calib&&'beat' in calib&&<div className={`calib-beat ${calib.beat>=0?'swing':''}`} key={calib.beat} role="status">{calib.beat<0?`Get ready… ${-calib.beat}`:`SWING ${calib.beat+1}/${SWING_BEATS}`}<small>Swing ON each beat, like the real thing</small></div>}{calib&&'offset' in calib&&<p role="status" className="calib-result">{calib.offset===null?'Could not see enough swings. Try again with full swings, on the beat.':`Your camera delay: ${calib.offset} ms. Saved: your swings are timed with it.`}</p>}<button className="secondary" disabled={status.state!=='ready'} onClick={()=>{enterPlay();}}>Face the first ball →</button><button className="text-button" onClick={()=>navigate('setup')}>← Change setup</button></section>}
+  {screen==='camera'&&<section className="menu-card camera-card panel-enter"><div className="eyebrow">CAMERA CHECK</div><h2>Get in view.</h2><p>{mode==='full'?'Prop up your device and step back until your hands and feet are in view.':'Keep your upper body and hands in view. Small swings are amplified.'} Swing naturally. A second phone is optional.</p><div className="calibration"><div style={{width:`${status.calibration*100}%`}}/></div><p role="status">{status.state==='ready'&&framing?framing:status.message} · {Math.round((motion.current?.quality.confidence??status.confidence)*100)}% confidence</p><label className="check"><input type="checkbox" checked={autoStart} onChange={e=>setAutoStart(e.target.checked)}/> Start automatically when tracking is ready</label>{autoCount!==null&&<p className="auto-count" role="status">You are in position. Starting in {autoCount}…</p>}<button className="primary" onClick={()=>void connect()}>Enable camera <span>↗</span></button><button className="secondary" disabled={status.state!=='ready'||!!(calib&&'beat' in calib)} onClick={()=>runCalibration()}>Timing test (10 s)</button>{phoneRoom?<div className="phone-pair" role="status"><strong>Camera + phone · room {phoneRoom}</strong>{/* Realism loop 4: scan instead of typing the link (SVG from our own encoder: no user text inside). */}<div className="phone-qr" aria-label="QR code with the phone link" dangerouslySetInnerHTML={{__html:phoneQr(phoneRoom)}}/><span>Scan with the phone camera, or on your phone (same Wi-Fi) open <code>{location.protocol}//{location.host}/phone.html?room={phoneRoom}</code>, tap Start, hold it like a bat pointing at this screen, tap Calibrate.</span>{/^(localhost|127\.)/.test(location.hostname)&&<span className="warn">Open the game from its Wi-Fi address (shown when the preview starts), not localhost, so the phone can reach it.</span>}<span>Status: {phoneState==='calibrated'?(phoneFresh?`calibrated · ${phone.current?.hz??0} samples/s`:'waiting for fresh phone motion…'):phoneState==='linked'?'phone connected, waiting for Calibrate':phoneState==='waiting-phone'?'waiting for the phone…':phoneState==='closed'?'Reconnecting to the relay… Use the local Wi-Fi preview or switch to camera only.':phoneState}</span><span className="tiny">Use a trusted secure link and allow motion access. Keep this screen in place while the second phone controls bat rotation.</span><div className="phone-actions"><button className="text-button" disabled={phoneState!=='linked'&&phoneState!=='calibrated'} onClick={()=>phone.current?.calibrate()}>Recalibrate</button><button className="text-button" onClick={stopPhone}>Stop phone · use camera only</button></div></div>:<button className="text-button" onClick={startPhone}>Use phone as bat (beta)</button>}{calib&&'beat' in calib&&<div className={`calib-beat ${calib.beat>=0?'swing':''}`} key={calib.beat} role="status">{calib.beat<0?`Get ready… ${-calib.beat}`:`SWING ${calib.beat+1}/${SWING_BEATS}`}<small>Swing ON each beat, like the real thing</small></div>}{calib&&'offset' in calib&&<p role="status" className="calib-result">{calib.offset===null?'Could not see enough swings. Try again with full swings, on the beat.':`Your camera delay: ${calib.offset} ms. Saved: your swings are timed with it.`}</p>}<button className="secondary" disabled={!setupReady} onClick={()=>{enterPlay();}}>Face the first ball →</button><button className="text-button" onClick={()=>navigate('setup')}>← Change setup</button></section>}
   {playing&&<>{(snap.stage==='dead'||snap.stage==='result')&&<BallTracking lbw={snap.lbw}/>}<Scoreboard score={snap.score} wickets={snap.wickets} balls={snap.balls} target={snap.target} overs={snap.overs??1} pause={pause}/>
    <div className="tracking-chip" role="status" aria-live="polite"><i className={input==='camera'&&status.state!=='ready'?'warn':''}/>{input==='manual'?'MANUAL INPUT':status.state==='ready'?'TRACKING READY':'TRACKING PAUSED'}<span>{fps} FPS</span></div>
    <button className="pitch-input" aria-label="Play a shot (tap, or swipe in its direction) or start delivery" disabled={input!=='manual'||paused||held||replaying}
@@ -772,7 +879,7 @@ function App(){
     onClick={e=>{if(e.detail===0)pressPitch(eventPressTime(e.timeStamp,performance.timeOrigin));}}/>
    {gestureHint&&<div className="gesture-hint" role="status">✋ {gestureHint}</div>}
    {labActive&&<aside className="motion-lab" aria-label="Motion lab"><b>MOTION LAB</b><span>Move freely: step, crouch, lean, turn your head, swing. No bowler, no score.</span>{(['skeleton','confidence','root','collider'] as (keyof LabView)[]).map(k=><label key={k} className="check"><input type="checkbox" checked={lab[k]} onChange={e=>setLab(l=>({...l,[k]:e.target.checked}))}/> {k==='skeleton'?'Skeleton':k==='confidence'?'Joint confidence':k==='root'?'Root position + feet map':'Bat collider (3D)'}</label>)}{bodyMode==='balanced'&&<button onClick={()=>motion.current?.recenter()}>Re-centre here</button>}</aside>}
-   {input==='camera'&&edgeHint&&<div className="edge-hint" role="status">{edgeHint==='near'?'You are close to the camera. Step back a little.':edgeHint==='far'?'You are far from the camera. Step closer.':`Near the ${edgeHint} edge of the camera view. Move back toward the middle.`}</div>}
+   {input==='camera'&&framing&&<div className="edge-hint" role="status">{framing}</div>}
    {input==='camera'&&status.message.startsWith('Someone else')&&<div className="edge-hint confirm" role="alert">{status.message}<button onClick={()=>motion.current?.confirmPlayer()}>Confirm <kbd>C</kbd></button></div>}
    {(snap.phase==='ready'||held||(snap.phase==='bowling'&&snap.stage==='runup'))&&session!=='free'&&<div className="interaction-bar" role="group" aria-label="Batter controls">
      {!held?<button onClick={()=>holdBowler('button')} aria-label="Stop the bowler">✋ Stop bowler <kbd>H</kbd></button>:<button className="go" onClick={readyUp} aria-label="Ready">Ready <kbd>G</kbd></button>}
@@ -804,7 +911,10 @@ function App(){
    <label>Ball pitch marker<select aria-label="Ball pitch marker" value={markerSetting} onChange={e=>setMarkerSetting(e.target.value as MarkerSetting)}><option value="auto">Auto · on in Easy, off in Natural</option><option value="on">Always on</option><option value="off">Off</option></select></label><label>Marker visibility<select aria-label="Marker visibility" value={markerStyle} onChange={e=>setMarkerStyle(e.target.value as 'subtle'|'bright')}><option value="bright">Bright</option><option value="subtle">Subtle</option></select></label><label>Body tracking<select aria-label="Body tracking" value={bodyMode} onChange={e=>{const v=e.target.value as BodyMode;setBodyMode(v);store('crease.bodyMode.v4',v);}}><option value="off">Bat only</option><option value="balanced">Full body (default) · you move, your batter moves</option></select></label><p className="tiny">Body tracking changes apply when the camera is next enabled.</p><label>Motion sensitivity <b>{sensitivity.toFixed(1)}×</b><input type="range" min="0.6" max="1.8" step="0.1" value={sensitivity} onChange={e=>setSensitivity(Number(e.target.value))} aria-label="Motion sensitivity"/></label><p className="tiny">Camera frames stay on this device. No account or server is needed for play. Motion recognition is an experimental arcade input.</p><button className="primary" onClick={()=>setSettings(false)}>Save settings <span>✓</span></button></section></div>}
   {!playing&&<footer><span>BUILT FOR THE LOVE OF THE GAME</span><span>LOCAL INFERENCE <i/> ZERO UPLOADS</span><a href="/apps/motion-lab/">Motion lab ↗</a></footer>}
  {input==='camera'&&status.state!=='stopped'&&(screen==='camera'||(playing&&status.state!=='ready'))&&<PositionGuide free frameRef={frameRef} video={video} mode={mode} state={status.state} calibration={status.calibration} voice={sound}/>}
- {showDiag&&input==='camera'&&(screen==='camera'||playing)&&<MotionDiag telemetry={telemetry.current} status={status} fps={fps} last={lastSwing} intendedRef={intendedRef} extra={{hand,mode,difficulty}} poseCount={poseCount} bat={batPoseRef} contact={snap.liveContact??null} body={()=>motion.current?.body??null} pitch={{predicted:snap.pitchPrediction??null,actual:snap.delivery?.pitch??null}} rejects={snap.debug?.rejects} pipeline={()=>motion.current?.stats??null} inferredShare={()=>inferredFrames.current.length?inferredFrames.current.reduce((a,b)=>a+b,0)/inferredFrames.current.length:null}/>}
+ {showDiag&&input==='camera'&&(screen==='camera'||playing)&&<MotionDiag telemetry={telemetry.current} status={status} fps={fps} last={lastSwing} intendedRef={intendedRef} extra={{hand,mode,difficulty}} poseCount={poseCount} bat={batPoseRef} contact={snap.liveContact??null} body={()=>motion.current?.body??null} pitch={{predicted:snap.pitchPrediction??null,actual:snap.delivery?.pitch??null}} rejects={snap.debug?.rejects} quality={()=>{
+   const now=performance.now(),p=phone.current;
+   return {camera:motion.current?.quality.summary(now),phone:p?{...p.timing.summary(now),state:p.state,active:p.active,bestRttMs:p.clock.ready?p.clock.rtt:null}:undefined};
+ }} pipeline={()=>motion.current?.stats??null} inferredShare={()=>inferredFrames.current.length?inferredFrames.current.reduce((a,b)=>a+b,0)/inferredFrames.current.length:null}/>}
  </main>;
 }
 function saveResult(score:number,wickets:number){const r=indexedDB.open('crease',1);r.onupgradeneeded=()=>r.result.createObjectStore('innings',{autoIncrement:true});r.onsuccess=()=>{const db=r.result;const tx=db.transaction('innings','readwrite');tx.objectStore('innings').add({score,wickets,date:Date.now()});tx.oncomplete=()=>db.close();};}

@@ -52,7 +52,7 @@ function toI420({ w, h, px }) {
 
 const b = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] });
 const p = await b.newPage({ viewport: { width: W, height: H } });
-await p.goto('http://127.0.0.1:45173/');
+await p.goto((process.env.CRICKET_E2E_URL ?? 'http://127.0.0.1:45173')+'/?gfx=performance');
 await p.waitForFunction(() => !document.querySelector('.primary')?.disabled && window.__arena?.batter, null, { timeout: 90000 });
 await p.addStyleTag({ content: 'main>*:not(.world){display:none!important}.world-shade{display:none!important}' });
 // Script keyframes: [frame, batterX, cameraZ, swingProgress].
@@ -66,8 +66,12 @@ if (process.env.SMALL) keys.splice(0, keys.length, [0, -0.65, 5.9, 0], [60, -0.6
 const at = (f) => { let i = 0; while (i < keys.length - 2 && f > keys[i + 1][0]) i++; const A = keys[i], B = keys[i + 1], k = Math.min(1, Math.max(0, (f - A[0]) / (B[0] - A[0]))); return A.map((v, j) => v + (B[j] - v) * k); };
 const header = Buffer.from(`YUV4MPEG2 W${W} H${H} F${FPS}:1 Ip A1:1 C420jpeg\n`);
 const chunks = [header];
+let prior, planes;
 for (let f = 0; f <= keys[keys.length - 1][0]; f++) {
   const [, bx, cz, prog] = at(f);
+  const pose = [bx, cz, prog].join();
+  if (process.env.REUSE_STILLS && prior===pose) { chunks.push(Buffer.from("FRAME\n"),...planes); continue; }
+  prior=pose;
   await p.evaluate(([bx, cz, prog]) => {
     const a = window.__arena;
     a.batter.root.position.x = bx;
@@ -75,7 +79,8 @@ for (let f = 0; f <= keys[keys.length - 1][0]; f++) {
   }, [bx, cz, prog]);
   await p.waitForTimeout(40);
   const [Y, U, V] = toI420(decodePng(await p.screenshot({ type: 'png' })));
-  chunks.push(Buffer.from('FRAME\n'), Y, U, V);
+  planes=[Y,U,V];
+  chunks.push(Buffer.from('FRAME\n'), ...planes);
   if (f % 60 === 0) console.log('frame', f);
 }
 writeFileSync(out, Buffer.concat(chunks));

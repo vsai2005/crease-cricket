@@ -39,6 +39,7 @@ export class AdaptiveRender {
    * render scale went down): the tier then stays and the bad window starts again. */
   beforeDrop?: () => boolean;
   get tier(): RenderTier { return TIERS[this.index]; }
+  clearHistory() { this.badSince = this.goodSince = -Infinity; }
   reset() { this.index = Math.max(1, this.ceiling); this.badSince = this.goodSince = -Infinity; }
   /** Set the ceiling from the graphics setting; returns the tier when that changed the current one. */
   setCeiling(c: number): RenderTier | null {
@@ -49,7 +50,7 @@ export class AdaptiveRender {
 
   /** Feed one measurement window (about once a second). Returns the tier when it changed, else null. */
   update(s: WorkloadSample, nowMs: number): RenderTier | null {
-    if (!Number.isFinite(s.posesPerSec) || s.posesPerSec <= 0) return null;
+    if (!Number.isFinite(s.posesPerSec) || s.posesPerSec < 0) return null;
     const bad = s.posesPerSec < ADAPT.lowPoses || s.ageP95Ms > ADAPT.highAge;
     const good = s.posesPerSec >= ADAPT.upPoses && s.ageP95Ms < ADAPT.upAge;
     if (bad) { if (this.badSince === -Infinity) this.badSince = nowMs; } else this.badSince = -Infinity;
@@ -118,5 +119,74 @@ export class FrameScaler {
   private set(v: number): number {
     this.scale = Math.round(Math.min(DYNAMIC_SCALE.max, Math.max(this.minScale, v)) * 100) / 100;
     return this.scale;
+  }
+}
+
+/** Only stationary background fielders can skip animation in desktop camera play. */
+export function backgroundFielder(index:number, state:string, hasBall:boolean, distanceSquared:number) {
+  return index > 0 && state === 'ready' && !hasBall && distanceSquared > 12 ** 2;
+}
+
+/** Only trim fine joint corrections beyond the distant kit boundary.
+ * The actor's clip, hop and position continue to follow the simulation. */
+export function distantFieldDetail(index:number,state:string,hasBall:boolean,distanceSquared:number) {
+  return index > 0 && !hasBall && distanceSquared > 16 ** 2 &&
+    (state === 'split' || state === 'ready' || state === 'walk-in');
+}
+
+/** Smallest useful scaler setting, rounded down so the last step reaches the pixel floor. */
+export function usefulMinimum(base:number,tierScale:number) {
+  return Math.max(base,Math.min(1,Math.floor(100*SCALE_FLOOR/tierScale)/100));
+}
+
+type Counts = {results:number; framesSeen:number; ages:number[]};
+export class PoseWindow {
+  private start=0;
+  private results=0;
+  private trusted=0;
+  private seen=0;
+  private source?:Counts;
+  reset(){this.source=undefined;}
+  sample(s:Counts, now:number, trusted=s.results):WorkloadSample|null {
+    if(this.source!==s || now<this.start || s.results<this.results || trusted<this.trusted){
+      this.source=s; this.trusted=trusted; this.start=now; this.results=s.results; this.seen=s.framesSeen;
+      return null;
+    }
+    const elapsed=now-this.start;
+    if(elapsed<1000)return null;
+    // Count only usable bat poses for the rate. Age still covers the full
+    // inference workload, including results with uncertain wrist tracking.
+    const usable=trusted-this.trusted;
+    this.trusted=trusted;
+    const n=s.results-this.results, frames=s.framesSeen-this.seen;
+    this.start=now;this.results=s.results;this.seen=s.framesSeen;
+    if(!n && !frames)return null;
+    const ages=n?s.ages.slice(-n).sort((a,b)=>a-b):[];
+    return {posesPerSec:usable*1000/elapsed,ageP95Ms:ages[Math.ceil(ages.length*.95)-1]??0};
+  }
+}
+
+/** Allow a desktop camera session to try 60 Hz only with sustained spare
+ * render and tracking time. A slow trial backs off for the next 30 s. */
+export class CameraCadence {
+  private fast=false;
+  private good=0;
+  private retryAt=0;
+  private draws=0;
+  private slow=0;
+  reset(){ this.fast=false; this.good=this.draws=this.slow=this.retryAt=0; }
+  get fps(){return this.fast?60:30;}
+  draw(costMs:number,intervalMs:number){
+    this.draws++;
+    if(costMs>10 || intervalMs>(this.fast?24:42)) this.slow++;
+  }
+  sample(s:WorkloadSample,now:number){
+    const eligible=this.draws>=(this.fast?50:28) && this.slow<=this.draws*.1 &&
+      s.posesPerSec>=(this.fast?18:24) && s.ageP95Ms<=(this.fast?140:110);
+    this.draws=this.slow=0;
+    if(!eligible){
+      if(this.fast)this.retryAt=now+30000;
+      this.fast=false;this.good=0;
+    }else if(now>=this.retryAt && ++this.good>=4) this.fast=true;
   }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ADAPT, AdaptiveRender, SCALE_FLOOR, TIERS } from '../apps/web/src/adaptive';
+import { CameraCadence, PoseWindow, usefulMinimum, distantFieldDetail, backgroundFielder, ADAPT, AdaptiveRender, SCALE_FLOOR, TIERS } from '../apps/web/src/adaptive';
 
 describe('hardware-adaptive render tier', () => {
   it('steps decorative cost down under sustained low pose rate, one tier per window, crowd before shadows before scale', () => {
@@ -35,4 +35,73 @@ describe('hardware-adaptive render tier', () => {
     for (let i = 0; i < 40; i++) u.update({ posesPerSec: 25, ageP95Ms: 100 }, (t += 1000));
     expect(u.tier.name).toBe('full');
   });
+});
+
+it('keeps nearby fielders, keeper and active plays at full cadence',()=>{
+  expect(backgroundFielder(1,'ready',false,400)).toBe(true);
+  expect(backgroundFielder(0,'ready',false,400)).toBe(false);
+  expect(backgroundFielder(1,'ready',true,400)).toBe(false);
+  expect(backgroundFielder(1,'ready',false,144)).toBe(false);
+  for(const action of ['intercept','catch','chase','collect','throw','dive','walk-in'])
+    expect(backgroundFielder(1,action,false,400)).toBe(false);
+});
+
+it('measures real elapsed time across slow motion and forgets paused windows',()=>{
+  const w=new PoseWindow(),s={results:10,framesSeen:30,ages:[400,80,90]};
+  expect(w.sample(s,100)).toBeNull();
+  s.results+=2;s.framesSeen+=45;
+  expect(w.sample(s,2100)).toEqual({posesPerSec:1,ageP95Ms:90});
+  expect(w.sample(s,3100)).toBeNull();
+  s.framesSeen++;
+  expect(w.sample(s,4100)?.posesPerSec).toBe(0);
+  w.reset();
+  expect(w.sample(s,10000)).toBeNull();
+});
+it('does not spend a tier change on an identical buffer size',()=>{
+  expect(usefulMinimum(.6,.6)).toBe(1);
+  expect(usefulMinimum(.6,.7)).toBe(.85);
+  expect(usefulMinimum(.6,.8)).toBe(.75);
+  expect(usefulMinimum(.7,1)).toBe(.7);
+});
+
+it('cannot promote graphics when fast inference returns too few trusted poses',()=>{
+  const w=new PoseWindow(),s={results:10,framesSeen:30,ages:Array(24).fill(90)};
+  expect(w.sample(s,100,6)).toBeNull();
+  s.results+=24;s.framesSeen+=30;
+  expect(w.sample(s,1100,14)).toEqual({posesPerSec:8,ageP95Ms:90});
+  expect(w.sample(s,2100,0)).toBeNull();
+});
+
+it('only trims distant outfield joint work before the live play',()=>{
+  for(const state of ['ready','walk-in','split']){
+    expect(distantFieldDetail(1,state,false,289)).toBe(true);
+    expect(distantFieldDetail(1,state,false,256)).toBe(false);
+    expect(distantFieldDetail(0,state,false,400)).toBe(false);
+    expect(distantFieldDetail(1,state,true,400)).toBe(false);
+  }
+  for(const state of ['catch','dive','collect','intercept','throw','chase'])
+    expect(distantFieldDetail(1,state,false,900)).toBe(false);
+});
+
+it('requires sustained rendering and tracking headroom for 60 Hz, then backs off',()=>{
+  const c=new CameraCadence();
+  const feed=(time:number,poses=26,cost=6)=>{
+    const fps=c.fps;
+    for(let i=0;i<fps;i++)c.draw(cost,1000/fps);
+    c.sample({posesPerSec:poses,ageP95Ms:90},time);
+  };
+  for(let i=1;i<=3;i++)feed(i*1000);
+  expect(c.fps).toBe(30);
+  feed(4000);
+  expect(c.fps).toBe(60);
+  feed(5000,13);
+  expect(c.fps).toBe(30);
+  for(let i=6;i<35;i++)feed(i*1000);
+  expect(c.fps).toBe(30);
+  for(let i=35;i<=38;i++)feed(i*1000);
+  expect(c.fps).toBe(60);
+  feed(39000,27,16);
+  expect(c.fps).toBe(30);
+  c.reset();
+  expect(c.fps).toBe(30);
 });

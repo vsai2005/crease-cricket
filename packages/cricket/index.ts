@@ -493,6 +493,13 @@ export class CricketGame {
   private world: World;
   private checkpoints: World[] = [];
   private batSamples: BatSample[] = [];
+  private batSource: 'camera' | 'phone' = 'camera';
+
+  /** Calibration changes the coordinate frame. No collision segment spans that boundary. */
+  resetBatSweep(): void {
+    this.batSamples = [];
+    this.pendingLost = null;
+  }
   /**
    * Game seconds per real second right now (app slow motion, Playability V4 Beginner: 0.5 near the bat). A player's
    * real movement then spans fewer game seconds, so it looks faster: the implausible-movement limits scale with it
@@ -1573,7 +1580,8 @@ export class CricketGame {
     return t <= d.lastContactTime + LIVE_GRACE && !w.batTouched;
   }
 
-  batSample(grip: Point, tip: Point, lagSeconds = 0, trusted = true, body?: { x: number; z: number; ground: number }): void {
+  batSample(grip: Point, tip: Point, lagSeconds = 0, trusted = true, body?: { x: number; z: number; ground: number },
+    source: 'camera' | 'phone' = 'camera'): void {
     if (this.batControl !== 'live') return;
     const w = this.world;
     const now = w.tick * STEP + this.remainder;
@@ -1582,6 +1590,13 @@ export class CricketGame {
     const valid = [grip.x, grip.y, grip.z, tip.x, tip.y, tip.z].every(Number.isFinite);
     if (!valid) return;
     const sample: BatSample = { t: now - lag, grip: { ...grip }, tip: { ...tip }, trusted: trusted && okLag };
+    if (source !== this.batSource) {
+      // A handoff is a new measurement, not a high-speed sweep from the
+      // previous controller's blade. Ignore packets older than the last bat.
+      if (sample.t <= (this.batSamples.at(-1)?.t ?? -Infinity)) return;
+      this.resetBatSweep();
+      this.batSource = source;
+    }
     this.settleLost(sample);
     const prev = this.batSamples.at(-1);
     // Unsupported movement: a chord faster than any human swing (toe or grip > MAX_CHORD_SPEED between two poses) is a

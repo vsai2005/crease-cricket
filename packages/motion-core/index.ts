@@ -306,6 +306,7 @@ export class LatestFrameGate<T extends { media: number }> {
   get busy() { return this.inFlight; }
   /** Age of the pending frame (ms) at `now`, if it carries a `time` field; null when nothing is pending. */
   peekAge(now: number): number | null { const p = this.pending as unknown as { time?: number } | null; return p && typeof p.time === 'number' ? now - p.time : null; }
+  peek(): Readonly<T> | null { return this.pending; }
   get queued() { return this.pending ? 1 : 0; }
   /** Clears the gate; returns the pending frame that will never be processed. */
   reset(): T | null { const p = this.pending; this.pending = null; this.inFlight = false; this.lastMedia = -Infinity; this.replaced = 0; this.duplicates = 0; return p; }
