@@ -55,6 +55,12 @@ describe('versioned precache', () => {
     expect(await readFile(join(directory, 'sw.js'), 'utf8')).toContain(changed.cacheName);
   });
 
+  it('leaves out the Azure config file, which visitors cannot download', async () => {
+    const directory = await buildFixture({ 'index.html': 'Cricket', 'staticwebapp.config.json': '{}' });
+    const { assets, optional } = await buildPwa(directory);
+    expect([...assets, ...optional].map(({ url }) => url)).toEqual(['/index.html']);
+  });
+
   it('rejects output without the game entry point', async () => {
     const directory = await buildFixture({ 'assets/chunk.js': 'chunk' });
     await expect(buildPwa(directory)).rejects.toThrow(/Run Vite first/);

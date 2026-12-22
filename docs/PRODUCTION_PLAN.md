@@ -1,8 +1,17 @@
 # Production plan
 
 Written 2026-12-22 for the merged game: camera batting, manual controls v3 and matches of 1, 5 or 10 overs.
-This is a plan. Nothing in the steps below is built yet. The facts in "What is missing today" were checked that day in the
-code or in a production build.
+The facts in "What is missing today" were checked that day in the code or in a production build. The table under "Progress"
+shows what has been built since.
+
+## Progress
+
+Each finished item is one commit and one local tag, so any of them can be undone on its own.
+
+| Item | Checkpoint | State |
+|---|---|---|
+| 1.1 Tests before each website update | `checkpoint-1.1` | Built. It first runs on GitHub at the next push |
+| 1.2 Azure settings file | `checkpoint-1.1` | Built. Same |
 
 ## The steps
 
@@ -25,7 +34,7 @@ yet. Step 6 can run beside steps 3 to 5.
 | Finding | Effect on players | Step |
 |---|---|---|
 | The Azure workflow builds and deploys each push without running a test | A mistake goes straight to players | 1 |
-| There is no `staticwebapp.config.json`. The headers in `render.yaml` work only on Render | Azure gets none of our camera, cache or security settings | 1 |
+| There is no `staticwebapp.config.json`. The headers in `render.yaml` work only on Render | Azure gets none of our camera, cache or file type settings (it sends its own basic security headers) | 1 |
 | When an update is published, the page reloads by itself, even during a match (`main.tsx`, `controllerchange`). Reproduced in Chrome | The match is lost and the player is back in the lobby | 2 |
 | A match is not saved when the page closes, and nothing handles the phone's Back button. Ten overs take roughly 15 to 20 minutes (estimate) | A phone call can cost the match | 2 |
 | Every match uses the seed 2026 (`main.tsx`, lines 98 and 733) | The balls repeat from match to match and can be learned by heart | 2 |
@@ -51,8 +60,9 @@ Download sizes are file sizes before the host compresses text, measured on the m
   passed. The laptop slept for two minutes during that run; the other two tests passed when run again.
 - Run type check, lint, unit tests and build in GitHub Actions, and deploy only when they pass. Try the browser tests there
   too. If software graphics make them too slow, keep them on the laptop.
-- Add the Azure config: camera permission, file types, security headers and cache rules. Give the long cache only to files
-  with a hash in their name. Models such as `stadium.glb` have fixed names and would go stale.
+- Add the Azure config: camera permission, file types and cache rules. Files in `/assets` can keep the long cache: scripts
+  have a hash in their name, and models get a new version in their address with every build (`assetUrl.ts`). Leave the file
+  itself out of the offline copy. Azure answers 404 for it, and one missing file stops the whole copy from installing.
 - Working rules: one agent per branch, merge often, one browser test at a time, lid open and charger in.
 
 Done when: a failing test stops a deploy.

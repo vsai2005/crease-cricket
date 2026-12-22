@@ -4,7 +4,9 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const CACHE_PREFIX = 'crease-precache-';
-const OUTPUTS = new Set(['sw.js', 'precache.json']);
+// Also skips Azure's config file. Azure answers requests for it with 404, and one missing file stops the whole offline
+// copy from installing.
+const OUTPUTS = new Set(['sw.js', 'precache.json', 'staticwebapp.config.json']);
 
 const workerHandlers = `
 self.addEventListener('install', (event) => {
