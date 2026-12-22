@@ -93,7 +93,7 @@ uses under 25 MB.
 - Reasons to return: a short career, a tournament against fictional teams, a daily target, records, kit to unlock.
 - Recorded bat, crowd and stump sounds, CC0 or our own. The generated sound stays as the fallback.
 - Better feedback: why you missed, a wagon wheel, a replay to share.
-- Comfort: button size and side, colour-blind safe ball and timing colours, a Hindi version.
+- Comfort: colour-blind safe ball and timing colours, a Hindi version. The buttons can already be moved and resized.
 
 Done when: five new players finish the lesson without help, and at least three start a second match on their own.
 

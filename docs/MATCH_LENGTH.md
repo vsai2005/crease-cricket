@@ -26,6 +26,8 @@ picked at random, 30 % lofted, normally distributed timing errors.
 
 The HUD shows only the over in progress (`currentOver`), wides included. The result card lists runs and wickets for each
 over instead of every ball. One over keeps the old card.
+On a phone held sideways the overs sit in one row, so the fixed button does not cover overs 6 to 10 (checked with sample
+scores at 844 × 390 and 667 × 375, not on a real phone).
 
 ## Not done
 

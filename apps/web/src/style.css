@@ -157,6 +157,12 @@ kbd{font-family:inherit;font-size:9px;opacity:.7;border:1px solid currentColor;p
 .results .result-overs li.w{border-color:#e0705f}
 .results .result-overs strong{font-size:20px;line-height:1}
 .results .result-overs small{position:absolute;top:3px;right:5px;font-size:10px;color:#ff9c8e}
+/* Phones held sideways: one row, so the fixed button does not cover overs 6 to 10. */
+@media (max-height:500px) and (orientation:landscape){
+  .results .result-overs{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+  .results .result-overs small{top:auto;bottom:3px;right:4px}
+  .results .result-overs li.w strong{transform:translateX(-6px)}
+}
 .results .result-balls>span.b{background:var(--gold);border-color:var(--gold);color:#0b1426;font-weight:700}
 .results .result-balls>span.w{background:#c8402f;border-color:#c8402f;color:#fff;font-weight:700}
 
