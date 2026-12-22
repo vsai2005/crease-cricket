@@ -9,7 +9,7 @@
  * Coordinates: see physics.ts. "Line" values are world x of the pitching point; +x is the right-hander's off side.
  */
 import { BALL_RADIUS, BOWLER_CREASE_Z, RELEASE_TIME, STEP, STRIKER_CREASE_Z, WICKET_Z, type Difficulty } from './config';
-import { advanceBall, ballAt, copyBall, resetBall, swingDraw, SWING_CS_DEFAULT, type Ball, type Point } from './physics';
+import { advanceBall, ballAt, copyBall, resetBall, seededRandom, swingDraw, SWING_CS_DEFAULT, type Ball, type Point } from './physics';
 import type { SurfaceProfile } from './surfaces';
 import actionFrames from '../../tools/cricket/bowling_timing.json';
 
@@ -52,6 +52,10 @@ export interface BowlerProfile {
   name: string;
   style: BowlerStyle;
   pace: PaceBand;
+  /** Release speeds (m/s) of a spinner held below their own pace (atPace). */
+  speed?: readonly [number, number];
+  /** Share of a spinner's normal revolutions (steady). */
+  revs?: number;
   /** 'right' = right-arm bowler. */
   arm: 'right' | 'left';
   /** 'over' or 'around' the wicket. */
@@ -75,9 +79,52 @@ export const BOWLERS: Record<string, BowlerProfile> = {
   practice: { name: 'Bowling machine', style: 'pace', pace: 'slow', arm: 'right', side: 'over', lineError: 0.05, lengthError: 0.3, skill: 0.3, variations: ['seam-up', 'outswinger', 'inswinger'], overstep: 0, machine: true },
   swing: { name: 'R. Okafor', style: 'pace', pace: 'fast-medium', arm: 'right', side: 'over', lineError: 0.09, lengthError: 0.55, skill: 0.8, variations: ['outswinger', 'inswinger', 'seam-up', 'off-cutter', 'leg-cutter', 'slower-ball'], overstep: 0.015, releaseHeight: 2.08 },
   express: { name: 'D. Varga', style: 'pace', pace: 'fast', arm: 'right', side: 'over', lineError: 0.12, lengthError: 0.7, skill: 0.7, variations: ['seam-up', 'outswinger', 'reverse-swing', 'slower-ball', 'off-cutter'], overstep: 0.02, releaseHeight: 2.22 },
+  medium: { name: 'A. Lindholm', style: 'pace', pace: 'medium', arm: 'right', side: 'over', lineError: 0.07, lengthError: 0.45, skill: 0.75, variations: ['inswinger', 'seam-up', 'off-cutter', 'leg-cutter', 'slower-ball'], overstep: 0.01, releaseHeight: 2.13 },
   offspin: { name: 'T. Mehra', style: 'finger-spin', pace: 'slow', arm: 'right', side: 'over', lineError: 0.07, lengthError: 0.35, skill: 0.75, variations: ['off-break', 'arm-ball', 'top-spinner', 'back-spinner'], overstep: 0.005, releaseHeight: 1.95 },
   legspin: { name: 'J. Castell', style: 'wrist-spin', pace: 'slow', arm: 'right', side: 'over', lineError: 0.11, lengthError: 0.5, skill: 0.8, variations: ['leg-break', 'googly', 'top-spinner', 'back-spinner'], overstep: 0.005, releaseHeight: 1.88 },
 };
+
+/** A bowler held to a pace band. A spinner already slower than the band keeps their own speeds. */
+export function atPace(b: BowlerProfile, band: PaceBand): BowlerProfile {
+  if (b.style === 'pace') return { ...b, pace: band };
+  return { ...b, pace: band, speed: PACE_BANDS[band][1] < SPIN_SPEEDS[b.style][1] ? PACE_BANDS[band] : undefined };
+}
+
+/**
+ * A bowler of the attack at each difficulty. Practice: the bowling machine's pace, straighter, with little movement and no
+ * no-balls. Club: nobody faster than fast-medium. Pro: as they are.
+ */
+export function atDifficulty(b: BowlerProfile, difficulty: Difficulty): BowlerProfile {
+  if (difficulty === 'practice') return { ...atPace(b, 'slow'), lineError: Math.min(b.lineError, 0.06), lengthError: Math.min(b.lengthError, 0.35), skill: 0.3, overstep: 0 };
+  return difficulty === 'club' && b.pace === 'fast' ? atPace(b, 'fast-medium') : b;
+}
+
+/**
+ * A bowler of the attack held to a slow band (Practice, camera play): no cutters, googlies or slower balls, and half the
+ * spin. At 45 km/h a cutter moved up to 1.4 m off the pitch, and one ball in ten was out of reach.
+ */
+export function steady(b: BowlerProfile): BowlerProfile {
+  return { ...b, revs: 0.5, variations: b.variations.filter(v => ['outswinger', 'inswinger', 'seam-up', 'off-break', 'leg-break', 'arm-ball', 'top-spinner'].includes(v)) };
+}
+
+/** The most overs one bowler may bowl: a fifth of the innings. */
+export const bowlerLimit = (overs: number) => Math.ceil(overs / 5);
+
+/**
+ * Who bowls each over (ids in BOWLERS). Pace opens and closes; spin and medium pace share the middle. Nobody bowls more
+ * than a fifth of the overs, or two in a row. The seed picks the order, so matches differ.
+ */
+export function bowlingAttack(overs: number, seed: number): string[] {
+  const random = seededRandom((seed ^ 0x2c1b3c6d) | 0), flip = () => random() < 0.5;
+  const [a, b] = flip() ? ['swing', 'express'] : ['express', 'swing'];
+  const [c, d] = flip() ? ['offspin', 'legspin'] : ['legspin', 'offspin'], m = 'medium';
+  if (overs <= 1) return [a]; // the one-over targets (matchLength.ts) are set for pace; spin concedes about half as much
+  if (overs === 10) {
+    const orders = [[a, b, m, c, d, c, d, m, b, a], [a, b, c, m, d, c, m, d, a, b], [a, b, a, c, m, d, c, d, m, b]];
+    return orders[Math.floor(random() * orders.length)];
+  }
+  return Array.from({ length: overs }, (_, over) => [a, c, m, d, b][over % 5]);
+}
 
 // ------------------------------------------------------------------------------------------------------------------
 // Bowler timeline (Stage 5.1). Separate, physical controls for each part of a delivery: the run-up, the delivery
@@ -247,7 +294,7 @@ export function spinnerRevs(skill: number): number { return 20 + 5 * Math.min(1,
 function movement(v: Variation, b: BowlerProfile, speed: number, random: () => number, wear: number): { seamAngle: number; spin: Point; seamKick: number; speedScale: number } {
   const m = movementAxis(v, b, speed, random, wear);
   if (SPIN_VARIATIONS.has(v)) {
-    const w = m.spin, n = Math.hypot(w.x, w.y, w.z), k = n > 1e-9 ? spinnerRevs(b.skill) * 2 * Math.PI / n : 0;
+    const w = m.spin, n = Math.hypot(w.x, w.y, w.z), k = n > 1e-9 ? spinnerRevs(b.skill) * (b.revs ?? 1) * 2 * Math.PI / n : 0;
     m.spin = { x: w.x * k, y: w.y * k, z: w.z * k };
   }
   return m;
@@ -460,7 +507,7 @@ export function chooseDelivery(ctx: BowlingContext, random: () => number): Deliv
   if (variation === 'outswinger') line -= 0.05;
 
   // Speed.
-  const [lo, hi] = b.style === 'pace' ? PACE_BANDS[b.pace] : SPIN_SPEEDS[b.style];
+  const [lo, hi] = b.style === 'pace' ? PACE_BANDS[b.pace] : b.speed ?? SPIN_SPEEDS[b.style];
   const mv = movement(variation, b, 0, random, ctx.wear);
   const speed = (lo + (hi - lo) * random()) * mv.speedScale;
 
@@ -468,7 +515,8 @@ export function chooseDelivery(ctx: BowlingContext, random: () => number): Deliv
   const err = DIFFICULTY_ERROR[ctx.difficulty];
   const gauss = () => { const u = Math.max(1e-9, random()), w = random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * w); };
   const lineX = (line + gauss() * b.lineError * err) * h;
-  const lr = LENGTHS[length as Exclude<LengthKind, 'full-toss'>][spin ? 'spin' : 'pace'];
+  // At crawl speed a ball cannot carry to a spinner's fuller lengths: it became a high lob, sometimes a metre wide.
+  const lr = LENGTHS[length as Exclude<LengthKind, 'full-toss'>][spin && b.pace !== 'crawl' ? 'spin' : 'pace'];
   let distance = lr[0] + (lr[1] - lr[0]) * random() + gauss() * b.lengthError * err;
   let targetHeight = 0;
   if (distance < 0.2) { length = 'full-toss'; targetHeight = 0.45 + random() * 0.4 + Math.max(0, -distance) * 0.3; distance = 0; }

@@ -43,6 +43,7 @@ export const LINES: Record<string, readonly string[]> = {
   skierTaken: ['Settles under it... and takes it!', 'Skied, and safely held in the deep!', 'Up, up... and taken!'],
   need: ['{n} needed off {b}.', 'They need {n} from {b}.', '{n} to win, {b} left.'],
   won: ["They've done it!", 'Target reached! What a finish!', 'Over the line!'],
+  newBowler: ['{name} into the attack, bowling {type}.', 'A change of bowling: {name}, {type}.', '{name} takes the ball, bowling {type}.'],
 };
 
 /** Events older than this (s of game time) are not spoken: the moment has passed. */
@@ -118,6 +119,11 @@ export class Commentator {
       }
       default: break;
     }
+  }
+
+  /** Between overs: who takes the ball next. */
+  newBowler(name: string, type: string): void {
+    if (this.enabled) this.say('verdict', 'newBowler', { name, type: type.toLowerCase() });
   }
 
   /** The chase, late on: "6 needed off 2", or the winning moment. */

@@ -1,26 +1,44 @@
 # Match length
 
 A match was always one over. The player now picks 1, 5 or 10 overs at setup; 10 is the default and the choice is
-remembered. The engine (`packages/cricket`) already supported longer innings and was not changed: 10 wickets, strike
-changes, wides and no-balls work as before.
+remembered. The engine (`packages/cricket`) already supported longer innings: 10 wickets, strike changes, wides and
+no-balls work as before.
 
 ## Targets
 
 | | Batting: Practice / Club / Pro | Bowling: Practice / Club / Pro |
 |---|---|---|
 | 1 over | 18 / 24 / 30 (as before) | 18 / 24 / 30 (as before) |
-| 5 overs | 50 / 70 / 80 | 20 / 36 / 48 |
-| 10 overs | 90 / 130 / 150 | 32 / 64 / 78 |
+| 5 overs | 50 / 65 / 70 | 20 / 30 / 33 |
+| 10 overs | 90 / 125 / 130 | 32 / 56 / 62 |
 
-They come from simulated innings (`tools/match_targets.ts`), not from multiplying the one-over target. Batting: straight, cover and leg-side strokes
-picked at random, 30 % lofted, normally distributed timing errors.
+They come from simulated innings (`tools/match_targets.ts`), not from multiplying the one-over target. Batting: straight,
+cover and leg-side strokes picked at random, 30 % lofted, normally distributed timing errors. They were set again when the
+bowlers began to change (below), because spinners concede about 8 to 10 an over where the fast bowlers concede 14 to 17.
 
-- Ten overs, 60 ms error, four innings each: reached 4 of 4 (Practice), 3 of 4 (Club), 1 of 4 (Pro). With 25 ms error
-  and no target, three innings each: 99 to 141, 152 to 198, 156 to 174.
-- Five overs, 45 ms error, four innings each: reached 3 of 4, 4 of 4 and 2 of 4.
-- The computer chasing 38 / 70 / 88 in ten overs against automatic bowling, ten innings each: 17 to 34, 51 to 72 and 54
-  to 88. The targets were then lowered to 32 / 64 / 78, nearer its usual score, so the chase is closer. A person bowling
-  may do better or worse. Five overs: 10 to 21, 25 to 43 and 34 to 58 (six innings each).
+- Ten overs, 60 ms error: Practice reached 7 of 8 times. Scores without a target passed Club's 125 in 7 of 10 innings and
+  Pro's 130 in 1 of 10. With 25 ms error Pro was reached in all but one of five innings.
+- Five overs, 45 ms error, eight innings each: Practice reached 5 times, and scores without a target passed Club's 65 and
+  Pro's 70 in 5 and 3 innings.
+- The computer chasing against automatic bowling reaches its target in about a third to a half of the innings. A person
+  bowling may do better or worse.
+
+## Bowlers
+
+One bowler used to bowl every over. Each over now has a new one from an attack of five (`bowlingAttack` in
+`packages/cricket/bowling.ts`): R. Okafor and D. Varga (fast), A. Lindholm (medium), T. Mehra (off spin) and J. Castell
+(leg spin). All are fictional.
+
+- Nobody bowls more than a fifth of the overs (two in ten, one in five) or two in a row. Pace opens and closes. The order
+  changes from match to match. A one-over match has a fast bowler, whom its target is set for.
+- The run-up, the field, the keeper's place and the kinds of ball change with the bowler. The pitch stays the same.
+- Practice holds everyone to the bowling machine's old speed (61 to 79 km/h), with straighter balls and no no-balls. Club
+  has nobody above fast-medium. Camera play holds the spinners to its slow speeds too, and the pace ladder moves them all.
+- At those slow speeds nobody bowls cutters, googlies or slower balls, and spin is halved. In a sample at 45 km/h some
+  cutters moved over a metre and one ball in ten was out of reach.
+- The screen shows the bowler's name and figures, and between overs what the last one cost and who bowls next. The result
+  card lists everyone's figures (not on phones held sideways, where there is no room).
+- The drawn bowler changes skin tone, hair shade and height with the name, at the far end of the walk back.
 
 ## Screens
 
@@ -39,4 +57,5 @@ could then drop 6 of 7 catches or hold 13 of 14. It now moves on with each ball.
 
 ## Not done
 
-One bowler bowls the whole innings (in real cricket the bowler changes every over). A match is not saved if the page is closed.
+A match is not saved if the page is closed. The bowlers always bowl from the same end, and a player who bowls cannot choose
+who takes the next over.

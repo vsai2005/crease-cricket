@@ -4,14 +4,14 @@
  *   <practice|club|pro> <bat|ai> <innings> <timing error sd, ms> <share lofted> <overs> <target>
  * bat: a player with straight, cover and leg-side strokes and random timing errors. ai: the computer batting.
  */
-import { CricketGame } from '../packages/cricket/index';
+import { bowlingAttack, CricketGame } from '../packages/cricket/index';
 const [,, difficulty, mode, nS, sd, loftP, ov, tg] = process.argv;
 const out: string[] = [];
 for (let seed = 1; seed <= +nS; seed++) {
   let z = seed * 7919; const r = () => ((z = (z * 16807) % 2147483647) / 2147483647);
   const gauss = () => Math.sqrt(-2 * Math.log(r() + 1e-9)) * Math.cos(6.283 * r());
   const ai = mode === 'ai' ? (difficulty === 'practice' ? 'club' : difficulty === 'club' ? 'good' : 'pro') : undefined;
-  const g = new CricketGame({ seed, difficulty, overs: +ov, target: +tg, autoRun: true, aiBatter: ai, ...(ai ? {} : { manualBatting: { format: 'open', inputOffsetMs: 0 } }) } as never);
+  const g = new CricketGame({ seed, difficulty, overs: +ov, target: +tg, attack: bowlingAttack(+ov, seed), autoRun: true, aiBatter: ai, ...(ai ? {} : { manualBatting: { format: 'open', inputOffsetMs: 0 } }) } as never);
   let t = 0; const per: number[] = []; let guard = 0, strike = '';
   while (g.getSnapshot().phase !== 'complete' && guard++ < 120) {
     const n = g.getSnapshot().history.length; g.start(); let done = false; const err = -.09 + gauss() * +sd / 1000, dirs = [['straight', 'straight', 0], ['cover', 'cover', 45], ['pull', 'pull', -80]], d = dirs[Math.floor(r() * 3)];

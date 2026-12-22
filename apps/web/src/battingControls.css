@@ -254,7 +254,7 @@ main.manual-batting { min-height: 0; }
   .manual-batting .bottom-hud { top: 99px; }
   .manual-batting .interaction-bar { top: 55px; }
   /* Graphics V2: off the ball's path (it sat on the near pitch), and faded out while the ball is bowled and in flight. */
-  .manual-batting .delivery-label { bottom: 112px; left: 2%; width: 30%; transition: opacity .25s; }
+  .manual-batting .delivery-label { bottom: 150px; left: 2%; width: 30%; transition: opacity .25s; } /* above the aiming stick */
   .manual-batting:has(#game-state[data-phase="bowling"]) .delivery-label,
   .manual-batting:has(#game-state[data-phase="flight"]) .delivery-label { opacity: 0; }
   .manual-batting .commentary-caption { bottom: 115px; }

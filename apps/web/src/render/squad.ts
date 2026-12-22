@@ -58,6 +58,30 @@ export function personaliseFielder(root: THREE.Object3D, slot: number, detailed=
   });
 }
 
+/** The attack as different people on the one bowler model: skin tone, then hair shade. Keys: names in bowling.ts. */
+export const BOWLER_LOOKS: Readonly<Record<string, readonly [number, number, number, number]>> = {
+  'R. Okafor': [.4, .33, .3, .35],
+  'D. Varga': [1.12, 1.08, 1.02, 1.5],
+  'A. Lindholm': [1.3, 1.38, 1.42, 3.2],
+  'T. Mehra': [.8, .72, .64, .45],
+  'J. Castell': [1, .97, .92, .9],
+};
+
+/** Give the bowler the look of the one now bowling. Only colours change, so it costs nothing and undoes itself. */
+export function dressBowler(root: THREE.Object3D, name: string | undefined) {
+  const [r, g, b, hair] = BOWLER_LOOKS[name ?? ''] ?? [1, 1, 1, 1];
+  root.traverse(o => {
+    if (!(o instanceof THREE.Mesh)) return;
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+      const skin = m.name === 'Bowler_Skin';
+      if (!(m instanceof THREE.MeshStandardMaterial) || !(skin || /_Hair$|eyebrow|eyelash/.test(m.name))) continue;
+      const own = (m.userData.ownColor ??= m.color.clone()) as THREE.Color;
+      m.color.copy(own);
+      if (skin) m.color.multiply(new THREE.Color(r, g, b)); else m.color.multiplyScalar(hair);
+    }
+  });
+}
+
 /** Use the existing shirt draw for a contrast yoke, cuff tape or sleeve hoops.
  * Material copies retain the fabric shader and share their underlying maps. */
 export function fieldingTrim(root: THREE.Object3D, slot: number, cache: Map<THREE.Material, THREE.Material>) {

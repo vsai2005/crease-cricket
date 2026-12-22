@@ -10,13 +10,13 @@ type Targets = Record<MatchOvers, Record<Difficulty, number>>;
  *  18 to 30 an over for ten overs. The computer scores slower than a player, so defending has its own, lower numbers. */
 const CHASE: Targets = {
   1: { practice: 18, club: 24, pro: 30 },
-  5: { practice: 50, club: 70, pro: 80 },
-  10: { practice: 90, club: 130, pro: 150 },
+  5: { practice: 50, club: 65, pro: 70 },
+  10: { practice: 90, club: 125, pro: 130 },
 };
 const DEFEND: Targets = {
   1: CHASE[1],
-  5: { practice: 20, club: 36, pro: 48 },
-  10: { practice: 32, club: 64, pro: 78 },
+  5: { practice: 20, club: 30, pro: 33 },
+  10: { practice: 32, club: 56, pro: 62 },
 };
 
 export function matchTarget(overs: MatchOvers, difficulty: Difficulty, role: 'bat' | 'bowl') {

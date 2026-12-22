@@ -26,7 +26,7 @@ import { aiBat, AI_BATTERS, type AiBatterLevel, type AiDecision } from './aiBatt
 import { BAT_GEOMETRY, batAt, batBodyPose, closestOnBat, crossCheckContact, estimateFace, respond, sampleDir, sweepContact, type BatCcdDisagreement, type BallSample, type BatSample, type ContactRegion, type LiveHit, type LiveQuality } from './livebat';
 import { BAT_BOX_LENGTH, initJolt, JoltWorld, type WicketEnd, type WicketPoses } from './jolt';
 import { canReachBall, classifyTiming, PERFECT_TIMING_FRACTION, SHOTS, type ContactQuality, type Handedness, type Range, type Shot, type ShotProfile } from './shots';
-import { bowlerFor, bowlerSideX, bowlingTimeline, chooseDelivery, releasePoint, PACE_BANDS, shotSide, solveDelivery, type BowlingTimeline, type PaceBand, type BallMemory, type BowlerProfile, type BowlRequest, type LengthKind, type SolvedDelivery, type Variation } from './bowling';
+import { atDifficulty, atPace, bowlerFor, bowlerSideX, bowlingTimeline, chooseDelivery, releasePoint, PACE_BANDS, shotSide, solveDelivery, steady, type BowlingTimeline, type PaceBand, type BallMemory, type BowlerProfile, type BowlRequest, type LengthKind, type SolvedDelivery, type Variation } from './bowling';
 import { OUTFIELDS, PITCHES, type OutfieldKind, type PitchKind } from './surfaces';
 import { ROPE_LEAP, oacMemory, oacVelocity, type OacMemory,
   attemptProbability, cloneFielders, makeField, moveFielder, planIntercept, predictBall, reachContact, relocate, solveThrow,
@@ -48,7 +48,7 @@ export { verdictLabel, type BatVerdict, type VerdictInfo } from './verdict';
 export type { Ball, Delivery, DeliveryType, Point, Quat } from './physics';
 export type { SwingShape } from './stroke';
 export type { AiBatterLevel, AiDecision } from './aiBatter';
-export { BOWL_LINES, type BowlLine, type BowlRequest } from './bowling';
+export { BOWL_LINES, bowlerLimit, bowlingAttack, type BowlLine, type BowlRequest } from './bowling';
 export type { Difficulty, ContactQuality, Handedness, Range, Shot, ShotProfile };
 export type { LaunchAngles } from './physics';
 export type { ContactRegion, Variation, LengthKind, Dismissal, PitchKind, OutfieldKind, FieldPreset };
@@ -138,7 +138,7 @@ export type GameSnapshot = {
   deliveryInfo: { length: LengthKind; variation: Variation } | null;
   releaseTime?: number;
   /** Stage 5.1: current bowler and run-up timeline (animation/timing only; see bowling.ts bowlingTimeline). */
-  bowling?: { bowler: string; style: BowlerProfile['style']; pace: PaceBand; timeline: BowlingTimeline };
+  bowling?: { bowler: string; style: BowlerProfile['style']; pace: PaceBand; timeline: BowlingTimeline; /** Bowler's name for each over, when they change. */ order?: readonly string[] };
   timingWindow?: number;
   lateTimingWindow?: number;
   contactQuality?: ContactQuality | null;
@@ -224,6 +224,8 @@ export type CricketOptions = {
   overs?: number;
   wickets?: number;
   bowler?: string;
+  /** Who bowls each over (ids in bowling.ts, see bowlingAttack). Without it `bowler` bowls every over. */
+  attack?: readonly string[];
   pitch?: PitchKind;
   outfield?: OutfieldKind;
   fieldPreset?: FieldPreset | 'auto';
@@ -233,8 +235,9 @@ export type CricketOptions = {
   legacyDeliveries?: boolean;
   /** Ball pitch indicator (visual aid only; default true). Never changes the ball, scoring or random state. */
   pitchIndicator?: boolean;
-  /** Readable pace (Easy camera mode): pace bowlers use the next slower speed band. Spin is unchanged. Physics, line,
-   * length and variations are unchanged; only the planned release speed range differs. */
+  /** Readable pace (Easy camera mode): pace bowlers use the gentle speed band. In an attack the spinners do too; a
+   * spinner bowling every over keeps their own speeds. Physics, line, length and variations are unchanged; only the
+   * planned release speed range differs. */
   readablePace?: boolean;
   /** Bowler run-up (default 'natural'). 'none' keeps the pre-5.1 timeline (release RELEASE_TIME after start). */
   runup?: 'natural' | 'none';
@@ -473,11 +476,15 @@ export class CricketGame {
   private readonly wind: Point;
   private readonly legacy: boolean;
   private readonly options: CricketOptions;
-  private bowler: BowlerProfile;
-  /** Pace band the match started with (the pace ladder steps up from it, never below). */
-  private basePace: PaceBand = 'slow';
+  /** This over's bowler, and the same bowler before the pace ladder (giveBall). */
+  private bowler!: BowlerProfile;
+  private ownBowler!: BowlerProfile;
+  private readonly bowlers?: readonly string[];
+  /** Pace band the pace ladder steps up from, never below (null: the bowler's own speeds). */
+  private basePace: PaceBand | null = null;
+  private paceStep = 0;
   /** Run-up / action timeline of the current bowler; `releaseT` is this delivery's release time (s from start()). */
-  private timeline: BowlingTimeline;
+  private timeline!: BowlingTimeline;
   private releaseT = RELEASE_TIME;
   private pitchKind: PitchKind;
   private outfieldKind: OutfieldKind;
@@ -550,20 +557,34 @@ export class CricketGame {
     this.wind = { x: options.wind?.x ?? 0, y: 0, z: options.wind?.z ?? 0 };
     this.legacy = options.legacyDeliveries === true;
     this.pitchIndicator = options.pitchIndicator !== false;
-    const chosen = bowlerFor(this.difficulty, options.bowler);
-    this.timeline = options.runup === 'none'
-      ? { runup: 0, action: RELEASE_TIME, release: RELEASE_TIME, runupDistance: 0, actionDistance: 0, topSpeed: 0, walkBack: 0 }
-      : bowlingTimeline(chosen);
-    this.releaseT = this.legacy || options.legacyDeliveries ? RELEASE_TIME : this.timeline.release;
-    // Playability V4: camera Easy always starts at the gentle pace (the pace ladder, setPaceStep, climbs from there).
-    this.bowler = chosen.style === 'pace' && options.startPace && PACE_BANDS[options.startPace] ? { ...chosen, pace: options.startPace }
-      : options.readablePace && chosen.style === 'pace' ? { ...chosen, pace: 'gentle' } : chosen;
-    if (this.bowler.style === 'pace') this.basePace = this.bowler.pace;
-    this.pitchKind = options.pitch && PITCHES[options.pitch] ? options.pitch : (this.bowler.style === 'pace' ? 'flat' : 'dry');
+    this.innings = this.newInnings();
+    const attack = options.attack;
+    if (attack?.length) this.bowlers = Array.from({ length: this.innings.config.overs }, (_, over) => bowlerFor(this.difficulty, attack[over % attack.length]).name);
+    this.giveBall();
+    this.releaseT = this.legacy ? RELEASE_TIME : this.timeline.release;
+    // One pitch for the match, whoever bowls.
+    this.pitchKind = options.pitch && PITCHES[options.pitch] ? options.pitch : attack?.length || this.bowler.style === 'pace' ? 'flat' : 'dry';
     this.outfieldKind = options.outfield && OUTFIELDS[options.outfield] ? options.outfield : 'standard';
     this.deliveryRng = new Rng(this.seed);
-    this.innings = this.newInnings();
     this.world = this.freshWorld();
+  }
+
+  /** Hand the ball to this over's bowler: the next one of the attack, or the match's only bowler. */
+  private giveBall(): void {
+    const { attack, bowler, startPace, readablePace, runup } = this.options, rotate = !!attack?.length;
+    let own = bowlerFor(this.difficulty, rotate ? attack[Math.floor(this.innings.legalBalls / BALLS_PER_OVER) % attack.length] : bowler);
+    if (rotate) {
+      own = atDifficulty(own, this.difficulty);
+      if (this.difficulty === 'practice' || startPace || readablePace) own = steady(own);
+    }
+    this.timeline = runup === 'none'
+      ? { runup: 0, action: RELEASE_TIME, release: RELEASE_TIME, runupDistance: 0, actionDistance: 0, topSpeed: 0, walkBack: 0 }
+      : bowlingTimeline(own);
+    this.ownBowler = own;
+    // Playability V4: camera Easy always starts at the gentle pace (the pace ladder, setPaceStep, climbs from there).
+    this.basePace = own.style !== 'pace' && !rotate ? null
+      : startPace && PACE_BANDS[startPace] ? startPace : readablePace ? 'gentle' : own.style === 'pace' || own.speed ? own.pace : null;
+    this.setPaceStep(this.paceStep);
   }
 
   private newInnings(): InningsState {
@@ -580,9 +601,9 @@ export class CricketGame {
   }
 
   private presetFor(): FieldPreset {
-    const p = this.fieldChoice ?? this.options.fieldPreset;
+    const spin = this.bowler.style !== 'pace', p = this.options.fieldPreset;
+    if (this.fieldChoice) return `${spin ? 'spin' : 'pace'}-${this.fieldChoice}`;
     if (p && p !== 'auto') return p;
-    const spin = this.bowler.style !== 'pace';
     const ballsLeft = this.innings.config.overs * this.innings.config.ballsPerOver - this.innings.legalBalls;
     const need = this.target > 0 ? this.target - this.innings.runs : 0;
     if (!spin && this.target > 0 && ballsLeft <= 3 && need > ballsLeft) return 'death-overs';
@@ -745,15 +766,17 @@ export class CricketGame {
   }
 
   /**
-   * Playability V4 pace ladder: `step` bands above the starting pace (0..2), from the next delivery. Pace bowlers only.
-   * @returns the band now in use.
+   * Playability V4 pace ladder: `step` bands above the starting pace (0..2), from the next delivery.
+   * @returns the band now in use, or null for a spinner at their own speeds.
    */
   setPaceStep(step: number): PaceBand | null {
-    if (this.bowler.style !== 'pace') return null;
-    const bands = Object.keys(PACE_BANDS) as PaceBand[], base = bands.indexOf(this.basePace);
-    const k = Math.max(0, Math.min(2, Math.trunc(Number.isFinite(step) ? step : 0)));
-    this.bowler = { ...this.bowler, pace: bands[Math.min(bands.length - 1, base + k)] };
-    return this.bowler.pace;
+    this.paceStep = Math.max(0, Math.min(2, Math.trunc(Number.isFinite(step) ? step : 0)));
+    this.bowler = this.ownBowler;
+    if (!this.basePace) return null;
+    const bands = Object.keys(PACE_BANDS) as PaceBand[];
+    const band = bands[Math.min(bands.length - 1, bands.indexOf(this.basePace) + this.paceStep)];
+    this.bowler = atPace(this.ownBowler, band);
+    return band;
   }
 
   /**
@@ -788,11 +811,8 @@ export class CricketGame {
 
   /** Player bowling (round 3): the captain's field - attack (slips, close catchers), defend (ring + sweepers) or auto
    * (the AI captain), from the next delivery. Maps to the bowler's pace / spin presets. */
-  setField(kind: 'auto' | 'attack' | 'defend'): void {
-    const spin = this.bowler.style !== 'pace';
-    this.fieldChoice = kind === 'auto' ? null : (`${spin ? 'spin' : 'pace'}-${kind}` as FieldPreset);
-  }
-  private fieldChoice: FieldPreset | null = null;
+  setField(kind: 'auto' | 'attack' | 'defend'): void { this.fieldChoice = kind === 'auto' ? null : kind; }
+  private fieldChoice: 'attack' | 'defend' | null = null;
   /** Player bowling (round 3): ask for the next delivery's length, line and variation (the bowler's accuracy applies). */
   requestDelivery(req: BowlRequest | null): void { this.bowlRequest = req ? { ...req } : null; }
 
@@ -978,6 +998,7 @@ export class CricketGame {
     this.resultClock = 0;
     this.delivery = null;
     this.innings = this.newInnings();
+    this.giveBall();
     this.battingConfidence.reset();
     this.history = [];
     this.memory = [];
@@ -1046,7 +1067,7 @@ export class CricketGame {
       deliverySpeed: d ? Math.hypot(d.velocity.x, d.velocity.y, d.velocity.z) : 0,
       deliveryInfo: d ? { length: d.length, variation: d.variation } : null,
       releaseTime: this.releaseT,
-      bowling: { bowler: this.bowler.name, style: this.bowler.style, pace: this.bowler.pace, timeline: { ...this.timeline } },
+      bowling: { bowler: this.bowler.name, style: this.bowler.style, pace: this.bowler.pace, timeline: { ...this.timeline }, order: this.bowlers },
       timingWindow: this.earlyWin,
       lateTimingWindow: lateWindow,
       contactQuality: w.contactQuality,
@@ -2538,6 +2559,7 @@ export class CricketGame {
     // Choose the next ball's field now (it depends on this result) so fielders walk to the new spots during the result
     // phase instead of being moved at the next start. relocate() also points every target at the new home.
     for (const f of w.fielders) { if (f.hasBall) f.hasBall = false; f.state = 'return'; }
+    if (summary?.overComplete && !state.complete) this.giveBall();
     relocate(w.fielders, this.presetFor(), this.handedness, this.keeperDistance(), bowlerSideX(this.bowler));
     for (const f of w.fielders) this.sendToSpot(f);
   }

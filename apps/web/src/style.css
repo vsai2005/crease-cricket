@@ -40,6 +40,8 @@ kbd{font-family:inherit;font-size:9px;opacity:.7;border:1px solid currentColor;p
 .motion-lab b{letter-spacing:.12em;font-size:12px;color:#ffd27a}
 .motion-lab button{margin-top:4px;padding:6px 10px;border:0;border-radius:8px;background:#ffd27a;color:#201000;font-weight:600;cursor:pointer}
 
+/* The next bowler's name in small type, only where the headline that carries it does not fit. */
+.delivery-label .who{display:none}
 /* Stage 5.1: short landscape screens (phones). The score panel and headline used to cover the far end of the pitch,
    hiding the bowler's run-up and the release point. Keep the centre-top of the view clear. */
 @media (max-height:500px) and (orientation:landscape){
@@ -47,7 +49,7 @@ kbd{font-family:inherit;font-size:9px;opacity:.7;border:1px solid currentColor;p
   .score-hud{top:42px;left:2%;transform:scale(.55);transform-origin:top left}
   .tracking-chip{top:12px;right:9%}
   .camera-mini{top:42px;right:2%;width:120px;height:90px}
-  .delivery-label{bottom:84px;left:2%}.delivery-label h2{display:none}
+  .delivery-label{bottom:84px;left:2%}.delivery-label h2{display:none}.delivery-label .who{display:inline}
   .bottom-hud{bottom:8px;left:2%;right:2%;padding-top:8px;gap:12px}.over-history>div>span{width:24px;height:24px;font-size:11px}
   .shot-card{top:42px;transform:scale(.7);transform-origin:top right}
   .interaction-bar,.run-bar{bottom:84px}
@@ -157,11 +159,14 @@ kbd{font-family:inherit;font-size:9px;opacity:.7;border:1px solid currentColor;p
 .results .result-overs li.w{border-color:#e0705f}
 .results .result-overs strong{font-size:20px;line-height:1}
 .results .result-overs small{position:absolute;top:3px;right:5px;font-size:10px;color:#ff9c8e}
+.results .result-bowlers{display:flex;flex-wrap:wrap;gap:4px 16px;margin:-6px 0 14px;font-size:12px;color:var(--muted)}
+.results .result-bowlers b{color:var(--text)}
 /* Phones held sideways: one row, so the fixed button does not cover overs 6 to 10. */
 @media (max-height:500px) and (orientation:landscape){
   .results .result-overs{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
   .results .result-overs small{top:auto;bottom:3px;right:4px}
   .results .result-overs li.w strong{transform:translateX(-6px)}
+  .results .result-bowlers{display:none}
 }
 .update-ready{display:flex;align-items:center;gap:14px;min-height:44px;margin:0 0 18px;padding:10px 16px;border:1px solid var(--gold);background:#0b1426e6;color:var(--text);font-size:13px}
 .update-ready b{color:var(--gold)}
@@ -216,7 +221,7 @@ kbd{font-family:inherit;font-size:9px;opacity:.7;border:1px solid currentColor;p
 /* Text straight on the stadium (no panel behind it) needs its own dark edge: grass and stands are bright now. */
 .delivery-label,.over-history{text-shadow:0 1px 2px #040a16,0 0 8px #040a16cc}
 .delivery-label p{font-size:11px;letter-spacing:1.2px;color:#f4f7fa}
-.over-history .tiny{color:#f4f7fa}
+.over-history .tiny{color:#f4f7fa}.over-history .figures{color:var(--gold)}
 
 /* Loading: a picture of the ground at once, under the same shade, until the real one is drawn with its crowd. */
 .world-poster{position:absolute;inset:0;pointer-events:none;background:url('/assets/textures/lobby_poster.webp') center/cover no-repeat;transition:opacity .6s ease-out,visibility 0s .6s}

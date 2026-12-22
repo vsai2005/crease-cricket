@@ -46,7 +46,7 @@ import { CROWD_PICTURES, crowdOfPeople, SEAT_LIGHT } from './render/crowdPeople'
 import { applyCrowdVat, CrowdReaction, crowdInstanceAttributes, loadCrowdVat, vatIndexChannel } from './render/crowdVat';
 import { BallStreak } from './render/ballStreak';
 import { BounceDetector, BounceMark } from './render/bounceMark';
-import { fieldingTrim, personaliseFielder } from './render/squad';
+import { dressBowler, fieldingTrim, personaliseFielder } from './render/squad';
 import { OUTFITS, SQUAD, tailor, type Outfit } from './render/squadKit';
 import { applyProportions, setKit, stripUnitScaleTracks, type KitKind } from './render/proportions';
 import { BottomHandIk } from './render/gripIk';
@@ -597,6 +597,7 @@ export class Stadium {
   private bowlerOffset = new THREE.Vector3();
   private plantOffset = new THREE.Vector3();
   private releaseStyle: BowlerStyle = 'pace';
+  private dressedAs?: string;
   private handBallScale = 1;
   /** Release fit (diagnostics): engine release height, the hand ball's height at the release frame, bowler scale. */
   releaseFit = { target: 0, hand: 0, scale: 1 };
@@ -1841,6 +1842,9 @@ export class Stadium {
       const actor=this.bowler;
       const tl=s.bowling?.timeline,relT=s.releaseTime??RELEASE_TIME,rel=s.delivery?.release,b=this.bowler.root;
       const style = s.bowling?.style ?? 'pace';
+      // A new bowler's look comes in at the mark, far from the camera. Until then (and in replays) it is the last ball's.
+      const who=s.phase==='ready'&&this.walkCmd.k>=1?s.bowling?.bowler:s.delivery?.bowler??s.bowling?.bowler;
+      if(who!==this.dressedAs){this.dressedAs=who;dressBowler(b,who);}
       if(rel&&!this.debug&&(rel.y!==this.releaseFit.target||style!==this.releaseStyle))this.calibrateBowler(rel.y,style);
       // Release spot of the root (the bowling hand reaches the engine's release point at the clip's release marker).
       // Before the first delivery there is no release point yet: use the nominal release geometry (bowling.ts).
