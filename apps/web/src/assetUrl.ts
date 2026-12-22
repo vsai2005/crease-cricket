@@ -1,12 +1,12 @@
 /**
- * Cache-busting for the files in public/assets (models, textures, environment maps). The host serves /assets/* with a
- * one-year immutable cache (right for Vite's hashed bundles, which share the folder), so a phone that played once kept
- * the old batter.glb after every redeploy. Each build stamps its own version (the deployed commit on Render, else the
- * build time), which changes the URL and forces a fresh download once per deploy.
+ * The address of a file in public/assets (models, textures, environment maps), with the version of its content. The
+ * host serves /assets/* with a one-year immutable cache, so a changed file needs a new address. The version comes from
+ * the file itself (vite.config.ts), so files that did not change keep their address and are not downloaded again.
  */
-declare const __ASSET_VERSION__: string;
-const VERSION = typeof __ASSET_VERSION__ === 'string' ? __ASSET_VERSION__ : 'dev';
+declare const __ASSET_VERSIONS__: Record<string, string>;
+const VERSIONS = (() => { try { return __ASSET_VERSIONS__; } catch { return {}; /* unit tests run without Vite's defines */ } })();
 
 export function assetUrl(path: string): string {
-  return `${path}${path.includes('?') ? '&' : '?'}v=${VERSION}`;
+  const version = VERSIONS[path];
+  return version ? `${path}?v=${version}` : path;
 }

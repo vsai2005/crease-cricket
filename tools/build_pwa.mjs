@@ -1,7 +1,7 @@
-import { createHash } from 'node:crypto';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { sha256, versionOf } from './asset_versions.mjs';
 
 const CACHE_PREFIX = 'crease-precache-';
 // Also skips Azure's config file. Azure answers requests for it with 404, and one missing file stops the whole offline
@@ -9,13 +9,45 @@ const CACHE_PREFIX = 'crease-precache-';
 const OUTPUTS = new Set(['sw.js', 'precache.json', 'staticwebapp.config.json']);
 
 const workerHandlers = `
+// ASSETS and OPTIONAL: address -> [version, integrity]. Saved files are filed under address + version.
+const has = (list, path) => Object.prototype.hasOwnProperty.call(list, path);
+const key = (path) => path + '?v=' + (ASSETS[path] ?? OPTIONAL[path])[0];
+// Files whose name already carries a hash. The game asks for them without a version.
+const HASHED_NAME = /-[\\w-]{8}\\.(?:js|css|wasm)$|^\\/assets\\/players\\//;
+
+// Asks with the address the game uses, so a file it has just loaded comes from the browser's own copy. The integrity check
+// refuses a stale copy, or a file from another version while the site is being updated.
+async function download(path) {
+  const url = path.startsWith('/assets/') && !HASHED_NAME.test(path) ? key(path) : path;
+  const get = async (cache) => {
+    const response = await fetch(new Request(url, { cache, integrity: ASSETS[path][1], redirect: 'error' }));
+    if (!response.ok) throw new TypeError(path + ': ' + response.status);
+    return response;
+  };
+  try { return await get('default'); } catch { return get('reload'); }
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
-    await cache.addAll([...ASSETS].map((path) => new Request(path, { cache: 'reload', redirect: 'error' })));
-    // Take over as soon as the new version is cached: phones rarely close the tab, so waiting meant the old game forever.
-    await self.skipWaiting();
+    const save = async (path) => {
+      const name = key(path);
+      if (await cache.match(name)) return; // from an install that was cut short
+      // Unchanged files are copied from the version saved before. Optional ones are only kept, never downloaded here.
+      const file = await caches.match(name) ?? (has(ASSETS, path) ? await download(path) : undefined);
+      if (file) await cache.put(name, file);
+    };
+    await Promise.all([...Object.keys(ASSETS), ...Object.keys(OPTIONAL)].map(save));
   })());
+});
+
+// An open page keeps the worker it started with, so an update cannot disturb a match. A page asks the new worker to take over
+// when it already runs that version itself (it names its own script), or when the player asked for the update (no script).
+self.addEventListener('message', (event) => {
+  if (event.data?.type !== 'crease:take-over') return;
+  const accepted = !event.data.script || has(ASSETS, event.data.script);
+  event.ports[0]?.postMessage(accepted);
+  if (accepted) event.waitUntil(self.skipWaiting());
 });
 
 self.addEventListener('activate', (event) => {
@@ -32,24 +64,24 @@ async function serve(request, asset, navigation) {
   // Pages are network-first (the saved copy only offline), so a new deploy shows on the next load; hashed files and
   // models stay cache-first.
   if (asset && !navigation) {
-    const cached = await cache.match(asset);
+    const cached = await cache.match(key(asset));
     if (cached) return cached;
   }
   try {
     return await fetch(request);
   } catch (error) {
     if (!navigation) throw error;
-    return (asset ? await cache.match(asset) : undefined) ?? await cache.match('/index.html') ?? Response.error();
+    return (asset ? await cache.match(key(asset)) : undefined) ?? await cache.match(key('/index.html')) ?? Response.error();
   }
 }
 
 async function serveOptional(request, asset) {
   const cache = await caches.open(CACHE_NAME);
-  const cached = await cache.match(asset);
+  const cached = await cache.match(key(asset));
   if (cached) return cached;
   const response = await fetch(request);
   // A full disk must not cost the player the file that has just arrived.
-  if (response.ok) await cache.put(asset, response.clone()).catch(() => undefined);
+  if (response.ok) await cache.put(key(asset), response.clone()).catch(() => undefined);
   return response;
 }
 
@@ -59,15 +91,19 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  if (OPTIONAL.has(url.pathname)) return event.respondWith(serveOptional(request, url.pathname));
+  // A page from a newer version asks for its own files. The saved ones are the wrong version, so the network answers.
+  const list = has(ASSETS, url.pathname) ? ASSETS : has(OPTIONAL, url.pathname) ? OPTIONAL : null;
+  const version = url.searchParams.get('v');
+  if (list && version && version !== list[url.pathname][0]) return;
+
+  if (list === OPTIONAL) return event.respondWith(serveOptional(request, url.pathname));
   const navigation = request.mode === 'navigate';
   const index = url.pathname.endsWith('/') ? url.pathname + 'index.html' : url.pathname + '/index.html';
-  const asset = ASSETS.has(url.pathname) ? url.pathname : navigation && ASSETS.has(index) ? index : null;
+  const asset = list ? url.pathname : navigation && has(ASSETS, index) ? index : null;
   if (asset || navigation) event.respondWith(serve(request, asset, navigation));
 });
 `;
 
-const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 // Skip benchmark-only pose models and the stadium source PNGs. Runtime maps are packed in stadium.glb.
 const NOT_PRECACHED = /^(?:models\/pose_landmarker_(?:full|heavy)\.task|assets\/textures\/stadium_[a-z_]+\.png)$/;
 
@@ -87,7 +123,10 @@ async function readAssets(root, parent = []) {
     } else if (entry.isFile()) {
       if (NOT_PRECACHED.test(parts.join('/'))) continue;
       const bytes = await readFile(join(root, ...parts));
-      assets.push({ url: '/' + parts.map(encodeURIComponent).join('/'), bytes: bytes.length, sha256: sha256(bytes) });
+      assets.push({
+        url: '/' + parts.map(encodeURIComponent).join('/'), bytes: bytes.length, sha256: sha256(bytes),
+        integrity: `sha256-${sha256(bytes, 'base64')}`,
+      });
     }
   }
   return assets;
@@ -105,9 +144,9 @@ export async function buildPwa(outputDirectory = 'dist') {
   const version = sha256(JSON.stringify({ cachePrefix: CACHE_PREFIX, workerHandlers, assets, optional }));
   const cacheName = `${CACHE_PREFIX}${version}`;
   const precache = { version, cacheName, assets, optional };
+  const list = (files) => JSON.stringify(Object.fromEntries(files.map(({ url, sha256: sha, integrity }) => [url, [versionOf(sha), integrity]])));
   const worker = `// Generated from the Vite output.\nconst CACHE_PREFIX = ${JSON.stringify(CACHE_PREFIX)};\n`
-    + `const CACHE_NAME = ${JSON.stringify(cacheName)};\nconst ASSETS = new Set(${JSON.stringify(assets.map(({ url }) => url))});\n`
-    + `const OPTIONAL = new Set(${JSON.stringify(optional.map(({ url }) => url))});\n`
+    + `const CACHE_NAME = ${JSON.stringify(cacheName)};\nconst ASSETS = ${list(assets)};\nconst OPTIONAL = ${list(optional)};\n`
     + workerHandlers;
   await writeFile(join(directory, 'precache.json'), `${JSON.stringify(precache, null, 2)}\n`);
   await writeFile(join(directory, 'sw.js'), worker);

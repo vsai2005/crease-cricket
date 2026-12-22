@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -27,6 +28,86 @@ async function buildFixture(files: Record<string, string>) {
     await writeFile(join(directory, ...parts), bytes);
   }
   return directory;
+}
+
+const ORIGIN = 'https://cricket.example';
+
+/** An in-memory CacheStorage with the few methods the worker uses. */
+class FakeCaches {
+  full = false;
+  private readonly stores = new Map<string, Map<string, Response>>();
+  saved(name: string) { return [...this.stores.get(name)?.keys() ?? []]; }
+  async keys() { return [...this.stores.keys()]; }
+  async delete(name: string) { return this.stores.delete(name); }
+  async match(key: string) {
+    for (const store of this.stores.values()) if (store.has(key)) return store.get(key)!.clone();
+    return undefined;
+  }
+  async open(name: string) {
+    if (!this.stores.has(name)) this.stores.set(name, new Map());
+    const store = this.stores.get(name)!;
+    return {
+      match: async (key: string) => store.get(key)?.clone(),
+      put: async (key: string, response: Response) => {
+        if (this.full) throw new DOMException('full', 'QuotaExceededError');
+        store.set(key, response);
+      },
+    };
+  }
+}
+
+/** Serves a build directory and checks integrity, as a browser does. */
+class FakeSite {
+  offline = false;
+  /** What the browser's own cache still holds, by path. Only a request with cache 'reload' gets past it. */
+  stale: Record<string, string> = {};
+  readonly missing = new Set<string>();
+  readonly requests: Array<{ url: string; cache: string; integrity: string; redirect: string }> = [];
+  constructor(private readonly directory: string) {}
+  readonly fetch = async (request: { url: string; cache?: string; integrity?: string; redirect?: string }) => {
+    const { url, cache = '', integrity = '', redirect = '' } = request, path = new URL(url).pathname;
+    this.requests.push({ url, cache, integrity, redirect });
+    if (this.offline) throw new TypeError('offline');
+    if (this.missing.has(path)) return new Response('missing', { status: 404 });
+    const body = cache === 'default' && this.stale[path] !== undefined ? this.stale[path]
+      : await readFile(join(this.directory, ...decodeURIComponent(path).split('/')), 'utf8');
+    if (integrity && integrity !== `sha256-${createHash('sha256').update(body).digest('base64')}`) throw new TypeError(`${path}: integrity`);
+    return new Response(body);
+  };
+}
+
+/** Runs the built sw.js and sends it events. */
+async function startWorker(directory: string, caches: FakeCaches, site: FakeSite) {
+  type Handler = (event: object) => void;
+  const listeners = new Map<string, Handler>(), claim = vi.fn(async () => undefined), skipWaiting = vi.fn(async () => undefined);
+  class LocalRequest extends Request {
+    constructor(path: string, options: RequestInit) { super(new URL(path, ORIGIN), options); }
+  }
+  runInNewContext(await readFile(join(directory, 'sw.js'), 'utf8'), {
+    caches, fetch: site.fetch, URL, Request: LocalRequest, Response, TypeError,
+    self: { location: { origin: ORIGIN }, clients: { claim }, skipWaiting, addEventListener: listeners.set.bind(listeners) },
+  });
+  return {
+    claim, skipWaiting,
+    async run(name: 'install' | 'activate') {
+      let job: Promise<void> | undefined;
+      listeners.get(name)!({ waitUntil: (operation: Promise<void>) => { job = operation; } });
+      expect(job).toBeDefined();
+      await job;
+    },
+    /** The text of the worker's answer, or undefined when it leaves the request to the browser. */
+    async text(path: string, mode = 'navigate', method = 'GET') {
+      let job: Promise<Response> | undefined;
+      listeners.get('fetch')!({
+        request: { url: new URL(path, ORIGIN).href, mode, method, headers: new Headers() },
+        respondWith: (response: Promise<Response>) => { job = response; },
+      });
+      return (await job)?.text();
+    },
+    ask: (script: string | undefined) => new Promise<unknown>(resolve => {
+      listeners.get('message')!({ data: { type: 'crease:take-over', script }, ports: [{ postMessage: resolve }], waitUntil: () => undefined });
+    }),
+  };
 }
 
 afterEach(async () => {
@@ -67,7 +148,6 @@ describe('versioned precache', () => {
   });
 
   it('installs only local assets, cleans old game caches and serves game and lab offline', async () => {
-    const prefix = 'https://cricket.example';
     const files = {
       'index.html': 'Game', 'apps/motion-lab/index.html': 'Lab', 'assets/v.js': 'Chunk',
       'assets/stadium.glb': 'Packed', 'assets/free-A.js': 'Controls',
@@ -75,70 +155,109 @@ describe('versioned precache', () => {
     };
     const directory = await buildFixture({ ...files, 'assets/textures/stadium_grass_color.png': 'Source only' });
     const { cacheName, optional } = await buildPwa(directory);
-    const responses = Object.fromEntries(Object.entries(files).map(([path, data]) => ['/' + path, data]));
-    const cache = {
-      addAll: vi.fn(async (_requests: Request[]) => undefined),
-      match: vi.fn(async (key: string) => responses[key] ? new Response(responses[key]) : undefined),
-    };
-    const caches = {
-      open: vi.fn(async () => cache), keys: async () => ['crease-precache-old', cacheName, 'unrelated-cache'],
-      delete: vi.fn(async (_name: string) => true),
-    };
-    const claim = vi.fn(async () => undefined);
-    const skipWaiting = vi.fn(async () => undefined);
-    const fetch = vi.fn(async () => { throw new TypeError('offline'); });
-    interface WorkerEvent {
-      request?: { url: string; mode: string; method: string; headers: Headers };
-      waitUntil?(operation: Promise<void>): void;
-      respondWith?(operation: Promise<Response>): void;
-    }
-    const listeners = new Map<string, (event: WorkerEvent) => void>();
-    class LocalRequest extends Request {
-      constructor(path: string, options: RequestInit) { super(new URL(path, prefix), options); }
-    }
-    runInNewContext(await readFile(join(directory, 'sw.js'), 'utf8'), {
-      caches, fetch, URL, Request: LocalRequest, Response,
-      self: { location: { origin: prefix }, clients: { claim }, skipWaiting, addEventListener: listeners.set.bind(listeners) },
-    });
-    for (const name of ['install', 'activate']) {
-      let operation: Promise<void> | undefined;
-      listeners.get(name)!({ waitUntil: (job) => { operation = job; } });
-      expect(operation).toBeDefined();
-      await operation;
-    }
-    const [requests] = cache.addAll.mock.calls[0];
-    // The cache fixture includes camera files from a prior online session.
-    const deferred=['/assets/free-A.js','/models/pose_landmarker_lite.task','/wasm/vision_wasm_internal.wasm'];
-    expect(optional.map(a=>a.url)).toEqual(deferred);
-    expect(requests.map(({ url }) => url)).toEqual(Object.keys(responses).filter(p=>!deferred.includes(p)).sort().map((path) => prefix + path));
-    expect(requests.every(({ cache, redirect }) => cache === 'reload' && redirect === 'error')).toBe(true);
-    expect(caches.delete.mock.calls).toEqual([['crease-precache-old']]);
-    expect(claim).toHaveBeenCalledOnce();
-    expect(skipWaiting).toHaveBeenCalledOnce(); // a new deploy takes over without waiting for every tab to close
+    const caches = new FakeCaches();
+    await caches.open('crease-precache-old');
+    await caches.open('unrelated-cache');
+    const site = new FakeSite(directory), worker = await startWorker(directory, caches, site);
+    await worker.run('install');
+    await worker.run('activate');
+    const deferred = ['/assets/free-A.js', '/models/pose_landmarker_lite.task', '/wasm/vision_wasm_internal.wasm'];
+    expect(optional.map(a => a.url)).toEqual(deferred);
+    expect(site.requests.map(({ url }) => new URL(url).pathname).sort())
+      .toEqual(Object.keys(files).map(f => '/' + f).filter(f => !deferred.includes(f)).sort());
+    expect(site.requests.every(({ redirect, integrity }) => redirect === 'error' && integrity.startsWith('sha256-'))).toBe(true);
+    expect(await caches.keys()).toEqual(['unrelated-cache', cacheName]);
+    expect(worker.claim).toHaveBeenCalledOnce();
 
-    const request = async (url: string, mode = 'navigate', method = 'GET') => {
-      let operation: Promise<Response> | undefined;
-      listeners.get('fetch')!({
-        request: { url, mode, method, headers: new Headers() },
-        respondWith: (response) => { operation = response; },
-      });
-      return (await operation)?.text();
-    };
-    expect(await request(`${prefix}/`)).toBe('Game');
-    expect(await request(`${prefix}/apps/motion-lab`)).toBe('Lab');
-    expect(await request(`${prefix}/apps/motion-lab/`)).toBe('Lab');
+    // Camera files come from an earlier online session.
+    for (const path of deferred) await worker.text(path, 'cors');
+    site.requests.length = 0;
+    site.offline = true;
+    expect(await worker.text('/')).toBe('Game');
+    expect(await worker.text('/apps/motion-lab')).toBe('Lab');
+    expect(await worker.text('/apps/motion-lab/')).toBe('Lab');
     // Pages try the network first (a new deploy shows on the next load) and fall back to the saved page offline.
-    expect(fetch).toHaveBeenCalledTimes(3);
-    expect(await request(`${prefix}/assets/v.js?build=1`, 'cors')).toBe('Chunk');
-    expect(await request(`${prefix}/assets/stadium.glb?v=new-build`, 'cors')).toBe('Packed');
-    expect(await request(`${prefix}/assets/free-A.js`, 'cors')).toBe('Controls');
-    expect(await request(`${prefix}/models/pose_landmarker_lite.task`, 'cors')).toBe('Lite');
-    expect(await request(`${prefix}/wasm/vision_wasm_internal.wasm`, 'cors')).toBe('Vision');
-    expect(fetch).toHaveBeenCalledTimes(3); // hashed files stay cache-first
-    expect(await request(`${prefix}/match/replay`)).toBe('Game');
-    expect(await request(`${prefix}/`, 'cors', 'POST')).toBeUndefined();
-    expect(await request('https://other.example/foreign.js')).toBeUndefined();
-    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(site.requests).toHaveLength(3);
+    expect(await worker.text('/assets/v.js?build=1', 'cors')).toBe('Chunk');
+    expect(await worker.text('/assets/stadium.glb', 'cors')).toBe('Packed');
+    expect(await worker.text('/assets/free-A.js', 'cors')).toBe('Controls');
+    expect(await worker.text('/models/pose_landmarker_lite.task', 'cors')).toBe('Lite');
+    expect(await worker.text('/wasm/vision_wasm_internal.wasm', 'cors')).toBe('Vision');
+    expect(site.requests).toHaveLength(3); // saved files need no network
+    expect(await worker.text('/match/replay')).toBe('Game');
+    expect(await worker.text('/', 'cors', 'POST')).toBeUndefined();
+    expect(await worker.text('https://other.example/foreign.js')).toBeUndefined();
+    expect(site.requests).toHaveLength(4);
+  });
+
+  it('downloads only the changed files of an update and keeps the optional ones', async () => {
+    const directory = await buildFixture({
+      'index.html': 'Game 1', 'assets/game-AAAAAAAA.js': 'Code 1', 'assets/stadium.glb': 'Stadium', 'assets/batter.glb': 'Batter 1',
+      'assets/batter_premium.glb': 'Premium', 'assets/squad_premium.glb': 'Squad 1',
+    });
+    await buildPwa(directory);
+    const caches = new FakeCaches(), site = new FakeSite(directory), first = await startWorker(directory, caches, site);
+    await first.run('install');
+    await first.run('activate');
+    for (const path of ['/assets/batter_premium.glb', '/assets/squad_premium.glb']) await first.text(path, 'cors');
+
+    await rm(join(directory, 'assets', 'game-AAAAAAAA.js'));
+    for (const [path, text] of [['index.html', 'Game 2'], ['assets/game-BBBBBBBB.js', 'Code 2'], ['assets/batter.glb', 'Batter 2'],
+      ['assets/squad_premium.glb', 'Squad 2']]) await writeFile(join(directory, path!), text!);
+    const next = await buildPwa(directory), versionOf = (url: string) => next.assets.find(a => a.url === url)!.sha256.slice(0, 12);
+    site.requests.length = 0;
+    const second = await startWorker(directory, caches, site);
+    await second.run('install');
+    // Asked for with the game's own addresses, so what the game has just loaded comes from the browser's cache.
+    expect(site.requests.map(({ url }) => url.slice(ORIGIN.length)).sort())
+      .toEqual([`/assets/batter.glb?v=${versionOf('/assets/batter.glb')}`, '/assets/game-BBBBBBBB.js', '/index.html']);
+    await second.run('activate');
+    site.offline = true;
+    expect(await second.text('/assets/stadium.glb', 'cors')).toBe('Stadium');
+    expect(await second.text('/assets/batter.glb', 'cors')).toBe('Batter 2');
+    expect(await second.text('/assets/batter_premium.glb', 'cors')).toBe('Premium');
+    await expect(second.text('/assets/squad_premium.glb', 'cors')).rejects.toThrow('offline'); // changed: not the old one
+  });
+
+  it('gives a newer page its own files instead of the saved older ones', async () => {
+    const directory = await buildFixture({ 'index.html': 'Game', 'assets/stadium.glb': 'Stadium' });
+    const { assets } = await buildPwa(directory), version = assets.find(a => a.url === '/assets/stadium.glb')!.sha256.slice(0, 12);
+    const worker = await startWorker(directory, new FakeCaches(), new FakeSite(directory));
+    await worker.run('install');
+    expect(await worker.text(`/assets/stadium.glb?v=${version}`, 'cors')).toBe('Stadium');
+    expect(await worker.text('/assets/stadium.glb?v=another', 'cors')).toBeUndefined(); // left to the browser
+  });
+
+  it('refuses a stale file and an incomplete install, then continues where it stopped', async () => {
+    const directory = await buildFixture({ 'index.html': 'Game', 'assets/stadium.glb': 'Stadium' });
+    await buildPwa(directory);
+    const caches = new FakeCaches(), site = new FakeSite(directory);
+    site.stale = { '/index.html': 'Older page' }; // the browser's own copy
+    site.missing.add('/assets/stadium.glb');
+    await expect((await startWorker(directory, caches, site)).run('install')).rejects.toThrow('/assets/stadium.glb: 404');
+    expect(site.requests.filter(r => r.url === ORIGIN + '/index.html').map(r => r.cache)).toEqual(['default', 'reload']);
+    site.missing.clear();
+    site.requests.length = 0;
+    const again = await startWorker(directory, caches, site);
+    await again.run('install');
+    expect(site.requests).toHaveLength(1); // only the file that was missing
+    site.offline = true;
+    expect(await again.text('/')).toBe('Game');
+  });
+
+  // It used to take over at once, and the page then reloaded itself in the middle of a match.
+  it('waits after an update until a page of its own version, or the player, asks it to take over', async () => {
+    const directory = await buildFixture({ 'index.html': 'Game', 'assets/game-BBBBBBBB.js': 'Code 2' });
+    await buildPwa(directory);
+    const worker = await startWorker(directory, new FakeCaches(), new FakeSite(directory));
+    await worker.run('install');
+    expect(worker.skipWaiting).not.toHaveBeenCalled();
+    expect(await worker.ask('/assets/game-AAAAAAAA.js')).toBe(false); // an older page keeps the worker it has
+    expect(worker.skipWaiting).not.toHaveBeenCalled();
+    expect(await worker.ask('/assets/game-BBBBBBBB.js')).toBe(true);
+    expect(worker.skipWaiting).toHaveBeenCalledTimes(1);
+    expect(await worker.ask(undefined)).toBe(true); // the player pressed Update
+    expect(worker.skipWaiting).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -149,36 +268,20 @@ it.each(['assets/batter_premium.glb','assets/squad_premium.glb','assets/textures
   const directory = await buildFixture({ 'index.html': 'Game', 'assets/batter.glb': 'Standard', [path]: 'Full' });
   const first = await buildPwa(directory);
   expect(first.assets.map(({ url }) => url)).toEqual(['/assets/batter.glb', '/index.html']);
-  const stored = new Map<string, Response>();
-  const cache = {
-    addAll: vi.fn(async (_requests: Request[]) => undefined),
-    match: async (key: string) => stored.get(key)?.clone(),
-    put: vi.fn(async (key: string, response: Response) => void stored.set(key, response)),
-  };
-  const fetch = vi.fn(async (): Promise<Response> => new Response('Full'));
-  type Handler = (event: { request: object; respondWith(job: Promise<Response>): void }) => void;
-  const listeners = new Map<string, Handler>();
-  const prefix = 'https://cricket.example';
-  runInNewContext(await readFile(join(directory, 'sw.js'), 'utf8'), {
-    caches: { open: async () => cache }, fetch, URL, Request, Response,
-    self: { location: { origin: prefix }, addEventListener: listeners.set.bind(listeners) },
-  });
-  const ask = () => {
-    let job: Promise<Response> | undefined;
-    listeners.get('fetch')!({
-      request: { url: prefix + '/' + path + '?v=1', mode: 'cors', method: 'GET', headers: new Headers() },
-      respondWith: (response) => { job = response; },
-    });
-    return job!;
-  };
-  fetch.mockRejectedValueOnce(new TypeError('offline'));
+  const caches = new FakeCaches(), site = new FakeSite(directory), worker = await startWorker(directory, caches, site);
+  const ask = () => worker.text('/' + path, 'cors');
+  site.offline = true;
   await expect(ask()).rejects.toThrow('offline');
-  fetch.mockResolvedValueOnce(new Response('missing', { status: 404 }));
-  expect((await ask()).status).toBe(404);
-  expect(stored.size).toBe(0);
-  cache.put.mockRejectedValueOnce(new DOMException('full', 'QuotaExceededError'));
-  for (let i = 0; i < 3; i++) expect(await (await ask()).text()).toBe('Full');
-  expect(fetch).toHaveBeenCalledTimes(4); // two failures, one unsaved download, one saved; the last is from the cache
+  site.offline = false;
+  site.missing.add('/' + path);
+  expect(await ask()).toBe('missing');
+  expect(caches.saved(first.cacheName)).toEqual([]);
+  site.missing.clear();
+  caches.full = true;
+  expect(await ask()).toBe('Full');
+  caches.full = false;
+  for (let i = 0; i < 2; i++) expect(await ask()).toBe('Full');
+  expect(site.requests).toHaveLength(4); // two failures, one unsaved download, one saved; the last is from the cache
   await writeFile(join(directory, path), 'Newer');
   expect((await buildPwa(directory)).version).not.toBe(first.version);
 });

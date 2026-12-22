@@ -48,6 +48,7 @@ import { currentOver, DEFAULT_OVERS, MATCH_OVERS, matchTarget, oversLabel, overT
 import { AutoGraphics, graphicsChoice, RefreshPacer } from './render/graphics';
 import { DeliveryTiming } from './deliveryTiming';
 import { PerfOverlay } from './perfOverlay';
+import { startAppUpdates, type AppUpdates } from './appUpdate';
 
 /** Most game time one rendered frame may simulate: six 1/120 s physics steps. */
 const MAX_PLAY_DT=0.05;
@@ -385,6 +386,16 @@ function App(){
   logEvent({type:'gesture',command:cmd.type,sector:cmd.sector??'',confidence:+cmd.confidence.toFixed(2),state:st});
   if(cmd.type==='stop')holdBowler('gesture');else if(cmd.type==='ready')readyUp();else if(cmd.type==='inspect'&&cmd.bearingDeg!==undefined)lookAt(cmd.bearingDeg);
  }
+ // A new version of the game: offered in the lobby, never during a match (appUpdate.ts).
+ const [updateReady,setUpdateReady]=useState(false),updates=useRef<AppUpdates|null>(null);
+ useEffect(()=>{
+  if(!import.meta.env.PROD||!('serviceWorker'in navigator))return;
+  updates.current=startAppUpdates(navigator.serviceWorker,new URL(import.meta.url).pathname,()=>setUpdateReady(true));
+  const back=()=>{if(!document.hidden&&screenRef.current!=='play')updates.current?.check();};
+  document.addEventListener('visibilitychange',back);
+  return()=>document.removeEventListener('visibilitychange',back);
+ },[]);
+ useEffect(()=>{if(screen==='lobby')updates.current?.check();},[screen]);
  function skipReplay(){player.current.stop();setReplaying(false);if(arena.current)arena.current.replaying=false;}
  useEffect(()=>{
    if(!host.current)return;
@@ -844,7 +855,7 @@ function App(){
   {!playing&&!drawn&&!error&&<div className="load-bar" role="progressbar" aria-label="Loading the stadium" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}><span>{progress<100?`Loading the stadium · ${progress}%`:'Getting the players ready…'}</span><div><i className={progress<100?'':'busy'} style={{width:`${progress}%`}}/></div></div>}<output hidden id="game-state" data-phase={snap.phase} data-stage={snap.stage} data-time={snap.time} data-contact={snap.manualBatting?.arrival?.contact??snap.contactTime} data-frame-p95={telemetry.current.snapshot().frame.p95Ms} data-frame-samples={telemetry.current.snapshot().frame.samples}/>
   <header className="masthead"><a className="wordmark" href="#" onClick={e=>{e.preventDefault();leave();}}><span className="brand-icon">C</span>CREASE<span className="brand-dot">.</span></a><span className="edition">MOTION CRICKET <i/> FIRST INNINGS / 01</span><div className="header-actions"><span className="local-indicator"><i/> LOCAL PLAY</span><button className="icon-button" aria-label="Open settings" onClick={()=>{if(playing)pause();setSettings(true);}}>⚙</button></div></header>
   {error&&<div role="alert" className="error-banner">{error}<button onClick={()=>setError('')}>Dismiss</button></div>}
-  {screen==='lobby'&&<section className="lobby panel-enter"><div className="eyebrow"><span/> THE GAME MOVES WITH YOU</div><h1>Your movement.<br/>Your <em>moment.</em></h1><p className="intro">Step up. Find your timing. Own the over.<br/>Cricket, played with your whole body.</p><div className="lobby-actions"><button className="primary" onClick={()=>navigate('setup')}>Quick match <span>↗</span></button><button className="text-button" onClick={()=>{setDifficulty('practice');navigate('setup');}}>Practice mode <span>→</span></button></div><div className="lobby-detail"><span>01 <b>One, five or ten overs.</b></span><span>02 <b>No controller required.</b></span><span>03 <b>Your camera stays private.</b></span></div></section>}
+  {screen==='lobby'&&<section className="lobby panel-enter">{updateReady&&<button className="update-ready" onClick={()=>updates.current?.apply()}>A new version is ready <b>Update</b></button>}<div className="eyebrow"><span/> THE GAME MOVES WITH YOU</div><h1>Your movement.<br/>Your <em>moment.</em></h1><p className="intro">Step up. Find your timing. Own the over.<br/>Cricket, played with your whole body.</p><div className="lobby-actions"><button className="primary" onClick={()=>navigate('setup')}>Quick match <span>↗</span></button><button className="text-button" onClick={()=>{setDifficulty('practice');navigate('setup');}}>Practice mode <span>→</span></button></div><div className="lobby-detail"><span>01 <b>One, five or ten overs.</b></span><span>02 <b>No controller required.</b></span><span>03 <b>Your camera stays private.</b></span></div></section>}
   {screen==='lobby'&&<aside className="ground-tag"><span className="eyebrow">YOUR HOME GROUND</span><h2>Horizon Oval</h2><p>Fictional ground · Evening session</p><div className="ground-line"/><span className="tiny">ORIGINAL STADIUM / PROCEDURAL ATHLETES</span></aside>}
   {screen==='setup'&&<section className="menu-card panel-enter"><div className="eyebrow">PREPARE YOUR INNINGS</div><h2>Make it your game.</h2><p>{role==='bowl'?`The computer needs ${matchTarget(matchOvers,difficulty,'bowl')} in ${oversLabel(matchOvers)}. Stop it.`:`Score ${matchTarget(matchOvers,difficulty,'bat')} in ${oversLabel(matchOvers)} to win.`}</p><div className="form-grid"><label>Match length<select value={matchOvers} onChange={e=>changeMatchOvers(Number(e.target.value) as MatchOvers)}>{MATCH_OVERS.map(n=><option key={n} value={n}>{n===1?'1 over · quick':n===5?'5 overs · about 10 minutes':'10 overs · about 20 minutes'}</option>)}</select></label><label>Difficulty<select value={difficulty} onChange={e=>setDifficulty(e.target.value as Difficulty)}><option value="practice">Practice · generous timing</option><option value="club">Quick match · Club</option><option value="pro">Quick match · Pro</option></select></label><label>Batting hand<select value={hand} onChange={e=>setHand(e.target.value as 'left'|'right')}><option value="right">Right-handed</option><option value="left">Left-handed</option></select></label><label>Control mode<select value={input} onChange={e=>changeInput(e.target.value as typeof input)}><option value="manual">Keyboard / pointer · manual</option><option value="camera">Camera · air batting</option></select></label><label>Movement<select value={mode} onChange={e=>setMode(e.target.value as 'compact'|'full')}><option value="compact">Compact / seated</option><option value="full">Full body</option></select></label>{input==='camera'&&<><label>Bat control<select value={control} onChange={e=>setControl(e.target.value as ControlMode)}><option value="beginner">Beginner · any swing near the ball hits</option><option value="easy">Easy · swing on time to hit</option><option value="natural">Natural · your real bat path</option></select></label><label>Session<select value={session} onChange={e=>setSession(e.target.value as 'match'|'free')}><option value="match">Play deliveries</option><option value="free">Free bat · practise, no ball</option></select></label></>}<label>You play<select value={role} onChange={e=>{setRole(e.target.value as 'bat'|'bowl');if(e.target.value==='bowl')changeInput('manual');}}><option value="bat">Bat · face the bowler</option><option value="bowl">Bowl · to an AI batter (keyboard)</option></select></label></div><div className="notice">{input==='manual'?'Aim with the direction stick and choose a shot. Open Settings to change your controls.':'Use gentle air swings in a clear space. No physical bat is needed. Camera inference runs on this device.'}</div><button className="primary" disabled={!loaded} onClick={()=>void begin()}> {!loaded?'Preparing the stadium…':input==='camera'?'Set up camera':matchOvers===1?'Start the over':'Start the match'} <span>→</span></button><button className="text-button" onClick={()=>navigate('lobby')}>← Back to ground</button></section>}
   {input==='camera'&&(screen==='camera'||playing)&&<div className={`camera-preview ${screen==='camera'?'camera-setup':'camera-mini'}`} style={{aspectRatio:String(videoAspect)}}><video ref={video} muted autoPlay playsInline onLoadedMetadata={fitPreview} onResize={fitPreview}/>{status.state!=='stopped'&&<CameraOverlay frameRef={frameRef} batRef={batPoseRef} video={video} lab={labActive?lab:null} body={()=>motion.current?.body??null}/>}<span>{status.message}</span></div>}
@@ -935,13 +946,4 @@ if(matchMedia('(pointer: coarse)').matches){
  };
  lock();
  document.addEventListener('pointerup',enter,{passive:true});
-}
-if('serviceWorker'in navigator&&import.meta.env.PROD){
-  // A new deploy's worker takes over (skipWaiting in tools/build_pwa.mjs): reload once so the page runs the new game.
-  const hadController=!!navigator.serviceWorker.controller;let reloaded=false;
-  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload();}});
-  const register=()=>navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>undefined);
-  // On a first visit the worker downloads every file again for offline play: let the game finish loading first.
-  if(hadController)void register();
-  else{const late=setTimeout(register,60_000);addEventListener('crease:loaded',()=>{clearTimeout(late);void register();},{once:true});}
 }

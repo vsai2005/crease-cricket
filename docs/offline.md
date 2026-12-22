@@ -6,6 +6,23 @@ Run `npm run preview`, open the game on localhost, and wait for its service work
 
 The worker uses the currently active build for known assets and navigation to the game and Motion Lab. Unknown navigations fall back to the game when the network is unavailable. Only files included in the build are cached. The worker ignores cross-origin requests and leaves unrelated caches intact. The new worker activates as soon as its core install completes and removes older game caches. Browser storage may be cleared or evicted, in which case another online visit is needed.
 
+## Updates
+
+An update never reloads an open page. Until 2026-12-22 it did, and a match in progress was lost.
+
+- Every file in `public/assets` has a version made from its content in its address (`tools/asset_versions.mjs`, `assetUrl.ts`).
+  Files that did not change keep their address.
+- Opening the game online always loads the newest page. It asks for its own file versions, so it never gets an older saved
+  model. The new worker saves the new version in the background: unchanged files are copied from the older copy, files
+  the game has just loaded come from the browser's cache, and only the rest is downloaded. Each file is checked against its
+  hash. A download that was cut short continues at the next visit.
+- The new worker waits. The page names its own script, and the worker takes over at once if it belongs to that version.
+- A page that stays open looks for updates outside a match, at most every half hour. If there is one, the lobby shows
+  "A new version is ready". Pressing it loads the new version.
+
+Measured in Chrome with an empty profile at 844 × 390, before compression: first visit 42.9 MB (72.2 before), an update with new
+code and one changed model 7.0 MB (at least 41.5 before).
+
 ## Local state
 
 - `useSettingsStore` in `packages/ui` stores sound, graphics quality, large HUD text and automatic bowling in `localStorage` under `crease-settings`. Use `GraphicsQuality` for the `balanced` and `low` graphics settings. The existing labelled game controls can consume the hook directly.

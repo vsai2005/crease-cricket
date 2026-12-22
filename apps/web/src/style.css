@@ -163,6 +163,8 @@ kbd{font-family:inherit;font-size:9px;opacity:.7;border:1px solid currentColor;p
   .results .result-overs small{top:auto;bottom:3px;right:4px}
   .results .result-overs li.w strong{transform:translateX(-6px)}
 }
+.update-ready{display:flex;align-items:center;gap:14px;min-height:44px;margin:0 0 18px;padding:10px 16px;border:1px solid var(--gold);background:#0b1426e6;color:var(--text);font-size:13px}
+.update-ready b{color:var(--gold)}
 .results .result-balls>span.b{background:var(--gold);border-color:var(--gold);color:#0b1426;font-weight:700}
 .results .result-balls>span.w{background:#c8402f;border-color:#c8402f;color:#fff;font-weight:700}
 
