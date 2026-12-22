@@ -1872,12 +1872,45 @@ export class CricketGame {
     void time;
   }
 
+  /**
+   * A throw on its way in, until it has gone past the stumps (or the relay man) or lost its pace. Only the man it is
+   * thrown to takes it: the others let it go through instead of cutting it off (they stopped one throw in four).
+   */
+  private throwComing(): ThrowInfo | null {
+    const w = this.world, ti = w.throwInfo;
+    if (!ti || w.held >= 0) return null;
+    const p = w.ball.position, v = w.ball.velocity, to = ti.relay ? w.fielders[ti.receiver] : null;
+    const x = to ? to.x : 0, z = to ? to.z : ti.end === 'striker' ? WICKET_Z : -WICKET_Z;
+    const speed = Math.hypot(v.x, v.z);
+    if (speed < 5) return null;
+    // Metres still to go along its path; a little past the line is still his to take.
+    return ((x - p.x) * v.x + (z - p.z) * v.z) / speed > -1.2 ? ti : null;
+  }
+
+  /** The man who goes to an end's stumps: the keeper or bowler, or whoever gets there well before him. */
+  private coverFor(end: 'striker' | 'bowler', busy: (f: Fielder) => boolean): Fielder | null {
+    const z = end === 'striker' ? WICKET_Z : -WICKET_Z;
+    let best: Fielder | null = null, bt = Infinity;
+    for (const f of this.world.fielders) {
+      if (busy(f) || f.hasBall) continue;
+      const own = f.role === (end === 'striker' ? 'keeper' : 'bowler');
+      if (!own && f.role !== 'fielder') continue;
+      const t = timeToReach(f, 0, z, 0) + (own ? 0 : 0.6);
+      if (t < bt) { bt = t; best = f; }
+    }
+    return best;
+  }
+  private goToStumps(f: Fielder, end: 'striker' | 'bowler'): void {
+    f.state = 'cover-stumps'; f.runThrough = false;
+    f.targetX = (end === 'striker' ? 0.4 : -0.5) * this.hand; f.targetZ = end === 'striker' ? WICKET_Z + 0.6 : -WICKET_Z - 0.6;
+  }
+
   private plan(time: number): void {
     const w = this.world;
     predictBall(w.ball, time, this.scratch, this.predicted);
-    const reactionFrom = w.batTouched ? w.contactT : w.passedT;
+    const reactionFrom = w.batTouched ? w.contactT : w.passedT, coming = this.throwComing();
     this.plans = w.fielders.map(f => {
-      if (f.state === 'recover' || f.state === 'dive' || f.state === 'slide' || f.state === 'split' || f.state === 'bowl' || (f.state === 'follow-through' && f.stateTime < 0.5) || f.hasBall) {
+      if ((coming && f.id !== coming.receiver) || f.state === 'recover' || f.state === 'dive' || f.state === 'slide' || f.state === 'split' || f.state === 'bowl' || (f.state === 'follow-through' && f.stateTime < 0.5) || f.hasBall) {
         return { fielder: f.id, t: Infinity, x: f.x, z: f.z, y: 0, catchable: false, dive: false, feasible: false };
       }
       const reactionLeft = Math.max(0, f.params.reaction - (time - reactionFrom));
@@ -1903,7 +1936,7 @@ export class CricketGame {
     // Secondary: back up behind the primary's interception when the ball is quick or the primary may not get there.
     let second = -1, secondT = Infinity;
     const pp = best >= 0 ? this.plans[best] : null;
-    for (const p of this.plans) {
+    if (!coming) for (const p of this.plans) {
       const f = w.fielders[p.fielder];
       if (p.fielder === best || f.role === 'keeper' || !Number.isFinite(p.t)) continue;
       const tt = timeToReach(f, pp ? pp.x : p.x, pp ? pp.z : p.z, 0);
@@ -1911,11 +1944,32 @@ export class CricketGame {
     }
     w.secondary = second;
     const vx = w.ball.velocity.x, vz = w.ball.velocity.z, vh = Math.hypot(vx, vz) || 1;
+    // Somebody is always over each set of stumps for the throw: when the keeper or the bowler goes for the ball, the
+    // nearest free man runs in.
+    const busy = (f: Fielder) => f.id === best || f.id === second || f.state === 'recover' || f.state === 'dive' || f.state === 'slide' || f.state === 'throw';
+    const atStriker = coming?.end === 'striker' && !coming.relay ? null : this.coverFor('striker', busy);
+    const atBowler = coming?.end === 'bowler' && !coming.relay ? null : this.coverFor('bowler', f => busy(f) || f === atStriker);
     for (const f of w.fielders) {
       if (f.hasBall || f.state === 'recover' || f.state === 'dive' || f.state === 'slide' || f.state === 'split' || f.state === 'long-barrier'
         || f.state === 'catch' || f.state === 'collect' || f.state === 'throw' || f.state === 'prepare-throw') continue;
       if (f.state === 'follow-through' && f.stateTime < 0.5) continue;
       const p = this.plans[f.id];
+      // He waits over the stumps and lets the throw come to him; he moves only for one that is off line.
+      if (coming && f.id === coming.receiver && !coming.relay) {
+        this.goToStumps(f, coming.end);
+        const z = coming.end === 'striker' ? WICKET_Z : -WICKET_Z;
+        let q = null, near = 8;
+        for (const o of this.predicted) { const d = Math.hypot(o.x, o.z - z); if (d < near && o.y < 2.2) { near = d; q = o; } }
+        if (q && near > 0.6) { f.targetX = q.x; f.targetZ = q.z; }
+        continue;
+      }
+      if (coming && f.state === 'back-up') {
+        // Behind the stumps on the line the ball is really on.
+        const x = 0, z = coming.end === 'striker' ? WICKET_Z : -WICKET_Z, b = w.ball.position;
+        const on = Math.max(0, (x - b.x) * vx / vh + (z - b.z) * vz / vh) + 9;
+        if (!coming.relay) { f.targetX = b.x + vx / vh * on; f.targetZ = b.z + vz / vh * on; }
+        continue;
+      }
       if (f.id === best && p) {
         if (this.tryLongBarrier(f, vh)) continue;
         f.state = p.feasible ? (p.catchable ? 'catch' : 'intercept') : 'chase';
@@ -1931,10 +1985,8 @@ export class CricketGame {
         }
       } else if (f.id === second && pp && (vh > 10 || !pp.feasible)) {
         f.state = 'back-up'; f.targetX = pp.x + vx / vh * 6; f.targetZ = pp.z + vz / vh * 6; f.runThrough = false;
-      } else if (f.role === 'keeper') {
-        f.state = 'cover-stumps'; f.targetX = 0.4 * this.hand; f.targetZ = WICKET_Z + 0.6; f.runThrough = false;
-      } else if (f.role === 'bowler') {
-        f.state = 'cover-stumps'; f.targetX = -0.5; f.targetZ = -WICKET_Z - 0.6; f.runThrough = false;
+      } else if (f === atStriker || f === atBowler) {
+        this.goToStumps(f, f === atStriker ? 'striker' : 'bowler');
       } else {
         if (f.state !== 'anticipate') { f.targetX = f.x; f.targetZ = f.z; }
         f.state = 'anticipate';
@@ -1961,7 +2013,7 @@ export class CricketGame {
   private fielderContacts(from: Point, to: Point, time: number): boolean {
     const w = this.world;
     if (w.held >= 0) return true;
-    const speed = Math.hypot(w.ball.velocity.x, w.ball.velocity.y, w.ball.velocity.z);
+    const speed = Math.hypot(w.ball.velocity.x, w.ball.velocity.y, w.ball.velocity.z), coming = this.throwComing();
     // Catch chance (Law 33): struck ball not grounded since the bat and never yet held by a fielder. A ball that bounced
     // off a fielder's hands (a drop) is still catchable; a throw is not.
     const inAir = w.batTouched && w.ball.bounces === w.bouncesAtBat && !w.possessed;
@@ -1969,6 +2021,7 @@ export class CricketGame {
     for (const f of w.fielders) {
       if (f.hasBall || f.state === 'recover' || f.state === 'split' || f.state === 'slide' || f.state === 'bowl' || (f.state === 'follow-through' && f.stateTime < 0.3)) continue;
       if (w.throwInfo && w.throwInfo.thrower === f.id && time - w.throwInfo.t < 0.5) continue;
+      if (coming && f.id !== coming.receiver) continue;
       const diving = f.state === 'dive';
       // Law 19.5 (physics plan step 8): at the rope a fielder can leap for a catch beyond the rope line.
       const nearRope = inAir && beyondRope(f.x, f.z, -1.5);
@@ -2002,7 +2055,8 @@ export class CricketGame {
       const sliding = !catching && !w.throwInfo && w.ball.grounded && (f.state === 'chase' || f.state === 'intercept')
         && FIELD_POSITIONS[f.position].ring === 'outer' && Math.hypot(f.vx, f.vz) >= 4 && beyondRope(f.x, f.z, -4);
       const skill = catching || takingThrow ? f.params.catchSkill : f.params.groundSkill;
-      const p = takingThrow ? attemptProbability(skill + 0.06, Math.min(speed, 20), stretch * 0.7, 0.9, false, true)
+      // Waiting over the stumps is not a hot return catch off his own bowling: any man there has safe hands.
+      const p = takingThrow ? attemptProbability(Math.max(0.9, skill + 0.06), Math.min(speed, 20), stretch * 0.7, 0.9, false, true)
         : Math.min(0.985, attemptProbability(skill, catching ? relHands : rel, stretch, at.y, diving, catching) + (barrier ? 0.12 : 0));
       const ok = this.rand() < p;
       if (CricketGame.attemptLog) CricketGame.attemptLog.push({ catching, throw: takingThrow, p: +p.toFixed(2), ok, dive: diving, stretch: +stretch.toFixed(2), speed: +(catching ? speed : rel).toFixed(1), height: +at.y.toFixed(2), role: f.role, position: f.position });
@@ -2138,8 +2192,7 @@ export class CricketGame {
       const r = relay.fielder; r.state = 'intercept'; r.targetX = relay.x; r.targetZ = relay.z; r.runThrough = false;
       return;
     }
-    const receiver = w.fielders.find(o => o.id !== f.id && (bestEnd === 'striker' ? o.role === 'keeper' : o.role === 'bowler'))
-      ?? w.fielders.filter(o => o.id !== f.id).sort((a, b) => Math.hypot(a.x, a.z - stumpsZ) - Math.hypot(b.x, b.z - stumpsZ))[0];
+    const receiver = this.coverFor(bestEnd, o => o.id === f.id);
     const receiverHome = receiver ? Math.hypot(receiver.x, receiver.z - stumpsZ) < 2.2 : false;
     // Go for the direct hit when it is close, nobody is at the stumps yet, and the fielder is within range.
     // Round 3: a ring fielder throwing on the run shies at the stumps for a close call (up to +0.6 s): throwing to the
@@ -2155,7 +2208,7 @@ export class CricketGame {
       const dx = 0 - f.x, dz = stumpsZ - f.z, d = Math.hypot(dx, dz) || 1;
       backup.state = 'back-up'; backup.targetX = dx / d * 9; backup.targetZ = stumpsZ + dz / d * 9; backup.runThrough = false;
     }
-    if (receiver) { receiver.state = 'cover-stumps'; receiver.targetX = (bestEnd === 'striker' ? 0.4 : -0.5) * this.hand; receiver.targetZ = stumpsZ + (bestEnd === 'striker' ? 0.6 : -0.6); }
+    if (receiver) this.goToStumps(receiver, bestEnd);
   }
 
   /** Throw flight time (s) from a point to an end's stumps: the solved arc with drag, or a relay beyond RELAY_DIST. */
@@ -2195,7 +2248,7 @@ export class CricketGame {
     const receiver = ti.receiver >= 0 ? w.fielders[ti.receiver] : null;
     const target = ti.direct || !receiver
       ? { x: 0, y: 0.42, z: stumpsZ }
-      : ti.relay ? { x: receiver.targetX, y: 1.4, z: receiver.targetZ } : { x: receiver.x, y: 1.0, z: receiver.z };
+      : ti.relay ? { x: receiver.targetX, y: 1.4, z: receiver.targetZ } : { x: receiver.targetX * 0.5, y: 0.9, z: stumpsZ + (receiver.targetZ - stumpsZ) * 0.5 }; // over the stumps, where he is running to
     const release = { x: f.x + Math.sin(f.facing) * 0.25, y: 1.85, z: f.z + Math.cos(f.facing) * 0.25 };
     const sol = solveThrow(release, target, f.params.throwSpeed, this.scratch);
     // Accuracy: seeded angular and speed error.

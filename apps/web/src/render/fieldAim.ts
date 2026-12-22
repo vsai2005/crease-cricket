@@ -23,8 +23,7 @@ export const bearing = (from: GroundPoint, to: GroundPoint) => Math.atan2(to.x -
 export function throwTarget(a: FielderView, s: GameSnapshot): GroundPoint {
   let end: 'striker' | 'bowler' | null = null, least = Infinity;
   for (const r of s.runners ?? [] as Runner[]) {
-    if (r.target !== 'striker' && r.target !== 'bowler') continue;
-    if (r.state !== 'running' && r.state !== 'turning' && r.state !== 'returning') continue;
+    if (!onTheMove(r)) continue;
     const z = r.target === 'striker' ? WICKET_Z : -WICKET_Z;
     const margin = timeToGround(r as unknown as Parameters<typeof timeToGround>[0], r.target)
       - Math.hypot(a.x, a.z - z) / 27;
@@ -32,6 +31,17 @@ export function throwTarget(a: FielderView, s: GameSnapshot): GroundPoint {
   }
   end ??= Math.hypot(a.x, a.z - WICKET_Z) <= Math.hypot(a.x, a.z + WICKET_Z) + 15 ? 'striker' : 'bowler';
   return { x: 0, z: end === 'striker' ? WICKET_Z : -WICKET_Z };
+}
+
+const onTheMove = (r: Runner) => (r.target === 'striker' || r.target === 'bowler') && (r.state === 'running' || r.state === 'turning' || r.state === 'returning');
+
+/**
+ * He has the ball at the stumps and nobody is running: the simulation lets him keep it. It still goes through its 'prepare-throw' state
+ * first, and the keeper wound up and spun round after every throw he took (seen on film).
+ */
+export function keepsBall(a: FielderView, s: GameSnapshot): boolean {
+  if (!a.hasBall || (a.role === 'fielder' && Math.hypot(a.x, Math.abs(a.z) - WICKET_Z) >= 3)) return false;
+  return !(s.runners ?? []).some(onTheMove);
 }
 
 /** The last throw of this ball, from its release until somebody gathers, drops or deflects it. */

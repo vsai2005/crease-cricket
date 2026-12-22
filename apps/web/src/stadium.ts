@@ -9,7 +9,7 @@ import { finishBat } from './render/batFinish';
 import { fitGloves } from './render/gloves';
 import { flexKeeperPads } from './render/keeperPads';
 import { installMatchLods } from './render/matchLods';
-import { AIM_HEIGHT, ballArrival, bearing, throwInFlight, throwTarget, type GroundPoint } from './render/fieldAim';
+import { AIM_HEIGHT, ballArrival, bearing, keepsBall, throwInFlight, throwTarget, type GroundPoint } from './render/fieldAim';
 import { turnBody } from '../../../packages/cricket/fielding';
 import * as THREE from 'three';
 import { assetUrl } from './assetUrl';
@@ -1699,6 +1699,7 @@ export class Stadium {
     q.set(q.x,-q.y,-q.z,q.w);
   }
 
+  private readonly chest=new THREE.Vector3(0,1.08,.43);
   private comingToHim(a:FielderView,s:GameSnapshot){
     return (s.ballHeld??-1)<0&&s.phase!=='result'&&(a.role==='keeper'?s.stage==='delivery'||s.stage==='in-play':!!throwInFlight(s));
   }
@@ -2012,6 +2013,8 @@ export class Stadium {
   /** Dive lean (radians about the run direction): eases into a full-length dive in ~0.2 s and back up in ~0.4 s
    * (it used to snap from 52 degrees to upright when the dive state ended). */
   private tilts=new Map<Actor,number>();
+  /** When each player's last dive began (idle clock). */
+  private readonly dived=new Map<Actor,number>();
   private tiltActor(actor:Actor,target:number){
     const cur=this.tilts.get(actor)??0,rate=(Math.abs(target)>Math.abs(cur)?6.5:3.2)*this.lastDt;
     const next=cur+THREE.MathUtils.clamp(target-cur,-rate,rate);this.tilts.set(actor,next);actor.root.rotation.z=next;
@@ -2035,7 +2038,8 @@ export class Stadium {
    */
   private fieldFacing(actor:Actor,a:FielderView,s:GameSnapshot,was?:number):number|null{
     const gathering=a.state==='catch'||a.state==='collect';
-    const throwing=a.state==='prepare-throw'||a.state==='throw';
+    const throwing=(a.state==='prepare-throw'||a.state==='throw')&&!keepsBall(a,s);
+    if(!throwing&&a.hasBall&&(a.state==='prepare-throw'||a.state==='ready')){this.throwAims.delete(actor);return was??null;}
     if(throwing||(gathering&&a.hasBall&&a.role==='fielder'&&(a.stateTime??0)>.14&&s.phase!=='result')){
       // The end is fixed once the arm starts to come over; after release the 'throw' event names it.
       const thrown=a.state==='throw'&&!a.hasBall?throwInFlight(s):null;
@@ -2103,6 +2107,16 @@ export class Stadium {
     const hasDiveClip=isKeeper?!!mixerEntry?.actions.has(this.keeperDiveClip):useClip&&!!mixerEntry?.actions.has('Field_Dive');
     this.tiltActor(actor,a.state==='dive'&&!hasDiveClip?1.25*(a.vx>=0?-1:1):0);
     const stateTime=a.stateTime??0;
+    // A wicket or a dead ball ends the simulation's dive at once. He still lands, slides and gets up before he does anything
+    // else (the keeper was on his feet and jogging 0.1 s after a full-length catch).
+    if(a.state==='dive')this.dived.set(actor,this.idleClock-stateTime);
+    else if(a.state==='recover'||s.stage==='runup'||s.stage==='delivery')this.dived.delete(actor);
+    const fell=this.dived.get(actor);
+    if(fell!==undefined&&(a.state==='return'||s.phase==='result')){
+      const clip:FieldClipName=isKeeper?this.keeperDiveClip:'Field_Dive',lying=this.idleClock-fell;
+      if(lying<this.fieldClipDuration(actor,clip,1)-.02&&this.poseFielderClipAt(actor,clip,lying))return;
+      this.dived.delete(actor);
+    }
     // As the ball is bowled only the keeper hops and the close catchers get down. The rest of the field waits still, watching.
     const nearBat=isKeeper||Math.hypot(a.x,a.z-WICKET_Z)<14;
     if(a.state==='split'&&nearBat){
@@ -2154,6 +2168,11 @@ export class Stadium {
     if(hasKeeperClips){
       const stumped=out==='stumped'||(s.phase==='result'&&s.lastResult?.dismissal==='stumped')||!!s.events?.some(e=>e.type==='dismissal'&&e.detail==='stumped');
       if(stumped&&this.poseFielderClipAt(actor,'Keep_Stump',this.resultClock))return;
+      if((a.state==='ready'||a.state==='prepare-throw')&&keepsBall(a,s)){
+        // He stands up with the ball: nothing is on.
+        if(a.state==='prepare-throw'&&stateTime<.2&&this.poseFielderClipAt(actor,'Keep_Take',.41+stateTime,false,false,this.chest))return;
+        if(speed<.6&&this.poseFielderClipAt(actor,'UAL_Idle',this.idleClock,true))return;
+      }
       if(a.state==='throw'||a.state==='prepare-throw'){
         const k=a.state==='prepare-throw'?Math.min(0.48,0.3+(a.stateTime??0)*0.5):Math.min(1,0.48+(a.stateTime??0)/0.22*0.12+Math.max(0,(a.stateTime??0)-0.22)*0.7);
         const dur=this.fieldClipDuration(actor,'Field_Throw',0.8);
@@ -2186,7 +2205,7 @@ export class Stadium {
       actor.poseSource='keeper-celebrate';actor.lockFeet=false;
       root.updateMatrixWorld(true);poseCatch(actor.rig,new THREE.Vector3(0,1.2,0.4),this.idleClock,Math.min(1,this.resultClock/0.5));return;
     }
-    if(a.state==='throw'||a.state==='prepare-throw'){
+    if((a.state==='throw'||a.state==='prepare-throw')&&!keepsBall(a,s)){
       const k=a.state==='prepare-throw'?Math.min(0.48,0.3+(a.stateTime??0)*0.5):Math.min(1,0.48+(a.stateTime??0)/0.22*0.12+Math.max(0,(a.stateTime??0)-0.22)*0.7);
       if(useClip&&this.poseFielderThrowAt(actor,k))return;
       actor.poseSource='field-throw';actor.lockFeet=false;
@@ -2237,6 +2256,8 @@ export class Stadium {
     // Looped, Field_Ready is a 0.8 s bounce on the toes that read as players bobbing (Sai), so it is held with calm
     // breathing, and only by the men near the bat as the ball is bowled. Everyone else: the library idle (a relaxed
     // stand with natural weight shifts), each at their own phase.
+    // Over the stumps with a throw on its way: knees bent, hands ready.
+    if(useClip&&a.state==='cover-stumps'&&!a.hasBall&&s.phase!=='result'&&throwInFlight(s)&&this.poseFielderClipAt(actor,'Field_Ready',this.calmClipTime(i),true))return;
     if(useClip&&(s.stage!=='delivery'||!nearBat)&&this.poseFielderClipAt(actor,'UAL_Idle',this.idleClock+i*.91,true))return;
     if(useClip&&this.poseFielderClipAt(actor,'Field_Ready',this.calmClipTime(i),true))return;
     if(isBowler||!actor.blend.settled(actor.poseSource)||(this.frame+i)%3===0)poseFielder(actor.rig,this.idleClock+i*.9,s.stage==='delivery'||a.role==='keeper'?1:0);
