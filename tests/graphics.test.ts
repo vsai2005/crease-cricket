@@ -1,24 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AutoGraphics, desktopTier, graphicsChoice, matchPlan, measuredTier, pixelRatio, RefreshPacer, usesFullBatter } from '../apps/web/src/render/graphics';
+import { AutoGraphics, desktopTier, graphicsChoice, matchPlan, PHONE_RATE, PhoneRate, pixelRatio, RefreshPacer, usesFullBatter } from '../apps/web/src/render/graphics';
 
 describe('graphics budget', () => {
   it('caps density before applying the tier scale', () => {
     expect(pixelRatio(3, .5)).toBe(1);
     expect(pixelRatio(1.5, .8)).toBeCloseTo(1.2);
-  });
-
-  it('drops Balanced on a draw p95 above 40 ms and lifts Low only at a callback p95 of 20 ms or less', () => {
-    expect(measuredTier('balanced', [], [...Array(96).fill(40), 45, 45, 45, 45])).toBe('balanced');
-    expect(measuredTier('balanced', [], [...Array(95).fill(33), 41, 41, 41, 41, 41])).toBe('low');
-    expect(measuredTier('low', Array(100).fill(16.7), Array(50).fill(33.3))).toBe('balanced');
-    expect(measuredTier('low', [...Array(90).fill(16.7), ...Array(10).fill(33.3)], [])).toBe('low');
-    // Draw work (high-end step 1): a fast phone on Low (9 ms) moves up; a 2x slower one (17 ms) does not.
-    expect(measuredTier('low', Array(100).fill(16.7), Array(50).fill(33.3), Array(50).fill(9))).toBe('balanced');
-    expect(measuredTier('low', Array(100).fill(16.7), Array(50).fill(33.3), Array(50).fill(17))).toBe('low');
-    // Full-scene Balanced: 18 ms work with a 42 ms gap p95 stays; 42 ms work (2x slower phone) or stalls drop to Low.
-    expect(measuredTier('balanced', [], Array(50).fill(42), Array(50).fill(18))).toBe('balanced');
-    expect(measuredTier('balanced', [], Array(50).fill(45), Array(50).fill(42))).toBe('low');
-    expect(measuredTier('balanced', [], Array(50).fill(60), Array(50).fill(18))).toBe('low');
   });
 
   it('keeps a desktop on Balanced through a few long frames, and drops it only when the typical frame is slow', () => {
@@ -28,7 +14,7 @@ describe('graphics budget', () => {
     expect(desktopTier([])).toBe('balanced');
     const g = new AutoGraphics();
     g.begin();
-    for (let i=0;i<200;i++) expect(g.sample(i % 8 ? 25 : 70, i % 8 ? 25 : 70, 20)).toBeUndefined();
+    for (let i=0;i<200;i++) expect(g.sample(i % 8 ? 25 : 70, i % 8 ? 25 : 70)).toBeUndefined();
     expect(g.tier).toBe('balanced');
   });
 
@@ -49,79 +35,66 @@ describe('graphics budget', () => {
     expect(matchPlan({ matches: 9, tier: 'balanced' }).measure).toBe(true);
   });
 
-  it('remembers the result: a slow desktop stays Low, a fast phone moves up', () => {
+  const withStorage = (run: (cache: Map<string,string>) => void) => {
     const cache = new Map<string,string>();
-    vi.stubGlobal('localStorage', {
-      getItem: (key: string) => cache.get(key),
-      setItem: (key: string, value: string) => cache.set(key, value),
-    });
-    try {
-      const desk = new AutoGraphics();
-      desk.begin();
-      for (let i=0;i<60;i++) desk.sample(50, 50);
-      expect(desk.tier).toBe('low');
-      for (let i=2;i<=5;i++) expect(new AutoGraphics().begin()).toBe('low');
-      cache.clear();
-      const phone = new AutoGraphics(true);
-      phone.begin();
-      // 30 fps cap at 60 Hz: every other callback draws; all fit one refresh.
-      const decisions = [];
-      for (let i=0;i<200;i++) decisions.push(phone.sample(16.7, i % 2 ? 33.4 : undefined));
-      // The upgrade is remembered but not applied mid-session, including at the next match.
-      expect(decisions.filter(Boolean)).toEqual([]);
-      expect(phone.tier).toBe('low');
-      expect(phone.begin()).toBe('low');
-      expect(new AutoGraphics(true).begin()).toBe('balanced');
-      // A demotion is final for Auto: a later fast Low measurement does not promote again.
-      cache.set('cricket.graphics.auto.v5', JSON.stringify({ matches: 4, tier: 'balanced' }));
-      const flaky = new AutoGraphics(true);
-      expect(flaky.begin()).toBe('balanced');
-      for (let i=0;i<60;i++) flaky.sample(50, 50);
-      expect(flaky.tier).toBe('low');
-      cache.set('cricket.graphics.auto.v5', JSON.stringify({ ...JSON.parse(cache.get('cricket.graphics.auto.v5')!), matches: 9 }));
-      const again = new AutoGraphics(true);
-      expect(again.begin()).toBe('low');
-      for (let i=0;i<200;i++) again.sample(16.7, i % 2 ? 33.4 : undefined);
-      expect(JSON.parse(cache.get('cricket.graphics.auto.v5')!)).toEqual({ matches: 10, tier: 'low', demoted: true });
-    } finally { vi.unstubAllGlobals(); }
-  });
+    vi.stubGlobal('localStorage', { getItem: (key: string) => cache.get(key), setItem: (key: string, value: string) => cache.set(key, value) });
+    try { run(cache); } finally { vi.unstubAllGlobals(); }
+  };
 
-  it('promotes only measured touch sessions, validates High after reload and remembers a failed trial', () => {
-    const cache = new Map<string,string>();
-    vi.stubGlobal('localStorage', {
-      getItem: (key: string) => cache.get(key),
-      setItem: (key: string, value: string) => cache.set(key, value),
-    });
-    try {
-      const run = (g: AutoGraphics, ms=16.7) => {
-        g.begin();
-        for (let i=0; i<200; i++) g.sample(ms, i % 2 ? ms*2 : undefined);
-      };
-      const desktop = new AutoGraphics();
-      run(desktop);
-      expect(new AutoGraphics().tier).toBe('balanced');
-      cache.clear();
-      const low = new AutoGraphics(true);
-      run(low);
-      expect(low.begin()).toBe('low');
-      const balanced = new AutoGraphics(true);
-      expect(balanced.tier).toBe('balanced');
-      run(balanced);
-      expect(balanced.begin()).toBe('balanced');
-      const high = new AutoGraphics(true);
-      expect(high.tier).toBe('high');
-      run(high, 24);
-      expect(high.tier).toBe('balanced');
-      for (let i=0; i<10; i++) run(new AutoGraphics(true));
-      expect(new AutoGraphics(true).tier).toBe('balanced');
-      expect(measuredTier('balanced', [15], [30], [], true)).toBe('balanced');
-      expect(measuredTier('balanced', Array(120).fill(19), Array(60).fill(33), [], true)).toBe('balanced');
-      // Fast callbacks are not enough: the full scene must also be cheap to draw.
-      expect(measuredTier('balanced', Array(120).fill(16.7), Array(60).fill(33), Array(60).fill(25), true)).toBe('balanced');
-      expect(measuredTier('balanced', Array(120).fill(16.7), Array(60).fill(33), Array(60).fill(17), true)).toBe('high');
-      expect(measuredTier('high', Array(120).fill(16.7), Array(60).fill(33), Array(60).fill(35), true)).toBe('balanced');
-    } finally { vi.unstubAllGlobals(); }
-  });
+  it('remembers a slow desktop for good', () => withStorage(() => {
+    const desk = new AutoGraphics();
+    desk.begin();
+    for (let i=0;i<60;i++) desk.sample(50, 50);
+    expect(desk.tier).toBe('low');
+    for (let i=2;i<=12;i++) {
+      const next = new AutoGraphics();
+      expect(next.begin()).toBe('low');
+      for (let k=0;k<200;k++) next.sample(16.7, 16.7);
+      expect(next.tier).toBe('low');
+    }
+  }));
+
+  // Phones used to be measured and moved to Balanced or High after a reload. Performance now draws the same players, crowd,
+  // turf and shadows, so a phone stays there and spends spare power on frame rate and sharpness (PhoneRate, FrameScaler).
+  it('keeps every phone on the one-draw picture, however fast it is and whatever was remembered', () => withStorage(cache => {
+    cache.set('cricket.graphics.auto.v6', JSON.stringify({ matches: 4, tier: 'balanced' }));
+    const phone = new AutoGraphics(true);
+    expect(phone.begin()).toBe('low');
+    for (let i=0;i<400;i++) expect(phone.sample(8.3, 16.7)).toBeUndefined();
+    expect(new AutoGraphics(true).begin()).toBe('low');
+  }));
+
+  it('draws 60 frames a second on a phone that keeps up, through a few late ones', () => withStorage(() => {
+    const rate = new PhoneRate();
+    rate.begin();
+    for (let i=0;i<2000;i++) expect(rate.sample(i % 6 ? 16.7 : 33.4, 7)).toBe(false);
+    expect(rate.fps).toBe(60);
+  }));
+
+  it('settles on a steady 30 when a phone misses frames, remembers it, and tries again some matches later', () => withStorage(() => {
+    const slow = (rate: PhoneRate, frames: number) => { let changes = 0; for (let i=0;i<frames;i++) if (rate.sample(i % 3 ? 16.7 : 33.4, 14)) changes++; return changes; };
+    const rate = new PhoneRate();
+    rate.begin();
+    expect(slow(rate, PHONE_RATE.window * PHONE_RATE.badWindows - 1)).toBe(0);
+    expect(slow(rate, 1)).toBe(1);
+    expect(rate.fps).toBe(30);
+    expect(slow(rate, 3000)).toBe(0); // busy frames: it stays
+    const tried: number[] = [];
+    for (let i=0;i<4;i++) { const next = new PhoneRate(); next.begin(); tried.push(next.fps); }
+    expect(tried.slice(0, 2)).toEqual([30, 30]);
+    expect(tried).toContain(60);
+  }));
+
+  it('goes back up when 30 turns out to be easy, but not after two drops in one sitting', () => withStorage(() => {
+    const rate = new PhoneRate();
+    rate.begin();
+    const drop = () => { for (let i=0;i<PHONE_RATE.window*PHONE_RATE.badWindows;i++) rate.sample(33.4, 3); };
+    const easy = () => { for (let i=0;i<PHONE_RATE.window*PHONE_RATE.easyWindows;i++) rate.sample(33.4, 3); };
+    drop(); expect(rate.fps).toBe(30);
+    easy(); expect(rate.fps).toBe(60);
+    drop(); expect(rate.fps).toBe(30);
+    easy(); easy(); expect(rate.fps).toBe(30);
+  }));
 
   it('respects explicit settings and URL overrides', () => {
     expect(graphicsChoice(null, 'ultra')).toBe('ultra');
@@ -155,13 +128,10 @@ describe('graphics budget', () => {
 });
 
 it('downloads the full-detail batter only where it is drawn with its textures', () => {
-  for (const touch of [true, false]) {
-    expect(usesFullBatter('low', touch)).toBe(false);
-    expect(usesFullBatter('high', touch)).toBe(true);
-    expect(usesFullBatter('ultra', touch)).toBe(true);
-  }
-  expect(usesFullBatter('balanced', true)).toBe(false);
-  expect(usesFullBatter('balanced', false)).toBe(true);
+  // Phones draw it with its textures on every setting now (render/onePiece.ts: one call a player).
+  for (const tier of ['low', 'balanced', 'high', 'ultra']) expect(usesFullBatter(tier, true)).toBe(true);
+  for (const tier of ['balanced', 'high', 'ultra']) expect(usesFullBatter(tier, false)).toBe(true);
+  expect(usesFullBatter('low', false)).toBe(false);
 });
 
 it.each([[30,60],[60,120],[120,90],[90,60],[60,144]])('keeps camera draws capped across %i to %i Hz', (from,to)=>{

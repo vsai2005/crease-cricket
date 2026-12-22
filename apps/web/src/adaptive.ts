@@ -74,12 +74,13 @@ export class AdaptiveRender {
  */
 /** `onBudget`: a vsync-locked display never shows frames shorter than its interval, so "within 4 % of the budget" is
  * the headroom signal; a step up that overshoots (a step down within `bounceMs`) doubles the wait before the next one. */
-export const DYNAMIC_SCALE = { min: SCALE_FLOOR, max: 1, step: 0.05, over: 1.12, onBudget: 1.04, downAfterMs: 1000, upAfterMs: 4000, maxUpAfterMs: 64000, bounceMs: 3000, smoothing: 0.1 } as const;
+export const DYNAMIC_SCALE = { min: SCALE_FLOOR, max: 1, step: 0.05, over: 1.12, onBudget: 1.04, downAfterMs: 1000, upAfterMs: 4000, maxUpAfterMs: 64000, bounceMs: 3000, smoothing: 0.1, processor: .6 } as const;
 
 export class FrameScaler {
   scale: number = DYNAMIC_SCALE.max;
   /** Smoothed frame time (ms), as fed. */
   frameMs = 0;
+  private workMs = 0;
   private overSince = -Infinity;
   private underSince = -Infinity;
   private upAfterMs: number = DYNAMIC_SCALE.upAfterMs;
@@ -89,12 +90,14 @@ export class FrameScaler {
   get atFloor() { return this.scale <= this.minScale + 1e-6; }
   reset() { this.scale = DYNAMIC_SCALE.max; this.frameMs = 0; this.overSince = this.underSince = this.lastUpAt = -Infinity; this.upAfterMs = DYNAMIC_SCALE.upAfterMs; }
 
-  /** One frame's duration (ms). Returns the new scale when it changed, else null. Frames over 250 ms (tab switch,
-   * load hitch) are ignored. */
-  update(frameMs: number, nowMs: number): number | null {
+  /** One frame's duration (ms), and how much of it the processor spent on the draw. Returns the new scale when it
+   * changed, else null. Frames over 250 ms (tab switch, load hitch) are ignored. Fewer pixels do not help a slow
+   * processor, so a frame that is late because of it leaves the picture sharp. */
+  update(frameMs: number, nowMs: number, workMs = 0): number | null {
     if (!(frameMs > 0) || frameMs > 250) return null;
     this.frameMs = this.frameMs ? this.frameMs + (frameMs - this.frameMs) * DYNAMIC_SCALE.smoothing : frameMs;
-    const over = this.frameMs > this.budgetMs * DYNAMIC_SCALE.over;
+    this.workMs += (workMs - this.workMs) * DYNAMIC_SCALE.smoothing;
+    const over = this.frameMs > this.budgetMs * DYNAMIC_SCALE.over && this.workMs < this.budgetMs * DYNAMIC_SCALE.processor;
     const under = this.frameMs <= this.budgetMs * DYNAMIC_SCALE.onBudget;
     if (over) { if (this.overSince === -Infinity) this.overSince = nowMs; } else this.overSince = -Infinity;
     if (under) { if (this.underSince === -Infinity) this.underSince = nowMs; } else this.underSince = -Infinity;

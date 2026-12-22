@@ -29,10 +29,10 @@ describe('players step 2: proportions and kit', () => {
     const kit = new THREE.MeshStandardMaterial({ name: 'Batter_KitWhite', color: '#e6dcc7' }), skin = new THREE.MeshStandardMaterial({ name: 'Batter_Skin', color: '#c09070' });
     const root = new THREE.Group(); root.add(new THREE.Mesh(new THREE.BoxGeometry(), [kit, skin]));
     const whites = kit.color.getHex(), skinHex = skin.color.getHex();
-    setKit(root, 'coloured', 'batting');
+    setKit(root, 'coloured', 'home');
     expect(kit.color.getHex()).not.toBe(whites);
     expect(skin.color.getHex()).toBe(skinHex);
-    setKit(root, 'whites', 'batting');
+    setKit(root, 'whites', 'home');
     expect(kit.color.getHex()).toBe(whites);
     setKit(root, 'coloured', 'umpire');
     expect(kit.color.getHex()).toBe(whites);

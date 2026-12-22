@@ -74,9 +74,10 @@ export function crowdOfPeople(map: THREE.Texture, seats: Float32Array, light: Ui
         attribute vec3 tint;
         uniform float crowdTime, crowdReaction;
         varying vec2 vGlow;
-        varying vec3 vTint;`)
+        varying vec3 vTint;
+        varying float vFan;`)
       .replace('#include <uv_vertex>', `#include <uv_vertex>
-        vGlow = glow; vTint = tint;
+        vGlow = glow; vTint = tint; vFan = fract(look.z * 7.13);
         float excited = crowdReaction * (.35 + .9 * look.w) - .1 * (1. - look.w);
         float up = step(.5, excited);
         // Mirrored half the time. Half a texel stays clear at each edge of a picture.
@@ -93,8 +94,12 @@ export function crowdOfPeople(map: THREE.Texture, seats: Float32Array, light: Ui
         vec2 flat_ = vec2(position.x + sway, position.y + hop) * place.w;
         vec3 transformed = place.xyz + vec3(facing.y * flat_.x, flat_.y, -facing.x * flat_.x);`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vGlow;\nvarying vec3 vTint;')
-      .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= vTint * 1.12;')
+      .replace('#include <common>', '#include <common>\nvarying vec2 vGlow;\nvarying vec3 vTint;\nvarying float vFan;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        // Supporters: most white shirts are in the colours of one side or the other (render/teamKit.ts).
+        float white = smoothstep(.42, .62, min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b)));
+        vec3 colours = vFan < .42 ? vec3(.02, .13, .62) : vFan < .78 ? vec3(.86, .12, .012) : vec3(1.);
+        diffuseColor.rgb *= vTint * 1.12 * mix(vec3(1.), colours, white);`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
         reflectedLight.directDiffuse *= ${night ? '1.' : 'vGlow.x'};
         reflectedLight.indirectDiffuse *= .35 + .65 * vGlow.y;`);

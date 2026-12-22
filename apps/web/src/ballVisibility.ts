@@ -179,12 +179,13 @@ export class BallVisibility {
     const halfFloat = renderer.extensions.has('EXT_color_buffer_float');
     const gl = renderer.getContext() as WebGL2RenderingContext;
     const samples = (format: number): Int32Array => gl.getInternalformatParameter(gl.RENDERBUFFER, format, gl.SAMPLES);
-    const depthSamples = samples(gl.DEPTH_COMPONENT24);
+    const depthSamples = samples(gl.DEPTH24_STENCIL8);
     this.maxSamples = Math.max(0, ...samples(halfFloat ? gl.RGBA16F : gl.RGBA8)
       .filter(count => count <= 4 && depthSamples.includes(count)));
     this.target = new THREE.WebGLRenderTarget(1, 1, {
       type: halfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType,
-      depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType),
+      stencilBuffer: true,
+      depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedInt248Type, undefined, undefined, undefined, undefined, undefined, undefined, THREE.DepthStencilFormat),
     });
     this.material = new THREE.ShaderMaterial({
       name: 'Ball visibility display pass',
@@ -340,6 +341,10 @@ export class BallVisibility {
     this.rimStyle.set(aid.rimLight, aid.rimDark);
     this.material.uniforms.glow.value = aid.glow;
 
+    // The aid is wider than the ball. For a ball on the turf it is lifted to stand on the grass, or its lower half would be
+    // hidden by the ground in front of it.
+    const wide = BALL_RADIUS * this.renderScale * aid.radius / physicalRadius, lift = Math.max(0, wide * .96 - position.y);
+    if (lift > 0) p.copy(position).setY(position.y + lift).applyMatrix4(camera.matrixWorldInverse);
     p.applyMatrix4(camera.projectionMatrix);
     this.screenBall.set((p.x + 1) * this.viewport.x / 2, (p.y + 1) * this.viewport.y / 2, aid.radius, aid.fade);
     // Half of last frame's screen motion, capped at 1.5 radii (2.5x long in all); a cut (big jump) resets it.

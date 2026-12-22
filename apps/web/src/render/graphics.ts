@@ -4,21 +4,19 @@ export function pixelRatio(dpr: number, scale: number) {
   return Math.min(dpr, 2) * scale;
 }
 
-type AutoTier = 'balanced' | 'low' | 'high';
-// demoted: Balanced was once measured too slow here, so Auto never promotes again (no Low/Balanced cycling).
-type History = { matches: number; tier?: AutoTier; demoted?: true; failedHigh?: true; trial?: true };
-// v4 records a pending next-load upgrade and permanently remembers an unsuccessful High trial.
-// v5: same fields; v4 had put desktops on Performance for good because of a few long frames at the start of play.
-const key = 'cricket.graphics.auto.v5';
+/** Phones on Performance: up to this many pixels per CSS pixel, starting at PHONE_START_SCALE of it (1.5). */
+export const PHONE_DENSITY = 2;
+export const PHONE_START_SCALE = .75;
+
+type AutoTier = 'balanced' | 'low';
+type History = { matches: number; tier?: AutoTier };
+// v6: phones are no longer measured for a costlier picture (see AutoGraphics), so what v5 remembered for them is dropped.
+const key = 'cricket.graphics.auto.v6';
 
 export function readHistory(): History {
   try {
     const h = JSON.parse(localStorage.getItem(key) ?? 'null');
-    if (Number.isSafeInteger(h?.matches) && h.matches >= 0 &&
-        (h.tier === 'low' || h.tier === 'balanced' || h.tier === 'high' || h.tier === undefined) &&
-        (h.demoted === undefined || h.demoted === true) &&
-        (h.failedHigh === undefined || h.failedHigh === true) &&
-        (h.trial === undefined || h.trial === true)) return h;
+    if (Number.isSafeInteger(h?.matches) && h.matches >= 0 && (h.tier === 'low' || h.tier === 'balanced' || h.tier === undefined)) return h;
   } catch { /* Storage can be blocked. */ }
   return { matches: 0 };
 }
@@ -27,38 +25,14 @@ function save(history: History) {
   try { localStorage.setItem(key, JSON.stringify(history)); } catch { /* Session only. */ }
 }
 
-// Measure on the first Auto match and every fifth one after, starting from the remembered tier.
-// A device with no history starts on its default (Low on touch screens), so slow phones never
-// pay for a Balanced trial; Low is promoted only when it shows clear headroom.
+/** Measure on the first Auto match and every fifth one after, starting from the remembered tier. */
 export function matchPlan(history: History, fallback: AutoTier = 'balanced') {
   const matches = history.matches + 1;
-  const measure = history.trial === true || !history.tier || matches % 5 === 0;
-  return { matches, measure, start: history.tier ?? fallback };
+  return { matches, measure: !history.tier || matches % 5 === 0, start: history.tier ?? fallback };
 }
 
-const p95 = (values: readonly number[]) => [...values].sort((a,b) => a-b)[Math.floor(values.length * .95)];
-
-/** Graphics V2 high-end step 1: on a phone, Balanced and High draw the full scene, so the decision uses the time each draw
- *  takes (`works`, ms of CPU in the frame's draw), not just the gap between frames: on Low the refresh gap read ~17 ms
- *  on fast and mid phones alike, while the draw work read 9 ms on a fast one, 17 on a 2x slower one, 39 at 4x.
- *  Low moves up when callback p95 <= 20 ms and draw work p95 <= LOW_WORK_UP. Balanced and High stay while their draw work
- *  p95 is at most BALANCED_WORK_DOWN (full scene: 17-19 ms fast, 42 at 2x) and frames are not stalling (gap p95 <= 50 ms).
- *  Without work samples (older callers) the previous rules apply: gap p95 > 40 ms demotes.
- *  A touch device moves from Balanced to High only after two full seconds of fast callbacks and stable, cheap draws. */
-export const LOW_WORK_UP = 11;
-export const HIGH_WORK_UP = 20;
-export const BALANCED_WORK_DOWN = 30;
-export function measuredTier(tier: AutoTier, callbacks: readonly number[], draws: readonly number[], works: readonly number[] = [], phone = false): AutoTier {
-  if (tier === 'low') return callbacks.length && p95(callbacks) <= 20 && (!works.length || p95(works) <= LOW_WORK_UP) ? 'balanced' : 'low';
-  const slow = works.length ? p95(works) > BALANCED_WORK_DOWN || (draws.length > 0 && p95(draws) > 50) : draws.length > 0 && p95(draws) > 40;
-  if (slow) return tier === 'high' ? 'balanced' : 'low';
-  if (phone && tier === 'balanced' && callbacks.length >= 90 && draws.length >= 50 &&
-      p95(callbacks) <= 18 && p95(draws) <= 36 && (!works.length || p95(works) <= HIGH_WORK_UP)) return 'high';
-  return tier;
-}
-
-/** A desktop drops to Performance only when the typical frame is slow (under 25 a second). The p95 above is for phones: on
- *  a laptop the first seconds always hold a few long frames, and a steady 42 fps was judged too slow. */
+/** A desktop drops to Performance only when the typical frame is slow (under 25 a second): on a laptop the first seconds
+ *  always hold a few long frames, and a steady 42 fps was once judged too slow by its 95th percentile. */
 export function desktopTier(draws: readonly number[]): AutoTier {
   return draws.length > 0 && [...draws].sort((a,b) => a-b)[draws.length >> 1] > 40 ? 'low' : 'balanced';
 }
@@ -67,9 +41,10 @@ export function desktopTier(draws: readonly number[]): AutoTier {
 export const FULL_BATTER = '/assets/batter_premium.glb';
 export const TURF_SCAN = '/assets/textures/turf_scan.ktx2'; // real grass detail, loaded by the same tiers as the full batter
 
-/** Decided once, at page load. Phones on Balanced draw the full scene with the standard, smaller player files. */
+/** Decided once, at page load. Phones draw the full-detail players too, each in one call (render/onePiece.ts); only a
+ *  computer on Performance keeps the standard, smaller files. */
 export function usesFullBatter(tier: string, touch: boolean) {
-  return tier === 'ultra' || tier === 'high' || (tier === 'balanced' && !touch);
+  return touch || tier !== 'low';
 }
 
 export function graphicsChoice(gfx: string | null, preference: GraphicsQuality | 'auto') {
@@ -79,61 +54,92 @@ export function graphicsChoice(gfx: string | null, preference: GraphicsQuality |
   return gfx === 'ultra' ? gfx : preference;
 }
 
+/**
+ * The Auto setting. A phone always gets Performance: it now has the same players, crowd, turf and shadows as the other
+ * settings, each in one draw, so spare power goes into a higher frame rate (PhoneRate) and a sharper picture (the dynamic
+ * scale) and not into costlier shading. A computer starts on Balanced and drops, for good, only if it is slow.
+ */
 export class AutoGraphics {
   private history = readHistory();
-  private callbacks: number[] = [];
   private draws: number[] = [];
-  private works: number[] = [];
   private elapsed = 0;
   private sampling = false;
-  readonly fallback: AutoTier;
-  get touch() { return this.fallback === 'low'; }
   tier: AutoTier;
 
-  constructor(touch = false) {
-    this.fallback = touch ? 'low' : 'balanced';
-    this.tier = this.history.tier ?? this.fallback;
-    if (!touch && this.tier === 'high') this.tier = 'balanced';
-  }
+  constructor(readonly touch = false) { this.tier = touch ? 'low' : this.history.tier ?? 'balanced'; }
 
   begin() {
-    const plan = matchPlan(this.history, this.fallback);
+    if (this.touch) return this.tier;
+    const plan = matchPlan(this.history);
     this.history = { ...this.history, matches: plan.matches };
     save(this.history);
-    this.callbacks = [];
     this.draws = [];
-    this.works = [];
     this.elapsed = 0;
-    // Never sample an upgrade using the old renderer in the same page.
-    this.sampling = plan.measure && plan.start === this.tier;
+    this.sampling = plan.measure && this.tier !== 'low';
     return this.tier;
   }
 
-  /** One animation callback during play: its interval, and the draw interval and draw work (ms) when it drew. */
-  sample(callbackMs: number, drawMs?: number, workMs?: number) {
+  /** One animation callback during play: its interval, and the draw interval (ms) when it drew. Returns a new tier. */
+  sample(callbackMs: number, drawMs?: number) {
     if (!this.sampling || callbackMs <= 0) return;
-    if (this.elapsed >= 1000) {
-      this.callbacks.push(callbackMs);
-      if (drawMs && drawMs > 0) this.draws.push(drawMs);
-      if (workMs !== undefined && workMs >= 0) this.works.push(workMs);
-    }
+    if (this.elapsed >= 1000 && drawMs && drawMs > 0) this.draws.push(drawMs);
     this.elapsed += callbackMs;
-    if (this.elapsed < 3000 || !this.callbacks.length) return;
+    if (this.elapsed < 3000 || !this.draws.length) return;
     this.sampling = false;
-    const current = this.tier;
-    let measured = !this.touch && current === 'balanced' ? desktopTier(this.draws)
-      : measuredTier(current, this.callbacks, this.draws, this.works, this.touch);
-    if (current === 'low' && this.history.demoted) measured = 'low';
-    if (measured === 'high' && this.history.failedHigh) measured = 'balanced';
-    if (measured === 'low' && current === 'balanced') this.history.demoted = true;
-    if (measured === 'balanced' && current === 'high') this.history.failedHigh = true;
-    delete this.history.trial;
-    const upgrade = current !== measured && (current === 'low' || measured === 'high');
-    if (upgrade) this.history.trial = true;
-    this.history.tier = measured;
+    this.history.tier = desktopTier(this.draws);
     save(this.history);
-    if (measured === current || upgrade) return;
-    return this.tier = measured;
+    if (this.history.tier === this.tier) return;
+    return this.tier = this.history.tier;
+  }
+}
+
+/**
+ * How many frames a second a phone draws: 60 while it keeps up, else a steady 30, which feels better than an uneven 45.
+ * A drop is remembered for the next matches; every fourth match, or a phone that turns out to have plenty of time, tries
+ * 60 again. Two drops in one sitting settle it.
+ */
+export const PHONE_RATE = { window: 90, missed: 22, share: .22, badWindows: 2, easyWork: 6, easyWindows: 4, retry: 4 } as const;
+const rateKey = 'cricket.phone.fps.v1';
+export class PhoneRate {
+  fps: 60 | 30 = 60;
+  private gaps = 0; private late = 0; private slow = 0;
+  private bad = 0; private easy = 0; private drops = 0;
+  private matches = 0;
+  constructor() {
+    try {
+      const h = JSON.parse(localStorage.getItem(rateKey) ?? 'null');
+      if (h?.fps === 30 && Number.isSafeInteger(h.matches)) { this.fps = 30; this.matches = h.matches; }
+    } catch { /* Storage can be blocked. */ }
+  }
+  private save() { try { localStorage.setItem(rateKey, JSON.stringify({ fps: this.fps, matches: this.matches })); } catch { /* Session only. */ } }
+  private clear() { this.gaps = this.late = this.slow = 0; }
+  begin() {
+    this.clear(); this.bad = this.easy = 0;
+    this.matches++;
+    if (this.fps === 30 && this.drops < 2 && this.matches % PHONE_RATE.retry === 0) this.fps = 60;
+    this.save();
+  }
+  /** One drawn frame in play: the time since the last one and the time spent drawing it (ms). True when the rate changed. */
+  sample(gapMs: number, workMs: number): boolean {
+    if (!(gapMs > 0) || gapMs > 250) return false; // a load or a tab switch
+    this.gaps++;
+    if (gapMs > PHONE_RATE.missed) this.late++;
+    if (workMs > PHONE_RATE.easyWork) this.slow++;
+    if (this.gaps < PHONE_RATE.window) return false;
+    const late = this.late / this.gaps > PHONE_RATE.share, easy = this.slow / this.gaps < .1;
+    this.clear();
+    if (this.fps === 60) {
+      this.bad = late ? this.bad + 1 : 0;
+      if (this.bad < PHONE_RATE.badWindows) return false;
+      this.fps = 30; this.drops++;
+    } else {
+      this.easy = easy ? this.easy + 1 : 0;
+      if (this.easy < PHONE_RATE.easyWindows || this.drops >= 2) return false;
+      this.fps = 60;
+    }
+    this.bad = this.easy = 0;
+    this.save();
+    return true;
   }
 }
 

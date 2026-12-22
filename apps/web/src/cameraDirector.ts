@@ -13,7 +13,7 @@ import { insideRope, type GameSnapshot } from '../../../packages/cricket';
 
 export type CamState =
   | 'lobby' | 'batting' | 'delivery' | 'ball-follow' | 'ground-shot' | 'lofted' | 'fielding' | 'catch' | 'throw'
-  | 'wicket' | 'running' | 'result' | 'celebrate' | 'inspect' | 'replay' | 'opening' | 'over-break';
+  | 'wicket' | 'huddle' | 'running' | 'result' | 'celebrate' | 'inspect' | 'replay' | 'opening' | 'over-break';
 
 const BATTING_POS = new THREE.Vector3(1.8, 4.3, 19.8);
 const BATTING_LOOK = new THREE.Vector3(0, 1, -3);
@@ -73,6 +73,9 @@ export class CameraDirector {
   private clock = 0;
   private focus: { kind: 'stumps'; end: 'striker' | 'bowler' } | { kind: 'fielder'; id: number } | null = null;
   inspectBearing: number | null = null;
+  /** The fielding side celebrating a wicket: who took it (where he is now) and where they meet. */
+  party: { at: { x: number; z: number }; to: { x: number; z: number } } | null = null;
+  private readonly partyFrom = new THREE.Vector3();
   battingView: BattingView = 'broadcast';
   ballView: BallView = 'follow';
   /** The follow camera: direction of travel on the ground, when the ball was hit, the ball's measured velocity. */
@@ -125,6 +128,10 @@ export class CameraDirector {
         else if (speed > 6) this.set('ground-shot');
         else this.set('batting');
       }
+    }
+    if (this.party && !(holding && this.stateTime < 0.9)) {
+      if (this.state !== 'huddle') this.partyFrom.set(this.party.to.x - this.party.at.x, 0, this.party.to.z - this.party.at.z);
+      this.set('huddle'); return;
     }
     if (holding) return;
     if (s.phase === 'result') {
@@ -257,6 +264,16 @@ export class CameraDirector {
         this.wantPos.set(7.5 * hand, 2.2, sz + (end === 'striker' ? -4 : 4));
         fov = 36; break;
       }
+      case 'huddle': {
+        // In front of the man who took it as he runs, low, with the stands behind him; then slowly round the group.
+        const p = this.party; if (!p) break;
+        const u = this.along.copy(this.partyFrom); if (u.lengthSq() < 0.25) u.set(0, 0, 1); u.normalize();
+        const a = 0.5 * hand + this.stateTime * 0.11 * hand, c = Math.cos(a), n = Math.sin(a);
+        this.wantPos.set(p.to.x + (u.x * c + u.z * n) * 7.6, 1.75, p.to.z + (u.z * c - u.x * n) * 7.6);
+        this.wantLook.set((p.at.x + p.to.x) / 2, 1.12, (p.at.z + p.to.z) / 2);
+        this.look.stiffness = 7;
+        fov = 31; break;
+      }
       case 'running': {
         const rs = s.runners ?? [];
         const mz = rs.length ? rs.reduce((a, r) => a + r.z, 0) / rs.length : 0;
@@ -293,7 +310,7 @@ export class CameraDirector {
     // Set the batting frame at entry and by the start of the run-up, including after field inspection.
     // A cut (not a glide) into the celebration: the ball can be 60+ m from the batter, and a spring move that far is a
     // whip pan.
-    if (this.state === 'celebrate' && previous !== 'celebrate') cut = true;
+    if ((this.state === 'celebrate' || this.state === 'huddle') && previous !== this.state) cut = true;
     // Any other long move is a cut to another camera too, once: the new shot then moves smoothly.
     // So is a turn to look the other way: gliding there would pass over the batter's head.
     if (this.state !== 'result' && this.state !== 'inspect' && this.ballView === 'follow' && this.clock - this.cutAt > 0.6) {
@@ -309,7 +326,7 @@ export class CameraDirector {
     } else {
       this.pos.step(this.wantPos, dt);
       this.look.step(this.wantLook, dt);
-      this.fov += (fov - this.fov) * Math.min(1, dt * 1.6);
+      this.fov += (fov - this.fov) * Math.min(1, dt * (this.state === 'lofted' ? 3 : 1.6));
     }
     return { position: this.pos.value, look: this.look.value, fov: this.fov };
   }
@@ -335,7 +352,7 @@ export class CameraDirector {
       const k = Math.min(1, 0.06 + 0.5 / dist);
       this.along.lerp(this.raw.set(dx / dist, 0, dz / dist), k * 0.35).normalize();
     }
-    const back = near || (air ? THREE.MathUtils.clamp(11 + dist * 0.24, 11, 27) : THREE.MathUtils.clamp(9 + dist * 0.2, 9, 20));
+    const back = near || (air ? THREE.MathUtils.clamp(11 + dist * 0.24, 11, 27) + THREE.MathUtils.clamp((subject.y - 9) * 0.5, 0, 16) : THREE.MathUtils.clamp(9 + dist * 0.2, 9, 20));
     const t = Math.max(-7.5, dist - back);
     this.wantPos.set(this.hitFrom.x + this.along.x * t, 0, this.hitFrom.z + this.along.z * t);
     // Right behind the batter he would hide the ball: start a step to the side.
@@ -350,7 +367,15 @@ export class CameraDirector {
     this.wantLook.y = near ? subject.y : Math.max(0.5, subject.y * 0.92 + this.ballVel.y * 0.12);
     this.clampField(this.wantLook, -6);
     const away = this.wantPos.distanceTo(subject);
-    return near ? 40 : THREE.MathUtils.clamp(56 - away * 1.05, 27, 48);
+    const zoom = near ? 40 : THREE.MathUtils.clamp(56 - away * 1.05, 27, 48);
+    if (!air) return zoom;
+    // High in the air: not a ball alone in an empty sky. The picture widens and keeps the stands, and the men running
+    // under the catch, at its lower edge with the ball near the top.
+    const flat = Math.max(4, Math.hypot(this.wantLook.x - this.wantPos.x, this.wantLook.z - this.wantPos.z));
+    const up = Math.atan2(this.wantLook.y - this.wantPos.y, flat) * 180 / Math.PI, high = THREE.MathUtils.smoothstep(up, 9, 20);
+    const wide = THREE.MathUtils.clamp(up + 17, 46, 68), tilt = Math.min(62, up + 9 - Math.min(wide, this.fov + 3) / 2) * Math.PI / 180;
+    this.wantLook.y += (this.wantPos.y + flat * Math.tan(tilt) - this.wantLook.y) * high;
+    return zoom + (wide - zoom) * high;
   }
 
   private fielder(s: GameSnapshot) {

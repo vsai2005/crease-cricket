@@ -91,16 +91,26 @@ export const SCAN_GLSL = `
     diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(.3, .6, .1)) * vec3(1.5, 1.16, .52), smoothstep(.52, .74, scanWear) * .3);
   }`;
 
-/** Low tier: the base material plus the square only (no detail texture). */
-function squareOnly(shader: { vertexShader: string; fragmentShader: string }) {
+/** The same turf for the Performance setting: two readings of the scan and no noise functions. */
+const SCAN_LIGHT_GLSL = `
+  {
+    vec3 scanBlade = 2. * texture2D(turfScan, (turf + .22 * sin(turf.yx * vec2(.83, .71))) / 1.9).rgb;
+    vec3 scanPatch = 2. * texture2D(turfScan, mat2(.39, .92, -.92, .39) * turf / 31.).rgb;
+    diffuseColor.rgb *= scanBlade * mix(vec3(1.), scanPatch, .45) * vec3(.80, .73, .56);
+  }`;
+
+/** Low tier: the base material plus the square, and the photo scan's grass when there is one. */
+function squareOnly(shader: { uniforms: Record<string, { value: unknown }>; vertexShader: string; fragmentShader: string }, scan?: THREE.Texture) {
+  if (scan) shader.uniforms.turfScan = { value: scan };
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\nvarying vec3 turfWorld;')
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nturfWorld = (modelMatrix * vec4(transformed, 1.)).xyz;');
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', '#include <common>\nvarying vec3 turfWorld;')
+    .replace('#include <common>', '#include <common>\nvarying vec3 turfWorld;' + (scan ? '\nuniform sampler2D turfScan;' : ''))
     .replace('#include <map_fragment>', `#include <map_fragment>
       vec2 turf = vec2(turfWorld.x, -turfWorld.z);
-      ${SQUARE_GLSL}`);
+      ${SQUARE_GLSL}
+      ${scan ? SCAN_LIGHT_GLSL : ''}`);
 }
 
 /** The macro atlas and tiled grass normal already work on the base material. Add colour and directional sheen on
@@ -109,10 +119,10 @@ function squareOnly(shader: { vertexShader: string; fragmentShader: string }) {
 export function setMowingDetail(material: THREE.MeshStandardMaterial, opts: TurfDetail = {}) {
   const { detail, variation } = opts;
   const detailNormal = !!(opts.detailNormal && detail && material.normalMap);
-  const scan = detail ? opts.scan : undefined;
-  material.customProgramCacheKey = () => detail ? `mowing-detail${variation ? '-var' : ''}${detailNormal ? '-dn' : ''}${scan ? '-scan' : ''}` : 'mowing-base-square';
+  const scan = opts.scan;
+  material.customProgramCacheKey = () => detail ? `mowing-detail${variation ? '-var' : ''}${detailNormal ? '-dn' : ''}${scan ? '-scan' : ''}` : `mowing-base-square${scan ? '-scan' : ''}`;
   material.onBeforeCompile = shader => {
-    if (!detail) { squareOnly(shader); return; }
+    if (!detail) { squareOnly(shader, scan); return; }
     shader.uniforms.grassDetail = { value: detail };
     if (variation) shader.uniforms.turfVariation = { value: variation };
     if (scan) shader.uniforms.turfScan = { value: scan };

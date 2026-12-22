@@ -82,17 +82,44 @@ float crowdNoise(vec2 p) {
       }`);
 }
 
+/** How the shell is lit when the crowd is made of pictures: by the stadium's own baked light (red: open sky, green: sun),
+ * the sun's angle on each face, and the boundary boards from their texture. All in one call and one texture look-up. */
+function bakedLight(shader:{uniforms:Record<string,{value:unknown}>;vertexShader:string;fragmentShader:string},uniforms:Record<string,{value:unknown}>){
+  Object.assign(shader.uniforms,uniforms);
+  shader.vertexShader=shader.vertexShader
+    .replace('#include <common>','#include <common>\nattribute vec4 shell;\nattribute vec2 shellUv, shellLit;\nvarying vec4 vTone;\nvarying vec2 vShellUv, vLit;')
+    .replace('#include <begin_vertex>','#include <begin_vertex>\nvTone = vec4(shell.rgb * shell.rgb, shell.a * 255.); vShellUv = shellUv; vLit = shellLit;');
+  shader.fragmentShader=shader.fragmentShader
+    .replace('#include <common>','#include <common>\nuniform sampler2D shellLight, shellBoards;\nuniform vec3 shellSun, shellSky, shellScreen;\nvarying vec4 vTone;\nvarying vec2 vShellUv, vLit;')
+    .replace('#include <color_fragment>',`
+      vec2 sx = dFdx(vShellUv), sy = dFdy(vShellUv);
+      if (vTone.a > 2.5) diffuseColor.rgb = shellScreen;
+      else if (vTone.a > 1.5) diffuseColor.rgb = textureGrad(shellBoards, vShellUv, sx, sy).rgb * .82;
+      else {
+        vec2 baked = vTone.a > .5 ? textureGrad(shellLight, vShellUv, sx, sy).rg : vec2(1.);
+        diffuseColor.rgb = vTone.rgb * (shellSun * vLit.x * mix(1., baked.g, .8) + shellSky * vLit.y * mix(1., baked.r, .8));
+      }`);
+}
+
+export interface ShellLight { toSun:THREE.Vector3; sun:number; sky:number; night:boolean }
+
 // Keep the marked pitch and turf textured. Bake the remaining distant shell
 // into one opaque mesh, omitting individual seat plastics and thin steelwork.
-export function phoneGround(scene: THREE.Scene) {
+export function phoneGround(scene: THREE.Scene, light?: ShellLight) {
   const batches = scene.children.filter((o):o is THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial> =>
     o instanceof THREE.Mesh && o.name.startsWith('stadium_batch') &&
     !/Grass|Pitch|Apron|ScoreboardScreen/.test(o.material.name));
   const kept=batches.filter(m=>!/Seat|SteelDark|GlassBalustrade/.test(m.material.name));
+  const lightMap=kept.find(m=>m.material.aoMap)?.material.aoMap??null, boards=kept.find(m=>m.material.name==='Stadium_AdBoardLED')?.material.map??null;
+  const real=!!(light&&lightMap&&boards);
   const size=kept.reduce((n,m)=>n+m.geometry.attributes.position.count,0);
   const positions=new THREE.BufferAttribute(new Float32Array(size*3),3);
   const colors=new THREE.BufferAttribute(new Uint8Array(size*3),3,true);
   const crowd=new THREE.BufferAttribute(new Uint8Array(size),1,true);
+  const shell=new THREE.BufferAttribute(new Uint8Array(real?size*4:0),4,true);
+  const shellUv=new THREE.BufferAttribute(new Float32Array(real?size*2:0),2);
+  const shellLit=new THREE.BufferAttribute(new Uint8Array(real?size*2:0),2,true);
+  const toSun=light?.toSun.clone().normalize();
   const indices:number[]=[];
   let offset=0;
   for(const {geometry:g,material:m} of kept){
@@ -103,14 +130,25 @@ export function phoneGround(scene: THREE.Scene) {
     // The colours are 8-bit: a sum above 1 wrapped round and drew the off-white sightscreen olive.
     tint.setRGB(Math.min(1,tint.r),Math.min(1,tint.g),Math.min(1,tint.b));
     const stands=m.name==='Stadium_Concrete'||m.name==='Stadium_StandsNavy';
+    // The full-colour shell: the material's own colour (concrete a cool mid grey under its texture).
+    const own=(m.name==='Stadium_Concrete'?new THREE.Color('#59616e'):m.name==='Stadium_BoundaryRope'?new THREE.Color('#ececea'):m.color.clone());
+    const board=m.name==='Stadium_AdBoardLED',map=board?g.attributes.uv:m.aoMap?(m.aoMap.channel===1?g.attributes.uv1:g.attributes.uv):undefined;
     for(let i=0;i<position.count;i++){
-      positions.setXYZ(offset+i,position.getX(i),position.getY(i),position.getZ(i));
-      const ny=normal?.getY(i)??1;
+      const v=offset+i;
+      positions.setXYZ(v,position.getX(i),position.getY(i),position.getZ(i));
+      const nx=normal?.getX(i)??0,ny=normal?.getY(i)??1,nz=normal?.getZ(i)??0;
       let k=(.68+.32*Math.max(0,ny))*(color?.getX(i)??1);
       if(m.name==='Stadium_RoofCanopy'&&ny<-.3)k*=.38; // dark underside
-      colors.setXYZ(offset+i,tint.r*k,tint.g*k,tint.b*k);
+      colors.setXYZ(v,tint.r*k,tint.g*k,tint.b*k);
       // Seated crowd on the stepped tiers (up-facing concrete in the bowl, above the boundary wall).
-      crowd.setX(offset+i,stands&&ny>-.3&&position.getY(i)>2.5?1:0); // risers too: the batting camera sees the tiers face-on
+      crowd.setX(v,stands&&ny>-.3&&position.getY(i)>2.5?1:0); // risers too: the batting camera sees the tiers face-on
+      if(!real)continue;
+      const shade=color?.getX(i)??1,put=(c:number)=>Math.round(255*Math.sqrt(Math.min(1,Math.max(0,c*shade))));
+      shell.array[v*4]=put(own.r);shell.array[v*4+1]=put(own.g);shell.array[v*4+2]=put(own.b);
+      shell.array[v*4+3]=m.name==='Stadium_SightScreen'?3:board?2:map?1:0;
+      if(map)shellUv.setXY(v,map.getX(i),map.getY(i));
+      shellLit.array[v*2]=Math.round(255*Math.max(0,nx*toSun!.x+ny*toSun!.y+nz*toSun!.z));
+      shellLit.array[v*2+1]=Math.round(255*(.62+.38*ny));
     }
     for(let i=0;i<(g.index?.count??position.count);i++)indices.push(offset+(g.index?.getX(i)??i));
     offset+=position.count;
@@ -119,18 +157,35 @@ export function phoneGround(scene: THREE.Scene) {
   g.setAttribute('position',positions);
   g.setAttribute('color',colors);
   g.setAttribute('crowd',crowd);
+  if(real){g.setAttribute('shell',shell);g.setAttribute('shellUv',shellUv);g.setAttribute('shellLit',shellLit);}
   g.setIndex(indices);
-  const material=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide});
-  material.onBeforeCompile=paintCrowd;
-  material.customProgramCacheKey=()=>'phone-shell-crowd';
-  const mesh=new THREE.Mesh(g,material);
+  const painted=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide});
+  painted.onBeforeCompile=paintCrowd;
+  painted.customProgramCacheKey=()=>'phone-shell-crowd';
+  let lit:THREE.MeshBasicMaterial|undefined;
+  const screen=(batches.find(m=>m.material.name==='Stadium_SightScreen')?.material.color??new THREE.Color('#e9e7df')).clone();
+  if(real){
+    lit=new THREE.MeshBasicMaterial({side:THREE.DoubleSide,name:'PhoneShell'});
+    const sun=new THREE.Color(light!.night?'#dce7ff':'#fff0d6').multiplyScalar(light!.sun),sky=new THREE.Color(light!.night?'#8fa4cc':'#c6d6ee').multiplyScalar(light!.sky);
+    const uniforms={shellLight:{value:lightMap},shellBoards:{value:boards},shellSun:{value:sun},shellSky:{value:sky},shellScreen:{value:screen}};
+    lit.onBeforeCompile=shader=>bakedLight(shader,uniforms);
+    lit.customProgramCacheKey=()=>'phone-shell-lit';
+  }
+  const mesh=new THREE.Mesh<THREE.BufferGeometry,THREE.Material>(g,painted);
+  mesh.name='PhoneShell';
   mesh.matrixAutoUpdate=false;
   mesh.visible=false;
   scene.add(mesh);
-  return (enabled:boolean)=>{
-    if(mesh.visible===enabled)return;
-    mesh.visible=enabled;
-    for(const batch of batches)batch.visible=!enabled;
+  /** `people`: pictures of spectators stand on the seats, so the stand itself needs no painted ones. */
+  return {
+    show(enabled:boolean,people=false){
+      mesh.material=people&&lit?lit:painted;
+      if(mesh.visible===enabled)return;
+      mesh.visible=enabled;
+      for(const batch of batches)batch.visible=!enabled;
+    },
+    /** The sightscreens change colour with the ball. */
+    screens(colour:THREE.Color){screen.copy(colour);},
   };
 }
 

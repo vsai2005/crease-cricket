@@ -152,7 +152,7 @@ export class WebGLPostChain implements PostChain {
 
   private build(scene: THREE.Scene, camera: THREE.Camera) {
     const ultra = this.tier === 'ultra';
-    const composer = new EffectComposer(this.renderer, { frameBufferType: THREE.HalfFloatType, multisampling: 0, stencilBuffer: false });
+    const composer = new EffectComposer(this.renderer, { frameBufferType: THREE.HalfFloatType, multisampling: 0, stencilBuffer: true /* shadows pressed onto the turf darken once (groundShadow.ts) */ });
     this.renderPass = new RenderPass(scene, camera);
     composer.addPass(this.renderPass);
     if (ultra) {

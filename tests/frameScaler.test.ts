@@ -34,6 +34,14 @@ describe('dynamic render scale (Graphics V3 step 10)', () => {
     expect(s.scale).toBe(1);
   });
 
+  it('keeps the picture sharp when the processor, not the graphics chip, makes frames late', () => {
+    const s = new FrameScaler(1000 / 30);
+    for (let t = 0; t < 20_000; t += 55) expect(s.update(55, t, 45)).toBeNull();
+    expect(s.scale).toBe(1);
+    for (let t = 20_000; t < 40_000; t += 55) s.update(55, t, 4);
+    expect(s.scale).toBe(DYNAMIC_SCALE.min);
+  });
+
   it('backs off when each step up overshoots (no oscillation)', () => {
     const s = new FrameScaler(1000 / 60);
     // Fits at 0.8, too slow at 0.85.

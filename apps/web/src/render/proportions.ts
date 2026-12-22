@@ -10,6 +10,7 @@
  *   so a recoloured copy cannot be drawn at runtime).
  */
 import * as THREE from 'three';
+import { TEAM_COLOURS, type TeamSide } from './teamKit';
 
 export const HEAD_SCALE = 1.16;
 export const FOREARM_SLIM = 0.8;
@@ -44,29 +45,30 @@ export function applyProportions(root: THREE.Object3D): number {
 }
 
 export type KitKind = 'whites' | 'coloured';
-/** Coloured kit: batting side navy with a lighter trouser, fielding side orange (tints over the fabric texture). */
-export const COLOURED_KIT: Record<'batting' | 'fielding' | 'umpire', { shirt: string; trousers: string }> = {
-  batting: { shirt: '#24407e', trousers: '#1b2f5c' },
-  fielding: { shirt: '#e0742a', trousers: '#2b2f38' },
-  umpire: { shirt: '#cfe1f5', trousers: '#2b2f38' },
-};
 
 /**
  * Set a character's kit. Remembers each kit material's whites colour the first time, so switching back restores it.
- * `side` picks the coloured team; umpires keep their own colours.
+ * `side` picks the team; umpires keep their own colours. Cloth that paints itself (teamKit.ts) only loses its cream here.
  */
-export function setKit(root: THREE.Object3D, kind: KitKind, side: 'batting' | 'fielding' | 'umpire'): void {
+export function setKit(root: THREE.Object3D, kind: KitKind, side: TeamSide | 'umpire'): void {
   root.traverse(o => {
     if (!(o instanceof THREE.Mesh)) return;
     for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
-      if (!(m instanceof THREE.MeshStandardMaterial) || !/KitWhite|TeamKit|Trousers|Umpire_Shirt/.test(m.name)) continue;
+      if (!(m instanceof THREE.MeshStandardMaterial) || !/KitWhite|TeamKit|Trousers|Umpire_Shirt|_Pads$|_Collar$/.test(m.name)) continue;
       // Kept as a Color, not a hex: the textured whites are lifted above 1 (stadium.ts), and getHex() clamped that to 1,
       // so the first kit change undid the lift and every fully drawn kit read grey (high-end step 2).
       const ud = m.userData as { whites?: THREE.Color };
       if (ud.whites === undefined) ud.whites = m.color.clone();
+      // White cotton has a pale bloom at grazing light. On dyed cloth the same bloom turned navy and black to grey.
+      if (m instanceof THREE.MeshPhysicalMaterial && !/_Pads$/.test(m.name)) {
+        const dyed = kind === 'coloured' || side === 'umpire';
+        m.sheenColor.setScalar(dyed ? .06 : 1); m.specularIntensity = dyed ? .3 : 1;
+      }
       if (kind === 'whites' || side === 'umpire') { m.color.copy(ud.whites); continue; }
-      const c = COLOURED_KIT[side];
-      m.color.set(/Trousers/.test(m.name) ? c.trousers : c.shirt);
+      const c = TEAM_COLOURS[side];
+      if (m.userData.painted) m.color.setScalar(1.08);
+      else if (/_Pads$/.test(m.name)) m.color.set(c.pads).multiplyScalar(1.5); // the pads' own shade is about two thirds
+      else if (!/_Collar$/.test(m.name)) m.color.set(/Trousers/.test(m.name) ? c.legs : c.main);
     }
   });
 }
