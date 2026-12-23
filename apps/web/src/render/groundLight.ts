@@ -10,6 +10,7 @@ const EYE = new THREE.Vector3(0, 1.7, 0);
 /** How strongly it lights them. As photographed (1) the shaded side of a player is as dark beside the sunlit field as it would
  * be to a camera; television opens up for the players. */
 export const GROUND_LIGHT = 1.5;
+export const STANDS_LIGHT = 1.35;
 
 export class GroundLight {
   private readonly cube: THREE.WebGLCubeRenderTarget;

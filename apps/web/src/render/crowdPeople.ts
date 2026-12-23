@@ -98,7 +98,9 @@ export function crowdOfPeople(map: THREE.Texture, seats: Float32Array, light: Ui
         // Supporters of a side sit together: blocks that are mostly blue, then mostly orange, with others among them.
         if (vFan < .56) vFan = fract(look.z * 3.77) < .5 + .46 * sin(atan(place.z, place.x) * 5. + 1.1) ? .2 : .45;
         float excited = crowdReaction * (.35 + .9 * look.w) - .1 * (1. - look.w);
-        float up = step(.5, excited);${night ? `
+        float up = step(.5, excited);
+        // Between balls somebody here and there is on their feet for a few seconds.
+        up = max(up, step(.988, fract(sin(dot(vec2(look.z * 3.1 + place.z, floor(crowdTime * .28 + look.z)), vec2(41.3, 289.1))) * 23758.5453)));${night ? `
         // Phones and cameras flash in the dark stands, many more when something happens.
         if (fract(sin(dot(vec2(look.z * 9.7 + place.x, floor(crowdTime * 7.)), vec2(12.9898, 78.233))) * 43758.5453) > .99985 - .0016 * crowdReaction) vFan = 2.;` : ''}
         // Mirrored half the time. Half a texel stays clear at each edge of a picture.
@@ -129,7 +131,9 @@ export function crowdOfPeople(map: THREE.Texture, seats: Float32Array, light: Ui
         diffuseColor.rgb = vTint * mix(diffuseColor.rgb, colours * clamp(cloth * 2.4 + .1, .25, 1.15), white);`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
         reflectedLight.directDiffuse *= ${night ? '.4' : 'vGlow.x'};
-        reflectedLight.indirectDiffuse *= ${night ? '.5 + .8 * vGlow.y' : '.85 + .95 * vGlow.y'};${night ? `
+        // Under a roof most of the light comes up from the bright field in front: the shaded stands were as dark as at night.
+        reflectedLight.indirectDiffuse *= ${night ? '.5 + .8 * vGlow.y' : '.85 + .95 * vGlow.y'};
+        reflectedLight.indirectDiffuse += diffuseColor.rgb * ${night ? 'vec3(.045, .046, .032)' : 'vec3(.25, .26, .17)'} * (1. - .5 * smoothstep(4., 32., vHigh));${night ? `
         reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(.34, .03, .035) * smoothstep(17., 31., vHigh); // the red roof on the top tier` : ''}`)
       .replace('#include <opaque_fragment>', night ? 'if (vFan > 1.5) outgoingLight = vec3(2.2, 2.3, 2.5);\n#include <opaque_fragment>' : '#include <opaque_fragment>');
   };

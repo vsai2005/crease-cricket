@@ -47,7 +47,7 @@ import { ClothMotion } from './render/clothMotion';
 import { FUZZ_REACH, HairFuzz } from './render/hairFuzz';
 import { NearGrass } from './render/nearGrass';
 import { FarBlur } from './render/farBlur';
-import { GROUND_LIGHT, GroundLight } from './render/groundLight';
+import { GROUND_LIGHT, GroundLight, STANDS_LIGHT } from './render/groundLight';
 import { addFloodlightGlow, BigScreen, ContactShadows, LAMPS } from './stadiumDressing';
 import { AIR, AMBIENT, DIRECTIONAL_LIGHT, FLOODLIGHT_EMISSIVE, gradedNeutral, NO_SHADOW_PROPS, shadowFrame, SKY_BACKGROUND, STANDS_AT_NIGHT, SUN_POSITION, skyPeakAzimuth, skyYawToKey, STADIUM_FOG, TONE_EXPOSURE, toneCurve, stadiumMSAA } from './stadiumLighting';
 import { FULL_BATTER, PHONE_DENSITY, PHONE_SEATS, PHONE_STADIUM, pixelRatio, TURF_SCAN } from './render/graphics';
@@ -59,6 +59,7 @@ import { Ribbon } from './render/ribbon';
 import { fabricRoof, litRooms, slattedScreen } from './render/standDetail';
 import { backgroundFielder, distantFieldDetail, SCALE_FLOOR } from './adaptive';
 import { BallVisibility, type BallVisibilityMode } from './ballVisibility';
+import { crowdFlags } from './render/crowdFlags';
 import { CROWD_PICTURES, crowdOfPeople, SEAT_LIGHT } from './render/crowdPeople';
 import { applyCrowdVat, CrowdReaction, crowdInstanceAttributes, loadCrowdVat, vatIndexChannel } from './render/crowdVat';
 import { BallStreak } from './render/ballStreak';
@@ -728,6 +729,8 @@ export class Stadium {
   private lightPeople() {
     if (!this.groundLight) return;
     for (const root of this.onTheField()) if (!/Grass/.test(root.name)) root.traverse(o => { if (o instanceof THREE.Mesh) for (const m of Array.isArray(o.material) ? o.material : [o.material]) this.groundLight!.shine(m, GROUND_LIGHT); });
+    // The stands too: under their roofs nearly all light comes up from the sunlit field, which a picture of the sky does not know.
+    for (const o of this.scene.children) if (o instanceof THREE.Mesh && o.name.startsWith('stadium_batch') && /Concrete|StandsNavy|Seat|Steel|Pavilion|Soffit|Canopy|Trim|Balustrade/.test((o.material as THREE.Material).name)) this.groundLight.shine(o.material as THREE.Material, STANDS_LIGHT);
   }
   private skyTexture?: THREE.Texture;
   private disposed = false;
@@ -1214,11 +1217,13 @@ export class Stadium {
     if(this.disposed){map.dispose();return;}
     const {mesh,clock,seats:count,look,dispose}=crowdOfPeople(map,new Float32Array(seats),new Uint8Array(light),this.night,.94);
     this.people=mesh;this.crowdVat=clock;
+    const flags=this.flags=crowdFlags(new Float32Array(seats),new Uint8Array(light),clock,this.night);this.scene.add(flags.mesh);
     this.lookAtPeople=look;this.disposePeople=dispose;
     this.scene.add(mesh);
     if(import.meta.env.DEV)(window as unknown as {__crowdPlaced:number}).__crowdPlaced=count;
   }
   private people?:THREE.Mesh;
+  private flags?:ReturnType<typeof crowdFlags>;
   /** The stadium's shadow on the field; by night there is no sun. */
   private roof?:RoofShade;
   private lookAtPeople?:(view:THREE.Frustum)=>void;
@@ -1757,6 +1762,7 @@ export class Stadium {
       if(this.phonePressure<=4)this.leanPhone=false;
     }else{this.leanPhone=false;this.phonePressure=0;}
     const seats=!this.budget||this.tierCrowd,showCrowd=seats&&(!this.leanPhone||this.quality==='high');
+    if(this.flags)this.flags.mesh.visible=seats;
     if(this.people)this.people.visible=seats; // two triangles each: they stay, also on a phone that is short of time
     if(this.crowd){
       this.crowd.visible=showCrowd;
@@ -2704,7 +2710,7 @@ export class Stadium {
     if(isBowler||!actor.blend.settled(actor.poseSource)||(this.frame+i)%3===0)poseFielder(actor.rig,this.idleClock+i*.9,s.stage==='delivery'||a.role==='keeper'?1:0);
   }
 
-  dispose(){for(const a of this.fielders)if(!a.root.parent)this.scene.add(a.root);this.disposed=true;this.hairFuzz?.dispose();this.groundLight?.dispose();this.farBlur.dispose();this.nearGrass?.dispose();this.disposeLods?.();this.disposePeople?.();this.roof?.dispose();this.ribbon?.dispose();this.batArt?.dispose();this.observer.disconnect();this.bowlMixer?.stopAllAction();this.batMixer?.stopAllAction();this.fieldMixers.forEach(e=>e.mixer.stopAllAction());this.fieldMixers.clear();this.umpMixers.forEach(e=>e.mixer.stopAllAction());this.umpMixers.clear();this.scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});this.contactShadows.mesh.dispose();(this.contactShadows.mesh.material as THREE.MeshBasicMaterial).map?.dispose();this.glowSprites[0]?.material.map?.dispose();for(const sprite of this.glowSprites)sprite.material.dispose();this.turfVariation?.dispose();this.ballStreak.dispose();this.bounceMark.dispose();this.crowdVatTexture?.dispose();(this.people?.material as THREE.MeshStandardMaterial|undefined)?.map?.dispose();this.skyTexture?.dispose();this.environment?.dispose();this.sun.shadow.dispose();this.ballVisibility.dispose();this.renderer.dispose();this.renderer.domElement.remove();}
+  dispose(){for(const a of this.fielders)if(!a.root.parent)this.scene.add(a.root);this.disposed=true;this.flags?.dispose();this.hairFuzz?.dispose();this.groundLight?.dispose();this.farBlur.dispose();this.nearGrass?.dispose();this.disposeLods?.();this.disposePeople?.();this.roof?.dispose();this.ribbon?.dispose();this.batArt?.dispose();this.observer.disconnect();this.bowlMixer?.stopAllAction();this.batMixer?.stopAllAction();this.fieldMixers.forEach(e=>e.mixer.stopAllAction());this.fieldMixers.clear();this.umpMixers.forEach(e=>e.mixer.stopAllAction());this.umpMixers.clear();this.scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});this.contactShadows.mesh.dispose();(this.contactShadows.mesh.material as THREE.MeshBasicMaterial).map?.dispose();this.glowSprites[0]?.material.map?.dispose();for(const sprite of this.glowSprites)sprite.material.dispose();this.turfVariation?.dispose();this.ballStreak.dispose();this.bounceMark.dispose();this.crowdVatTexture?.dispose();(this.people?.material as THREE.MeshStandardMaterial|undefined)?.map?.dispose();this.skyTexture?.dispose();this.environment?.dispose();this.sun.shadow.dispose();this.ballVisibility.dispose();this.renderer.dispose();this.renderer.domElement.remove();}
 }
 
 /** Height of a spectator's origin (feet) relative to the seat pan's top (stadium_seats.bin y). */
