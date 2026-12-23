@@ -12,6 +12,7 @@
  */
 import * as THREE from 'three';
 import { underRoof, type RoofShade } from './roofShade';
+import { CLOTH_GLSL, CLOTH_PIXEL } from './clothMotion';
 import { kitDyes, kitPart, SHARED_KIT_GLSL, type KitPaint } from './teamKit';
 
 export const PARTS = { cloth: 0, legs: 1, collar: 2, skin: 3, shoes: 4, hair: 5, eyes: 6, brows: 7, plain: 8 } as const;
@@ -92,7 +93,12 @@ function coatMaterial(uniforms: Record<string, { value: unknown }>, near: boolea
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 opPaint;\nuniform int opBadge;\nvarying vec4 vPaint; varying vec2 vWear; varying vec3 vBind, vBindN; flat varying vec4 vBadge;')
+      .replace('#include <skinning_pars_vertex>', near ? `#include <skinning_pars_vertex>${CLOTH_GLSL}` : '#include <skinning_pars_vertex>')
+      .replace('#include <beginnormal_vertex>', near ? `#include <beginnormal_vertex>
+        vec3 billow = vec3(0.);
+        if (opPaint.a * 255. < 1.5) { billow = clothMove(position, normal, int(opPaint.a * 255. + .5), opBadge + ${CLOTH_PIXEL}); objectNormal = clothTilt; }` : '#include <beginnormal_vertex>')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
+        ${near ? 'transformed += billow;' : ''}
         vPaint = vec4(opPaint.rgb * ${HALF.toFixed(1)}, opPaint.a * 255.); vWear = uv; vBind = position; vBindN = normal;
         { int wide = textureSize(boneTexture, 0).x; vBadge = texelFetch(boneTexture, ivec2(opBadge % wide, opBadge / wide), 0); }`);
     shader.fragmentShader = shader.fragmentShader

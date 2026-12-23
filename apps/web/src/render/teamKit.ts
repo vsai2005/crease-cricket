@@ -5,6 +5,7 @@
  * extra draw. Colours, names and pattern are original.
  */
 import * as THREE from 'three';
+import { CLOTH_GLSL, CLOTH_PIXEL } from './clothMotion';
 import { AWAY, HOME, type Team } from '../../../../packages/cricket/teams';
 
 export type TeamSide = 'home' | 'away';
@@ -100,8 +101,8 @@ vec3 kitCloth(vec3 p, vec3 n, int part) {
   float ax = abs(p.x), front = p.z + .025;
   if (part == 2) return p.y < 1.14 ? kitLegs : kitSide * 1.5;
   if (part == 1) {
-    // Trousers: a stripe down the outer seam.
-    float stripe = kitBand(p.z + .035, .014) * step(.55, n.x * sign(p.x)) * step(p.y, 1.02);
+    // Trousers: a stripe down the outer seam. The leg was modelled leaning back, so its middle lies further back below the knee.
+    float stripe = kitBand(p.z + mix(.086, .012, smoothstep(.36, .70, p.y)), .013) * step(.11, ax) * step(p.y, 1.02);
     return mix(kitLegs, kitTrim, stripe);
   }
   // Shirt: darker towards the hem, with slashes rising out of it.
@@ -162,18 +163,25 @@ export function kitPart(name: string): KitPart | null {
 }
 
 /** Paint a cloth material (full-detail players: their fabric maps are near white). */
-export function paintKit(material: THREE.MeshStandardMaterial, paint: KitPaint, part: KitPart) {
-  const id = PART[part];
+export function paintKit(material: THREE.MeshStandardMaterial, paint: KitPaint, part: KitPart, bones = 0) {
+  const id = PART[part], loose = bones > 0 && part !== 'collar';
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, paint.uniforms);
+    if (loose) {
+      shader.uniforms.clothAt = { value: bones * 4 + CLOTH_PIXEL };
+      shader.vertexShader = 'uniform int clothAt;\n' + shader.vertexShader
+        .replace('#include <skinning_pars_vertex>', '#include <skinning_pars_vertex>' + CLOTH_GLSL)
+        .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+        vec3 billow = clothMove(position, normal, ${id}, clothAt); objectNormal = clothTilt;`);
+    }
     shader.vertexShader = 'varying vec3 kitP, kitN;\n' + shader.vertexShader
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nkitP = position; kitN = normal;');
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nkitP = position; kitN = normal;${loose ? ' transformed += billow;' : ''}`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 kitP, kitN;\n' + KIT_GLSL)
       .replace('#include <color_fragment>', `#include <color_fragment>
         diffuseColor.rgb *= kitCloth(kitP, kitN, ${id});${id === 0 ? `
         diffuseColor.rgb = mix(diffuseColor.rgb, kitInk * .86, .95 * kitMark(kitP, kitN));` : ''}`);
   };
-  material.customProgramCacheKey = () => 'team-kit-' + part;
+  material.customProgramCacheKey = () => 'team-kit-' + part + (loose ? '-loose' : '');
   material.needsUpdate = true;
 }

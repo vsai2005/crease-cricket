@@ -48,3 +48,36 @@ export function fitUnderKit(root:Object3D, apply=true) {
   });
   return stats;
 }
+
+const step=(a:number,b:number,x:number)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t);};
+const slope=(a:number,b:number,x:number)=>{const t=(x-a)/(b-a);return t<=0||t>=1?0:6*t*(1-t)/(b-a);};
+const taken=new WeakSet<object>();
+/** Depth of the middle of the body behind the seam of the shoulders, metres. */
+const SPINE_Z=-.024;
+/**
+ * The figures were modelled as wide and as deep at the waist as at the chest (36 by 28 cm), which made a barrel of every
+ * player. This takes the body in between the hips and the ribs, 13 % across and 19 % through. Shirt, waistband and
+ * trousers follow one rule of height, so no seam opens; arms, head and legs stay as they are.
+ */
+export function takeIn(root:Object3D) {
+  let moved=0;
+  root.traverse(mesh=>{
+    if(!(mesh instanceof SkinnedMesh))return;
+    const p=mesh.geometry.attributes.position,n=mesh.geometry.attributes.normal;
+    if(taken.has(p))return;
+    taken.add(p);
+    for(let i=0;i<p.count;i++){
+      const x=p.getX(i),y=p.getY(i),z=p.getZ(i),body=1-step(.22,.30,Math.abs(x));
+      if(y<.9||y>1.38||body===0)continue;
+      const up=step(.9,1.08,y),down=1-step(1.16,1.38,y),take=up*down*body,rate=(slope(.9,1.08,y)*down-up*slope(1.16,1.38,y))*body;
+      const wide=1-.13*take,deep=1-.19*take;
+      p.setX(i,x*wide);p.setZ(i,SPINE_Z+(z-SPINE_Z)*deep);
+      moved++;
+      if(!n)continue;
+      const nx=n.getX(i)/wide,nz=n.getZ(i)/deep,ny=n.getY(i)+x*.13*rate*nx+(z-SPINE_Z)*.19*rate*nz,l=Math.hypot(nx,ny,nz)||1;
+      n.setXYZ(i,nx/l,ny/l,nz/l);
+    }
+    p.needsUpdate=true;if(n)n.needsUpdate=true;
+  });
+  return moved;
+}

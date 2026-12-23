@@ -1,0 +1,138 @@
+/**
+ * Loose cloth: the shirt body, both sleeves and both trouser legs each trail behind the limb they hang on. The air pushes
+ * them back as a player runs, they swing on when he stops, hang down when he dives, and ripple in a light breeze.
+ *
+ * Five small springs a player are worked out here; the result travels in spare pixels of his bone texture, next to his
+ * number (onePiece.ts, `badge`), so it costs no draw calls and no uniforms of his own. The vertex shader pushes the cloth
+ * off the body where it is loose and leaves it alone where it is sewn or tucked in.
+ */
+import * as THREE from 'three';
+
+/** Pixels after the last bone: 0 is the badge, then these five places, then the ripple. */
+export const CLOTH_PIXEL = 1;
+const PLACES = 5, SHIRT = 0, SLEEVE = 1, LEG = 3;
+/** How far cloth may leave the body, metres. */
+export const LOOSE = .042;
+const STIFF = 17, DAMP = .3; // it swings about three times a second and settles in under one
+const DRAG = .034, FAST = 7; // metres of trail at a run of 7 m/s
+const INERTIA = .16, SAG = .011;
+const BREEZE = new THREE.Vector3(1.5, 0, .7);
+
+interface Place { bone: number; bind: THREE.Vector3; at: THREE.Vector3; speed: THREE.Vector3; off: THREE.Vector3; going: THREE.Vector3; share: number }
+
+const world = new THREE.Matrix4(), turn = new THREE.Matrix3(), at = new THREE.Vector3(), speed = new THREE.Vector3(), air = new THREE.Vector3(), want = new THREE.Vector3(), kick = new THREE.Vector3();
+
+/** The loose cloth of one player. */
+export class ClothMotion {
+  private readonly places: Place[] = [];
+  private readonly pixel: number;
+  private phase = Math.random() * 6;
+  private fresh = true;
+  private still = false;
+
+  /** `padded`: he wears pads, which hold his trousers. */
+  constructor(private readonly mesh: THREE.SkinnedMesh, padded = false) {
+    const { bones, boneInverses } = mesh.skeleton, back = mesh.bindMatrix.clone().invert();
+    this.pixel = bones.length * 4 + CLOTH_PIXEL;
+    const bind = (name: string) => {
+      const i = bones.findIndex(b => b.name === name);
+      if (i < 0) throw new Error(`cloth: no bone ${name}`);
+      return { i, p: new THREE.Vector3().setFromMatrixPosition(world.copy(boneInverses[i]).invert()).applyMatrix4(back) };
+    };
+    const place = (from: string, to: string, along: number, share: number): Place => {
+      const a = bind(from), b = bind(to);
+      return { bone: a.i, bind: a.p.lerp(b.p, along), share, at: new THREE.Vector3(), speed: new THREE.Vector3(), off: new THREE.Vector3(), going: new THREE.Vector3() };
+    };
+    this.places[SHIRT] = place('spine_01', 'spine_03', .3, .8);
+    for (const [first, from, to, along, share] of [[SLEEVE, 'upperarm', 'lowerarm', .7, 1], [LEG, 'calf', 'foot', .35, padded ? .2 : .9]] as const)
+      for (const side of ['_l', '_r']) {
+        const p = place(from + side, to + side, along, share);
+        this.places[first + (p.bind.x > 0 ? 0 : 1)] = p; // the shader tells left from right by x
+      }
+  }
+
+  /** `reach` 0..1 fades the movement out with distance. `dt` is the time that passed for the player, slow in a slow replay. */
+  step(dt: number, reach: number) {
+    if (reach <= 0) { this.rest(); return; }
+    if (dt <= 0) return;
+    dt = Math.min(dt, .1);
+    const { bones, boneInverses } = this.mesh.skeleton, to = this.pixels();
+    const parts = Math.ceil(dt * 90), h = dt / parts;
+    let rush = 0;
+    for (const [i, p] of this.places.entries()) {
+      world.multiplyMatrices(bones[p.bone].matrixWorld, boneInverses[p.bone]).multiply(this.mesh.bindMatrix);
+      at.copy(p.bind).applyMatrix4(world);
+      speed.subVectors(at, p.at).divideScalar(dt);
+      // A cut, a new clip or a walk to another mark is not a movement of the cloth.
+      if (this.fresh || speed.lengthSq() > 22 * 22) speed.copy(p.speed);
+      speed.lerpVectors(p.speed, speed, 1 - Math.exp(-dt / .035)); // a player posed on every second frame does not shake it
+      kick.subVectors(speed, p.speed).multiplyScalar(-INERTIA);
+      p.at.copy(at); p.speed.copy(speed);
+      air.subVectors(BREEZE, speed);
+      const flow = air.length();
+      rush = Math.max(rush, flow);
+      want.copy(air).multiplyScalar(DRAG / FAST * Math.min(1, flow / 5)); want.y -= SAG;
+      for (let k = 0; k < parts; k++) {
+        p.going.addScaledVector(kick, 1 / parts).addScaledVector(want, STIFF * STIFF * h).addScaledVector(p.off, -STIFF * STIFF * h).multiplyScalar(Math.exp(-2 * DAMP * STIFF * h));
+        p.off.addScaledVector(p.going, h);
+      }
+      const far = p.off.length();
+      if (far > LOOSE) { p.off.multiplyScalar(LOOSE / far); p.going.multiplyScalar(.5); }
+      // Into the frame the body was modelled in.
+      turn.setFromMatrix4(world).transpose();
+      const size = Math.hypot(turn.elements[0], turn.elements[3], turn.elements[6]) || 1;
+      at.copy(p.off).applyMatrix3(turn).multiplyScalar(reach * p.share / size);
+      const o = i * 4;
+      to[o] = at.x; to[o + 1] = at.y; to[o + 2] = at.z;
+      to[o + 3] = reach * p.share * (.0012 + .0058 * Math.min(1, flow / 8)); // height of the ripples
+    }
+    this.phase = (this.phase + dt * (3 + 3.2 * Math.min(rush, 9))) % (Math.PI * 2);
+    to[PLACES * 4] = this.phase;
+    this.mesh.skeleton.boneTexture!.needsUpdate = true;
+    this.fresh = false; this.still = false;
+  }
+
+  /** Hang still, as the cloth was modelled. */
+  rest() {
+    if (this.still) return;
+    this.pixels().fill(0);
+    this.mesh.skeleton.boneTexture!.needsUpdate = true;
+    for (const p of this.places) { p.off.set(0, 0, 0); p.going.set(0, 0, 0); p.speed.set(0, 0, 0); }
+    this.fresh = true; this.still = true;
+  }
+
+  private pixels() {
+    const { skeleton } = this.mesh;
+    if (!skeleton.boneTexture) skeleton.computeBoneTexture();
+    const from = this.pixel * 4, all = skeleton.boneMatrices as Float32Array;
+    if (from + (PLACES + 1) * 4 > all.length) throw new Error('no spare pixels in the bone texture');
+    return all.subarray(from, from + (PLACES + 1) * 4);
+  }
+}
+
+/** Vertex shader, after three's <skinning_pars_vertex>. `at` is the number of the first pixel (bones * 4 + 1). */
+export const CLOTH_GLSL = /* glsl */`
+vec4 clothPixel(int at) { int wide = textureSize(boneTexture, 0).x; return texelFetch(boneTexture, ivec2(at % wide, at / wide), 0); }
+vec3 clothTilt;
+/** How far the cloth at bind position p moves; clothTilt is its new normal. part 0 shirt, 1 trousers. */
+vec3 clothMove(vec3 p, vec3 n, int part, int first) {
+  float ax = abs(p.x), loose, along, around;
+  int place;
+  if (part == 1) { place = p.x > 0. ? ${LEG} : ${LEG + 1}; loose = 1. - smoothstep(.55, .92, p.y); along = p.y; around = p.z + p.x; }
+  else if (ax > .2) { place = p.x > 0. ? ${SLEEVE} : ${SLEEVE + 1}; loose = smoothstep(.2, .38, ax); along = ax; around = p.y - p.z; }
+  else { place = ${SHIRT}; loose = smoothstep(1.06, 1.15, p.y) * (1. - smoothstep(1.22, 1.42, p.y)) * (1. - smoothstep(.16, .2, ax)); along = p.y; around = p.x - p.z; }
+  clothTilt = n;
+  if (loose <= 0.) return vec3(0.);
+  vec4 trail = clothPixel(first + place);
+  float beat = clothPixel(first + ${PLACES}).x;
+  // Out on the lee side; on the windward side it only presses against the body.
+  float out_ = dot(n, trail.xyz);
+  vec3 slide = trail.xyz - n * out_;
+  float a = 44. * along + 17. * around + beat, b = 69. * along - 31. * around + 2. * beat + 1.7;
+  float ripple = .6 * sin(a) + .4 * sin(b);
+  vec3 up = part == 0 && ax > .2 ? vec3(sign(p.x), 0., 0.) : vec3(0., 1., 0.), side = part == 1 ? vec3(1., 0., 1.) : ax > .2 ? vec3(0., 1., -1.) : vec3(1., 0., -1.);
+  vec3 slope = (.6 * cos(a) * (44. * up + 17. * side) + .4 * cos(b) * (69. * up - 31. * side)) * trail.w * loose;
+  clothTilt = normalize(n - (slope - n * dot(slope, n)));
+  return loose * (n * (max(out_, -.003) + trail.w * (ripple + .7)) + .4 * slide);
+}
+`;
