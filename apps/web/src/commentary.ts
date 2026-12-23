@@ -43,6 +43,17 @@ export const LINES: Record<string, readonly string[]> = {
   skierTaken: ['Settles under it... and takes it!', 'Skied, and safely held in the deep!', 'Up, up... and taken!'],
   need: ['{n} needed off {b}.', 'They need {n} from {b}.', '{n} to win, {b} left.'],
   won: ["They've done it!", 'Target reached! What a finish!', 'Over the line!'],
+  given: ['Up goes the finger! LBW.', 'Given! Leg before.', 'The umpire says out, LBW!'],
+  asks: ['He is asking for the review!', 'They want another look at that.', 'Up goes the review!'],
+  upstairs: ['That is going upstairs. This is close!', 'The umpire wants another look.', 'Close! Over to the third umpire.'],
+  givenOut: ['Overturned! He has to go!', 'Three reds. That is out!'],
+  saved: ['Overturned! He survives!', 'Not out! What a review that was.'],
+  umpiresCall: ["Umpire's call. It stays with the decision on the field.", "So close. Umpire's call, and the review is kept."],
+  stands: ['The decision stands, and the review is gone.', 'No change. The umpire had it right.'],
+  homeOut: ['He is short! Out!', 'Just short of the line. He has to go!'],
+  homeSafe: ['He is home! Not out.', 'Just in! What a close call.'],
+  fifty: ['Fifty! And up goes the bat!', 'That is his half century. Well played!'],
+  hundred: ['A hundred! What an innings!', 'He has his century! The whole ground is on its feet!'],
   newBowler: ['{name} into the attack, bowling {type}.', 'A change of bowling: {name}, {type}.', '{name} takes the ball, bowling {type}.'],
 };
 
@@ -99,6 +110,8 @@ export class Commentator {
       case 'boundary': if (s.target > 0 && s.score >= s.target) this.chase(s); else { this.say('boundary', e.value === 6 ? 'six' : 'four'); this.chase(s); } break;
       case 'catch': break; // spoken with the dismissal (a catch is only a wicket once it is confirmed)
       case 'drop': this.say('catch', 'drop'); break;
+      case 'review': this.say('dismissal', e.detail === 'umpire' ? 'upstairs' : 'asks'); break;
+      case 'decision': this.say('dismissal', s.review?.by === 'umpire' ? e.value ? 'homeOut' : 'homeSafe' : e.detail === 'overturned' ? e.value ? 'givenOut' : 'saved' : e.detail === "umpire's call" ? 'umpiresCall' : 'stands'); break;
       case 'dismissal': {
         if (!e.detail || !LINES[e.detail]) break;
         const evs = s.events ?? [];
@@ -106,7 +119,8 @@ export class Commentator {
         if (e.detail === 'run-out' && [...evs].reverse().find(x => x.type === 'throw')?.detail === 'direct') { this.say('dismissal', 'directHit'); break; }
         const c = e.detail === 'caught' ? [...evs].reverse().find(x => x.type === 'catch') : undefined;
         if (c && c.x !== undefined && c.z !== undefined && Math.hypot(c.x, c.z - 9.5) > 28) { this.say('dismissal', 'skierTaken'); break; }
-        this.say('dismissal', e.detail);
+        // With reviews in the match nobody knows yet whether that was plumb.
+        this.say('dismissal', e.detail === 'lbw' && s.reviewsLeft && s.review?.stage !== 'done' ? 'given' : e.detail);
         break;
       }
       case 'collect': {
@@ -120,6 +134,9 @@ export class Commentator {
       default: break;
     }
   }
+
+  /** The batter has passed fifty, a hundred, … */
+  milestone(runs: number): void { if (this.enabled) this.say('dismissal', runs % 100 ? 'fifty' : 'hundred'); }
 
   /** Between overs: who takes the ball next. */
   newBowler(name: string, type: string): void {

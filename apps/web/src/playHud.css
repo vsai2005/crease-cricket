@@ -311,3 +311,45 @@
   .with-radar .score-hud .sb-chase { margin: -5px 2px -5px 4px; padding: 0 18px 0 17px; }
   .with-radar .bottom-hud { top: calc(var(--hud-top) + 43px); padding: 3px 9px 4px; border-radius: 0 0 4px 4px; }
 }
+
+/* Decision review (ReviewPanel.tsx) */
+.review-card, .review-board, .review-answer { position: absolute; z-index: 8; font-family: 'Barlow Condensed', sans-serif; color: #fff; }
+.review-card { left: 50%; bottom: max(26px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(460px, 74vw); background: #0a1038f2; border: 1px solid #ffffff2e; box-shadow: 0 14px 44px #0009; animation: rv-up .28s ease-out; }
+.review-card header { display: flex; align-items: center; gap: 12px; background: #131c56; }
+.review-card header b { padding: 10px 16px; font: 800 24px/1 'Barlow Condensed', sans-serif; letter-spacing: 1px; }
+.review-card header b.out { background: #d91e36; } .review-card header b.in { background: #0b8f4d; }
+.review-card header span { flex: 1; font-size: 18px; letter-spacing: 1px; } .review-card header i { padding: 0 16px; font: 800 26px/1 'Barlow Condensed', sans-serif; color: #ffc91f; }
+.review-card p { margin: 0; padding: 10px 16px 4px; font: 500 15px/1.35 Barlow, system-ui, sans-serif; color: #d9e2f2; }
+.review-card > div { display: grid; grid-template-columns: 1.25fr 1fr; gap: 8px; padding: 10px 12px 14px; }
+.review-card button { min-height: 52px; border: 0; background: #ffffff1c; color: #fff; font: 700 20px/1 'Barlow Condensed', sans-serif; letter-spacing: 1px; cursor: pointer; touch-action: manipulation; }
+.review-card button.ask { background: #ffc91f; color: #0a1038; } .review-card button small { font-size: 13px; opacity: .8; margin-left: 6px; }
+.review-card em { position: absolute; left: 0; bottom: 0; height: 4px; background: #ffc91f; transition: width .12s linear; }
+.review-card.thinking { display: flex; align-items: stretch; } .review-card.thinking > b { display: grid; place-items: center; padding: 10px 18px; font-size: 22px; background: #131c56; }
+.review-card.thinking > span { display: grid; gap: 2px; padding: 10px 16px; } .review-card.thinking strong { font-size: 19px; } .review-card.thinking small { font-size: 13px; color: #c9d5e6; }
+.review-board { left: max(18px, env(safe-area-inset-left)); top: 50%; transform: translateY(-50%); width: min(262px, 34vw); background: #0a1038e8; border: 1px solid #ffffff26; animation: rv-in .3s ease-out; }
+.review-board header { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: linear-gradient(90deg, #1238dc, #0a2aa8); font-size: 15px; letter-spacing: 1px; }
+.review-board footer { position: static; display: block; padding: 7px 12px; font-size: 13px; letter-spacing: 1px; color: #c9d5e6; border-top: 1px solid #ffffff1f; }
+.rv-row { display: grid; gap: 1px; padding: 6px 12px; border-top: 1px solid #ffffff14; opacity: .5; } .rv-row.now, .rv-row.done { opacity: 1; } .rv-row.now { background: #ffffff14; }
+.rv-row span { font-size: 12px; letter-spacing: 1.4px; color: #b7c5dc; } .rv-row b { min-height: 21px; font: 700 20px/1.05 'Barlow Condensed', sans-serif; letter-spacing: .6px; }
+.rv-row.red { background: #d91e36; } .rv-row.green { background: #0b8f4d; } .rv-row.amber { background: #ffb020; color: #0a1038; } .rv-row.red span, .rv-row.green span { color: #ffffffd9; } .rv-row.amber span { color: #0a1038cc; }
+.rv-wave { position: absolute; z-index: 8; left: 50%; bottom: 30px; transform: translateX(-38%); width: min(440px, 52vw); height: auto; background: #050a24e0; border: 1px solid #ffffff26; }
+.review-skip { position: absolute; z-index: 9; right: max(22px, env(safe-area-inset-right)); bottom: 26px; min-width: 88px; min-height: 48px; background: #070b24d9; border: 1px solid #ffffff3a; color: #fff; font: 600 15px/1 Barlow, system-ui, sans-serif; cursor: pointer; }
+.review-answer { left: 50%; bottom: 13%; transform: translateX(-50%); display: grid; justify-items: center; min-width: 300px; animation: rv-pop .34s cubic-bezier(.2, 1.4, .4, 1); }
+.review-answer b { width: 100%; box-sizing: border-box; padding: 10px 34px 8px; text-align: center; font: 800 58px/1 'Barlow Condensed', sans-serif; letter-spacing: 3px; } .review-answer.out b { background: #d91e36; } .review-answer.in b { background: #0b8f4d; }
+.review-answer span { width: 100%; box-sizing: border-box; padding: 7px 16px; text-align: center; background: #0a1038f2; font-size: 16px; letter-spacing: 1.4px; }
+@keyframes rv-up { from { opacity: 0; transform: translate(-50%, 24px); } } @keyframes rv-in { from { opacity: 0; transform: translate(-24px, -50%); } } @keyframes rv-pop { from { opacity: 0; transform: translateX(-50%) scale(.7); } }
+@media (max-height: 460px) { .review-card { bottom: 12px; } .review-card button { min-height: 46px; } .rv-row { padding: 4px 10px; } .rv-row b { font-size: 17px; min-height: 18px; } .review-answer b { font-size: 44px; } .review-answer { bottom: 8%; } .rv-wave { bottom: 14px; } }
+@media (prefers-reduced-motion: reduce) { .review-card, .review-board, .review-answer { animation: none; } }
+
+/* Whose picture this is: the batter who goes and the one who comes */
+.walk-card { position: absolute; z-index: 8; left: max(26px, env(safe-area-inset-left)); bottom: 34px; display: flex; align-items: stretch; min-width: 280px; font-family: 'Barlow Condensed', sans-serif; color: #fff; background: #0a1038ee; animation: rv-walk .35s ease-out; }
+.walk-card > b { display: grid; place-items: center; min-width: 58px; padding: 0 14px; font: 800 30px/1 'Barlow Condensed', sans-serif; background: #1238dc; } .walk-card.gone > b { background: #d91e36; }
+.walk-card span { display: grid; align-content: center; gap: 3px; flex: 1; padding: 10px 18px; } .walk-card strong { font: 700 24px/1 'Barlow Condensed', sans-serif; letter-spacing: .6px; text-transform: uppercase; } .walk-card small { font-size: 15px; color: #c9d5e6; }
+.walk-card i { display: grid; place-items: center; padding: 0 18px; font: 800 30px/1 'Barlow Condensed', sans-serif; color: #ffc91f; background: #ffffff12; } .walk-card i small { font-size: 14px; }
+@keyframes rv-walk { from { opacity: 0; transform: translateX(-30px); } }
+@media (prefers-reduced-motion: reduce) { .walk-card { animation: none; } }
+/* While the television director has the picture: no map, no list of balls, and the commentary over the picture, not under a board. */
+.on-tv .field-radar, .on-tv .bottom-hud, .on-tv .interaction-bar { visibility: hidden; }
+.on-tv .commentary-caption { top: 84px; bottom: auto; }
+.on-tv .verdict-flash { visibility: hidden; }
+[data-cutaway] .delivery-label, [data-cutaway] .commentary-caption { visibility: hidden; }

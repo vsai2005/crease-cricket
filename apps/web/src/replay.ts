@@ -73,6 +73,16 @@ export function between(a: ReplayFrame, b: ReplayFrame, k: number): ReplayFrame 
   return { t: mix(a.t, b.t, k), snap, bat: a.bat && b.bat ? { grip: mixPoint(a.bat.grip, b.bat.grip, k), tip: mixPoint(a.bat.tip, b.bat.tip, k) } : a.bat };
 }
 
+/** The picture at one moment of the ball that was recorded last (`time`: the match's own clock); null when there is none. */
+export function frameAt(clip: readonly ReplayFrame[], time: number): ReplayFrame | null {
+  let i = clip.length - 1;
+  // The clock starts again with every ball: not past the last one's start.
+  while (i > 0 && clip[i].snap.time > time && clip[i - 1].snap.time <= clip[i].snap.time) i--;
+  const a = clip[i], b = clip[i + 1];
+  if (!a) return null;
+  return b && b.snap.time > a.snap.time && time > a.snap.time ? between(a, b, Math.min(1, (time - a.snap.time) / (b.snap.time - a.snap.time))) : a;
+}
+
 export class ReplayRecorder {
   private frames: ReplayFrame[] = [];
   private lastT = -1;

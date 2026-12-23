@@ -11,10 +11,11 @@
 import * as THREE from 'three';
 import { insideRope, type GameSnapshot } from '../../../packages/cricket';
 import { ropeScale } from '../../../packages/cricket/config';
+import { REPLAY_ANGLES, replayShot, type Shot } from './render/scenes';
 
 export type CamState =
   | 'lobby' | 'batting' | 'delivery' | 'ball-follow' | 'ground-shot' | 'lofted' | 'fielding' | 'catch' | 'throw'
-  | 'wicket' | 'huddle' | 'running' | 'result' | 'celebrate' | 'inspect' | 'replay' | 'opening' | 'over-break';
+  | 'wicket' | 'huddle' | 'running' | 'result' | 'celebrate' | 'inspect' | 'replay' | 'opening' | 'over-break' | 'shot';
 
 const BATTING_POS = new THREE.Vector3(1.8, 4.3, 19.8);
 const BATTING_LOOK = new THREE.Vector3(0, 1, -3);
@@ -91,6 +92,7 @@ export class CameraDirector {
   private get frame() { return BATTING_FRAMES[this.battingView]; }
   /** Replay (Stage 8A): side-on at the striker until the ball has passed the bat and left, then follow the ball. */
   private replayShot: 'side' | 'follow' = 'side';
+  private replays = 0;
   private readonly wantPos = new THREE.Vector3();
   private readonly wantLook = new THREE.Vector3();
 
@@ -117,7 +119,7 @@ export class CameraDirector {
       if (e.type === 'catch' || e.type === 'drop') { this.focus = { kind: 'fielder', id: e.fielder ?? -1 }; this.set('catch', 1.1); return; }
       if (e.type === 'throw' && e.detail !== 'relay') { this.focus = { kind: 'stumps', end: e.end ?? 'striker' }; this.thrownFrom.set(e.x ?? 0, 0, e.z ?? 0); this.set('throw', 0.6); return; }
       // A dive or a fumble leaves the ball running: the camera stays with the ball.
-      if (e.type === 'collect' && s.contact !== undefined) { this.focus = { kind: 'fielder', id: e.fielder ?? -1 }; if (!holding) this.set('fielding', 0.5); }
+      if (e.type === 'collect' && s.contact !== undefined && (s.launchVelocity || (s.fielders ?? []).find(f => f.id === e.fielder)?.role !== 'keeper')) { this.focus = { kind: 'fielder', id: e.fielder ?? -1 }; if (!holding) this.set('fielding', 0.5); }
       if (e.type === 'bat') {
         const v = s.launchVelocity;
         const speed = v ? Math.hypot(v.x, v.y, v.z) : 0, elev = v ? Math.atan2(v.y, Math.hypot(v.x, v.z)) : 0;
@@ -153,6 +155,8 @@ export class CameraDirector {
     if (s.stage === 'delivery') { this.set('delivery'); return; }
     const running = (s.runners ?? []).some(r => r.state === 'running' || r.state === 'turning');
     const held = (s.ballHeld ?? -1) >= 0;
+    // Nothing hit, nobody running, the keeper has it: no other picture is needed.
+    if (held && !running && !s.launchVelocity && (s.fielders ?? []).find(f => f.id === s.ballHeld)?.role === 'keeper') { this.set('ball-follow'); return; }
     // Held at the stumps with the batters still running: the side-on view of the crease. In the field: stay with the thrower.
     if (held && running) {
       const f = (s.fielders ?? []).find(f => f.id === s.ballHeld);
@@ -166,11 +170,20 @@ export class CameraDirector {
     }
   }
 
-  update(s: GameSnapshot, dt: number, opts: { lobby: boolean; hand: 'left' | 'right'; aspect: number; replay?: boolean; newPair?: boolean }): { position: THREE.Vector3; look: THREE.Vector3; fov: number } {
+  update(s: GameSnapshot, dt: number, opts: { lobby: boolean; hand: 'left' | 'right'; aspect: number; replay?: boolean; newPair?: boolean; shot?: Shot }): { position: THREE.Vector3; look: THREE.Vector3; fov: number } {
     this.clock += dt; this.stateTime += dt;
     const hand = opts.hand === 'left' ? -1 : 1;
     if (s.stage !== 'delivery') this.battingAspect = opts.aspect;
     const previous = this.state;
+    if (opts.shot) {
+      // A shot of the television director (render/scenes.ts) says exactly where the camera is; another one is a cut.
+      const { id, pos, look, fov, focus } = opts.shot;
+      if (this.state !== 'shot' || this.shotId !== id) this.cutAt = this.clock;
+      this.set('shot'); this.shotId = id; this.shotFocus = !!focus;
+      this.pos.snap(this.wantPos.set(pos[0], Math.max(.35, pos[1]), pos[2])); this.look.snap(this.wantLook.set(look[0], look[1], look[2])); this.fov = fov;
+      this.lastEventCount = s.events?.length ?? 0;
+      return { position: this.pos.value, look: this.look.value, fov };
+    }
     if (opts.replay) this.set('replay'); else this.choose(s, opts.lobby, hand);
     const ball = new THREE.Vector3(s.ball.x, s.ball.y, s.ball.z);
     if (dt > 0) {
@@ -179,8 +192,8 @@ export class CameraDirector {
       this.ballWas.copy(ball);
     }
     this.look.stiffness = 4.5; this.pos.stiffness = 3.2;
-    let fov = 47, cut = false;
-    if (this.state === 'replay' && previous !== 'replay') { this.replayShot = 'side'; cut = true; }
+    let fov = 47, cut = previous === 'shot';
+    if (this.state === 'replay' && previous !== 'replay') { this.replayShot = 'side'; this.replays++; cut = true; }
     switch (this.state) {
       case 'lobby': this.wantPos.set(15, 9, 26); this.wantLook.set(0, 0.4, -7); fov = 47; cut = true; break;
       case 'opening': case 'over-break': {
@@ -212,9 +225,13 @@ export class CameraDirector {
         const bat = (s.events ?? []).find(e => e.type === 'bat');
         if (this.replayShot === 'side' && bat && s.time - bat.t > 0.5 && d > 12) { this.replayShot = 'follow'; cut = true; }
         if (this.replayShot === 'side') {
-          this.wantPos.set(sx - 8.5 * hand, 2.3, sz - 0.6);
-          this.wantLook.set(sx + 0.3 * hand, 0.95, sz - 0.4);
-          fov = 30; break;
+          // Another camera every time.
+          const { pos, look, fov: zoom, focus } = replayShot(REPLAY_ANGLES[(this.replays - 1) % REPLAY_ANGLES.length], hand, { x: sx, z: sz });
+          this.wantPos.set(pos[0], pos[1], pos[2]); this.wantLook.set(look[0], look[1], look[2]); this.shotFocus = !!focus;
+          // Below head height only here: nobody walks through this picture.
+          this.pos.snap(this.wantPos); this.look.snap(this.wantLook); this.fov = zoom;
+          if (cut) this.cutAt = this.clock;
+          return { position: this.pos.value, look: this.look.value, fov: zoom };
         }
         const v = s.launchVelocity ?? { x: 0, y: 0, z: 0 };
         this.wantLook.set(ball.x + v.x * 0.15, Math.max(0.5, ball.y * 0.6), ball.z + v.z * 0.15);
@@ -223,7 +240,13 @@ export class CameraDirector {
         this.wantPos.y = Math.max(8, this.wantPos.y);
         break;
       }
-      case 'ball-follow': case 'ground-shot': case 'lofted': {
+      case 'ball-follow': {
+        // Past the bat and through to the keeper, who stands under this camera: it stays where it is. Flying after the ball it
+        // turned over his head and looked at the grass.
+        const f = this.frame; this.wantPos.set(f.pos.x * hand, f.pos.y, f.pos.z); this.wantLook.set(f.look.x * hand, f.look.y, f.look.z + 1.2);
+        fov = f.fov; break;
+      }
+      case 'ground-shot': case 'lofted': {
         if (this.struck && this.clock - this.hitAt < (this.along.z < -0.6 ? LEAVES_BAT : LEAVES_BAT_SQUARE)) {
           // Still the batting camera: it only starts to turn after the ball.
           const f = this.frame;
@@ -336,12 +359,14 @@ export class CameraDirector {
   }
 
   private cutAt = -9;
+  private shotId = '';
+  private shotFocus = false;
   /** This picture is the first of another camera. */
   get justCut() { return this.cutAt === this.clock; }
   /** How far away the subject of a close-up is (m): there the stands behind are out of focus (render/farBlur.ts). 0 in any
    * other view, and near the rope, where the boards stand right behind the man. */
   get closeUp(): number {
-    const close = this.state === 'celebrate' || this.state === 'huddle' || this.state === 'wicket' || this.state === 'catch' || (this.state === 'replay' && this.replayShot === 'side');
+    const close = this.state === 'celebrate' || this.state === 'huddle' || this.state === 'wicket' || this.state === 'catch' || ((this.state === 'replay' && this.replayShot === 'side' || this.state === 'shot') && this.shotFocus);
     const at = this.look.value, away = this.pos.value.distanceTo(at);
     return close && away < 14 && ropeScale(at.x, at.z) < .78 ? away : 0;
   }

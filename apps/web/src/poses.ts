@@ -336,11 +336,17 @@ export function poseRun(rig: HumanRig, t: number, hand: 'left' | 'right', gait =
 }
 
 /** The arm that carries the bat, over a captured walk, run or stand. `beat` swings it with the opposite leg (-1 to 1). */
-export function poseBatArm(rig: HumanRig, beat: number, pace: number, hand: 'left' | 'right'): { batQuat: THREE.Quaternion; topSide: 'l' | 'r' } {
+/** `reach`: 0 running, 1 stretched out for the crease with the toe of the bat sliding over the ground a good metre ahead. */
+export function poseBatArm(rig: HumanRig, beat: number, pace: number, hand: 'left' | 'right', reach = 0, raise = 0): { batQuat: THREE.Quaternion; topSide: 'l' | 'r' } {
   const h = hand === 'left' ? -1 : 1, topSide: 'l' | 'r' = h === 1 ? 'r' : 'l', sx = -h;
-  applyArms(rig, [{ side: topSide, pos: V(sx * lerp(0.29, 0.25, pace), lerp(0.86, 1.0, pace) + beat * 0.07 * pace, lerp(0.16, 0.27, pace) + beat * lerp(0.1, 0.2, pace)), fingers: V(0, 0, 1) }], 0.5);
+  if (raise > 0) { // the bat held up to the crowd
+    applyArms(rig, [{ side: topSide, pos: V(sx * lerp(.29, .34, raise), lerp(.86, 2.02, raise), lerp(.16, .1, raise)), fingers: V(0, raise, 1 - raise) }], 0.5);
+    rig.grip(topSide, .9);
+    return { batQuat: pitch(lerp(-16, -168, raise) * D2R).multiply(roll(h * 8 * D2R)), topSide };
+  }
+  applyArms(rig, [{ side: topSide, pos: V(lerp(sx * lerp(0.29, 0.25, pace), sx * .2, reach), lerp(lerp(0.86, 1.0, pace) + beat * 0.07 * pace, .40, reach), lerp(lerp(0.16, 0.27, pace) + beat * lerp(0.1, 0.2, pace), .56, reach)), fingers: V(0, -.6 * reach, 1) }], 0.5);
   rig.grip(topSide, 0.9);
-  return { batQuat: pitch((lerp(-16, -38, pace) - beat * 10 * pace) * D2R).multiply(roll(h * 8 * D2R)), topSide };
+  return { batQuat: pitch(lerp(lerp(-16, -38, pace) - beat * 10 * pace, -35, reach) * D2R).multiply(roll(h * 8 * D2R)), topSide };
 }
 
 // ---- Catching, throwing, fielder run, dismissal -------------------------------------------------

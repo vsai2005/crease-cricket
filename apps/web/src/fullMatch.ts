@@ -37,6 +37,7 @@ export function bestBatter(side: Side, batters: readonly { id: number; runs: num
   const best = [...batters].sort((a, b) => b.runs - a.runs || a.balls - b.balls)[0];
   return best?.runs ? `${playerName(side, best.id)} ${best.runs} (${best.balls})` : '';
 }
+export const playerNumber = (side: Side, id: number): number => { const team = teamOf(side); return team.players[batterSlot(team, id)].number; };
 export const playerName = (side: Side, id: number): string => { const team = teamOf(side); return team.players[batterSlot(team, id)].name; };
 
 const some = (n: number, thing: string) => `${n} ${thing}${n === 1 ? '' : 's'}`;

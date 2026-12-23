@@ -18,7 +18,7 @@ const RADIUS = .011;
 /** The far things are drawn this many times smaller than the screen. */
 const SHRINK = 3;
 
-const FAR_THINGS = /^(stadium_batch|PhoneShell|CrowdPeople|Crowd|LateSky|Ribbon|FloodlightGlow|BigScreen|Sky)/;
+export const FAR_THINGS = /^(stadium_batch|PhoneShell|CrowdPeople|Crowd|LateSky|Ribbon|FloodlightGlow|BigScreen|PhoneTorches|StandSigns|Sky)/;
 /** Things that stand round the ground, by name; the turf and the pitch are part of the stadium's file but lie under the players. */
 export function isFar(o: THREE.Object3D): boolean {
   const material = o instanceof THREE.Mesh && !Array.isArray(o.material) ? (o.material as THREE.Material).name : '';

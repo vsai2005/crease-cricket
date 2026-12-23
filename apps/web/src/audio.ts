@@ -330,6 +330,9 @@ export class GameAudio {
       case 'boundary': this.roar(e.value === 6 ? 1.3 : 1, 2.6); this.applause(e.value === 6 ? 3.5 : 2.8, e.value === 6 ? 0.2 : 0.16); break;
       case 'dismissal': this.roar(1.15, 2.4); this.tone(880, 880, 0.25, 0.04, 'sine'); break;
       case 'drop': this.groan(1); break;
+      case 'review': this.tone(660, 660, 0.16, 0.05, 'sine'); this.tone(990, 990, 0.3, 0.04, 'sine'); break;
+      // Out brings its own roar with the dismissal.
+      case 'decision': if (!e.value) { this.roar(0.8, 1.8); this.applause(2, 0.12); } break;
       case 'wide': case 'no-ball': this.tone(520, 520, 0.18, 0.04, 'sine'); break;
       case 'dead': this.setBed(false); break;
       default: break;

@@ -168,6 +168,7 @@ export class WicketLights {
     this.group.visible = false;
   }
   flash() { this.age = 0; }
+  dark() { this.age = Infinity; this.group.visible = false; }
   /** 0 dark to 1 lit: quick double flashes that slow down. */
   static level(age: number): number { return age >= 0 && age < WICKET_FLASH && Math.sin(age * (26 - 4.5 * age)) > -.25 ? 1 - .35 * age / WICKET_FLASH : 0; }
   update(dt: number) {

@@ -2749,7 +2749,7 @@ export class CricketGame {
     const w = this.world;
     if (this.phase === 'result') return;
     if (this.reviews && !w.reviewed) { w.review ??= this.openReview(); if (w.review) return; w.reviewed = true; }
-    if (!w.verdict && !w.batTouched && w.releasedT >= 0) this.decideMiss(w.tick * STEP);
+    if (!w.verdict && !w.batTouched && w.releasedT >= 0 && !w.review) this.decideMiss(w.tick * STEP);
     const d = this.delivery;
     const dismissal = w.dismissal;
     const event: DeliveryEvent = {
@@ -2851,6 +2851,12 @@ export class CricketGame {
   private stepReview(): void {
     const w = this.world, r = w.review!, a = r.appeal;
     r.clock += STEP;
+    // Nobody stands frozen meanwhile: they stop running and walk to their places.
+    for (const f of w.fielders) {
+      if (f.state !== 'return') { f.state = 'return'; f.stateTime = 0; this.sendToSpot(f); }
+      moveFielder(f, w.fielders, STEP, 2.2);
+    }
+    for (const b of w.runners) stepRunner(b, STEP);
     if (r.clock < r.limit) return;
     if (r.stage === 'offer') {
       if (w.asks) { this.startCheck(r); return; }

@@ -26,6 +26,8 @@ export type CameraControl = ControlMode | 'swing';
 export function matchOptions(m: MatchSetup): CricketOptions {
   const camera = m.input === 'camera' && m.role !== 'bowl', live = camera && m.control !== 'swing', helped = live && m.control !== 'natural', beginner = live && m.control === 'beginner';
   return {
+    // A side may lose one review in a match of an over or two, two in a longer one.
+    reviews: m.overs < 3 ? 1 : 2,
     seed: m.seed, attack: m.attack, difficulty: m.difficulty, handedness: m.hand, overs: m.overs, target: m.target,
     batControl: live ? 'live' : 'classic', readablePace: camera && m.control !== 'natural' && !(m.control === 'swing' && m.difficulty === 'pro'), assist: helped ? 0.12 : 0, swingAssist: helped, autoHit: beginner,
     startPace: beginner ? 'crawl' : undefined, timingScale: live ? 1.5 : 1,

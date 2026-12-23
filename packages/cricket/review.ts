@@ -100,15 +100,17 @@ export function judgeLbw(t: Tracking, bat: boolean, onField: boolean, strokeAtte
 const bell = (r: () => number) => Math.sqrt(-2 * Math.log(Math.max(1e-9, r()))) * Math.cos(2 * Math.PI * r());
 /** How well the umpire sees (m, one standard deviation) and hears. */
 const SEES = { pitch: .036, pad: .035, stumpsX: .055, stumpsY: .075 }, MISSES_EDGE = .28;
+/** Now and then somebody is in his way and he goes by the shout: he sees this many times worse, and gives what looks near enough (m). */
+const BLIND = { share: .24, worse: 2.4, near: .11 };
 
 /** The call on the field: what he thinks he saw. In doubt it is not out. */
 export function umpireLbw(d: LbwDecision, at: Point | null, strokeAttempted: boolean, r: () => number): boolean {
   const hand = d.hand ?? 1, heard = !!d.batFirst && r() > MISSES_EDGE;
-  const pitch = d.pitch ? d.pitch.x * hand + bell(r) * SEES.pitch : 0, pad = d.impact!.x * hand + bell(r) * SEES.pad;
-  const x = at ? at.x + bell(r) * SEES.stumpsX : 9, y = at ? at.y + bell(r) * SEES.stumpsY : 9;
-  if (heard || pitch < -PART) return false;
-  if (pad < -PART || (pad > PART && strokeAttempted)) return false;
-  return Math.abs(x) < HALF + .012 && y < WICKET_HEIGHT;
+  const blind = r() < BLIND.share, poor = blind ? BLIND.worse : 1, near = blind ? BLIND.near : 0, pitch = d.pitch ? d.pitch.x * hand + bell(r) * SEES.pitch * poor : 0, pad = d.impact!.x * hand + bell(r) * SEES.pad * poor;
+  const x = at ? at.x + bell(r) * SEES.stumpsX * poor : 9, y = at ? at.y + bell(r) * SEES.stumpsY * poor : 9;
+  if (heard || pitch < -PART - near) return false;
+  if (pad < -PART - near || (pad > PART + near && strokeAttempted)) return false;
+  return Math.abs(x) < HALF + .012 + near && y < WICKET_HEIGHT + near;
 }
 
 /** Worth an appeal: near enough on every count that a side might fancy it. */
