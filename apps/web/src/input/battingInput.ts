@@ -4,11 +4,12 @@ import type { Handedness } from '../../../../packages/cricket/shots';
 export const BINDINGS_KEY = 'crease.battingBindings.v1';
 export const DEFAULT_BINDINGS = {
   up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight',
+  moveLeft: 'KeyQ', moveRight: 'KeyE',
   front: 'KeyW', back: 'KeyS', advance: 'KeyA', leave: 'KeyL', loft: 'ShiftLeft', run: 'KeyR', stop: 'Space',
 } as const;
 type Binding = keyof typeof DEFAULT_BINDINGS;
 export type BattingBindings = Record<Binding, string>;
-export type BattingButton = Exclude<Binding, 'up' | 'down' | 'left' | 'right'>;
+export type BattingButton = Exclude<Binding, 'up' | 'down' | 'left' | 'right' | 'moveLeft' | 'moveRight'>;
 type BindingStorage = Pick<Storage, 'getItem' | 'setItem'>;
 
 /** Easy: one Hit button that picks the foot, and Defend. Pro: the player picks front or back foot. */
@@ -29,6 +30,8 @@ export interface BattingIntent {
 export type BattingAction = { type: 'bat'; intent: BattingIntent } | { type: 'run' | 'stop'; pressTime: number };
 
 const directionKeys = ['up', 'down', 'left', 'right'] as const;
+/** Keys that count for as long as they are held. */
+const heldKeys = [...directionKeys, 'moveLeft', 'moveRight'] as const;
 const bindingNames = Object.keys(DEFAULT_BINDINGS) as Binding[];
 const normalizedCode = (code: string) => code === 'ShiftRight' ? 'ShiftLeft' : code;
 const reservedCodes = new Set(['Escape', 'Tab', 'Unidentified', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight']);
@@ -37,9 +40,10 @@ const bindable = (code: unknown): code is string => typeof code === 'string' && 
 export function loadBattingBindings(storage?: BindingStorage): BattingBindings {
   try {
     const saved = JSON.parse(storage?.getItem(BINDINGS_KEY) ?? 'null');
-    if (saved && bindingNames.every(key => bindable(saved[key]))) {
-      const bindings = { ...DEFAULT_BINDINGS } as BattingBindings;
-      for (const key of bindingNames) bindings[key] = normalizedCode(saved[key]);
+    // Keys saved before moving had its own: those two take their usual keys, or another free one.
+    if (saved && bindingNames.every(key => bindable(saved[key]) || saved[key] === undefined && key.startsWith('move'))) {
+      const bindings = { ...DEFAULT_BINDINGS } as BattingBindings, taken = new Set(bindingNames.map(key => saved[key]).filter(bindable).map(normalizedCode));
+      for (const key of bindingNames) bindings[key] = saved[key] ? normalizedCode(saved[key]) : [DEFAULT_BINDINGS[key], 'KeyZ', 'KeyX', 'KeyC'].find(code => !taken.has(code))!;
       if (new Set(Object.values(bindings)).size === bindingNames.length) return bindings;
     }
   } catch { /* Storage is optional. */ }
@@ -81,6 +85,8 @@ export class BattingInput {
   private keys = new Set<string>();
   private pointer = CENTRE;
   private stick = CENTRE;
+  private touchMove = 0;
+  private padMove = 0;
   private padIndex: number | null = null;
   private heldPad = new Set<number>();
   loft = false;
@@ -116,6 +122,13 @@ export class BattingInput {
     const { x, y } = this.aim;
     return battingDirection(x, y, this.hand);
   }
+
+  /** Moving across the crease while held: -1 the screen's left, 1 its right. */
+  get move(): number {
+    const keys = Number(this.keys.has(this.bindings.moveRight)) - Number(this.keys.has(this.bindings.moveLeft));
+    return keys || this.touchMove || this.padMove;
+  }
+  setMove(way: number): void { if (way) this.lastDevice = 'pointer'; this.touchMove = Math.sign(way); }
 
   /** Joystick gives a vector from its centre. Call with (0, 0) to recenter. */
   setJoystick(x: number, y: number): void { this.lastDevice = 'pointer'; this.pointer = { x, y }; }
@@ -167,7 +180,7 @@ export class BattingInput {
     const binding = bindingNames.find(key => this.bindings[key] === normalizedCode(code));
     if (!binding) return false;
     this.lastDevice = 'keyboard';
-    if (directionKeys.some(key => key === binding)) this.keys.add(normalizedCode(code));
+    if (heldKeys.some(key => key === binding)) this.keys.add(normalizedCode(code));
     else if (!repeat) this.press(binding as BattingButton, pressTime, 'keyboard');
     return true;
   }
@@ -175,13 +188,14 @@ export class BattingInput {
   keyUp(code: string): void { this.keys.delete(normalizedCode(code)); }
   clearKeys(): void { this.keys.clear(); }
   endBall(): void { this.loft = false; }
-  reset(): void { this.clearKeys(); this.pointer = this.stick = CENTRE; this.lastDevice = 'keyboard'; this.endBall(); }
+  reset(): void { this.clearKeys(); this.pointer = this.stick = CENTRE; this.touchMove = this.padMove = 0; this.lastDevice = 'keyboard'; this.endBall(); }
 
   pollGamepad(pad: Pad | null, now: number, enabled = true): void {
     if (!pad || pad.mapping !== 'standard') {
       this.padIndex = null;
       this.heldPad.clear();
       this.stick = CENTRE;
+      this.padMove = 0;
       return;
     }
     const pressed = (i: number) => Number(!!pad.buttons[i]?.pressed);
@@ -189,6 +203,10 @@ export class BattingInput {
     const nextStick = !enabled ? CENTRE : !isCentred(dpad) ? dpad : stickDirection(pad.axes[0], pad.axes[1]);
     if (!isCentred(nextStick) && (nextStick.x !== this.stick.x || nextStick.y !== this.stick.y)) this.lastDevice = 'gamepad';
     this.stick = nextStick;
+    // The right stick, as in the console games.
+    const across = enabled ? pad.axes[2] ?? 0 : 0;
+    this.padMove = Math.abs(across) > .35 ? Math.sign(across) : 0;
+    if (this.padMove) this.lastDevice = 'gamepad';
     const samePad = this.padIndex === pad.index;
     this.padIndex = pad.index;
     const held = new Set<number>();

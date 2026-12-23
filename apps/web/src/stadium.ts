@@ -2,6 +2,7 @@ import { UmpireCoat } from './render/umpireCoat';
 import { matchTime } from './matchTime';
 import { UmpireWalk, WicketParty } from './render/wicketParty';
 import { BatterStride } from './render/batterStride';
+import { SideStep } from './render/sideStep';
 import { SkipDown } from './render/skipDown';
 import { accessories, arm, signal, type Signal } from './render/official';
 import { fieldDetail, receive } from './render/fieldPose';
@@ -1937,6 +1938,7 @@ export class Stadium {
    * his legs go round with the ground he covers, walking or running, so they never skip or slide. */
   private readonly strides=new Map<Actor,BatterStride>();
   private readonly skip=new SkipDown();
+  private readonly side=new SideStep();
   private replayShown=false;
   private umpireCut=false;
   /** Another camera and another moment: nobody walks or blends from what the last picture showed. */
@@ -2047,7 +2049,7 @@ export class Stadium {
     // Reuse a complete solved stance, including both sockets and foot locks.
     // Never reuse it across a stroke, live tracking, movement or a hand change.
     const resting=!this.debug&&!this.inLobby&&progress<=0&&(s.phase==='ready'||s.phase==='result'||s.phase==='complete');
-    const idle=!resting&&!this.replaying&&this.lightPath&&!this.liveBat&&progress<=0&&!s.manualBatting?.advance&&!this.skip.moving&&(!this.batter||this.strides.get(this.batter)?.still!==false)
+    const idle=!resting&&!this.replaying&&this.lightPath&&!this.liveBat&&progress<=0&&!s.manualBatting?.advance&&!this.skip.moving&&!this.side.moving&&(!this.batter||this.strides.get(this.batter)?.still!==false)
       &&!s.manualBatting?.leftBall&&(s.phase==='ready'||s.stage==='runup')&&this.dismissBlend===0
       &&!s.runners?.some(r=>r.id===0&&r.state!=='set')&&!!this.batter?.blend.settled('Stance');
     const reuse=idle&&this.stanceHand===this.hand&&this.phoneFrame%(this.leanPhone?4:2)!==0;
@@ -2146,12 +2148,13 @@ export class Stadium {
         const advance=this.debug?0:s.manualBatting?.advance??0;
         const z=9.5-advance;
         if(this.wasLive){this.wasLive=false;this.liveLift=0;this.strides.delete(this.batter);}
-        const way=this.placeBatter(this.batter,this.hand==='left'?.65:-.65,z);root.rotation.y=Math.PI;
+        const guard=this.hand==='left'?.65:-.65,shift=this.debug||resting?0:s.manualBatting?.shift??0;
+        const way=this.placeBatter(this.batter,guard+shift,z);root.rotation.y=Math.PI;
         // On his way down the pitch, or back to his guard: on his feet, not gliding in his stance.
         // Between balls he stands up out of his stance; he takes guard again as the bowler starts to run in.
         // Advancing to the ball he stays side-on with both hands on the bat, and skips.
         if(!this.debug&&!(advance>0&&!resting)&&(way.walking&&progress<=0||resting)){
-          this.poseMover(this.batter,this.batPivot,way);this.skip.reset();
+          this.poseMover(this.batter,this.batPivot,way);this.skip.reset();this.side.reset();
         }else{
         const left=this.debug?.leaveT!==undefined ? this.poseLeave(this.debug.leaveT)
           : !this.debug&&s.manualBatting?.leftBall&&this.poseLeave(s.time-s.contactTime+.36);
@@ -2160,11 +2163,11 @@ export class Stadium {
           this.batter.blend.apply('bat-procedural', this.lastDt, true);
           this.placeBat(this.batter,this.batPivot,batQuat,batOrigin);
         }
-        if(!this.debug)this.skip.apply(this.batter.legs,9.5-way.z,CHARGE_M,this.lastDt);
+        if(!this.debug){this.skip.apply(this.batter.legs,9.5-way.z,CHARGE_M,this.lastDt);if(progress<=0)this.side.apply(this.batter.legs,way.x-guard,this.lastDt);else this.side.reset();}
         }
       }
       if (this.debug) for (const { lock } of this.batter.legs) lock.reset();
-      else this.lockBatterFeet(this.batter, this.dismissBlend <= 0.001 && !strikerRunning && !s.manualBatting?.advance && this.strides.get(this.batter)?.still!==false, trackedFeet);
+      else this.lockBatterFeet(this.batter, this.dismissBlend <= 0.001 && !strikerRunning && !s.manualBatting?.advance && !this.side.moving && this.strides.get(this.batter)?.still!==false, trackedFeet);
     }
     if(this.mirrorClip&&!reuse)this.reflectStriker();
     // An idle runner stands the same way every draw. Once settled,

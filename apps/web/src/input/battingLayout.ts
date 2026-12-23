@@ -3,13 +3,13 @@ import type { BattingButton, ControlStyle } from './battingInput';
 export const BATTING_LAYOUT_KEY = 'crease.battingLayout.v1';
 export const MIN_CONTROL_SIZE = 56;
 export const MAX_CONTROL_SIZE = 128;
-export type LayoutControl = BattingButton | 'aim';
+export type LayoutControl = BattingButton | 'aim' | 'move';
 export const CONTROL_LABELS: Record<LayoutControl, string> = {
-  aim: 'Direction joystick', front: 'Front Foot', back: 'Back Foot', advance: 'Advance',
+  aim: 'Direction joystick', move: 'Move', front: 'Front Foot', back: 'Back Foot', advance: 'Advance',
   leave: 'Leave', loft: 'Loft', run: 'Run', stop: 'Stop',
 };
 export const CONTROL_SIZES: Record<LayoutControl, number> = {
-  aim: 128, front: 98, back: 98, advance: 90, leave: 70, loft: 76, run: 112, stop: 82, // Sai: a little bigger (x1.25)
+  aim: 128, move: 128, front: 98, back: 98, advance: 90, leave: 70, loft: 76, run: 112, stop: 82, // Sai: a little bigger (x1.25)
 };
 
 const EASY_LABELS: Partial<Record<LayoutControl, string>> = { front: 'Hit', back: 'Defend' };

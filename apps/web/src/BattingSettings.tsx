@@ -5,7 +5,7 @@ import { CONTROL_LABELS, controlLabel } from './input/battingLayout';
 import { calibrationOffset, MAX_INPUT_OFFSET_MS, TAP_BEATS, TAP_PERIOD_MS, tapBeatIndex } from './input/battingCalibration';
 
 const BINDING_LABELS: Record<keyof BattingBindings, string> = {
-  up: 'Aim up', down: 'Aim down', left: 'Aim left', right: 'Aim right',
+  up: 'Aim up', down: 'Aim down', left: 'Aim left', right: 'Aim right', moveLeft: 'Move left', moveRight: 'Move right',
   front: CONTROL_LABELS.front, back: CONTROL_LABELS.back, advance: CONTROL_LABELS.advance,
   leave: CONTROL_LABELS.leave, loft: CONTROL_LABELS.loft, run: CONTROL_LABELS.run, stop: CONTROL_LABELS.stop,
 };

@@ -14,7 +14,7 @@ export function shadowHalfSpan(state: CamState) {
 }
 
 /** Scene props too small to need a sun shadow (their own shading / contact shadow is enough). */
-export const NO_SHADOW_PROPS = /^(PitchMarker|PitchMarkerRing|PitchMarkerFill|BigScreen|HandBall)$/;
+export const NO_SHADOW_PROPS = /^(PitchMarker|PitchMarkerRing|PitchMarkerFill|BigScreen|HandBall|BallStreak)$/;
 
 /** Edge smoothing of the plain renderer. Webcam play has it too: with a person's swing as the picture, the pose rate was the
  * same with it (16.4 and 14.3 a second) as without (11.8 and 13.7). It goes with the crowd at the last step (`short`). */

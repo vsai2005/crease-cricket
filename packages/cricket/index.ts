@@ -8,7 +8,7 @@
  * GamePhase keeps the earlier coarse names for the UI: bowling = runup+delivery, flight = in-play, result = dead.
  */
 import {
-  BALLS_PER_OVER, BALL_RADIUS, BATTING_CONTACT_PROGRESS, beyondRope, BOWLER_CREASE_Z, HEAD_HEIGHT, RELEASE_TIME,
+  BALLS_PER_OVER, BALL_RADIUS, BATTING_CONTACT_PROGRESS, SIDE_STEP, beyondRope, BOWLER_CREASE_Z, HEAD_HEIGHT, RELEASE_TIME,
   RESULT_DELAY, RULES, STEP, STRIKER_CREASE_Z, WAIST_HEIGHT, WICKET_HEIGHT, WICKET_WIDTH, WICKET_Z, WIDE_GUIDE_X,
   type Difficulty,
 } from './config';
@@ -18,7 +18,7 @@ import { sweptRopeTouch, castAnalyticBowlerWicket, slerpQuat, SWING_CS_DEFAULT,
   type Ball, type Point, type Quat,
 } from './physics';
 import { contactVerdict, missVerdict, type VerdictInfo } from './verdict';
-import { classicImpact, type ManualImpact, type SwingShape } from './stroke';
+import { classicImpact, footing, type ManualImpact, type SwingShape } from './stroke';
 import { BatterConfidence } from './confidence';
 import { canLeave, type BattingClip, type BattingFormat } from './manualStroke';
 import { judgeTiming, MANUAL_WIND_UP_MS, predictArrival, settledEase, timingError, type Arrival, type ManualTiming } from './timing';
@@ -136,6 +136,9 @@ export type GameSnapshot = {
     confidence: number;
     canRun: boolean;
     advance: number;
+    /** How far the striker has moved across from his guard (m, + = the screen's right), and whether that suited the stroke. */
+    shift: number;
+    footwork?: 'good' | 'poor';
   };
   deliverySpeed: number;
   /** This delivery's length and variation (commentary, bowling HUD). */
@@ -468,6 +471,8 @@ export class CricketGame {
   lastAiDecision: AiDecision | null = null;
   /** Engine time the ball reached the pads this delivery (kept across replays), or -1. */
   private padT = -1;
+  /** Held by the player: move across to the screen's left (-1) or right (1). */
+  private sideWay = 0;
   /** The striker charged down the pitch this delivery (round 3 footwork). */
   private charged = false;
   private readonly battingConfidence = new BatterConfidence();
@@ -926,6 +931,29 @@ export class CricketGame {
     return true;
   }
 
+  /** Did moving across suit the stroke he played? Nothing to say for a batter who stood still. */
+  private footwork(): 'good' | 'poor' | undefined {
+    const { stroke, manualArrival } = this.world, m = stroke?.manual;
+    if (!m || !manualArrival || Math.abs(m.shift ?? 0) < 0.08) return undefined;
+    if (stroke.outOfReach) return 'poor';
+    const k = footing(m.angle, manualArrival.x * this.hand, m.shift!);
+    return k > 1.02 ? 'good' : k < 0.98 ? 'poor' : undefined;
+  }
+
+  /** Move the striker across his crease for as long as this is held: -1 the screen's left, 1 its right, 0 stand. From the run-up
+   * until the stroke; every ball begins at his guard. */
+  moveStriker(way: number): void { this.sideWay = Number.isFinite(way) ? Math.sign(way) : 0; }
+  /** Metres from his guard, along x. The camera bat stands where the player stands. */
+  private get shift(): number {
+    return this.options.manualBatting && this.batControl === 'classic' ? this.world.strikerBody.x + 0.65 * this.hand : 0;
+  }
+  private stepAcross(): void {
+    const w = this.world, home = -0.65 * this.hand;
+    if (!this.sideWay || !this.options.manualBatting || this.batControl !== 'classic' || (w.stage !== 'runup' && w.stage !== 'delivery')
+      || w.stroke || w.manualLeave || w.batTouched || w.bodyTouched) return;
+    w.strikerBody.x = Math.max(home - SIDE_STEP.reach, Math.min(home + SIDE_STEP.reach, w.strikerBody.x + this.sideWay * SIDE_STEP.speed * STEP));
+  }
+
   leaveBall(): boolean {
     const w = this.world, manual = this.options.manualBatting;
     if (!manual || !canLeave(manual.format ?? 'open') || this.phase !== 'bowling'
@@ -960,7 +988,7 @@ export class CricketGame {
     const stroke: Swing = {
       shot, power, inputTime: press, timingError: error / 1000, quality,
       impactTime: quality === 'miss' ? press + MANUAL_WIND_UP_MS / 1000 : impact,
-      manual: { angle, timing, clip, confidence },
+      manual: { angle, timing, clip, confidence, shift: this.shift * this.hand },
     };
     const commit = () => {
       this.world.stroke = stroke;
@@ -1131,6 +1159,8 @@ export class CricketGame {
         feedback: w.stroke?.manual && w.verdict ? w.stroke.topEdge || w.contactQuality === 'miss' ? 'red'
           : w.contactQuality === 'edge' ? 'yellow' : 'green' : undefined,
         // Show the confirmed contact now and commit it once when the delivery is scored.
+        shift: this.shift,
+        footwork: this.footwork(),
         confidence: this.battingConfidence.get(strikerId, w.stroke?.manual && w.batTouched && runningPhase === 'flight' ? w.contactQuality : null),
         canRun: this.manualCanRun(),
         advance: this.charged ? Math.max(0, restZ('striker') - w.runners[0].z) : 0,
@@ -1208,6 +1238,7 @@ export class CricketGame {
     const time = w.tick * STEP;
     if (this.phase === 'result') { this.stepJolt(time); this.stepResult(); return; }
     if ((w.stage === 'runup' && time > this.releaseT - 0.1) || w.stage === 'delivery' || (w.stage === 'in-play' && !w.batTouched && time - w.passedT < this.historyWin)) this.checkpoint();
+    this.stepAcross();
     if (w.stage === 'runup') {
       // Ball in the bowler's hand: no physics until release.
       backUp(w.runners[1], this.releaseT - time);
@@ -1438,7 +1469,7 @@ export class CricketGame {
     if (w.stroke && !w.batTouched && w.stroke.quality !== 'miss' && w.stroke.impactTime <= time && w.stage === 'delivery') {
       const before = Math.max(0, w.stroke.impactTime - (time - STEP));
       if (before > 0) advanceBall(w.ball, before, true);
-      if (this.autoHit || canReachBall(w.stroke.shot, w.ball.position, RULES[this.difficulty].reach)) { // Beginner: no reach check
+      if (this.autoHit || canReachBall(w.stroke.shot, w.ball.position, RULES[this.difficulty].reach, this.shift)) { // Beginner: no reach check
         const d = this.delivery!;
         const lateWindow = Math.min(this.lateWin, d.lastContactTime - d.contactTime);
         const timingWindow = w.stroke.timingError <= 0 ? this.earlyWin : lateWindow;
@@ -1593,8 +1624,10 @@ export class CricketGame {
     // Wide (Law 22 / limited-overs guideline): out of reach of the striker in a normal guard position.
     const side = x * this.hand;
     const batNear = this.batSamples.length > 0 && Math.abs(this.batSamples[this.batSamples.length - 1].grip.x - x) < 0.75;
-    const offWide = side > WIDE_GUIDE_X;
-    const legWide = side < -(WICKET_WIDTH / 2 + BALL_RADIUS + 0.35);
+    // A batter who has moved toward the ball brings it within reach; moving away from it does not make it a wide.
+    const moved = this.shift * this.hand;
+    const offWide = side > WIDE_GUIDE_X + Math.max(0, moved);
+    const legWide = side < -(WICKET_WIDTH / 2 + BALL_RADIUS + 0.35) + Math.min(0, moved);
     if ((offWide || legWide) && !batNear && !w.strokeAttempted) { w.wide = true; w.calls.push('wide'); this.event({ type: 'wide', x, y, z: STRIKER_CREASE_Z }); }
   }
 

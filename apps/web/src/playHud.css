@@ -235,8 +235,8 @@
 .with-radar .run-risk{padding:7px 12px;border:1px solid var(--edge);border-radius:4px;background:#060a20d1;color:var(--ink);font:600 14px/1 'Barlow Condensed',sans-serif;letter-spacing:1px}
 .with-radar .run-risk::before{content:'';display:inline-block;width:7px;height:7px;margin-right:7px;border-radius:50%;background:#3ddc84;vertical-align:1px}
 .with-radar .run-risk.risky::before{background:#ffc91f}.with-radar .run-risk.danger::before{background:#ff5a6a}
-.with-radar .swing-ring{border:2px solid #f6f8ffd9;box-shadow:0 0 0 1px #0204144d}.with-radar .swing-ring.now{border-width:3px;border-color:#fff;box-shadow:0 0 10px #ffffff80}
-.with-radar .swing-ring.buttons.now{border-color:#3ddc84;box-shadow:0 0 0 1px #0204148c,0 0 12px #3ddc8499}
+.with-radar .swing-ring{border:2px solid #f6f8ffd9;box-shadow:0 0 0 1px #0204144d}.with-radar .swing-ring.buttons{border-width:1.5px}.with-radar .swing-ring.now{border-width:3px;border-color:#fff;box-shadow:0 0 10px #ffffff80}
+.with-radar .swing-ring.buttons.now{border-width:2px;border-color:#3ddc84;box-shadow:0 0 0 1px #0204148c,0 0 6px #3ddc8480}
 @media(max-height:500px){.with-radar .score-hud>.sb-pair{font-size:10.5px;gap:3px}}
 @media(max-width:760px){.score-hud>.sb-pair{display:none}}
 

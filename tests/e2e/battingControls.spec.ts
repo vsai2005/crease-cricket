@@ -78,6 +78,27 @@ test.describe('phone batting HUD', () => {
     await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await page.screenshot({ path: `${EVIDENCE}/phone-easy.png` });
   });
+
+  test('Move: held, it takes the batter across; the finger may slide to the other side; let go, he stays', async ({ page }) => {
+    await openMatch(page, 'easy');
+    const controls = page.getByRole('group', { name: 'Manual batting controls' }), move = controls.getByRole('group', { name: /Move the batter/ });
+    const box = (await move.boundingBox())!, stick = (await controls.getByRole('button', { name: /Direction joystick/ }).boundingBox())!;
+    expect(Math.min(box.width / 2, box.height)).toBeGreaterThanOrEqual(56);
+    expect(box.y + box.height).toBeLessThan(stick.y);
+    await page.getByRole('button', { name: 'Play a shot (tap, or swipe in its direction) or start delivery' }).tap({ position: { x: 422, y: 60 } });
+    const at = (test: string) => page.waitForFunction(t => {
+      const s = (window as Window & { __snap?: GameSnapshot }).__snap, x = s?.manualBatting?.shift ?? 0;
+      return s?.phase === 'bowling' && !s.manualBatting?.timing && (t === 'left' ? x < -.2 : x > .2);
+    }, test, { timeout: 15_000 });
+    const touch = await page.context().newCDPSession(page), y = box.y + box.height / 2;
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + 24, y }] });
+    await at('left');
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: box.x + box.width - 24, y }] });
+    await at('right');
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect(move).not.toHaveAttribute('data-way');
+    await page.screenshot({ path: `${EVIDENCE}/phone-move.png` });
+  });
 });
 
 test('desktop shows key hints and a W press plays Front Foot', async ({ page }) => {

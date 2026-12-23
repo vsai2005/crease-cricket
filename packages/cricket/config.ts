@@ -45,6 +45,9 @@ export const BALLS_PER_OVER = 6;
 export const RESULT_DELAY = 1.1;
 export const BATTING_CONTACT_PROGRESS = 0.42;
 
+/** Moving across the crease: how far from his guard (m) and how fast (m/s). */
+export const SIDE_STEP = { reach: 0.45, speed: 1.35 } as const;
+
 export const RULES = {
   practice: { speed: [13, 16], early: 0.24, late: 0.12, reach: 0.77, target: 12 },
   club: { speed: [18, 23], early: 0.15, late: 0.09, reach: 0.65, target: 18 },

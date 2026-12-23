@@ -103,6 +103,15 @@ main.manual-batting { min-height: 0; }
 .bat-control[data-control="leave"] { right: calc(var(--bat-side) + 118px); bottom: calc(var(--bat-bottom) + 150px); }
 .bat-control[data-control="loft"] { right: calc(var(--bat-side) + 11px); bottom: calc(var(--bat-bottom) + 215px); }
 .bat-control[data-control="aim"] { left: var(--bat-left); bottom: var(--bat-bottom); }
+/* Move: one bar over the stick, a side for each way. The side to go to lights up once the ball is on its way. */
+.bat-control[data-control="move"] { left: var(--bat-left); bottom: calc(var(--bat-bottom) + 160px); height: calc(var(--control-size) * .44); min-height: 56px; border-radius: 28px; }
+.bat-move { display: flex; align-items: stretch; justify-content: space-between; gap: 0; padding: 0; cursor: pointer; }
+.bat-move > svg { width: 36%; height: 100%; padding: 11px 0; border-radius: 28px 8px 8px 28px; fill: none; stroke: var(--bat-brass); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.bat-move > svg:last-child { border-radius: 8px 28px 28px 8px; }
+.bat-move > span { align-self: center; display: grid; justify-items: center; gap: 4px; pointer-events: none; }
+.bat-move:not(.bat-joystick):active { transform: none; background: linear-gradient(180deg, #0e1542b8, #070b24cc); border-color: #ffffff80; }
+.bat-move[data-way="-1"] > svg:first-child, .bat-move[data-way="1"] > svg:last-child { background: #ffc91f; stroke: #0a1038; }
+[data-step="-1"] .bat-move:not([data-way]) > svg:first-child, [data-step="1"] .bat-move:not([data-way]) > svg:last-child { background: #3ddc8459; stroke: #fff; }
 /* Easy: Hit under the thumb, the rest in an arc round it. */
 [data-style="easy"] .bat-control[data-control="front"] { right: var(--bat-side); bottom: var(--bat-bottom); font-size: 23px; letter-spacing: 2px; }
 [data-style="easy"] .bat-control[data-control="back"] { right: calc(var(--bat-side) + 128px); bottom: var(--bat-bottom); }

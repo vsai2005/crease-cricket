@@ -83,7 +83,7 @@ export function ballCreaseDistance(position: { x: number; z: number }, incoming:
  *
  * `enhanced` (a phone in the hand, a desk): small and sharp. It used to be ten pixels wide on a phone, wider than the
  * bowler's head beside it. What makes it easy to follow is contrast, not size: a bright ball with a thin dark edge
- * (ballPaint.ts), a trail as wide as itself (ballStreak.ts) and its shadow on the ground.
+ * (ballPaint.ts), a trail that shows where it came from (ballStreak.ts) and its shadow on the ground.
  * A struck ball often flies straight away from the camera, where its trail is hidden behind it: it stays a little larger.
  * `high` (camera play, two metres from the screen, and whoever asks for it): the large ball.
  */

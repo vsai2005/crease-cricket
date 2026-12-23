@@ -81,7 +81,17 @@ export function templateFor(shape: SwingShape): Shot {
 }
 
 export interface ClassicImpact { velocity: Point; spin: Point; region: ContactRegion; quality: ContactQuality; along: number; batSpeed: number; restitution: number; topEdge?: boolean }
-export interface ManualImpact { angle: number; timing: ManualTiming; confidence: number }
+export interface ManualImpact { angle: number; timing: ManualTiming; confidence: number; /** Moved across from his guard, + = toward the off side (m). */ shift?: number }
+
+/** Where the ball should pass a batter for a stroke that way (m outside the line of his guard): the arms free for the off side, the
+ * ball close to the body for the leg side. */
+export const idealLine = (angle: number) => angle >= 20 ? 0.4 : angle <= -50 ? 0 : 0.18;
+/** What moving across did for the stroke: up to a tenth more bat speed from a better place than his guard, up to 15 % less from a
+ * worse one, and exactly nothing for a batter who stayed. `line`: the ball, + = off side. */
+export function footing(angle: number, line: number, shift: number): number {
+  const want = idealLine(angle);
+  return 1 + clamp((Math.abs(line - want) - Math.abs(line - shift - want)) * 0.45, -0.15, 0.1);
+}
 
 /** The ball's line turns the stroke (deg per metre of x at contact, bounded): wider outside off goes squarer. */
 export const LINE_DEG_PER_M = 30;
@@ -103,7 +113,8 @@ export function classicImpact(
   // Direction: timing turns the face across the shot's sector (as the old profiles did), the ball's line turns it more.
   const lo = profile.horizontalAngleDeg[0], hi = profile.horizontalAngleDeg[1];
   const spread = clamp(f / 0.64, -1, 1);
-  const lineDeg = clamp(ball.position.x * hand * LINE_DEG_PER_M, -LINE_MAX_DEG, LINE_MAX_DEG);
+  const line = ball.position.x * hand, shift = manual?.shift ?? 0;
+  const lineDeg = clamp((line - shift) * LINE_DEG_PER_M, -LINE_MAX_DEG, LINE_MAX_DEG);
   // Measured swing: its own direction; timing still turns the face a little (early = more toward the leg side for a
   // right-hander's straight bat, as before) and the ball's line adds its share.
   const angle = manual ? manual.angle + lineDeg * 0.5
@@ -128,7 +139,7 @@ export function classicImpact(
   const mistimed = manual ? manual.timing.speedScale ** (shot === 'loft' ? LOFT_TIMING : 1) : 1 - 0.25 * Math.abs(spread) ** 2;
   const batSpeed = shape ? clamp(shape.speed, 0.5, 38) * mistimed
     : shot === 'defend' ? T.speed * (0.4 + 0.6 * p) * (manual ? mistimed : 1)
-      : T.speed * DRAG_COMPENSATION * (shot === 'loft' ? LOFT_COMPENSATION : 1) * (0.62 + 0.38 * p) * mistimed * (loft?.speedScale ?? 1);
+      : T.speed * DRAG_COMPENSATION * (shot === 'loft' ? LOFT_COMPENSATION : 1) * (0.62 + 0.38 * p) * mistimed * (loft?.speedScale ?? 1) * (manual ? footing(manual.angle, line, shift) : 1);
   const batVelocity = (() => { const d = dir(angle, swingElev, hand); return { x: d.x * batSpeed, y: d.y * batSpeed, z: d.z * batSpeed }; })();
   if (!manual && quality === 'edge' && shot !== 'defend') {
     // Timing edge: the ball takes the edge of the blade and carries on toward the keeper / slips (early) or fine leg

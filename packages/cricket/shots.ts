@@ -56,8 +56,9 @@ export function classifyTiming(error: number, early: number, late: number): Cont
   return 'miss';
 }
 
-export function canReachBall(shot: Shot, position: Point, reach: number): boolean {
-  return Math.abs(position.x) <= reach && position.y >= BAT_REACH && position.y <= SHOT_PROFILES[shot].maxHeight;
+/** `shift`: how far the batter has moved across from his guard (m, along x). */
+export function canReachBall(shot: Shot, position: Point, reach: number, shift = 0): boolean {
+  return Math.abs(position.x - shift) <= reach && position.y >= BAT_REACH && position.y <= SHOT_PROFILES[shot].maxHeight;
 }
 
 export function strikeVelocity(

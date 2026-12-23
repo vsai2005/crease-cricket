@@ -15,6 +15,8 @@ export interface Arrival {
   /** Delivery clock in seconds. */
   readonly contact: number;
   readonly last: number;
+  /** Where it passes the bat (m across the pitch). */
+  readonly x: number;
 }
 
 /** Project a copy of the live delivery through the same fixed-step physics as the match. */
@@ -22,13 +24,13 @@ export function predictArrival(ball: Ball, time: number, advance = 0): Arrival |
   const probe = copyBall(ballAt(ball.position, ball.velocity), ball);
   const plane = CONTACT_Z - advance;
   const lastPlane = LAST_CONTACT_Z - advance;
-  let contact: number | null = probe.position.z === plane ? time : null;
+  let contact: number | null = probe.position.z === plane ? time : null, x = probe.position.x;
   for (let i = 0; i < 700 && probe.position.z < lastPlane && !probe.stopped && probe.velocity.z > 0; i++) {
-    const from = probe.position.z;
+    const from = probe.position.z, fromX = probe.position.x;
     advanceBall(probe, STEP);
     const to = probe.position.z;
-    if (from < plane && to >= plane) contact = time + STEP * (plane - from) / (to - from);
-    if (to >= lastPlane && contact !== null) return { contact, last: time + STEP * (lastPlane - from) / (to - from) };
+    if (from < plane && to >= plane) { const k = (plane - from) / (to - from); contact = time + STEP * k; x = fromX + (probe.position.x - fromX) * k; }
+    if (to >= lastPlane && contact !== null) return { contact, last: time + STEP * (lastPlane - from) / (to - from), x };
     time += STEP;
   }
   return null;

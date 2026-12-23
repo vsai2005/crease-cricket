@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { autoOffset, ringView, slowMoScale, SLOW } from '../apps/web/src/assistTime';
+import { autoOffset, RING, ringSize, ringView, slowMoScale, SLOW } from '../apps/web/src/assistTime';
 
 const at = (dt: number, phase = 'bowling') => ({ phase, time: 3 + dt, contactTime: 3, releaseTime: 1.5 });
 describe('slow motion near the bat (Beginner)', () => {
@@ -40,11 +40,20 @@ describe('auto timing fix', () => {
   it('closes at the press for the buttons, from full size whatever the pace of the ball', () => {
     for (const flight of [.5, .9]) {
       const s = { phase: 'bowling', releaseTime: 3, contactTime: 3 + flight + .1, due: 3 + flight, perfect: .045 };
-      expect(ringView({ ...s, time: 3 })!.scale).toBeCloseTo(4, 5);
+      expect(ringView({ ...s, time: 3 })!.scale).toBeCloseTo(RING.buttonScale, 5);
       expect(ringView({ ...s, time: 3 + flight - .05 })).toMatchObject({ now: false });
       const at = ringView({ ...s, time: 3 + flight })!; expect(at.scale).toBeCloseTo(1, 5); expect(at.now).toBe(true);
       expect(ringView({ ...s, time: 3 + flight + .04 })!.now).toBe(true); // late, and still perfect
       expect(ringView({ ...s, time: 3 + flight + .2 })).toBeNull();
     }
+  });
+
+  it('stays close to the ball for the buttons, and wide for a player who stands back from the camera', () => {
+    for (const r of [1, 3, 6]) {
+      const near = ringSize(r, true), wide = ringSize(r, false);
+      expect(near).toBeGreaterThan(r * 2); // clear of the ball it closes on
+      expect(near * RING.buttonScale).toBeLessThan(wide * RING.maxScale * .5);
+    }
+    expect(ringSize(2, true) * RING.buttonScale).toBeLessThanOrEqual(32); // a phone, as the ball is let go
   });
 });

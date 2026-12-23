@@ -35,11 +35,11 @@ export const BALL_PAINT = /* glsl */`
     float lit = smoothstep(-.7, .6, facing);
     // A ball only a few pixels wide keeps its brightness: shading and seam would only make it greyer there.
     float tiny = 1.0 - smoothstep(3.4, 6.5, ball.z);
-    vec3 leather = leatherBase * mix(mix(.56, .88, tiny), 1.0, lit) * mix(mix(.86, 1.0, tiny), 1.0, smoothstep(0.0, .5, n.z));
+    vec3 leather = leatherBase * mix(mix(.56, .97, tiny), 1.0, lit) * mix(mix(.86, 1.0, tiny), 1.0, smoothstep(0.0, .5, n.z));
     // The seam: a raised band with a row of stitches on either side, as wide as the ball's size can show.
     float line = abs(dot(n, seamAxis)), soft = max(.035, .8 / ball.z);
     float band = 1.0 - smoothstep(.07, .07 + soft, line);
-    leather = mix(leather, seamColour * mix(.6, 1.0, lit), band * mix(.7, .22, tiny));
+    leather = mix(leather, seamColour * mix(.6, 1.0, lit), band * mix(.7, .08, tiny));
     // Polished on one side: a small bright spot, not a white disc.
     float shine = pow(max(0.0, dot(n, normalize(ballLight + vec3(0.0, 0.0, 1.0)))), 26.0);
     leather = mix(leather, leatherSpec, shine * .75);

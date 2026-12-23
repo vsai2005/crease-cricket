@@ -45,14 +45,18 @@ export function swingTime(engineTime: number, wallMs: number, wait: WaitStart | 
   return wait && wallMs > wait.wallMs ? wait.time + (wallMs - wait.wallMs) / 1000 * wait.speed : engineTime;
 }
 
-export const RING = { lead: 1.0, maxScale: 4 } as const;
+/** `maxScale` for a camera player, who stands back from the screen; `buttonScale` for one who holds it. */
+export const RING = { lead: 1.0, maxScale: 4, buttonScale: 2 } as const;
+/** The ring's size (px) at the moment itself, for a ball drawn with radius `r`. The wide ring covered the bowler on a phone,
+ * so with the buttons it stays close to the ball. */
+export const ringSize = (r: number, buttons: boolean): number => buttons ? Math.max(16, r * 3.4) : Math.max(22, r * 5);
 /** Ring scale (1 = touching the ball) and opacity, or null when there is nothing to show. `now` at the moment. */
 export function ringView(s: TimeInput): { scale: number; opacity: number; now: boolean } | null {
   if (s.phase !== 'bowling' || s.releaseTime === undefined || s.time < s.releaseTime) return null;
   const at = s.due ?? s.contactTime, lead = s.due === undefined ? RING.lead : Math.max(.3, Math.min(RING.lead, s.due - s.releaseTime));
   const k = (at - s.time) / lead; // 1 -> 0 as the ball arrives
   if (k > 1 || k < -0.12) return null;
-  return { scale: 1 + (RING.maxScale - 1) * Math.max(0, k), opacity: k < 0 ? Math.max(0, 1 + k / 0.12) : Math.min(1, (1 - k) * 3), now: s.perfect === undefined ? k <= 0.05 : Math.abs(s.time - at) <= s.perfect };
+  return { scale: 1 + ((s.due === undefined ? RING.maxScale : RING.buttonScale) - 1) * Math.max(0, k), opacity: k < 0 ? Math.max(0, 1 + k / 0.12) : Math.min(1, (1 - k) * 3), now: s.perfect === undefined ? k <= 0.05 : Math.abs(s.time - at) <= s.perfect };
 }
 
 /** New offset (ms) after `errors` (s, + = late): when the last 3 all lean the same way by > 60 ms, move halfway. */

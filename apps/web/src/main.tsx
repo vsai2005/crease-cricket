@@ -17,7 +17,7 @@ import { WagonWheel } from './WagonWheel';
 import { autoFoot, mapStroke, type BattingDirection } from '../../../packages/cricket/manualStroke';
 import { BattingInput, eventPressTime, swipeDirection, type BattingAction, type ControlStyle } from './input/battingInput';
 import { GearIcon, HandIcon, PauseIcon, PhoneIcon } from './icons';
-import { BattingControls, BattingLayoutEditor, BattingMeters, battingMeter, keyHint, pressMoment } from './BattingControls';
+import { BattingControls, BattingLayoutEditor, BattingMeters, battingMeter, keyHint, pressMoment, stepToward } from './BattingControls';
 import { fieldMap, type MapDot } from './input/fieldMap';
 import { FieldRadar, type Radar } from './FieldRadar';
 import { BattingSettings, type TimingRing } from './BattingSettings';
@@ -30,7 +30,7 @@ import type { Strike } from '../../../packages/bat-tracking/strike';
 import { beatTimes, estimateOffset, loadOffset, saveOffset, BEAT_MS, LEAD_IN, SWING_BEATS } from './swingCalibration';
 import { climb, LADDER_START, type Ladder } from './paceLadder';
 import { cameraHint } from './missReason';
-import { autoOffset, CAMERA_LATE_MS, ringView, slowMoScale, swingTime, swingWait, WAIT, type WaitStart } from './assistTime';
+import { autoOffset, CAMERA_LATE_MS, ringSize, ringView, slowMoScale, swingTime, swingWait, WAIT, type WaitStart } from './assistTime';
 import { Stadium } from './stadium';
 import type { BallVisibilityMode } from './ballVisibility';
 import type { BallView, BattingView } from './cameraDirector';
@@ -658,6 +658,7 @@ function App(){
     }
     if(view==='play')applyGraphics(s.phase,view);
     if(manualBatter())batting.pollGamepad(standardGamepad(),performance.now(),manualEnabled()&&(s.phase==='ready'||s.phase==='bowling'||s.phase==='flight'));
+    engine.current.moveStriker(manualEnabled()?batting.move:0);
     flushPhone();
     slowK=inputRef.current==='camera'&&(controlRef.current==='beginner'||controlRef.current==='swing'&&matchNow.current?.difficulty==='practice')&&screenRef.current==='play'&&!player.current.active?slowMoScale(s):1;
     if(cameraSwings()&&manualEnabled()){
@@ -685,7 +686,7 @@ engine.current.inputTimeScale=slowK;
        if(feedback==='green')setHitGlow(g=>g+1);
        if(navigator.maxTouchPoints>0){try{navigator.vibrate?.(feedback==='green'?25:feedback==='yellow'?15:10);}catch{/* Haptics are optional. */}}
        if(s.timingError!==undefined)learnFrom(s.timingError*1000);
-       showFlash((timing.quality==='good'&&s.timingError?`Good · a little ${s.timingError<0?'early':'late'}`:timing.label)+(feedback==='red'?(s.contactQuality==='miss'?' · Miss':' · Top edge'):''),kind);
+       showFlash((timing.quality==='good'&&s.timingError?`Good · a little ${s.timingError<0?'early':'late'}`:timing.label)+(feedback==='red'?(s.contactQuality==='miss'?' · Miss':' · Top edge'):'')+(s.manualBatting?.footwork==='good'?' · Good feet':s.manualBatting?.footwork==='poor'?' · Wrong place':''),kind);
        continue;
       }
       const ms=v.timing!=null&&(v.kind==='early'||v.kind==='late')?` · ${Math.round(Math.abs(v.timing)*1000)} ms`:'';
@@ -790,7 +791,7 @@ engine.current.inputTimeScale=slowK;
     const cap=cameraSetup?8:camPlay?Math.min(cameraCap,limit||Infinity):limit;
     // Controls v2: while the manual batter aims (stick or swipe off centre), an arrow on the turf shows the shot direction.
     {const aim=batting.aim,show=manualBatter()&&!player.current.active&&(s.phase==='ready'||s.phase==='bowling')&&Math.hypot(aim.x,aim.y)>.25;
-     if(show){const a=batting.direction.angle*Math.PI/180,side=batting.hand==='left'?-1:1;arena.current?.setAimArrow({x:Math.sin(a)*side,z:-Math.cos(a)},batting.hand==='left'?.65:-.65);}
+     if(show){const a=batting.direction.angle*Math.PI/180,side=batting.hand==='left'?-1:1;arena.current?.setAimArrow({x:Math.sin(a)*side,z:-Math.cos(a)},(batting.hand==='left'?.65:-.65)+(s.manualBatting?.shift??0));}
      else arena.current?.setAimArrow(null,0);}
     const drew=draw(drawSnap,now,cameraSetup?realDt:dt,cap,cameraSetup,!cameraSetup&&!menuOpen);
     // Playability V4 swing-now ring (camera Beginner / Easy): closes on the ball as it reaches the bat.
@@ -805,12 +806,13 @@ engine.current.inputTimeScale=slowK;
       const moment=buttons?pressMoment(drawSnap):null,rv=buttons?moment&&ringView({...drawSnap,...moment}):ringView(drawSnap),bs=rv?stadium.ballScreen():null;hitNow=buttons&&!!rv?.now;
       if(!rv||!bs||!host.current)rg.style.opacity='0';
       else{
-       const hr=host.current.getBoundingClientRect(),size=Math.max(22,bs.r*5)*rv.scale;
+       const hr=host.current.getBoundingClientRect(),size=ringSize(bs.r,buttons)*rv.scale;
        rg.style.opacity=String(rv.opacity);rg.style.width=rg.style.height=`${size}px`;
        rg.style.transform=`translate(${hr.left+bs.x-size/2}px,${hr.top+bs.y-size/2}px)`;
        rg.classList.toggle('now',rv.now);
       }
      }
+     const step=buttons?String(stepToward(drawSnap,batting.direction.angle,batting.hand)):'0';if(rg.parentElement&&rg.parentElement.dataset.step!==step)rg.parentElement.dataset.step=step;
      rg.classList.toggle('buttons',buttons);
      // The Hit button lights up at the same moment, for a player who looks at the ball and feels for the button.
      if(hitNow!==(rg.dataset.hit==='1')){rg.dataset.hit=hitNow?'1':'';rg.parentElement?.toggleAttribute('data-hit-now',hitNow);}
@@ -1059,7 +1061,7 @@ engine.current.inputTimeScale=slowK;
  const shotKeys=batting.keyboardBindings;
  const manualHint=role==='bowl'?(snap.phase==='ready'?(coarsePointer?'TAP THE PITCH MAP · THEN BOWL':'KEYS 1-5 LENGTH · Z X C V LINE · A D BALL'):''):camSwing?(snap.phase==='flight'?'':snap.phase==='bowling'?'SWING WHEN THE BALL ARRIVES · LIFT YOUR HANDS ABOVE YOUR SHOULDERS TO HIT IN THE AIR':'STAND READY · RAISE ONE HAND HIGH TO STOP THE BOWLER'):phoneBats?(snap.manualBatting?.canRun?'':'SWING THE PHONE WHEN THE BALL ARRIVES · HOLD YOUR THUMB ON IT TO HIT IN THE AIR'):snap.manualBatting?.canRun?(coarsePointer?'TAP RUN FOR A RUN · STOP TO SEND THEM BACK':`${keyHint(shotKeys.run)} TO RUN · ${keyHint(shotKeys.stop)} TO STOP`)
   :coarsePointer?`AIM AT A GAP · TAP ${controlStyle==='easy'?'HIT':'A FOOT'} OR SWIPE ${timingRing==='off'||timingRing==='auto'&&difficulty==='pro'?'ON THE RIGHT':'AS THE RING CLOSES ON THE BALL'}`
-  :`DRAG OR ARROWS TO AIM · ${keyHint(shotKeys.front)} ${controlStyle==='easy'?'TO HIT':'FRONT FOOT'} · ${keyHint(shotKeys.back)} ${controlStyle==='easy'?'TO DEFEND':'BACK FOOT'}`;
+  :`DRAG OR ARROWS TO AIM · ${keyHint(shotKeys.moveLeft)} ${keyHint(shotKeys.moveRight)} TO MOVE · ${keyHint(shotKeys.front)} ${controlStyle==='easy'?'TO HIT':'FRONT FOOT'} · ${keyHint(shotKeys.back)} ${controlStyle==='easy'?'TO DEFEND':'BACK FOOT'}`;
  const tbar=manualHud?null:timingBar(snap);
  const runRisk=snap.phase==='flight'&&(input==='camera'||snap.manualBatting?.canRun)?engine.current.runRisk():null;
  const riskLabel=runRisk&&<span className={`run-risk ${runRisk.level}`} role="status" title="Fielders' time to the stumps minus yours">{runRisk.level==='safe'?'SAFE':runRisk.level==='risky'?'RISKY':'DANGER'} {Math.abs(runRisk.margin)<9.95&&`${runRisk.margin>=0?'+':''}${runRisk.margin.toFixed(1)} s`}</span>;
