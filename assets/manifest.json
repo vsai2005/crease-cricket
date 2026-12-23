@@ -1863,8 +1863,8 @@
     "path": "public/assets/textures/lobby_poster.webp",
     "modifications": "Picture of the game's own lobby view, 1600 x 750, shown while the 3D files load. No real person or logo. Built by tools/lobby_poster.mjs.",
     "status": "Every setting.",
-    "bytes": 120860,
-    "sha256": "f3bb98650bf42fef8be2d950d5d02ee1f9e747da54703dd1ce8476ef8190334a"
+    "bytes": 115206,
+    "sha256": "9643a9b415b8b4c86767b6a2aa51260e5954b98b52c43cb193e9754be103ca75"
   },
   {
     "license": "CC0 1.0",
