@@ -114,6 +114,7 @@
   .with-radar .interaction-bar > button { min-width: 44px; min-height: 44px; padding: 0 12px; font-size: 14px; }
   .with-radar .interaction-bar > button:not(.go) span { display: none; }
   .with-radar .delivery-label { top: auto; bottom: 186px; width: 34%; transition: opacity .25s; }
+  .manual-batting.with-radar .delivery-label { bottom: calc(max(16px, env(safe-area-inset-bottom)) + 226px); } /* clear of the Move bar */
   .with-radar:has(#game-state[data-phase="bowling"]) .delivery-label, .with-radar:has(#game-state[data-phase="flight"]) .delivery-label { opacity: 0; }
   .with-radar .delivery-label p { margin: 4px 0 0; }
   .manual-batting:has(#game-state[data-phase="result"]) .delivery-label h2 { display: block; font-size: 27px; margin: 2px 0; }

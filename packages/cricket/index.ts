@@ -284,6 +284,11 @@ const CHARGE_FINISH = 0.9;
 const gatherDuration = (f: Fielder) => f.state === 'slide' ? 0.4 : 0.25;
 const gatherToThrow = (f: Fielder) => gatherDuration(f) + 0.35 + (1 - f.params.throwAccuracy) * 0.4;
 const WALK_IN_SPEED = 1.6;
+/** The keeper (m behind the stumps): up to them for a spinner, whose ball is at his ankles 4 m back, and further back the
+ * faster the bowler. A fast ball is still knee-high at 11.5 m; edges off pace first bounce a median 12.8 m behind the stumps, so
+ * a keeper at 14 m let most of them fall short. The slow bands of Practice were at 2.5 m, which looked the same as for spin. */
+const KEEPER_UP = .75;
+const KEEPER_BACK: Record<PaceBand, number> = { crawl: 4, gentle: 4.5, slow: 5, medium: 8, 'fast-medium': 10, fast: 11.5 };
 export const SPLIT_STEP_SECONDS = 0.25;
 /** A measured swing shape only if every number is usable (it comes from sensors). */
 const validShape = (s?: SwingShape): SwingShape | undefined =>
@@ -607,12 +612,7 @@ export class CricketGame {
   }
 
   private keeperDistance(): number {
-    if (this.bowler.style !== 'pace') return 0.75;
-    const [lo, hi] = PACE_BANDS[this.bowler.pace], speed = (lo + hi) / 2;
-    // Playability V4: deeper for pace (it was capped at 7 m: fast-medium 5.6 m, fast 6.7 m), but within this engine's
-    // edge carry: edges off pace first bounce a median 12.8 m behind the stumps (p25 10.3 m), so a 14 m keeper let 33 of
-    // 43 fall short. Capped at 10 m.
-    return Math.max(2.5, Math.min(10, 2.5 + (speed - 20) * 0.62));
+    return this.bowler.style === 'pace' ? KEEPER_BACK[this.bowler.pace] : KEEPER_UP;
   }
 
   private presetFor(): FieldPreset {

@@ -4,6 +4,7 @@ import { matchTarget } from '../apps/web/src/matchLength';
 import { BOWLER_LOOKS } from '../apps/web/src/render/squad';
 import { bowlerLimit, bowlingAttack, CricketGame, type CricketOptions, type DeliveryResult, type GameSnapshot } from '../packages/cricket';
 import { BOWLERS } from '../packages/cricket/bowling';
+import { WICKET_Z } from '../packages/cricket/config';
 
 const over = (s: GameSnapshot) => Math.floor(s.balls / 6);
 
@@ -83,6 +84,19 @@ describe('a new bowler each over', () => {
     expect(spin.runup).toBeLessThan(pace.runup);
     expect([spin.preset, pace.preset].map(p => p.split('-')[0])).toEqual(['spin', 'pace']);
     expect(spin.pitch).toBe(pace.pitch);
+  });
+
+  it('has the keeper up to the stumps for spin and further back the faster the bowler, at every difficulty', () => {
+    const back = (difficulty: 'practice' | 'club' | 'pro', id: string) => {
+      const game = new CricketGame({ seed: 5, difficulty, overs: 2, attack: [id, 'medium'], runup: 'none' }); game.start();
+      return game.getSnapshot().fielders!.find(f => f.role === 'keeper')!.homeZ - WICKET_Z;
+    };
+    for (const difficulty of ['practice', 'club', 'pro'] as const) {
+      for (const spinner of ['offspin', 'legspin']) expect(back(difficulty, spinner)).toBeLessThan(1);
+      for (const pace of ['medium', 'swing', 'express']) expect(back(difficulty, pace)).toBeGreaterThanOrEqual(5);
+    }
+    expect(back('pro', 'medium')).toBeLessThan(back('pro', 'swing'));
+    expect(back('pro', 'swing')).toBeLessThan(back('pro', 'express'));
   });
 
   it('keeps the field a player asked for when a spinner follows a fast bowler', () => {

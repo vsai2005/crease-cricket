@@ -14,7 +14,7 @@ import { finishBat } from './render/batFinish';
 import { fitGloves } from './render/gloves';
 import { flexKeeperPads } from './render/keeperPads';
 import { installMatchLods } from './render/matchLods';
-import { AIM_HEIGHT, ballArrival, bearing, keepsBall, throwInFlight, throwTarget, type GroundPoint } from './render/fieldAim';
+import { AIM_HEIGHT, ballArrival, batterFacing, bearing, keepsBall, throwInFlight, throwTarget, towards, WATCH_ANGLE, type GroundPoint } from './render/fieldAim';
 import { turnBody } from '../../../packages/cricket/fielding';
 import { makeRunners } from '../../../packages/cricket/running';
 import * as THREE from 'three';
@@ -1903,25 +1903,24 @@ export class Stadium {
   private poseRunner(actor:Actor,pivot:THREE.Group,r:RunnerView|undefined){
     if(!r)return;
     const root=actor.root,stride=this.placeBatter(actor,r.x,r.z,r.v);
-    // Running or turning for the next run he faces the end he is going to. Once he is home he turns round to the middle:
-    // he used to stay facing the way he ran, with his back to the bowler or to his partner.
-    const going=r.state==='running'||r.state==='turning'||r.state==='returning'||r.state==='stopping';
-    const face=Math.abs(r.v)>.3?(r.v>0?0:Math.PI):going?(r.target==='striker'?0:Math.PI):(r.z>0?Math.PI:0);
+    const {face,back,strayed}=batterFacing(r,this.strayed.get(actor)??0);this.strayed.set(actor,strayed);
     const unseen=this.idleClock-(this.headingAt.get(actor)??-1);this.headingAt.set(actor,this.idleClock);
     const yaw=unseen>.25||this.debug?face:turnBody(this.heading.get(actor)??face,face,unseen);
     this.heading.set(actor,yaw);root.rotation.y=yaw;
-    this.poseMover(actor,pivot,stride);
+    this.poseMover(actor,pivot,stride,back);
   }
+  /** How far (m) each batter has been from his end since he last stood in it. */
+  private readonly strayed=new Map<Actor,number>();
 
   /** A batter on his feet with the bat in one hand: running, walking or standing, as his place on the ground asks. */
-  private poseMover(actor:Actor,pivot:THREE.Group,way:BatterStride){
+  private poseMover(actor:Actor,pivot:THREE.Group,way:BatterStride,backwards=false){
     // A left-handed striker is drawn as the mirror picture of a right-handed one, on his feet as in his stance.
     const mirrored=actor===this.batter&&this.hand==='left'&&!this.debug,hand=mirrored?'right':this.hand;
-    const {rig}=actor,stand=this.moves.get('UAL_Idle'),runs=way.speed>RUN_FROM,walks=!runs&&way.stride>.05;
+    const {rig}=actor,stand=this.moves.get('UAL_Idle'),runs=way.speed>RUN_FROM&&!backwards,walks=!runs&&way.stride>.05;
     let bat:ReturnType<typeof poseRun>|undefined;
     if(stand&&!this.debug){
       if(!runs&&!walks)samplePose(rig,stand,this.idleClock+(pivot===this.batPivot?0:.9),true);
-      if((!runs&&!walks)||(runs?this.runAt(actor,way.cycles,way.speed):this.walkAt(actor,way.cycles))){
+      if((!runs&&!walks)||(runs?this.runAt(actor,way.cycles,way.speed):this.walkAt(actor,backwards?1-way.cycles%1:way.cycles))){
         const left=actor.root.worldToLocal(rig.b('foot_l').getWorldPosition(this.tmpA)).z,right=actor.root.worldToLocal(rig.b('foot_r').getWorldPosition(this.tmpB)).z;
         const beat=runs||walks?THREE.MathUtils.clamp((left-right)/.8,-1,1)*(hand==='left'?-1:1):0;
         bat=poseBatArm(rig,beat,way.pace,hand);
@@ -2409,13 +2408,19 @@ export class Stadium {
     this.throwAims.delete(actor);
     if(gathering)return was??null; // He took it facing the ball: stay square to it through the give of the hands.
     const loose=(s.ballHeld??-1)<0,speed=Math.hypot(a.vx,a.vz);
+    // Between balls and while the bowler runs in, everybody watches the batter. The simulation only turns a man by running
+    // him, so whoever had walked back to his place stood there with his back to the play.
+    if(a.role==='fielder'&&s.stage!=='in-play'&&!a.hasBall&&speed<.6&&this.batter)return bearing(a,this.batter.root.position);
     if(s.stage!=='in-play'||a.hasBall||a.state==='dive'||a.state==='slide'||a.state==='long-barrier'||a.state==='recover'
       ||a.state==='follow-through'||a.state==='bowl'||a.state==='walk-in')return null;
     const away=Math.hypot(s.ball.x-a.x,s.ball.z-a.z);
     if(away<.6)return was??null;
     const arrival=loose&&this.comingToHim(a,s)?ballArrival(a,s.ball,this.ballVel):null;
-    // Somebody the ball is not going to stands still and follows it with his eyes.
-    if(a.role==='fielder'&&!arrival&&a.state!=='intercept'&&a.state!=='chase'&&a.state!=='back-up')return null;
+    // Somebody the ball is not going to stands still and follows it with his eyes, and with his body once it is well to one side.
+    if(a.role==='fielder'&&!arrival&&a.state!=='intercept'&&a.state!=='chase'&&a.state!=='back-up'){
+      if(speed>=.6||was===undefined)return null;
+      return towards(was,bearing(a,s.ball),WATCH_ANGLE);
+    }
     return speed<.6||(arrival&&(speed<2.2||arrival.t<.35))?bearing(a,s.ball):null;
   }
 
@@ -2436,7 +2441,7 @@ export class Stadium {
     const pitchFace=Math.atan2(-a.x,-a.z);
     // After returning the ball the simulation leaves the keeper in 'return', still facing the side he threw from, until
     // the next delivery: he crouched for the next ball looking at the side (Sai). Back at his mark he faces the pitch.
-    const keepFacingPitch=isKeeper&&!this.party.has(a.id)&&(a.state==='keep'||a.state==='dive'||(a.state==='recover'&&a.action==='dived')||(a.state==='return'&&!a.hasBall));
+    const keepFacingPitch=isKeeper&&!this.party.has(a.id)&&(a.state==='keep'||a.state==='split'||a.state==='dive'||(a.state==='recover'&&a.action==='dived')||(a.state==='return'&&!a.hasBall));
     const unseen=this.idleClock-(this.headingAt.get(actor)??-1);
     // Out of the picture for a while (Low does not pose him there): he is already turned when he comes back into it.
     const was=unseen>.25?undefined:this.heading.get(actor);

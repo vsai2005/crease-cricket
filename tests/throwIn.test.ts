@@ -16,7 +16,8 @@ describe('a throw comes in', () => {
         const away = (f: FielderView) => Math.hypot(f.x, f.z - end);
         if (since >= 0 && i === since + 20 && s.fielders!.some(f => f.id !== e!.fielder && away(f) < 3)) waiting++;
         const holder = since >= 0 && i > since ? s.fielders!.find(f => f.hasBall) : undefined;
-        if (holder) { if (away(holder) < 2.5) atStumps++; break; }
+        // Taken over the stumps before the look above: somebody was there in time.
+        if (holder) { if (away(holder) < 2.5) { atStumps++; if (i < since + 20) waiting++; } break; }
         if (s.phase === 'result' || s.phase === 'ready') break;
       }
     }

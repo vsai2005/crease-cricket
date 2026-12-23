@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
-import { CricketGame } from '../packages/cricket';
+import { CricketGame, STEP } from '../packages/cricket';
 import { WICKET_Z } from '../packages/cricket/config';
-import { ballArrival, bearing, throwInFlight, throwTarget, type GroundPoint } from '../apps/web/src/render/fieldAim';
+import { ballArrival, batterFacing, bearing, throwInFlight, throwTarget, towards, type GroundPoint } from '../apps/web/src/render/fieldAim';
 
 const gap = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 
@@ -48,4 +48,31 @@ it('predicts where a ball reaches a fielder, and ignores one going elsewhere', (
   expect(arrival.point.y).toBeCloseTo(1.2 + 4 * .48 - 4.9 * .48 ** 2);
   expect(ballArrival(man, { x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: -20 })).toBeNull();
   expect(ballArrival(man, { x: 8, y: 1, z: 0 }, { x: 0, y: 0, z: 20 })).toBeNull();
+});
+
+it('turns a man who watches the ball no further than he has to', () => {
+  expect(towards(1, 1.3, .5)).toBe(1);
+  expect(towards(0, 2, .5)).toBeCloseTo(1.5);
+  expect(gap(towards(3, -3, .1), 3 + .183)).toBeLessThan(.01); // the short way round
+});
+
+it('keeps the other batter facing the play as he steps back into his ground, and turns him to run', () => {
+  let strayed = 0, stepped = 0, ran = 0;
+  for (let seed = 1; seed <= 12; seed++) {
+    const game = new CricketGame({ seed, difficulty: 'practice', runup: 'none' });
+    game.start();
+    game.update(game.getSnapshot().contactTime);
+    if (seed % 2) game.swing('cover', .82); // else he lets it go: nobody runs
+    for (let i = 0; i < 1400; i++) {
+      game.update(STEP);
+      const s = game.getSnapshot(), non = s.runners![1], at = batterFacing(non, strayed);
+      if (s.phase === 'ready') break;
+      strayed = at.strayed;
+      if (seed % 2 === 0) { expect(at.face).toBe(0); if (at.back && non.v < -.3) stepped++; } // toward the striker, all the way
+      else if (Math.abs(non.v) > 4) { expect(at.back).toBe(false); expect(at.face).toBe(non.v > 0 ? 0 : Math.PI); ran++; }
+    }
+    strayed = 0;
+  }
+  expect(stepped).toBeGreaterThan(20);
+  expect(ran).toBeGreaterThan(20);
 });

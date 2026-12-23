@@ -83,7 +83,7 @@ export function makeField(preset: FieldPreset, hand: 'left' | 'right', keeperDis
     if (p.name === 'bowler') { x = 0.6 * bowlerSide; z = -8; }
     const role = p.name === 'wicketkeeper' ? 'keeper' : p.name === 'bowler' ? 'bowler' : 'fielder';
     const f: Fielder = {
-      id, position: p.name, role, x, z, vx: 0, vz: 0, facing: Math.atan2(-x, -z),
+      id, position: p.name, role, x, z, vx: 0, vz: 0, facing: Math.atan2(-x, WICKET_Z - z),
       homeX: x, homeZ: z, state: role === 'keeper' ? 'keep' : 'ready', stateTime: 0, targetX: x, targetZ: z,
       runThrough: false, planTime: 0, diveX: 0, diveZ: 0, hasBall: false,
       params: bowlerHands(paramsFor(role === 'keeper' ? KEEPER_PARAMS : FIELDER_PARAMS, standard, role === 'keeper'), role), lastAction: '',

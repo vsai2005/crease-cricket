@@ -1,7 +1,7 @@
 import type { FielderView, GameEvent, GameSnapshot } from '../../../../packages/cricket';
 import type { Point } from '../../../../packages/cricket/physics';
 import { WICKET_Z } from '../../../../packages/cricket/config';
-import { creaseZ, timeToGround } from '../../../../packages/cricket/running';
+import { creaseZ, restZ, timeToGround } from '../../../../packages/cricket/running';
 
 // Drawing only: which way a fielder's body and eyes should point. The simulation keeps the direction he last ran in
 // while he throws or waits for a throw; nothing here is fed back to it.
@@ -14,6 +14,30 @@ export const AIM_HEIGHT = 1.1;
 
 /** Angle (radians) about +y that points +z at the target. */
 export const bearing = (from: GroundPoint, to: GroundPoint) => Math.atan2(to.x - from.x, to.z - from.z);
+
+/** A man watching the ball turns his body no further than he has to: his neck does the last of it (radians). */
+export const WATCH_ANGLE = .5;
+/** `from` turned toward `to` until it is within `slack` of it; unchanged when it already is. */
+export function towards(from: number, to: number, slack: number): number {
+  const gap = Math.atan2(Math.sin(to - from), Math.cos(to - from));
+  return Math.abs(gap) <= slack ? from : from + gap - Math.sign(gap) * slack;
+}
+
+/** A batter who has been no further than this (m) out of his ground steps back into it without turning round. */
+const STEP_OUT = 1.6;
+/**
+ * Which way a batter on his feet faces. Running or turning for the next run: to the end he is going to. Home again: to the
+ * middle (he used to stay facing the way he ran, with his back to his partner). `back`: he took a step or two out of his ground,
+ * as the other batter does with every ball, and goes back into it with his eyes on the play, walking backwards.
+ * `was`, `strayed`: how far he has been from his end since he last stood in it.
+ */
+export function batterFacing(r: Pick<Runner, 'z' | 'v' | 'state' | 'target'>, was: number): { face: number; back: boolean; strayed: number } {
+  const striker = r.z > 0, out = Math.abs(r.z - restZ(striker ? 'striker' : 'bowler')), middle = striker ? Math.PI : 0;
+  const strayed = out < .15 && Math.abs(r.v) < .05 && r.state !== 'turning' ? 0 : Math.max(was, out);
+  const back = strayed < STEP_OUT && r.v * (striker ? 1 : -1) >= 0 && (r.target === 'striker') === striker;
+  const going = r.state === 'running' || r.state === 'turning' || r.state === 'returning' || r.state === 'stopping', to = r.target === 'striker' ? 0 : Math.PI;
+  return { face: back ? middle : Math.abs(r.v) > .3 ? (r.v > 0 ? 0 : Math.PI) : going ? to : middle, back, strayed };
+}
 
 /**
  * Where a fielder with the ball is going to throw. The simulation chooses the end about 0.2-0.6 s into the gather and
