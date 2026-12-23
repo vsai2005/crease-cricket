@@ -8,7 +8,7 @@ import { fieldDetail, receive } from './render/fieldPose';
 import { leaveWeight, strokePose } from './render/strokePose';
 import { deliveryPose, deliverySample } from './render/deliveryPose';
 import { approach, keeperSet, officialSet, trigger, turn } from './render/cricketPoses';
-import { fitUnderKit, takeIn } from './render/kitFit';
+import { fitUnderKit, shapeKit, takeIn } from './render/kitFit';
 import { finishBat } from './render/batFinish';
 import { fitGloves } from './render/gloves';
 import { flexKeeperPads } from './render/keeperPads';
@@ -952,6 +952,7 @@ export class Stadium {
     fitUnderKit(batterGltf.scene);
     fitUnderKit(fielderGltf.scene);
     const fieldSide=[fielderGltf,...outfield];
+    [batterGltf,bowlerGltf,...fieldSide].forEach(g=>shapeKit(g.scene));
     [batterGltf,bowlerGltf,...fieldSide].forEach(g=>{mergeSkinned(g.scene);takeIn(g.scene);stripUnitScaleTracks(g.animations);}); // players step 2: scale tracks off (proportions in Actor)
     const padCentres=slimPads(batterGltf.scene); // players fix: slimmer pads (bind pose)
     const spawn=(gltf:typeof batterGltf)=>new Actor(clone(gltf.scene));
@@ -968,6 +969,7 @@ export class Stadium {
       // Shirt, trousers and pads in distinct whites (they read as one body suit at the same cream): cream shirt, a
       // slightly darker trouser, bright synthetic pads with a little sheen.
       const detailed = !outfield.includes(g) && this.quality !== 'low';
+      if (mm.name.endsWith('_Skin')) mm.userData.stubble ??= g === bowlerGltf ? .86 : g === fielderGltf ? .56 : .18;
       if (/KitWhite|Trousers|TeamKit/.test(mm.name)) {
         const trousers = mm.name.includes('Trousers');
         const modelled = mm.userData.crease === 'modelled'; // full-detail players: their cream, folds and seams are authored
@@ -979,7 +981,7 @@ export class Stadium {
         mm.roughness = .88;
         mm.metalness = 0;
       } else if (detailed && mm instanceof THREE.MeshPhysicalMaterial && mm.name.endsWith('_Skin')) {
-        skinFinish(mm, (mm.userData.stubble as number | undefined) ?? (g === bowlerGltf ? .86 : g === fielderGltf ? .56 : .18));
+        skinFinish(mm, mm.userData.stubble as number);
       }
       else if(/Pads|PadWhite/.test(mm.name)){mm.roughness=.55;if(mm.userData.crease!=='modelled')addSurfaceDetail(mm,'cloth',.6);}
       else if (/HelmetGrille$/.test(mm.name)) {
@@ -1079,7 +1081,7 @@ export class Stadium {
     try{
       const ug=await loader.loadAsync(assetUrl('/assets/umpire.glb'));
       dressUmpire?.(ug.scene);
-      mergeSkinned(ug.scene);takeIn(ug.scene); // Graphics V3: one skinned mesh per umpire (was 8 parts: suit, hair, eyes, hat...)
+      shapeKit(ug.scene);mergeSkinned(ug.scene);takeIn(ug.scene); // Graphics V3: one skinned mesh per umpire (was 8 parts: suit, hair, eyes, hat...)
       upgradeCharacterMaterials(ug.scene,this.characterMaterials);
       if (this.quality !== 'low') for (const m of this.characterMaterials.values()) {
         if (!(m instanceof THREE.MeshPhysicalMaterial)) continue;
@@ -1139,7 +1141,7 @@ export class Stadium {
         .map(obj=>({obj,home:obj.position.clone(),homeQ:obj.quaternion.clone(),vel:new THREE.Vector3(),spin:new THREE.Vector3(),flying:false}));
     }
     this.paintKits();
-    for(const actor of [this.batter,this.nonStriker,this.bowler,...this.fielders,...this.umpires])actor?.root.traverse(o=>{if(o instanceof THREE.Mesh)for(const m of Array.isArray(o.material)?o.material:[o.material])if(m instanceof THREE.MeshStandardMaterial)underRoof(m,this.roof);});
+    for(const actor of [this.batter,this.nonStriker,this.bowler,...this.fielders,...this.umpires])actor?.root.traverse(o=>{if(o instanceof THREE.Mesh)for(const m of Array.isArray(o.material)?o.material:[o.material])if(m instanceof THREE.MeshStandardMaterial)underRoof(m,this.roof,1.9);});
     const bailMeshes=new Set<THREE.Object3D>(Object.values(this.bails).flat().map(b=>b.obj));
     this.scene.traverse(o=>{if(o instanceof THREE.Mesh && !(o instanceof THREE.SkinnedMesh) && !o.name.startsWith('stadium_batch') && o!==this.contactShadows.mesh){o.castShadow=o.name!=='Field'&&!NO_SHADOW_PROPS.test(o.name)&&!bailMeshes.has(o); /* Graphics V3 step 3: small props cast none */o.receiveShadow=true;}});
     for (const actor of [this.batter, this.nonStriker, this.bowler, ...this.fielders, ...this.umpires]) {

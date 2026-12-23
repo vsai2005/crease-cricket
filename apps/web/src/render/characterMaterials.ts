@@ -8,6 +8,7 @@
  * Only characters use these; the stadium and crowd keep MeshStandardMaterial.
  */
 import * as THREE from 'three';
+import { FACE_GLSL } from './faces';
 
 /** Layer only the sun's shadow camera renders (the main camera and post passes stay on layer 0). */
 export const SHADOW_LAYER = 2;
@@ -16,36 +17,21 @@ export type CharacterPart = 'kit' | 'skin' | 'hair' | 'other';
 
 /** Values are in the master mesh's metre-scale bind coordinates, before head scaling. */
 export function skinFinish(m: THREE.MeshPhysicalMaterial, stubble: number) {
+  m.side = THREE.DoubleSide; // the ear holes were open: the grass showed through the head
   m.customProgramCacheKey = () => 'player-skin';
   m.onBeforeCompile = shader => {
     shader.uniforms.beardDensity = { value: THREE.MathUtils.clamp(stubble, 0, 1) };
-    shader.vertexShader = 'varying vec3 skinPos;\n' + shader.vertexShader.replace(
-      '#include <begin_vertex>', '#include <begin_vertex>\nskinPos = position;');
-    shader.fragmentShader = 'varying vec3 skinPos; uniform float beardDensity;\n' + shader.fragmentShader.replace(
+    shader.vertexShader = 'varying vec3 skinPos, skinOut;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\nskinPos = position; skinOut = normal;');
+    shader.fragmentShader = 'varying vec3 skinPos, skinOut; uniform float beardDensity;\n' + FACE_GLSL + shader.fragmentShader.replace(
       '#include <color_fragment>', `#include <color_fragment>
-      vec3 sp = vec3(abs(skinPos.x),skinPos.y,skinPos.z);
-      float cheek = smoothstep(.014,.058,sp.x);
-      float jaw = smoothstep(1.515,1.544,sp.y)*(1.-smoothstep(1.552,1.576,sp.y-.036*cheek));
-      float lip = 1.-smoothstep(.002,.009,abs(sp.y-1.566));
-      float moustache = (1.-smoothstep(.019,.031,sp.x))*(1.-smoothstep(.002,.007,abs(sp.y-1.578)));
-      float beard = beardDensity*max(jaw,moustache)*smoothstep(.016,.064,sp.z)
-        *(1.-lip*(1.-smoothstep(.014,.026,sp.x)));
-      vec3 follicles = skinPos*740.; // cells in space: a projection drew streaks where the cheek turns away from it
-      float speck = fract(sin(dot(floor(follicles),vec3(41.3,73.7,19.1)))*43758.54);
-      float resolved = 1.-smoothstep(.45,1.4,length(fwidth(follicles)));
-      diffuseColor.rgb *= mix(vec3(1.),vec3(.54,.59,.63),beard*(1.+(speck-.5)*resolved));
-      float flush = smoothstep(.73,.84,sp.x) + cheek*smoothstep(.055,.088,sp.z)
-        *(1.-smoothstep(.008,.031,abs(sp.y-1.6)));
-      diffuseColor.rgb *= mix(vec3(1.),vec3(1.06,.93,.89),flush);
-      float ear = smoothstep(.064,.079,sp.x)*(1.-smoothstep(.022,.046,abs(sp.z-.01)))
-        *smoothstep(1.55,1.58,sp.y)*(1.-smoothstep(1.62,1.65,sp.y));
-      diffuseColor.rgb *= mix(vec3(1.),vec3(1.12,.79,.71),ear);
-      float mouth = lip*(1.-smoothstep(.015,.031,sp.x))*smoothstep(.075,.09,sp.z);
-      diffuseColor.rgb *= mix(vec3(1.),vec3(.92,.66,.68),mouth);
-      float socket = length((sp.xy-vec2(.032,1.628))/vec2(.024,.012));
-      diffuseColor.rgb *= 1.-.29*(1.-smoothstep(.55,1.45,socket))*smoothstep(.07,.095,sp.z);`)
+      diffuseColor.rgb = faceTone(diffuseColor.rgb, diffuse, skinPos, normalize(skinOut), beardDensity, length(fwidth(skinPos)) * 740.);
+      if (!gl_FrontFacing) diffuseColor.rgb *= .2; // inside an ear`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor=clamp(roughnessFactor+.14*beard-.065*flush,.38,.92);`);
+        roughnessFactor = clamp(roughnessFactor + .14 * faceBeard - .065 * faceFlush - .25 * faceNail, .30, .92);`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        // Light goes into skin and comes out again, redder: shaded sides of a face never turn grey or black.
+        reflectedLight.indirectDiffuse += material.diffuseColor * vec3(.075, .030, .020);`);
   };
 }
 

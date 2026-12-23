@@ -56,9 +56,18 @@ export const roofUniforms = (roof: RoofShade) => ({ roofShade: { value: roof.map
 /** The share of the sun's light that the pale roof lets through. */
 export const THROUGH_ROOF = .1;
 
+/** The camera's own soft light (the second directional light) does not come from above the roof. The line before took it away
+ * with the sun, which left faces in the shade almost black. Stronger there, as a camera opens up when it follows a man into the shade. */
+const cameraLight = (sky: number) => `
+        reflectedLight.indirectDiffuse *= mix(${sky.toFixed(2)}, 1., roofLit);
+        #if NUM_DIR_LIGHTS > 1
+          reflectedLight.directDiffuse += 1.7 * (1. - roofShare) * saturate(dot(normal, directionalLights[1].direction)) * directionalLights[1].color * BRDF_Lambert(material.diffuseColor);
+        #endif`;
+
 const under = new WeakSet<THREE.Material>();
-/** Takes the sun off a lit material where the roof is in the way. Call it last: it keeps what the material's shader already does. */
-export function underRoof<M extends THREE.Material>(material: M, roof: RoofShade | undefined): M {
+/** Takes the sun off a lit material where the roof is in the way. Call it last: it keeps what the material's shader already does.
+ * `person`: for players, how much stronger the light of the sky is on them in the shade (1 as it is); 0 for the ground. */
+export function underRoof<M extends THREE.Material>(material: M, roof: RoofShade | undefined, person = 0): M {
   if (!roof || under.has(material)) return material;
   under.add(material);
   const before = material.onBeforeCompile, own = Object.hasOwn(material, 'customProgramCacheKey') ? material.customProgramCacheKey : undefined;
@@ -72,9 +81,9 @@ export function underRoof<M extends THREE.Material>(material: M, roof: RoofShade
       .replace('#include <common>', `#include <common>\n#define ROOF_SHADE\n${ROOF_SUN}varying vec2 vRoof;`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         float roofLit = roofSun(vRoof), roofShare = mix(${THROUGH_ROOF.toFixed(2)}, 1., roofLit);
-        reflectedLight.directDiffuse *= roofShare; reflectedLight.directSpecular *= roofShare;`);
+        reflectedLight.directDiffuse *= roofShare; reflectedLight.directSpecular *= roofShare;${person ? cameraLight(person) : ''}`);
   };
-  material.customProgramCacheKey = () => (own ? own.call(material) : String(before)) + '-roof';
+  material.customProgramCacheKey = () => (own ? own.call(material) : String(before)) + (person ? '-roof-person' + person : '-roof');
   material.needsUpdate = true;
   return material;
 }

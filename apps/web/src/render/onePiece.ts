@@ -12,10 +12,11 @@
  */
 import * as THREE from 'three';
 import { underRoof, type RoofShade } from './roofShade';
-import { CLOTH_GLSL, CLOTH_PIXEL } from './clothMotion';
+import { FACE_GLSL, FOREHEAD_UV } from './faces';
+import { CLOTH_GLSL, CLOTH_PIXEL, CLOTH_PIXELS } from './clothMotion';
 import { kitDyes, kitPart, SHARED_KIT_GLSL, type KitPaint } from './teamKit';
 
-export const PARTS = { cloth: 0, legs: 1, collar: 2, skin: 3, shoes: 4, hair: 5, eyes: 6, brows: 7, plain: 8 } as const;
+export const PARTS = { cloth: 0, legs: 1, collar: 2, skin: 3, shoes: 4, hair: 5, eyes: 6, brows: 7, plain: 8, felt: 9, hide: 10 } as const;
 export type Part = keyof typeof PARTS;
 
 /** What a material is drawn as. Lashes, straps and other slivers are left out (null). */
@@ -29,6 +30,8 @@ export function partOf(name: string): Part | null {
   if (/high-poly/.test(name)) return 'eyes';
   if (/eyebrow/.test(name)) return 'brows';
   if (/eyelash/.test(name)) return null;
+  if (/_(Cap|Hat)$/.test(name)) return 'felt';
+  if (/_(Pads|PadStraps|Gloves)$/.test(name)) return 'hide';
   return 'plain';
 }
 
@@ -48,13 +51,17 @@ const HALF = 2;
 export interface OnePiece { geometry: THREE.BufferGeometry; material: THREE.MeshLambertMaterial; refresh(): void }
 
 const NO_KIT = [0, 0, 1, 0] as const;
+/** The pixel that holds his stubble, behind the badge and the cloth. */
+const LOOK_PIXEL = CLOTH_PIXEL + CLOTH_PIXELS;
 /** Put a player's four numbers in the pixel after his last bone, where the shader below looks for them. */
-export function badge(skeleton: THREE.Skeleton, paint: KitPaint | undefined) {
+export function badge(skeleton: THREE.Skeleton, paint: KitPaint | undefined, stubble = 0) {
   if (!skeleton.boneTexture) skeleton.computeBoneTexture();
   const to = skeleton.boneMatrices as Float32Array, at = skeleton.bones.length * 16, from = paint?.badge() ?? NO_KIT;
-  if (at + 4 > to.length) throw new Error('no spare pixel in the bone texture'); // 70 bones fill 280 of its 400
+  const look = at + LOOK_PIXEL * 4;
+  if (look + 4 > to.length) throw new Error('no spare pixel in the bone texture'); // 70 bones fill 280 of its 400
   let same = true;
   for (let i = 0; i < 4; i++) if (to[at + i] !== Math.fround(from[i])) { to[at + i] = from[i]; same = false; }
+  if (to[look] !== Math.fround(stubble)) { to[look] = stubble; same = false; }
   if (!same) skeleton.boneTexture!.needsUpdate = true;
 }
 
@@ -77,7 +84,7 @@ export class Coats {
         kitDyes: { value: this.dyes }, kitMarks: { value: marks ?? none() },
       };
       SAMPLERS.forEach(([, name], i) => { uniforms[name] = { value: maps[i] }; });
-      this.made.set(key, coat = underRoof(coatMaterial(uniforms, near, this.night), this.roof));
+      this.made.set(key, coat = underRoof(coatMaterial(uniforms, near, this.night), this.roof, 1));
     }
     // An umpire wears no number; whoever comes first with one brings the sheet.
     else if (marks) (coat.userData.marks as { value: unknown }).value = marks;
@@ -92,7 +99,7 @@ function coatMaterial(uniforms: Record<string, { value: unknown }>, near: boolea
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 opPaint;\nuniform int opBadge;\nvarying vec4 vPaint; varying vec2 vWear; varying vec3 vBind, vBindN; flat varying vec4 vBadge;')
+      .replace('#include <common>', '#include <common>\nattribute vec4 opPaint;\nuniform int opBadge;\nvarying vec4 vPaint; varying vec2 vWear; varying vec3 vBind, vBindN; flat varying vec4 vBadge; flat varying float vStubble;')
       .replace('#include <skinning_pars_vertex>', near ? `#include <skinning_pars_vertex>${CLOTH_GLSL}` : '#include <skinning_pars_vertex>')
       .replace('#include <beginnormal_vertex>', near ? `#include <beginnormal_vertex>
         vec3 billow = vec3(0.);
@@ -100,18 +107,20 @@ function coatMaterial(uniforms: Record<string, { value: unknown }>, near: boolea
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         ${near ? 'transformed += billow;' : ''}
         vPaint = vec4(opPaint.rgb * ${HALF.toFixed(1)}, opPaint.a * 255.); vWear = uv; vBind = position; vBindN = normal;
-        { int wide = textureSize(boneTexture, 0).x; vBadge = texelFetch(boneTexture, ivec2(opBadge % wide, opBadge / wide), 0); }`);
+        { int wide = textureSize(boneTexture, 0).x; vBadge = texelFetch(boneTexture, ivec2(opBadge % wide, opBadge / wide), 0);
+          int look = opBadge + ${LOOK_PIXEL}; vStubble = texelFetch(boneTexture, ivec2(look % wide, look / wide), 0).x; }`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying vec4 vPaint; varying vec2 vWear; varying vec3 vBind, vBindN; flat varying vec4 vBadge;
+        varying vec4 vPaint; varying vec2 vWear; varying vec3 vBind, vBindN; flat varying vec4 vBadge; flat varying float vStubble;
         uniform sampler2D opCloth, opSkin, opShoes, opHair, opEyes, opBrows, opClothNormal, opClothShade;
         uniform vec3 opSky, opGround;
-        ${SHARED_KIT_GLSL}`)
+        ${SHARED_KIT_GLSL}${near ? FACE_GLSL : ''}`)
       .replace('#include <color_fragment>', `
         int part = int(vPaint.a + .5);
         vec2 wx = dFdx(vWear), wy = dFdy(vWear); // one set of gradients: the look-ups below sit in branches
         vec3 dye = vPaint.rgb;
-        float shade = 1.;
+        float shade = 1., glint = 1.;
+        ${near ? 'float hairs = length(fwidth(vBind)) * 740.;' : ''}
         kitDress(vBadge);
         if (part < 2) {
           dye *= textureGrad(opCloth, vWear, wx, wy).rgb;
@@ -120,17 +129,24 @@ function coatMaterial(uniforms: Record<string, { value: unknown }>, near: boolea
           if (part == 0 && vBadge.w > .5) dye = mix(dye, kitInk * .86, .95 * kitMark(vBind, vBindN));
         } else if (part == 2) {
           dye *= kitCloth(vBind, vBindN, 2);
-        } else if (part == 3) dye *= textureGrad(opSkin, vWear, wx, wy).rgb;
+        } else if (part == 3) {
+          dye *= textureGrad(opSkin, vWear, wx, wy).rgb;
+          if (!gl_FrontFacing) dye *= .2; // inside an ear
+          ${near ? 'dye = faceTone(dye, vPaint.rgb, vBind, vBindN, vStubble, hairs); glint = 1. - .5 * faceBeard + 2.5 * faceNail;' : ''}
+        }
         else if (part == 4) dye *= textureGrad(opShoes, vWear, wx, wy).rgb;
         else if (part == 5) {
           vec4 strand = textureGrad(opHair, vWear, wx, wy);
           if (strand.a < .38) discard;
           dye *= strand.rgb;
+          glint = 3. * dot(strand.rgb, vec3(.3, .6, .1)); // it shines strand by strand
+          glint *= glint;
         } else if (part == 6) dye *= textureGrad(opEyes, vWear, wx, wy).rgb;
         else if (part == 7) {
           vec4 brow = textureGrad(opBrows, vWear, wx, wy);
-          if (brow.a < .4) discard;
-          dye *= brow.rgb;
+          if (brow.a < .16) discard;
+          // Hairs over skin: the card itself stays solid, and its thin edge takes the colour of the forehead (vPaint is the skin's).
+          dye = mix(dye * textureLod(opSkin, vec2(${FOREHEAD_UV}), 3.).rgb * .72, brow.rgb * vec3(.052, .031, .022), smoothstep(.12, .5, brow.a) * .95);
         }
         diffuseColor.rgb = dye;`)
       .replace('#include <normal_fragment_maps>', near ? `#include <normal_fragment_maps>
@@ -153,6 +169,8 @@ function coatMaterial(uniforms: Record<string, { value: unknown }>, near: boolea
         // Every surface mirrors about 4 % of the sky or the grass. The tone curve takes that much off the dark end, so without it
         // navy cloth lost its grey and came out royal blue.
         outgoingLight += mix(opGround, opSky, open) * ${night ? '.026' : '.034'} * shade;
+        // The sky in a wet eye: the small light that makes it alive.
+        if (part == 6) outgoingLight += opSky * .85 * pow(saturate(dot(normal, normalize(normalize(vViewPosition) + .75 * upward))), 90.);
         outgoingLight += (part == 3 ? dye * vec3(.075, .022, .012) : vec3(0.)) + opSky * (.07 * edge * edge * edge * open) * (.35 + dye);
         #if NUM_DIR_LIGHTS > 0
         {
@@ -160,14 +178,14 @@ function coatMaterial(uniforms: Record<string, { value: unknown }>, near: boolea
           // bright line it draws round whoever stands between it and the camera.
           vec3 toEye = normalize(vViewPosition), toSun = directionalLights[0].direction, halfway = normalize(toEye + toSun);
           float facing = dot(normal, toSun), gleam = saturate(dot(normal, halfway));
-          vec3 gloss = part == 8 ? vec3(60., .30, .05) : part == 4 ? vec3(40., .16, .04) : part == 3 ? vec3(18., .085, .04) : part == 5 || part == 6 ? vec3(34., .14, .03) : vec3(9., .014, .05);
+          vec3 gloss = part == 8 ? vec3(60., .30, .05) : part == 4 ? vec3(40., .16, .04) : part == 3 ? vec3(15., .05, .04) : part == 5 ? vec3(13., .045, .035) : part == 6 ? vec3(60., .22, .03) : part == 10 ? vec3(18., .06, .045) : vec3(9., .014, .05);
           float sunlit = smoothstep(-.05, .25, facing);
           float line = edge * edge * edge * smoothstep(-.35, .45, facing);
           vec3 sun = directionalLights[0].color;
           #ifdef ROOF_SHADE
             sun *= roofShare;
           #endif
-          outgoingLight += sun * (gloss.y * pow(gleam, gloss.x) * sunlit + gloss.z * line * (.4 + 1.6 * dye));
+          outgoingLight += sun * (gloss.y * glint * pow(gleam, gloss.x) * sunlit + gloss.z * line * (.4 + 1.6 * dye));
         }
         #endif
         #include <opaque_fragment>`);
@@ -188,14 +206,15 @@ export function onePiece(source: THREE.BufferGeometry, materials: THREE.Material
   const colour = new THREE.BufferAttribute(new Uint8Array(count * 4), 4, true);
   geometry.setAttribute('opPaint', colour);
   const own = source.attributes.color, index = source.index!;
+  const skin = materials.find(m => partOf(m.name) === 'skin') as THREE.MeshStandardMaterial | undefined;
   const last = new Float64Array(source.groups.length * 3).fill(NaN), tint = new THREE.Color();
   function refresh() {
     for (let i = 0; i < source.groups.length; i++) {
-      const group = source.groups[i], m = materials[group.materialIndex ?? 0] as THREE.MeshStandardMaterial, c = m.color;
+      const group = source.groups[i], m = materials[group.materialIndex ?? 0] as THREE.MeshStandardMaterial, part = partOf(m.name) ?? 'plain';
+      const c = part === 'brows' && skin ? skin.color : m.color; // brows are drawn over the skin
       if (last[i * 3] === c.r && last[i * 3 + 1] === c.g && last[i * 3 + 2] === c.b) continue;
       last[i * 3] = c.r; last[i * 3 + 1] = c.g; last[i * 3 + 2] = c.b;
-      const part = partOf(m.name) ?? 'plain';
-      tint.copy(m.color);
+      tint.copy(c);
       if (/HelmetGrille$/.test(m.name)) tint.multiplyScalar(.7); // steel: the mirror look it has with an environment is lost
       const drawn = part === 'cloth' || part === 'legs' || part === 'shoes' || part === 'hair' || part === 'brows';
       for (let j = group.start; j < group.start + group.count; j++) {

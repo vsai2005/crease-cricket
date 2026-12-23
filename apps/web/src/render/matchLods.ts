@@ -26,7 +26,8 @@ function reduce(g: THREE.BufferGeometry, fraction: number, materials?: THREE.Mat
     const name = materials?.[group.materialIndex ?? 0]?.name ?? '';
     if ((face ? /eyelashes|_Trim/ : /eyebrow|eyelashes|high-poly|PadStraps|_Trim/).test(name)) continue;
     const src = new Uint32Array(index.array.subarray(group.start, group.start + group.count));
-    const [out] = face && /eyebrow|high-poly/.test(name) ? [src] : MeshoptSimplifier.simplify(src, points, 3, 3*Math.ceil(src.length*fraction/3),
+    // A face and its hands keep their shape close up: a third of their triangles left flat patches and let the teeth through the lips.
+    const [out] = face && (/eyebrow|high-poly/.test(name) || (/_(Skin|Hair)$/.test(name) && src.length < 3 * 2800)) ? [src] : MeshoptSimplifier.simplify(src, points, 3, 3*Math.ceil(src.length*(face && /_Skin$/.test(name) ? Math.max(fraction, .45) : fraction)/3),
       materials ? .014 : .065, ['Sparse','Permissive']);
     const last = lod.groups.at(-1);
     if (materials && last?.materialIndex === group.materialIndex) last!.count += out.length;
@@ -142,8 +143,8 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
     } : undefined;
     let cast: THREE.SkinnedMesh | undefined;
     const onTurf = (make: boolean) => make && shadeOf ? cast ??= groundShadow(mesh, shadeOf) : cast;
-    const paint = options.paint?.(root);
-    return [{root,mesh,paint,near,far,longShot,materials,inOnePiece,noSun,onTurf,made:()=>whole,swapped:false,phone:null as ReturnType<typeof phonePlayer>|null}];
+    const paint = options.paint?.(root), stubble = (materials.find(m => /_Skin$/.test(m.name))?.userData.stubble as number | undefined) ?? .3;
+    return [{root,mesh,paint,stubble,near,far,longShot,materials,inOnePiece,noSun,onTurf,made:()=>whole,swapped:false,phone:null as ReturnType<typeof phonePlayer>|null}];
   });
   let crowdLods:{crowd:THREE.InstancedMesh,cull:(camera:THREE.Camera)=>void,full:THREE.BufferGeometry,seats:THREE.BufferGeometry,distantSeats:THREE.BufferGeometry}|undefined;
   const setCrowd=(crowd:THREE.InstancedMesh)=>{
@@ -231,7 +232,7 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
         if(player.inOnePiece){
           const whole=player.inOnePiece(),piece=(priming?(odd=!odd):d2<(packed?144:0))?whole.close:whole.distant;
           piece.refresh();
-          badge(mesh.skeleton,player.paint);
+          badge(mesh.skeleton,player.paint,player.stubble);
           mesh.geometry=piece.geometry;
           mesh.material=piece.material;
           // Performance has no shadow map: the nearer players' shadows are pressed onto the turf.

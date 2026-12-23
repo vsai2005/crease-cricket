@@ -1,4 +1,4 @@
-import { Object3D, SkinnedMesh } from 'three';
+import { Material, Object3D, SkinnedMesh } from 'three';
 
 // Build a local depth envelope from the outer leather. In the bind pose the
 // guards face +Z and the padded backs of the hands face +Y. Keep the palm,
@@ -80,4 +80,48 @@ export function takeIn(root:Object3D) {
     p.needsUpdate=true;if(n)n.needsUpdate=true;
   });
   return moved;
+}
+
+/** The collar above the top of the shirt keeps this share of its height. */
+const COLLAR_SEAM=1.522,COLLAR_KEEP=.72;
+/** Where a cap's crown begins to close, its top, and the middle of the head from front to back. */
+const CROWN=1.645,TOP=1.738,CAP_Z=.005;
+/**
+ * Two shapes that looked wrong close up. The collar stood up to the ears like a coat's: what rises above the shirt is folded
+ * lower. The crown of the cap was a tall box with a flat lid: it now closes in a curve over the head, and the hair and the
+ * scalp under it, which nobody sees, close a little more so that they stay inside.
+ * Call it on a figure whose parts are still separate meshes.
+ */
+export function shapeKit(root:Object3D) {
+  const stats={collar:0,cap:0,under:0};
+  const parts:{mesh:SkinnedMesh;name:string}[]=[];
+  root.traverse(o=>{if(o instanceof SkinnedMesh&&!Array.isArray(o.material))parts.push({mesh:o,name:(o.material as Material).name});});
+  const capped=parts.some(({name})=>/_Cap$/.test(name));
+  for(const {mesh,name} of parts){
+    const collar=/_Collar$/.test(name),cap=/_Cap$/.test(name),under=capped&&/_(Hair|Skin)$/.test(name);
+    if(!collar&&!cap&&!under)continue;
+    const p=mesh.geometry.attributes.position,n=mesh.geometry.attributes.normal;
+    if(taken.has(p))continue;
+    taken.add(p);
+    for(let i=0;i<p.count;i++){
+      const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
+      if(collar){
+        if(y<=COLLAR_SEAM)continue;
+        p.setY(i,COLLAR_SEAM+(y-COLLAR_SEAM)*COLLAR_KEEP);
+        stats.collar++;
+        continue;
+      }
+      const t=Math.min(1,(y-CROWN)/(TOP-CROWN));
+      if(t<=0||Math.abs(x)>.2)continue;
+      const close=1-.27*t*Math.min(1,.4+1.6*t)-(under?.16*Math.min(1,t*5):0);
+      p.setX(i,x*close);p.setZ(i,CAP_Z+(z-CAP_Z)*close);
+      if(under){p.setY(i,y-.012*t);stats.under++;continue;}
+      stats.cap++;
+      if(!n)continue;
+      const ny=n.getY(i)+.27/(TOP-CROWN)*Math.hypot(x*n.getX(i),(z-CAP_Z)*n.getZ(i)),l=Math.hypot(n.getX(i),ny,n.getZ(i))||1;
+      n.setXYZ(i,n.getX(i)/l,ny/l,n.getZ(i)/l);
+    }
+    p.needsUpdate=true;if(n)n.needsUpdate=true;
+  }
+  return stats;
 }

@@ -10,7 +10,9 @@ import * as THREE from 'three';
 
 /** Pixels after the last bone: 0 is the badge, then these five places, then the ripple. */
 export const CLOTH_PIXEL = 1;
-const PLACES = 5, SHIRT = 0, SLEEVE = 1, LEG = 3;
+/** How many it uses. */
+export const CLOTH_PIXELS = 6;
+const PLACES = CLOTH_PIXELS - 1, SHIRT = 0, SLEEVE = 1, LEG = 3;
 /** How far cloth may leave the body, metres. */
 export const LOOSE = .042;
 const STIFF = 17, DAMP = .3; // it swings about three times a second and settles in under one

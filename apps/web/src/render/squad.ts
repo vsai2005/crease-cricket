@@ -52,7 +52,8 @@ export function personaliseFielder(root: THREE.Object3D, slot: number, detailed=
       if (!(m instanceof THREE.MeshPhysicalMaterial) || m.name !== 'Fielder_Skin') return m;
       const skin = m.clone();
       skin.color.multiply(new THREE.Color(r,g,b));
-      if(detailed)skinFinish(skin, .12 + .19*(slot%5));
+      skin.userData.stubble = .12 + .19*(slot%5);
+      if(detailed)skinFinish(skin, skin.userData.stubble);
       return skin;
     });
   });
