@@ -1,5 +1,27 @@
 # Resume context
 
+## People, not toys · 24 December 2026 · feature/premium-graphics
+
+Tags `checkpoint-5.7` to `checkpoint-5.17`, one subject each. The owner asked: players look like toys, the batter who is out raises his
+hand, the celebration, the blurred background, and "more like this". What did it:
+
+- **Movement recorded from people** (5.13, 5.14): `tools/retarget_bvh.mjs` puts recordings of the Carnegie Mellon database on the skeleton,
+  `tools/match_moves.sh <folder with the BVH files>` rebuilds `public/assets/anim/match_moves.json`. Standing, walking, jogging, running, five
+  celebrations, a sad walk. The strides' metres it prints belong in `render/gait.ts`. Look at a recording before using it: some have knees that snap.
+- **Bodies** (5.13, 5.14): heads 5 % (not 16 %) over the model, `refit` in `render/kitFit.ts` (neckline, collar, chest, hips), shoulders that
+  drop where arms hang, soft shade of limbs on each other (`render/bodyShade.ts`), shallower folds, navy trousers.
+- **Bat meets ball** (5.15): `render/meetBall.ts`. The match decides contact 1.1 m in front of the stumps' crease; the stroke used to be drawn where
+  he stood, a metre from the ball. Drawing only. `tests/e2e/batMeetsBall.spec.ts` measures every stroke for both hands (3 to 6 cm).
+- **Fielders finish** (5.16): a diver gets up before he throws, a catcher draws the ball in. Haze towards the sun is a third of what it was.
+- **Camera and screen** (5.14, 5.17): the close batting camera is the default; it looks over a keeper who stands up. Buttons leave the picture
+  during cutaways and after the ball.
+- No blur anywhere: `render/farBlur.ts` is gone on purpose.
+
+To look: `tools/film/` (dev server on 45173): `stroke.mjs`, `fielding.mjs`, `live.mjs` film real balls moment by moment; `rigstrip.mjs` draws the
+skeleton in two seconds without a graphics card. Never run two Chromes at once here, nor anything heavy beside the browser tests: a test
+that waits for a ball then fails for want of time.
+Speed on the owner's laptop, phone setting: 10.4 ms a picture before, 11.5 ms now (the close camera). Nothing has run on a real phone yet.
+
 ## Television ground · 23 December 2026 · feature/premium-graphics
 
 Roof, ribbons, lit rooms, crowd in team colours, shine on the players, clouds, score bar: [row 15](PRODUCTION_PLAN.md#a-television-ground-row-15).

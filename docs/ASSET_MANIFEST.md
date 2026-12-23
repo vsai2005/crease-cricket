@@ -235,3 +235,11 @@ and the crowd on a device that cannot read these files are still made by the pro
 | [applause cheer medium crowd ext close outdoor festival performance](https://freesound.org/s/629852/) | kyles | Applause | `13dc33e10435b3a3aa097738fe9c42220fce6f25c1e3f95ae545b032316708fe` |
 | [Crowd Ooohs and Ahhhs in Excitement](https://freesound.org/s/264499/) | noah0189 | Edges, near misses and dropped catches | `2602cb507d42d79b0d62873bb58e330873a03b5c544922b5cf13850d118858e1` |
 | [Cricket ball bouncing on a bat](https://freesound.org/s/594342/) | GH0STY_XD | Bat on ball, falling stumps | `3a3e5db0a05cdada4aae487249d6c913c972439637ec34bda545d223ea49d61c` |
+
+## Recorded movement (2026-12-24)
+
+`public/assets/anim/match_moves.json`: eleven short parts of recordings from the
+[Carnegie Mellon University Graphics Lab Motion Capture Database](https://mocap.cs.cmu.edu/), created with funding from NSF EIA-0196217, in the
+BVH conversion by Bruce Hahne (cgspeed.com) as kept at [una-dinosauria/cmu-mocap](https://github.com/una-dinosauria/cmu-mocap). Its
+[READMEFIRST](https://github.com/una-dinosauria/cmu-mocap/blob/master/READMEFIRST.txt) says: "This data is free for use in research and commercial
+projects worldwide." Credited on the credits page. The source files and their checksums are in `assets/manifest.json` (`match-moves`).
