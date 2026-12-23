@@ -42,6 +42,7 @@ import { addPitchWear, addSurfaceDetail, setMowingDetail } from './surfaceDetail
 import { turfVariationTexture } from './render/turfMaps';
 import { GrassCards } from './render/grassCards';
 import { ClothMotion } from './render/clothMotion';
+import { NearGrass } from './render/nearGrass';
 import { FarBlur } from './render/farBlur';
 import { addFloodlightGlow, BigScreen, ContactShadows } from './stadiumDressing';
 import { AMBIENT, DIRECTIONAL_LIGHT, FLOODLIGHT_EMISSIVE, gradedNeutral, NO_SHADOW_PROPS, shadowFrame, SKY_BACKGROUND, STANDS_AT_NIGHT, SUN_POSITION, skyPeakAzimuth, skyYawToKey, STADIUM_FOG, TONE_EXPOSURE, toneCurve, stadiumMSAA } from './stadiumLighting';
@@ -778,7 +779,7 @@ export class Stadium {
     this.extrasReady = this.ready
       .then(() => new Promise<void>(resolve => setTimeout(resolve, 1200)))
       .then(() => this.disposed ? undefined : this.pendingCrowd?.())
-      .then(() => this.disposed ? undefined : this.precompile())
+      .then(() => { if (this.disposed) return; this.growGrass(true, true); return this.precompile(); })
       .then(() => this.disposed || this.cameraActive ? undefined : this.farBlur.warm(this.camera, this.ballVisibility.toScreen))
       .finally(() => { this.pendingCrowd = undefined; this.ktx?.dispose(); this.backdropVersion++; /* the lobby draws only on a change: show the crowd */ });
     this.extrasReady.catch(e => console.warn('crowd not loaded', e));
@@ -1436,6 +1437,17 @@ export class Stadium {
   private batArt?: THREE.Texture;
   private turfDetailKey = '';
   private grassCards?: GrassCards;
+  private nearGrass?: NearGrass;
+  /** Standing blades in front of the camera: always on a computer and on the higher phone settings; on Performance in
+   * close-ups only, where they are large and little else is drawn. Not in camera play, whose time belongs to the tracking. */
+  private growGrass(lobby: boolean, prepare = false) {
+    if (this.cameraActive && !this.nearGrass) return;
+    const turf = this.scene.children.find((o): o is THREE.Mesh<THREE.BufferGeometry, THREE.Material> => o instanceof THREE.Mesh && /^(Stadium_Grass|PhoneTurf)$/.test((o.material as THREE.Material).name));
+    const on = !this.cameraActive && !this.leanPhone && (this.quality !== 'low' || (!lobby && this.director.closeUp > 0));
+    if ((on || prepare) && !this.nearGrass && turf) this.scene.add((this.nearGrass = new NearGrass(turf, this.quality === 'low' || this.budget ? 9000 : 22000)).mesh);
+    if (prepare) { this.nearGrass?.dress(); return; } // its shader is built with the others while the menu is up
+    this.nearGrass?.aim(this.camera, this.renderer.domElement.height, on);
+  }
 
   /** Turf detail by tier (Graphics V3 step 5): low none; balanced blade colour + variation / roughness map; ultra adds
    * the detail normal and the grass cards at the rope. Camera play keeps the base turf (GPU shared with tracking). */
@@ -1765,6 +1777,7 @@ export class Stadium {
     if(this.bounceDetector.step(this.ball.position.y,showAid&&!this.replaying)&&Math.abs(this.ball.position.z)<11)this.bounceMark.trigger(this.ball.position);
     this.bounceMark.update(dt);
     this.focusFar(lobby, dt);
+    this.growGrass(lobby);
     this.farBlur.before(this.camera, this.ballVisibility.toScreen);
     this.ballVisibility.draw(this.scene, this.camera, this.ball.position, this.ballVisibilityMode, showAid, s.stage === 'delivery', this.ball.quaternion);
     this.farBlur.done(this.camera);
@@ -2616,7 +2629,7 @@ export class Stadium {
     if(isBowler||!actor.blend.settled(actor.poseSource)||(this.frame+i)%3===0)poseFielder(actor.rig,this.idleClock+i*.9,s.stage==='delivery'||a.role==='keeper'?1:0);
   }
 
-  dispose(){for(const a of this.fielders)if(!a.root.parent)this.scene.add(a.root);this.disposed=true;this.farBlur.dispose();this.disposeLods?.();this.disposePeople?.();this.roof?.dispose();this.ribbon?.dispose();this.batArt?.dispose();this.observer.disconnect();this.bowlMixer?.stopAllAction();this.batMixer?.stopAllAction();this.fieldMixers.forEach(e=>e.mixer.stopAllAction());this.fieldMixers.clear();this.umpMixers.forEach(e=>e.mixer.stopAllAction());this.umpMixers.clear();this.scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});this.contactShadows.mesh.dispose();(this.contactShadows.mesh.material as THREE.MeshBasicMaterial).map?.dispose();this.glowSprites[0]?.material.map?.dispose();for(const sprite of this.glowSprites)sprite.material.dispose();this.turfVariation?.dispose();this.ballStreak.dispose();this.bounceMark.dispose();this.crowdVatTexture?.dispose();(this.people?.material as THREE.MeshStandardMaterial|undefined)?.map?.dispose();this.skyTexture?.dispose();this.environment?.dispose();this.sun.shadow.dispose();this.ballVisibility.dispose();this.renderer.dispose();this.renderer.domElement.remove();}
+  dispose(){for(const a of this.fielders)if(!a.root.parent)this.scene.add(a.root);this.disposed=true;this.farBlur.dispose();this.nearGrass?.dispose();this.disposeLods?.();this.disposePeople?.();this.roof?.dispose();this.ribbon?.dispose();this.batArt?.dispose();this.observer.disconnect();this.bowlMixer?.stopAllAction();this.batMixer?.stopAllAction();this.fieldMixers.forEach(e=>e.mixer.stopAllAction());this.fieldMixers.clear();this.umpMixers.forEach(e=>e.mixer.stopAllAction());this.umpMixers.clear();this.scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});this.contactShadows.mesh.dispose();(this.contactShadows.mesh.material as THREE.MeshBasicMaterial).map?.dispose();this.glowSprites[0]?.material.map?.dispose();for(const sprite of this.glowSprites)sprite.material.dispose();this.turfVariation?.dispose();this.ballStreak.dispose();this.bounceMark.dispose();this.crowdVatTexture?.dispose();(this.people?.material as THREE.MeshStandardMaterial|undefined)?.map?.dispose();this.skyTexture?.dispose();this.environment?.dispose();this.sun.shadow.dispose();this.ballVisibility.dispose();this.renderer.dispose();this.renderer.domElement.remove();}
 }
 
 /** Height of a spectator's origin (feet) relative to the seat pan's top (stadium_seats.bin y). */

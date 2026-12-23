@@ -276,7 +276,7 @@ const PITCH_SCAN_GLSL = `
           // Where the strip runs out into grass: a ragged line some 25 cm wide. (It followed the picture's own colours before,
           // whose compressed blocks showed as saw teeth.)
           float green = smoothstep(1.46, 1.74, abs(turf.x) + .22 * (sd_fbm(turf * vec2(6., 2.3)) - .5) + .12 * (sd_n(turf * 17.) - .5));
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.128, .218, .052), green);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.155, .242, .061), green);
           vec3 fibre = 2. * texture2D(turfScan, turf / vec2(1.15, 2.3)).rgb;
           vec3 fine = 2. * texture2D(turfScan, mat2(.6, .8, -.8, .6) * turf / .62).rgb;
           float straw = dot(fibre * .6 + fine * .4, vec3(.3, .59, .11));
@@ -284,6 +284,8 @@ const PITCH_SCAN_GLSL = `
           vec2 warp = turf * 2.3 + .55 * vec2(sd_n(turf * 5.), sd_n(turf * 5. + 9.));
           float vein = abs(sd_n(warp) - .5) + .5 * abs(sd_n(warp * 2.1 + 3.) - .5);
           soil *= 1. - .34 * (1. - smoothstep(.0, .028, vein)) * smoothstep(.45, .7, sd_fbm(turf * .7 + 2.));
+          // Dry and pale, as a rolled strip looks on television, with a greener tinge where the grass was left a little longer.
+          soil = mix(soil, dot(soil, vec3(.3, .6, .1)) * vec3(1.14, 1., .77), .45) * mix(vec3(1.13), vec3(1.0, 1.06, .92), .5 * smoothstep(.5, .75, sd_fbm(turf * vec2(1.4, .5) + 11.)));
           ${SCAN_GLSL}
           diffuseColor.rgb = mix(soil, diffuseColor.rgb, green);
         }`;
@@ -326,7 +328,7 @@ export function addPitchWear(material: THREE.MeshStandardMaterial, marks: readon
         vec3 pwC = diffuseColor.rgb;
         pwC = mix(pwC, pwC * vec3(1.12, 1.08, 1.02) + vec3(.03), pwCrease * .6);       // dusty, paler bare soil
         pwC = mix(pwC, ${scan
-          ? 'pwC * vec3(.86, .80, .73) * (.62 + .50 * pwGrain + .28 * sd_n(pwWorld.xz * 95.)), pwFoot * .8); // rough: crumbled, part dust and part hole'
+          ? 'pwC * vec3(.90, .85, .78) * (.66 + .46 * pwGrain + .26 * sd_n(pwWorld.xz * 95.)), pwFoot * .62); // rough: crumbled, part dust and part hole'
           : 'pwC * vec3(.66, .6, .54) * (.85 + .3 * pwGrain), pwFoot * .75); // dug-out footmark'}
         pwC = mix(pwC, pwC * 1.12, pwRim * .35);                                       // spoil thrown up at the rim
         diffuseColor.rgb = mix(diffuseColor.rgb, pwC, pwStrength);
