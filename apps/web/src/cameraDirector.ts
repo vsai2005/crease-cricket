@@ -203,7 +203,12 @@ export class CameraDirector {
     let fov = 47, cut = previous === 'shot';
     if (this.state === 'replay' && previous !== 'replay') { this.replayShot = 'side'; this.replays++; cut = true; }
     switch (this.state) {
-      case 'lobby': this.wantPos.set(15, 9, 26); this.wantLook.set(0, 0.4, -7); fov = 47; cut = true; break;
+      case 'lobby': {
+        // The front page: the striker in his stance, looking at you, on the right of the title; on an upright phone under it.
+        const wide = THREE.MathUtils.smoothstep(opts.aspect, .6, 1.6), side = hand < 0 ? 1.3 : 0, { lerp } = THREE.MathUtils;
+        this.wantPos.set(-.2 + side, lerp(1.35, 1.15, wide), lerp(3.4, 5.8, wide)); this.wantLook.set(lerp(-.62, .74, THREE.MathUtils.smoothstep(opts.aspect, .6, 2.15)) + side, lerp(1.95, 1.12, wide), 9.5);
+        fov = lerp(40, 32, wide); cut = true; break;
+      }
       case 'opening': case 'over-break': {
         // Round and down over the ground, ending near the batting view so the last part is a short glide.
         const opening = this.state === 'opening', k = Math.min(1, this.stateTime / (opening ? 1.9 : 2.6)), e = k * k * (3 - 2 * k);
@@ -337,7 +342,7 @@ export class CameraDirector {
         fov = 55; break;
       }
     }
-    this.keepInside(this.wantPos);
+    if (this.state !== 'lobby') this.keepInside(this.wantPos); // the front page is a portrait: nobody walks through it
     // The next ball is faced from another end or by a new batter: that is shown after a cut, never as a swap on screen.
     if (!opts.newPair) this.pairShown = false;
     else if (!this.pairShown && (this.state === 'batting' || this.state === 'opening' || this.state === 'over-break' || this.state === 'inspect')) this.pairShown = cut = true;

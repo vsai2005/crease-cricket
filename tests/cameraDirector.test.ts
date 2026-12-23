@@ -120,4 +120,11 @@ describe('camera director: follows the ball after the hit', () => {
     // A replay of a quick bowler's ball in between changes nothing.
     d.update(at(21), 1 / 60, { ...opts, replay: true }); expect(settle(at(11.6, { phase: 'flight', stage: 'delivery' }))).toBeCloseTo(3.9, 1);
   });
+  it('greets with the striker, close, on the right of the title', () => {
+    for (const hand of ['right', 'left'] as const) {
+      const d = new CameraDirector(), v = d.update(snap({ phase: 'ready' }), 1 / 60, { lobby: true, hand, aspect: 2.16 }), cam = new THREE.PerspectiveCamera(v.fov, 2.16, .1, 500);
+      cam.position.copy(v.position); cam.lookAt(v.look); cam.updateMatrixWorld(); const head = new THREE.Vector3(hand === 'left' ? .65 : -.65, 1.55, 9.4).project(cam);
+      expect(head.x).toBeGreaterThan(.3); expect(head.x).toBeLessThan(.75); expect(head.y).toBeGreaterThan(.1); expect(head.y).toBeLessThan(.75); expect(v.position.y).toBeLessThan(1.3);
+    }
+  });
 });
