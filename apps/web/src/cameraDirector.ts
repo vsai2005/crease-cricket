@@ -10,6 +10,7 @@
  */
 import * as THREE from 'three';
 import { insideRope, type GameSnapshot } from '../../../packages/cricket';
+import { ropeScale } from '../../../packages/cricket/config';
 
 export type CamState =
   | 'lobby' | 'batting' | 'delivery' | 'ball-follow' | 'ground-shot' | 'lofted' | 'fielding' | 'catch' | 'throw'
@@ -335,6 +336,15 @@ export class CameraDirector {
   }
 
   private cutAt = -9;
+  /** This picture is the first of another camera. */
+  get justCut() { return this.cutAt === this.clock; }
+  /** How far away the subject of a close-up is (m): there the stands behind are out of focus (render/farBlur.ts). 0 in any
+   * other view, and near the rope, where the boards stand right behind the man. */
+  get closeUp(): number {
+    const close = this.state === 'celebrate' || this.state === 'huddle' || this.state === 'wicket' || this.state === 'catch' || (this.state === 'replay' && this.replayShot === 'side');
+    const at = this.look.value, away = this.pos.value.distanceTo(at);
+    return close && away < 14 && ropeScale(at.x, at.z) < .78 ? away : 0;
+  }
   /** The batters stand where the next ball finds them (see `newPair`). */
   pairShown = false;
   private readonly thrownFrom = new THREE.Vector3();

@@ -41,6 +41,7 @@ import { CameraDirector, type CamState } from './cameraDirector';
 import { addPitchWear, addSurfaceDetail, setMowingDetail } from './surfaceDetail';
 import { turfVariationTexture } from './render/turfMaps';
 import { GrassCards } from './render/grassCards';
+import { FarBlur } from './render/farBlur';
 import { addFloodlightGlow, BigScreen, ContactShadows } from './stadiumDressing';
 import { AMBIENT, DIRECTIONAL_LIGHT, FLOODLIGHT_EMISSIVE, gradedNeutral, NO_SHADOW_PROPS, shadowFrame, SKY_BACKGROUND, STANDS_AT_NIGHT, SUN_POSITION, skyPeakAzimuth, skyYawToKey, STADIUM_FOG, TONE_EXPOSURE, toneCurve, stadiumMSAA } from './stadiumLighting';
 import { FULL_BATTER, PHONE_DENSITY, PHONE_SEATS, PHONE_STADIUM, pixelRatio, TURF_SCAN } from './render/graphics';
@@ -339,6 +340,8 @@ export class Stadium {
   /** Graphics V3 step 6: standard -> physical replacements for the character materials (shared by the clones). */
   private readonly characterMaterials = new Map<THREE.Material, THREE.Material>();
   private readonly ballVisibility: BallVisibility;
+  /** Close-ups: the stands behind are out of focus. */
+  private readonly farBlur: FarBlur;
   private ballVisibilityMode: BallVisibilityMode = 'natural';
   batter?: Actor;
   nonStriker?: Actor;
@@ -723,6 +726,7 @@ export class Stadium {
     this.renderKnobs = { aa: rq.get('aa') !== '0', scale: Math.min(1, Math.max(0.3, Number(rq.get('rscale') ?? 0.7) || 0.7)), shadow: rq.get('rshadow') !== '0' };
     this.renderer = new THREE.WebGLRenderer({ antialias: tier === 'low' && rq.get('aa') !== '0' /* cheap on phones, which draw in tiles; other settings smooth their own targets */, stencil: true, powerPreference: 'low-power' });
     this.ballVisibility = new BallVisibility(this.renderer);
+    this.farBlur = new FarBlur(this.renderer, this.scene);
     this.ballVisibility.setAntialias(stadiumMSAA(this.quality, false, this.renderKnobs.aa));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.autoUpdate = false; // refreshed on camera changes and at the tier cadence in draw()
@@ -774,6 +778,7 @@ export class Stadium {
       .then(() => new Promise<void>(resolve => setTimeout(resolve, 1200)))
       .then(() => this.disposed ? undefined : this.pendingCrowd?.())
       .then(() => this.disposed ? undefined : this.precompile())
+      .then(() => this.disposed || this.cameraActive ? undefined : this.farBlur.warm(this.camera, this.ballVisibility.toScreen))
       .finally(() => { this.pendingCrowd = undefined; this.ktx?.dispose(); this.backdropVersion++; /* the lobby draws only on a change: show the crowd */ });
     this.extrasReady.catch(e => console.warn('crowd not loaded', e));
     this.observer = new ResizeObserver(()=>this.resizeSoon()); this.observer.observe(host); this.resize();
@@ -881,6 +886,7 @@ export class Stadium {
           this.updateTurfDetail();
         } else if (material.name === 'Stadium_Pitch') {
           addPitchWear(material, FOOTMARKS, STRIKER_CREASE_Z, 1, turfScan); // Graphics V3 step 5: crease wear + footmark decals
+          this.farBlur.melt(material);
         }
         this.groundMaps.push(...[material.map, material.normalMap, material.roughnessMap].filter((m): m is THREE.Texture => !!m));
       } else if (material.name === 'Stadium_OutfieldApron' && rebuiltGround) {
@@ -1228,7 +1234,7 @@ export class Stadium {
     }
     if (this.disposed) return;
     this.lods?.setCrowd(crowd);
-    crowd.frustumCulled=false;crowd.visible=!this.budget||this.tierCrowd;this.crowd=crowd;this.scene.add(crowd);
+    crowd.frustumCulled=false;crowd.visible=!this.budget||this.tierCrowd;this.crowd=crowd;crowd.name||='Crowd';this.scene.add(crowd);
     // Real seats (Graphics V3 step 4): 22.6k seats x 186 triangles; ultra fills 36 % (shuffled order: an even spread
     // through the bowl), balanced 3500. At 80 % ultra measured 124 ms vs 72 ms per frame on the Intel UHD.
     this.onQuality=q=>{crowd.count=crowd.userData.fullCount=crowd.userData.seatCount=seatData?(q==='ultra'?Math.round(MAX*.36):q==='low'?Math.min(MAX,750):Math.min(MAX,3500)):(q==='ultra'?MAX:q==='low'?900:2400);};this.onQuality(this.quality);
@@ -1434,7 +1440,7 @@ export class Stadium {
     this.turfDetailKey = key;
     if (!this.turfVariation) this.turfVariation = turfVariationTexture();
     setMowingDetail(this.turf, enabled ? { detail: this.turf.normalMap, variation: this.turfVariation, detailNormal: ultra, scan: this.turfScan } : { scan: this.turfScan, variation: this.turfVariation });
-    againUnderRoof(this.turf, this.roof);
+    this.farBlur.melt(againUnderRoof(this.turf, this.roof));
   }
 
   private async addSky() {
@@ -1626,7 +1632,7 @@ export class Stadium {
     // on every tier; stronger when there is no sun shadow map. Fades as the pelvis rises (dives, jumps).
     const sunShadows = this.renderer.shadowMap.enabled;
     for (const { root, rig } of this.shadowActors) {
-      if (!root.visible) continue;
+      if (!root.visible || this.farBlur.far(root.position.distanceTo(this.camera.position))) continue;
       const p = rig.b('pelvis').getWorldPosition(this.shadowFoot);
       const lift = Math.max(0, p.y - .95);
       shadows.add(p.x, p.z, .95 + .5 * lift, .8 + .5 * lift, (sunShadows ? .24 : .3) / (1 + 2.5 * lift));
@@ -1741,7 +1747,21 @@ export class Stadium {
     this.ballStreak.update(this.ball.position, dt, showAid, this.camera, Math.max(this.ball.scale.x, this.ballVisibility.drawnScale * .9));
     if(this.bounceDetector.step(this.ball.position.y,showAid&&!this.replaying)&&Math.abs(this.ball.position.z)<11)this.bounceMark.trigger(this.ball.position);
     this.bounceMark.update(dt);
+    this.focusFar(lobby, dt);
+    this.farBlur.before(this.camera, this.ballVisibility.toScreen);
     this.ballVisibility.draw(this.scene, this.camera, this.ball.position, this.ballVisibilityMode, showAid, s.stage === 'delivery', this.ball.quaternion);
+    this.farBlur.done(this.camera);
+  }
+
+  /** A close-up is taken with a long lens: whoever stands well behind the subject goes out of focus with the stands. */
+  private focusFar(lobby: boolean, dt: number) {
+    const blur = this.farBlur;
+    blur.aim(lobby || this.cameraActive ? 0 : this.director.closeUp, this.director.justCut, dt);
+    if (blur.strength <= 0) { blur.gather(); return; }
+    const from = this.camera.position, away = (o?: THREE.Object3D) => !!o && blur.far(o.position.distanceTo(from));
+    for (const { root } of this.shadowActors) blur.send(root, away(root));
+    blur.send(this.batPivot, away(this.batter?.root)); blur.send(this.batPivot2, away(this.nonStriker?.root));
+    if (this.coat) blur.send(this.coat.mesh, this.umpires.every(u => away(u.root)));
   }
 
   /** Graphics V2 (plan part 2): draw the ball mesh larger than the physics ball (2x Low, 1.6x above), never past
@@ -2579,7 +2599,7 @@ export class Stadium {
     if(isBowler||!actor.blend.settled(actor.poseSource)||(this.frame+i)%3===0)poseFielder(actor.rig,this.idleClock+i*.9,s.stage==='delivery'||a.role==='keeper'?1:0);
   }
 
-  dispose(){for(const a of this.fielders)if(!a.root.parent)this.scene.add(a.root);this.disposed=true;this.disposeLods?.();this.disposePeople?.();this.roof?.dispose();this.ribbon?.dispose();this.batArt?.dispose();this.observer.disconnect();this.bowlMixer?.stopAllAction();this.batMixer?.stopAllAction();this.fieldMixers.forEach(e=>e.mixer.stopAllAction());this.fieldMixers.clear();this.umpMixers.forEach(e=>e.mixer.stopAllAction());this.umpMixers.clear();this.scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});this.contactShadows.mesh.dispose();(this.contactShadows.mesh.material as THREE.MeshBasicMaterial).map?.dispose();this.glowSprites[0]?.material.map?.dispose();for(const sprite of this.glowSprites)sprite.material.dispose();this.turfVariation?.dispose();this.ballStreak.dispose();this.bounceMark.dispose();this.crowdVatTexture?.dispose();(this.people?.material as THREE.MeshStandardMaterial|undefined)?.map?.dispose();this.skyTexture?.dispose();this.environment?.dispose();this.sun.shadow.dispose();this.ballVisibility.dispose();this.renderer.dispose();this.renderer.domElement.remove();}
+  dispose(){for(const a of this.fielders)if(!a.root.parent)this.scene.add(a.root);this.disposed=true;this.farBlur.dispose();this.disposeLods?.();this.disposePeople?.();this.roof?.dispose();this.ribbon?.dispose();this.batArt?.dispose();this.observer.disconnect();this.bowlMixer?.stopAllAction();this.batMixer?.stopAllAction();this.fieldMixers.forEach(e=>e.mixer.stopAllAction());this.fieldMixers.clear();this.umpMixers.forEach(e=>e.mixer.stopAllAction());this.umpMixers.clear();this.scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});this.contactShadows.mesh.dispose();(this.contactShadows.mesh.material as THREE.MeshBasicMaterial).map?.dispose();this.glowSprites[0]?.material.map?.dispose();for(const sprite of this.glowSprites)sprite.material.dispose();this.turfVariation?.dispose();this.ballStreak.dispose();this.bounceMark.dispose();this.crowdVatTexture?.dispose();(this.people?.material as THREE.MeshStandardMaterial|undefined)?.map?.dispose();this.skyTexture?.dispose();this.environment?.dispose();this.sun.shadow.dispose();this.ballVisibility.dispose();this.renderer.dispose();this.renderer.domElement.remove();}
 }
 
 /** Height of a spectator's origin (feet) relative to the seat pan's top (stadium_seats.bin y). */
