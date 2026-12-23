@@ -13,6 +13,7 @@
 import * as THREE from 'three';
 import { underRoof, type RoofShade } from './roofShade';
 import { FACE_GLSL, FOREHEAD_UV } from './faces';
+import { foldMap, FOLDS_GLSL } from './clothFolds';
 import { CLOTH_GLSL, CLOTH_PIXEL, CLOTH_PIXELS } from './clothMotion';
 import { kitDyes, kitPart, SHARED_KIT_GLSL, type KitPaint } from './teamKit';
 
@@ -97,15 +98,15 @@ function coatMaterial(uniforms: Record<string, { value: unknown }>, near: boolea
   const material = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, name: near ? 'OnePieceNear' : 'OnePiece' });
   material.userData.marks = uniforms.kitMarks;
   material.onBeforeCompile = shader => {
-    Object.assign(shader.uniforms, uniforms);
+    Object.assign(shader.uniforms, uniforms, near ? { foldMap } : {});
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 opPaint;\nuniform int opBadge;\nvarying vec4 vPaint; varying vec2 vWear; varying vec3 vBind, vBindN; flat varying vec4 vBadge; flat varying float vStubble;')
+      .replace('#include <common>', (near ? 'varying float vBend;\n' : '') + '#include <common>\nattribute vec4 opPaint;\nuniform int opBadge;\nvarying vec4 vPaint; varying vec2 vWear; varying vec3 vBind, vBindN; flat varying vec4 vBadge; flat varying float vStubble;')
       .replace('#include <skinning_pars_vertex>', near ? `#include <skinning_pars_vertex>${CLOTH_GLSL}` : '#include <skinning_pars_vertex>')
       .replace('#include <beginnormal_vertex>', near ? `#include <beginnormal_vertex>
         vec3 billow = vec3(0.);
         if (opPaint.a * 255. < 1.5) { billow = clothMove(position, normal, int(opPaint.a * 255. + .5), opBadge + ${CLOTH_PIXEL}); objectNormal = clothTilt; }` : '#include <beginnormal_vertex>')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        ${near ? 'transformed += billow;' : ''}
+        ${near ? 'transformed += billow; vBend = opPaint.a * 255. < 1.5 ? clothBend : 0.;' : ''}
         vPaint = vec4(opPaint.rgb * ${HALF.toFixed(1)}, opPaint.a * 255.); vWear = uv; vBind = position; vBindN = normal;
         { int wide = textureSize(boneTexture, 0).x; vBadge = texelFetch(boneTexture, ivec2(opBadge % wide, opBadge / wide), 0);
           int look = opBadge + ${LOOK_PIXEL}; vStubble = texelFetch(boneTexture, ivec2(look % wide, look / wide), 0).x; }`);
@@ -114,7 +115,7 @@ function coatMaterial(uniforms: Record<string, { value: unknown }>, near: boolea
         varying vec4 vPaint; varying vec2 vWear; varying vec3 vBind, vBindN; flat varying vec4 vBadge; flat varying float vStubble;
         uniform sampler2D opCloth, opSkin, opShoes, opHair, opEyes, opBrows, opClothNormal, opClothShade;
         uniform vec3 opSky, opGround;
-        ${SHARED_KIT_GLSL}${near ? FACE_GLSL : ''}`)
+        ${SHARED_KIT_GLSL}${near ? 'varying float vBend;\n' + FACE_GLSL + FOLDS_GLSL : ''}`)
       .replace('#include <color_fragment>', `
         int part = int(vPaint.a + .5);
         vec2 wx = dFdx(vWear), wy = dFdy(vWear); // one set of gradients: the look-ups below sit in branches
@@ -158,6 +159,7 @@ function coatMaterial(uniforms: Record<string, { value: unknown }>, near: boolea
           float size = max(dot(T, T), dot(B, B));
           vec3 fold = textureGrad(opClothNormal, vWear, wx, wy).xyz * 2. - 1.;
           if (size > 0.) { float k = faceDirection / sqrt(size); normal = normalize(T * k * fold.x + B * k * fold.y + normal * fold.z); }
+          normal = foldedCloth(normal, -vViewPosition, vBind, vBindN, part, vBend, faceDirection); diffuseColor.rgb *= foldLight;
         }` : '#include <normal_fragment_maps>')
       .replace('#include <lights_fragment_begin>', `#include <lights_fragment_begin>
         vec3 upward = normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz);

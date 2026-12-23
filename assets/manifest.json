@@ -1841,6 +1841,20 @@
   {
     "license": "Original project work; CC0 1.0 inputs",
     "author": "CREASE project",
+    "source_url": "tools/cloth_folds.mjs",
+    "acquired": "2026-12-23",
+    "asset_id": "cloth-folds",
+    "category": "texture",
+    "format": "WebP",
+    "path": "public/assets/textures/cloth_folds.webp",
+    "modifications": "Slopes of simulated cloth, squeezed and twisted, four grey squares of 512 x 512. Built by tools/cloth_folds.mjs from nothing but its own numbers.",
+    "status": "Every setting; on Performance in close-ups only.",
+    "bytes": 41672,
+    "sha256": "33e780ba91d01d18a20cdeacf9c9ee7b3bef97ce2a08de91a8d3abdda0a2aec7"
+  },
+  {
+    "license": "Original project work; CC0 1.0 inputs",
+    "author": "CREASE project",
     "source_url": "tools/lobby_poster.mjs",
     "acquired": "2026-12-23",
     "asset_id": "lobby-poster",

@@ -8,7 +8,7 @@
  */
 import * as THREE from 'three';
 
-/** Pixels after the last bone: 0 is the badge, then these five places, then the ripple. */
+/** Pixels after the last bone: 0 is the badge, then these five places, then the ripple with how far knees and hips are bent. */
 export const CLOTH_PIXEL = 1;
 /** How many it uses. */
 export const CLOTH_PIXELS = 6;
@@ -24,11 +24,25 @@ interface Place { bone: number; bind: THREE.Vector3; at: THREE.Vector3; speed: T
 
 const world = new THREE.Matrix4(), turn = new THREE.Matrix3(), at = new THREE.Vector3(), speed = new THREE.Vector3(), air = new THREE.Vector3(), want = new THREE.Vector3(), kick = new THREE.Vector3();
 
+const from = new THREE.Vector3(), upper = new THREE.Vector3(), lower = new THREE.Vector3(), thighs = new THREE.Vector3();
+const way = (out: THREE.Vector3, a: THREE.Bone, b: THREE.Bone) => out.setFromMatrixPosition(b.matrixWorld).sub(from.setFromMatrixPosition(a.matrixWorld)).normalize();
+/** How far a knee is bent: 0 straight, 1 from a right angle on. */
+const bent = (leg: readonly THREE.Bone[]) => leg.length ? Math.min(1, Math.max(0, 1 - way(upper, leg[0], leg[1]).dot(way(lower, leg[1], leg[2])))) : 0;
+/** How far the trunk is bent over the thighs, the same way. */
+function folded(trunk: readonly THREE.Bone[], legs: readonly (readonly THREE.Bone[])[]): number {
+  if (!trunk.length || !legs[0].length || !legs[1].length) return 0;
+  thighs.copy(way(upper, legs[0][1], legs[0][0])).add(way(lower, legs[1][1], legs[1][0])).normalize();
+  return Math.min(1, Math.max(0, 1 - way(upper, trunk[0], trunk[1]).dot(thighs)));
+}
+
 /** The loose cloth of one player. */
 export class ClothMotion {
   private readonly places: Place[] = [];
   private readonly pixel: number;
   private phase = Math.random() * 6;
+  /** Thigh, calf and foot of the leg at +x and of the other; the two ends of the trunk. */
+  private readonly legs: (readonly THREE.Bone[])[];
+  private readonly trunk: readonly THREE.Bone[];
   private fresh = true;
   private still = false;
 
@@ -45,6 +59,10 @@ export class ClothMotion {
       const a = bind(from), b = bind(to);
       return { bone: a.i, bind: a.p.lerp(b.p, along), share, at: new THREE.Vector3(), speed: new THREE.Vector3(), off: new THREE.Vector3(), going: new THREE.Vector3() };
     };
+    const limb = (...names: string[]) => { const found = names.map(name => bones.find(b => b.name === name)); return found.every(b => !!b) ? found as THREE.Bone[] : []; };
+    this.legs = ['_l', '_r'].map(side => limb('thigh' + side, 'calf' + side, 'foot' + side));
+    if (bones.some(b => b.name === 'calf_l') && bind('calf_l').p.x < 0) this.legs.reverse();
+    this.trunk = limb('spine_01', 'spine_03');
     this.places[SHIRT] = place('spine_01', 'spine_03', .3, .8);
     for (const [first, from, to, along, share] of [[SLEEVE, 'upperarm', 'lowerarm', .7, 1], [LEG, 'calf', 'foot', .35, padded ? .2 : .9]] as const)
       for (const side of ['_l', '_r']) {
@@ -90,6 +108,7 @@ export class ClothMotion {
     }
     this.phase = (this.phase + dt * (3 + 3.2 * Math.min(rush, 9))) % (Math.PI * 2);
     to[PLACES * 4] = this.phase;
+    to[PLACES * 4 + 1] = reach * bent(this.legs[0]); to[PLACES * 4 + 2] = reach * bent(this.legs[1]); to[PLACES * 4 + 3] = reach * folded(this.trunk, this.legs);
     this.mesh.skeleton.boneTexture!.needsUpdate = true;
     this.fresh = false; this.still = false;
   }
@@ -116,6 +135,8 @@ export class ClothMotion {
 export const CLOTH_GLSL = /* glsl */`
 vec4 clothPixel(int at) { int wide = textureSize(boneTexture, 0).x; return texelFetch(boneTexture, ivec2(at % wide, at / wide), 0); }
 vec3 clothTilt;
+/** How far the knee under this piece of cloth, or the hips under the shirt, are bent (clothFolds.ts). */
+float clothBend;
 /** How far the cloth at bind position p moves; clothTilt is its new normal. part 0 shirt, 1 trousers. */
 vec3 clothMove(vec3 p, vec3 n, int part, int first) {
   float ax = abs(p.x), loose, along, around;
@@ -123,11 +144,12 @@ vec3 clothMove(vec3 p, vec3 n, int part, int first) {
   if (part == 1) { place = p.x > 0. ? ${LEG} : ${LEG + 1}; loose = 1. - smoothstep(.55, .92, p.y); along = p.y; around = p.z + p.x; }
   else if (ax > .2) { place = p.x > 0. ? ${SLEEVE} : ${SLEEVE + 1}; loose = smoothstep(.2, .38, ax); along = ax; around = p.y - p.z; }
   else { place = ${SHIRT}; loose = smoothstep(1.06, 1.15, p.y) * (1. - smoothstep(1.22, 1.42, p.y)) * (1. - smoothstep(.16, .2, ax)); along = p.y; around = p.x - p.z; }
-  clothTilt = n;
+  vec4 pulse = clothPixel(first + ${PLACES}); // the beat of the ripples; knee at +x, the other knee, hips
+  clothTilt = n; clothBend = part == 1 && p.y < .74 ? (p.x > 0. ? pulse.y : pulse.z) : pulse.w;
   if (loose <= 0.) return vec3(0.);
   vec4 trail = clothPixel(first + place);
   if (trail.w <= 0.) return vec3(0.); // too far away to be seen moving: it hangs as it was modelled
-  float beat = clothPixel(first + ${PLACES}).x;
+  float beat = pulse.x;
   // Out on the lee side; on the windward side it only presses against the body.
   float out_ = dot(n, trail.xyz);
   vec3 slide = trail.xyz - n * out_;

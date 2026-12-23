@@ -39,6 +39,14 @@ for (const gfx of ['performance', 'balanced', 'ultra'] as const) {
       });
       expect(low).toEqual({ tier: 'off', composer: false, ao: false, shadows: false, map: false });
     }
+    // A shader that does not compile raises no error: whatever it paints is missing from the picture.
+    const broken = await page.evaluate(async () => {
+      const a = (window as any).__arena; await a.extrasReady; a.debug = undefined;
+      await new Promise(done => setTimeout(done, 500));
+      const gl = a.renderer.getContext();
+      return a.renderer.info.programs.filter((p: any) => !gl.getProgramParameter(p.program, gl.LINK_STATUS)).map((p: any) => `${p.type} ${p.name}`);
+    });
+    expect(broken).toEqual([]);
     expect(errors).toEqual([]);
     expect(sample.calls).toBeGreaterThan(50);
     expect(sample.calls).toBeLessThan(MAX_CALLS);

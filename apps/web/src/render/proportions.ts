@@ -65,7 +65,7 @@ export function setKit(root: THREE.Object3D, kind: KitKind, side: TeamSide | 'um
       // White cotton has a pale bloom at grazing light. On dyed cloth the same bloom turned navy and black to grey.
       if (m instanceof THREE.MeshPhysicalMaterial && !/_Pads$/.test(m.name)) {
         const dyed = kind === 'coloured' || side === 'umpire';
-        m.sheenColor.setScalar(dyed ? .06 : 1); m.specularIntensity = dyed ? .3 : 1;
+        m.sheenColor.setScalar(dyed ? .07 : 1); m.specularIntensity = dyed ? .5 : 1; m.roughness = dyed ? .72 : .88; // a match shirt is polyester: a soft shine along its folds
       }
       if (side === 'umpire' && kind === 'coloured' && /_(Shirt|Collar)$/.test(m.name)) { m.color.set(UMPIRE_SHIRT); continue; }
       if (kind === 'whites' || side === 'umpire') { m.color.copy(ud.whites); continue; }

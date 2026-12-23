@@ -5,6 +5,7 @@
  * extra draw. Colours, names and pattern are original.
  */
 import * as THREE from 'three';
+import { foldMap, FOLDS_GLSL } from './clothFolds';
 import { CLOTH_GLSL, CLOTH_PIXEL } from './clothMotion';
 import { AWAY, HOME, type Team } from '../../../../packages/cricket/teams';
 
@@ -12,7 +13,7 @@ export type TeamSide = 'home' | 'away';
 export interface TeamColours { main: string; side: string; trim: string; legs: string; pads: string; ink: string }
 export const TEAM_COLOURS: Record<TeamSide, TeamColours> = {
   home: { main: '#1a52e0', side: '#1433a6', trim: '#ffb41c', legs: '#1743be', pads: '#2f5bd0', ink: '#ffc42e' },
-  away: { main: '#f8590c', side: '#b81408', trim: '#ffd23a', legs: '#15171f', pads: '#1c1e28', ink: '#ffffff' },
+  away: { main: '#f8590c', side: '#b81408', trim: '#ffd23a', legs: '#20242f', pads: '#1c1e28', ink: '#ffffff' },
 };
 const TEAMS: Record<TeamSide, Team> = { home: HOME, away: AWAY };
 
@@ -168,16 +169,18 @@ export function paintKit(material: THREE.MeshStandardMaterial, paint: KitPaint, 
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, paint.uniforms);
     if (loose) {
-      shader.uniforms.clothAt = { value: bones * 4 + CLOTH_PIXEL };
+      shader.uniforms.clothAt = { value: bones * 4 + CLOTH_PIXEL }; shader.uniforms.foldMap = foldMap;
       shader.vertexShader = 'uniform int clothAt;\n' + shader.vertexShader
         .replace('#include <skinning_pars_vertex>', '#include <skinning_pars_vertex>' + CLOTH_GLSL)
         .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
         vec3 billow = clothMove(position, normal, ${id}, clothAt); objectNormal = clothTilt;`);
     }
-    shader.vertexShader = 'varying vec3 kitP, kitN;\n' + shader.vertexShader
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\nkitP = position; kitN = normal;${loose ? ' transformed += billow;' : ''}`);
+    shader.vertexShader = `varying vec3 kitP, kitN;${loose ? ' varying float kitBend;' : ''}\n` + shader.vertexShader
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nkitP = position; kitN = normal;${loose ? ' transformed += billow; kitBend = clothBend;' : ''}`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 kitP, kitN;\n' + KIT_GLSL)
+      .replace('#include <common>', `#include <common>\nvarying vec3 kitP, kitN;${loose ? ' varying float kitBend;' : ''}\n` + KIT_GLSL + (loose ? FOLDS_GLSL : ''))
+      .replace('#include <normal_fragment_maps>', loose ? `#include <normal_fragment_maps>
+        normal = foldedCloth(normal, -vViewPosition, kitP, kitN, ${id}, kitBend, faceDirection); diffuseColor.rgb *= foldLight;` : '#include <normal_fragment_maps>')
       .replace('#include <color_fragment>', `#include <color_fragment>
         diffuseColor.rgb *= kitCloth(kitP, kitN, ${id});${id === 0 ? `
         diffuseColor.rgb = mix(diffuseColor.rgb, kitInk * .86, .95 * kitMark(kitP, kitN));` : ''}`);

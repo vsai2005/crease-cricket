@@ -1,16 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { CLOTH_GLSL, CLOTH_PIXEL, ClothMotion, LOOSE } from '../apps/web/src/render/clothMotion';
+import { FOLDS_GLSL, packFolds } from '../apps/web/src/render/clothFolds';
 import { badge } from '../apps/web/src/render/onePiece';
 
 /** A figure in the pose it was modelled in: arms out along x, feet at 0. */
-function figure() {
+function figure(thighs = false) {
   const root = new THREE.Bone(), bones: THREE.Bone[] = [root];
   const add = (name: string, x: number, y: number) => { const b = new THREE.Bone(); b.name = name; b.position.set(x, y, 0); root.add(b); bones.push(b); };
   add('spine_01', 0, 1.05); add('spine_03', 0, 1.3);
   for (const [side, k] of [['_l', 1], ['_r', -1]] as const) {
     add('upperarm' + side, .18 * k, 1.42); add('lowerarm' + side, .45 * k, 1.42); add('calf' + side, .1 * k, .5); add('foot' + side, .1 * k, .08);
   }
+  if (thighs) { add('thigh_l', .1, .95); add('thigh_r', -.1, .95); }
   while (bones.length < 70) { const b = new THREE.Bone(); root.add(b); bones.push(b); }
   root.updateMatrixWorld(true);
   const mesh = new THREE.SkinnedMesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial());
@@ -23,6 +25,21 @@ function figure() {
 const long = (v: number[]) => Math.hypot(v[0], v[1], v[2]);
 
 describe('loose cloth', () => {
+  it('tells the folds how far each knee and the hips are bent, and nothing of a player too far away', () => {
+    const { mesh, pixel, frame } = figure(true), bone = (name: string) => mesh.skeleton.bones.find(b => b.name === name)!;
+    frame();
+    expect(pixel(5).slice(1).map(v => Math.round(v * 100))).toEqual([0, 0, 0]);
+    bone('foot_l').position.set(.1, .5, -.42); // the knee at +x at a right angle, the other leg straight
+    frame();
+    const [, near, other, hips] = pixel(5);
+    expect(near).toBeGreaterThan(.95); expect(other).toBeLessThan(.02); expect(hips).toBeLessThan(.02);
+    bone('spine_03').position.set(0, 1.17, .22); // and he bends down
+    frame();
+    expect(pixel(5)[3]).toBeGreaterThan(.3);
+    frame(1 / 60, 0);
+    expect(pixel(5)).toEqual([0, 0, 0, 0]);
+  });
+
   it('hardly moves on a player who stands, and still ripples', () => {
     const { pixel, frame } = figure();
     for (let i = 0; i < 120; i++) frame();
@@ -83,5 +100,18 @@ describe('loose cloth', () => {
     expect(shader.indexOf('#include <beginnormal_vertex>')).toBeLessThan(shader.indexOf('#include <begin_vertex>'));
     expect(THREE.ShaderChunk.skinning_pars_vertex).toContain('boneTexture');
     expect(CLOTH_GLSL).toContain('vec3 clothMove(');
+  });
+});
+
+describe('folds in the cloth', () => {
+  it('takes the four grey pictures as the four channels of one', () => {
+    const n = 512 * 512, grey = new Uint8Array(n * 4 * 4);
+    for (let i = 0; i < n * 4; i++) grey[i * 4] = Math.floor(i / n) * 10 + i % 7;
+    const out = packFolds(grey, 4);
+    for (const i of [0, 5, n - 1]) expect(Array.from(out.slice(i * 4, i * 4 + 4))).toEqual([0, 1, 2, 3].map(c => c * 10 + (c * n + i) % 7));
+  });
+  it('asks nothing of the shader it is put into but the picture', () => {
+    expect(FOLDS_GLSL).toContain('vec3 foldedCloth(');
+    expect(FOLDS_GLSL).not.toContain('vViewPosition'); // declared later in some of three's shaders: the players vanished
   });
 });

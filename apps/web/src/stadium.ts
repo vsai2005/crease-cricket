@@ -42,6 +42,7 @@ import { CameraDirector, type CamState } from './cameraDirector';
 import { addPitchWear, addSurfaceDetail, setMowingDetail } from './surfaceDetail';
 import { turfVariationTexture } from './render/turfMaps';
 import { GrassCards } from './render/grassCards';
+import { CLOTH_FOLDS, foldStill, loadFolds } from './render/clothFolds';
 import { ClothMotion } from './render/clothMotion';
 import { NearGrass } from './render/nearGrass';
 import { FarBlur } from './render/farBlur';
@@ -807,6 +808,7 @@ export class Stadium {
     this.observer = new ResizeObserver(()=>this.resizeSoon()); this.observer.observe(host); this.resize();
   }
   private async load() {
+    void loadFolds(assetUrl(CLOTH_FOLDS), this.renderer.capabilities.getMaxAnisotropy()).catch(e => console.warn('cloth folds unavailable', e));
     // Graphics V2: assets may be meshopt-compressed with KTX2 (Basis) textures (built on Colab, docs/GRAPHICS_PLAN.md).
     const textures = this.ktx = new PlayerTextures().setTranscoderPath('/basis/').setWorkerLimit(2).detectSupport(this.renderer);
     await this.loadModels(new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(textures));
@@ -1107,7 +1109,10 @@ export class Stadium {
       upgradeCharacterMaterials(ug.scene,this.characterMaterials);
       if (this.quality !== 'low') for (const m of this.characterMaterials.values()) {
         if (!(m instanceof THREE.MeshPhysicalMaterial)) continue;
-        if ((m.name === 'Umpire_Shirt' || m.name === 'Umpire_Trousers') && m.userData.crease !== 'modelled') addSurfaceDetail(m, 'cloth', .78, true);
+        if (m.name === 'Umpire_Shirt' || m.name === 'Umpire_Trousers') {
+          if (m.userData.crease !== 'modelled') addSurfaceDetail(m, 'cloth', .78, true);
+          foldStill(m, m.name === 'Umpire_Shirt' ? 0 : 1);
+        }
         if (m.name === 'Umpire_Skin') skinFinish(m, .35);
       }
       stripUnitScaleTracks(ug.animations);
