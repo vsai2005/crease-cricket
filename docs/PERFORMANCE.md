@@ -166,4 +166,4 @@ Finished builds, four alternating runs each, 4x CPU slowdown, phone-size window,
 | `checkpoint-4` | 29.4 / 29.7 / 29.6 / 29.4 | 33.4 ms | 41.2 to 43.7 ms | 15.8 to 17.2 ms | 40 | 1266 to 1434 px wide |
 | Live site (`d69833c`) | 29.6 / 29.4 / 29.4 / 29.1 | 33.3 ms | 36.7 to 41.4 ms | 14.2 to 15.3 ms | 34 | 759 to 801 px wide |
 
-The rate is the same, held at the 30-a-second cap. The slowest frames are about 4 ms longer than on the live site, at roughly three times the pixels.
+The rate is the same: under this slow-down both settle at 30 a second. The slowest frames are about 4 ms longer than on the live site, at roughly three times the pixels.

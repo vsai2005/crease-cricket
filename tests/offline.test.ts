@@ -63,6 +63,8 @@ class FakeSite {
   /** What the browser's own cache still holds, by path. Only a request with cache 'reload' gets past it. */
   stale: Record<string, string> = {};
   readonly missing = new Set<string>();
+  /** Files that arrive late, by path (ms). */
+  slow: Record<string, number> = {};
   readonly requests: Array<{ url: string; cache: string; integrity: string; redirect: string }> = [];
   constructor(private readonly directory: string) {}
   readonly fetch = async (request: { url: string; cache?: string; integrity?: string; redirect?: string }) => {
@@ -70,6 +72,7 @@ class FakeSite {
     this.requests.push({ url, cache, integrity, redirect });
     if (this.offline) throw new TypeError('offline');
     if (this.missing.has(path)) return new Response('missing', { status: 404 });
+    if (this.slow[path]) await new Promise(done => setTimeout(done, this.slow[path]));
     const body = cache === 'default' && this.stale[path] !== undefined ? this.stale[path]
       : await readFile(join(this.directory, ...decodeURIComponent(path).split('/')), 'utf8');
     if (integrity && integrity !== `sha256-${createHash('sha256').update(body).digest('base64')}`) throw new TypeError(`${path}: integrity`);
@@ -249,6 +252,20 @@ describe('versioned precache', () => {
     expect(site.requests).toHaveLength(1); // only the file that was missing
     site.offline = true;
     expect(await again.text('/')).toBe('Game');
+  });
+
+  // It used to give up at the first failure, and what was still on its way was thrown away and downloaded again.
+  it('saves the files that arrive after another one has failed', async () => {
+    const directory = await buildFixture({ 'index.html': 'Game', 'assets/fielder.glb': 'Stadium' });
+    await buildPwa(directory);
+    const caches = new FakeCaches(), site = new FakeSite(directory);
+    site.slow = { '/index.html': 60 };
+    site.missing.add('/assets/fielder.glb');
+    await expect((await startWorker(directory, caches, site)).run('install')).rejects.toThrow('/assets/fielder.glb: 404');
+    site.missing.clear();
+    site.requests.length = 0;
+    await (await startWorker(directory, caches, site)).run('install');
+    expect(site.requests.map(r => new URL(r.url).pathname)).toEqual(['/assets/fielder.glb']);
   });
 
   // It used to take over at once, and the page then reloaded itself in the middle of a match.

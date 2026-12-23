@@ -37,7 +37,9 @@ self.addEventListener('install', (event) => {
       const file = await caches.match(name) ?? (has(ASSETS, path) ? await download(path) : undefined);
       if (file) await cache.put(name, file);
     };
-    await Promise.all([...Object.keys(ASSETS), ...Object.keys(OPTIONAL)].map(save));
+    // One file that fails must not throw away the others still on their way: they are saved, and the next try needs only the rest.
+    const failed = (await Promise.allSettled([...Object.keys(ASSETS), ...Object.keys(OPTIONAL)].map(save))).find((r) => r.status === 'rejected');
+    if (failed) throw failed.reason;
   })());
 });
 

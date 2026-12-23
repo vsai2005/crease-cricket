@@ -275,6 +275,8 @@ export function shotDirOf(from: Point, to: Point, hand: 1 | -1): { angleDeg: num
 const HANDS_REACH = 0.5;
 /** How far a charging striker advances down the pitch (m). */
 export const CHARGE_M = 1.4;
+/** Having hit the ball he stays there for the follow-through before he walks back (s). */
+const CHARGE_FINISH = 0.9;
 /** A fielder's time from the ball reaching the hands to the throw leaving (collect + prepare), as played out. */
 const gatherDuration = (f: Fielder) => f.state === 'slide' ? 0.4 : 0.25;
 const gatherToThrow = (f: Fielder) => gatherDuration(f) + 0.35 + (1 - f.params.throwAccuracy) * 0.4;
@@ -2187,7 +2189,8 @@ export class CricketGame {
     const home = restZ('striker');
     if (r.z >= home - 1e-3) return;
     const time = w.tick * STEP, since = w.passedT >= 0 ? time - w.passedT : -1;
-    if (since < 0.2) return; // the moment of the miss: still stranded
+    // The moment of a miss: still stranded. After a hit he finishes the stroke first.
+    if (since < (w.batTouched ? CHARGE_FINISH : 0.2)) return;
     r.z = Math.min(home, r.z + 3.2 * dt); w.strikerBody.z = Math.min(10.1, w.strikerBody.z + 3.2 * dt);
   }
 
