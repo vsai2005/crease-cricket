@@ -1,18 +1,18 @@
 /**
  * Graphics V2 (stadium-pitch-ball plan, part 2): a fading trail behind a fast ball, on every tier. A ring buffer of
  * the ball's last TRAIL_POINTS drawn positions (so it bends at the bounce) makes one camera-facing ribbon, built in
- * place on the CPU each frame (no per-frame allocation, one draw call). Alpha 0.55 at the ball to 0 at the tail;
- * width tapers from the drawn ball radius to 0. In the ball's colour: a dark red trail darkens the pitch along the
+ * place on the CPU each frame (no per-frame allocation, one draw call). Strong at the ball, 0 at the tail; as wide as the
+ * ball is drawn, tapering to 0: the ball itself is small (ballVisibility.ts), and this is what leads the eye to it. In the ball's colour: a dark red trail darkens the pitch along the
  * path of the red ball (brightness contrast is what the eye tracks), a white one follows the white ball.
  * Hidden below STREAK_SPEED_MIN. Replaces the Graphics V3 single-quad streak.
  */
 import * as THREE from 'three';
 
 export const STREAK_SPEED_MIN = 10; // m/s (~36 km/h): slower balls are easy to follow without it (club pace is ~20 m/s)
-export const TRAIL_POINTS = 10;
+export const TRAIL_POINTS = 15;
 /** The trail never reaches further back than this (m), whatever the frame rate. */
-export const TRAIL_MAX_LENGTH = 5;
-const HEAD_ALPHA = 0.55;
+export const TRAIL_MAX_LENGTH = 6.5;
+export const HEAD_ALPHA = 0.72;
 
 const vertex = /* glsl */`
 attribute float alpha;
@@ -31,7 +31,7 @@ uniform float opacity;
 varying float vAlpha;
 varying float vSide;
 void main() {
-  float across = 1. - smoothstep(.35, 1., abs(vSide));
+  float across = 1. - smoothstep(.45, 1., abs(vSide));
   gl_FragColor = vec4(colour, opacity * vAlpha * across);
 }`;
 

@@ -77,19 +77,25 @@ export function ballCreaseDistance(position: { x: number; z: number }, incoming:
 
 /**
  * The drawn ball for one whose leather spans `physicalRadius` CSS px, `creaseDistance` m from the contact zone. At its true
- * size it would be a speck at the bowler's end, so it keeps a readable minimum that grows a little on the way to the bat and
- * never shrinks. All of that radius is leather (it used to be a third outline). It stays drawn near the bat, where the 3D
- * ball alone was a smudge at the webcam-play resolution, and gives way to the 3D ball only once that is large on screen.
+ * size it would be a speck at the bowler's end, so it keeps a readable minimum that grows on the way to the bat and never
+ * shrinks. It stays drawn near the bat, where the 3D ball alone was a smudge at the webcam-play resolution, and gives way to
+ * the 3D ball only once that is large on screen.
+ *
+ * `enhanced` (a phone in the hand, a desk): small and sharp. It used to be ten pixels wide on a phone, wider than the
+ * bowler's head beside it. What makes it easy to follow is contrast, not size: a bright ball with a thin dark edge
+ * (ballPaint.ts), a trail as wide as itself (ballStreak.ts) and its shadow on the ground.
+ * A struck ball often flies straight away from the camera, where its trail is hidden behind it: it stays a little larger.
+ * `high` (camera play, two metres from the screen, and whoever asks for it): the large ball.
  */
-export function ballAid(physicalRadius: number, creaseDistance: number, mode: Exclude<BallVisibilityMode, 'natural'>, viewportWidth: number) {
+export function ballAid(physicalRadius: number, creaseDistance: number, mode: Exclude<BallVisibilityMode, 'natural'>, viewportWidth: number, struck = false) {
   const high = mode === 'high', wide = viewportWidth / 828;
-  const farMinimum = high ? THREE.MathUtils.clamp(4.9 * wide, 4.6, 6) : THREE.MathUtils.clamp(4 * wide, 3.6, 4.6);
-  const nearMinimum = Math.max(high ? 5.4 : 5, farMinimum); // at least 10 px across at the batter on a phone
+  const farMinimum = high ? THREE.MathUtils.clamp(4.9 * wide, 4.6, 6) : THREE.MathUtils.clamp((struck ? 3.4 : 2.7) * wide, 2.6, struck ? 4.2 : 3.4);
+  const nearMinimum = high ? Math.max(5.4, farMinimum) : THREE.MathUtils.clamp(3.9 * wide, 3.8, 4.8);
   const far = THREE.MathUtils.smoothstep(creaseDistance, 2.1, 9); // 0 within reach of the bat, 1 well before it
   const minimum = THREE.MathUtils.lerp(nearMinimum, farMinimum, far);
   const radius = Math.max(minimum, physicalRadius);
   const fade = 1 - THREE.MathUtils.smoothstep(physicalRadius, minimum, minimum + 2.5);
-  return { radius, fade, glow: high ? 3.6 : 2.6 };
+  return { radius, fade, glow: high ? 3.6 : 2.2 };
 }
 
 /**
@@ -127,6 +133,8 @@ export class BallVisibility {
   private lastDraw = 0;
   /** Graphics V2: the stadium draws the ball mesh larger than the physics ball; the aid measures what is drawn. */
   renderScale = 1;
+  /** How much wider than the ball itself it was last drawn (1: the 3D ball alone). The trail behind it is that wide too. */
+  drawnScale = 1;
   /** sRGB colours of the drawn ball (ballPaint.ts). */
   private readonly leatherBase = new THREE.Vector3(...BALL_COLOURS.red.base);
   private readonly leatherSpec = new THREE.Vector3(...BALL_COLOURS.red.spec);
@@ -304,14 +312,16 @@ export class BallVisibility {
   }
 
   private project(camera: THREE.PerspectiveCamera, position: THREE.Vector3, mode: Exclude<BallVisibilityMode, 'natural'>, incoming: boolean) {
+    this.drawnScale = this.renderScale;
     const p = this.viewBall.copy(position).applyMatrix4(camera.matrixWorldInverse), tail = this.tail.copy(this.lastPlace);
     this.lastPlace.copy(position);
     const distance = -p.z;
     if (distance <= camera.near + BALL_RADIUS || distance >= camera.far) return;
 
     const physicalRadius = this.renderScale * BALL_RADIUS * camera.projectionMatrix.elements[5] * this.viewport.y / (2 * distance);
-    const aid = ballAid(physicalRadius, ballCreaseDistance(position, incoming), mode, this.viewport.x);
+    const aid = ballAid(physicalRadius, ballCreaseDistance(position, incoming), mode, this.viewport.x, !incoming);
     if (aid.fade === 0) return;
+    this.drawnScale = this.renderScale * THREE.MathUtils.lerp(1, aid.radius / physicalRadius, aid.fade);
     this.material.uniforms.glow.value = aid.glow;
     this.ballLight.copy(this.toLight).transformDirection(camera.matrixWorldInverse);
     // Seen from the shaded side the ball would lose its shape: the light never goes further round than the rim.

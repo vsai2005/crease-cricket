@@ -1640,9 +1640,10 @@ export class Stadium {
     }
     const position = this.ball.position;
     const height = Math.max(0, position.y - BALL_RADIUS);
-    if (this.ball.visible && height < (sunShadows ? .7 : 12)) {
-      const size = .16 + .05 * height;
-      const opacity = sunShadows ? .37 * (1 - height / .7) : .62 / (1 + .35 * height);
+    // Straight below the ball, clearly: it shows how high the ball is and where it will pitch.
+    if (this.ball.visible && height < (sunShadows ? 2.4 : 12)) {
+      const size = .19 + .05 * height;
+      const opacity = sunShadows ? .55 * (1 - height / 2.4) : .72 / (1 + .3 * height);
       shadows.add(position.x, position.z, size, size, opacity);
     }
     shadows.end();
@@ -1737,7 +1738,7 @@ export class Stadium {
     const showAid = this.ball.visible && (s.ballHeld ?? -1) < 0 && (s.stage === 'delivery' || s.stage === 'in-play');
     this.scaleBallForView(showAid);
     // Graphics V3 step 8: streak behind a fast ball (all tiers).
-    this.ballStreak.update(this.ball.position, dt, showAid, this.camera, this.ball.scale.x);
+    this.ballStreak.update(this.ball.position, dt, showAid, this.camera, Math.max(this.ball.scale.x, this.ballVisibility.drawnScale * .9));
     if(this.bounceDetector.step(this.ball.position.y,showAid&&!this.replaying)&&Math.abs(this.ball.position.z)<11)this.bounceMark.trigger(this.ball.position);
     this.bounceMark.update(dt);
     this.ballVisibility.draw(this.scene, this.camera, this.ball.position, this.ballVisibilityMode, showAid, s.stage === 'delivery', this.ball.quaternion);

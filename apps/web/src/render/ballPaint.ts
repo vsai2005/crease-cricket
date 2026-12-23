@@ -33,11 +33,13 @@ export const BALL_PAINT = /* glsl */`
     float facing = dot(n, ballLight);
     // Leather, lit from one side: a wide soft terminator, and never black in the shade (the turf lights it from below).
     float lit = smoothstep(-.7, .6, facing);
-    vec3 leather = leatherBase * mix(.56, 1.0, lit) * mix(.86, 1.0, smoothstep(0.0, .5, n.z));
+    // A ball only a few pixels wide keeps its brightness: shading and seam would only make it greyer there.
+    float tiny = 1.0 - smoothstep(3.4, 6.5, ball.z);
+    vec3 leather = leatherBase * mix(mix(.56, .88, tiny), 1.0, lit) * mix(mix(.86, 1.0, tiny), 1.0, smoothstep(0.0, .5, n.z));
     // The seam: a raised band with a row of stitches on either side, as wide as the ball's size can show.
     float line = abs(dot(n, seamAxis)), soft = max(.035, .8 / ball.z);
     float band = 1.0 - smoothstep(.07, .07 + soft, line);
-    leather = mix(leather, seamColour * mix(.6, 1.0, lit), band * .7);
+    leather = mix(leather, seamColour * mix(.6, 1.0, lit), band * mix(.7, .22, tiny));
     // Polished on one side: a small bright spot, not a white disc.
     float shine = pow(max(0.0, dot(n, normalize(ballLight + vec3(0.0, 0.0, 1.0)))), 26.0);
     leather = mix(leather, leatherSpec, shine * .75);
@@ -50,6 +52,6 @@ export const BALL_PAINT = /* glsl */`
 /** Leather, polish, seam and the shade behind the ball (sRGB). White ball: dark green seam. Red ball: pale seam. */
 type Rgb = [number, number, number];
 export const BALL_COLOURS: Record<'white' | 'red', { base: Rgb; spec: Rgb; seam: Rgb; surround: [...Rgb, number] }> = {
-  white: { base: [1, .985, .945], spec: [1, 1, .985], seam: [.33, .40, .34], surround: [.02, .035, .03, .50] },
-  red: { base: [.56, .055, .06], spec: [.98, .62, .55], seam: [.90, .82, .72], surround: [1, .95, .86, .26] },
+  white: { base: [1, .985, .945], spec: [1, 1, .985], seam: [.33, .40, .34], surround: [.02, .03, .06, .82] },
+  red: { base: [.56, .055, .06], spec: [.98, .62, .55], seam: [.90, .82, .72], surround: [1, .95, .86, .34] },
 };

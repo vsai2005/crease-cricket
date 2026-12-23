@@ -6,20 +6,29 @@ import { ballAid, ballCreaseDistance, ballSmear } from '../apps/web/src/ballVisi
 // was a ~1 px smudge while the aid was switched off there. The aid must stay drawn near the bat, at the TRUE size.
 describe('ball visibility aid', () => {
   const W = 1280;
-  // Graphics V2 (stadium-pitch-ball plan, part 2): near the bat the aid keeps a readable minimum (10 px across on a
-  // phone) instead of shrinking to the true size; a ball already larger than that is drawn at its size.
-  it('within reach of the bat the ball stays at least 10 px across (never switched off)', () => {
-    for (const mode of ['enhanced', 'high'] as const) for (const crease of [0, 0.5, 1.5, 2.1]) for (const r of [1, 2.1, 3, 4.5]) {
+  // Near the bat the aid keeps a readable minimum instead of shrinking to the true size; a ball already larger than that is
+  // drawn at its size. 2026-12-23 (Sai: the ball looks big): 7.6 px across on a phone, 10.8 px for the large ball.
+  it('within reach of the bat the ball keeps a readable size (never switched off)', () => {
+    for (const [mode, least] of [['enhanced', 3.8], ['high', 5]] as const) for (const crease of [0, 0.5, 1.5, 2.1]) for (const r of [1, 2.1, 3, 3.8]) {
       const a = ballAid(r, crease, mode, W);
       expect(a.fade).toBeGreaterThan(0.9);
-      expect(a.radius).toBeGreaterThanOrEqual(5);
+      expect(a.radius).toBeGreaterThanOrEqual(least);
       expect(a.radius).toBeGreaterThanOrEqual(r); // never smaller than the ball itself
     }
   });
   it('far from the bat a small ball is enlarged to a readable minimum', () => {
     const e = ballAid(1.05, 15, 'enhanced', W), h = ballAid(1.05, 15, 'high', W);
-    expect(e.fade).toBe(1); expect(e.radius).toBeGreaterThanOrEqual(4);
+    expect(e.fade).toBe(1); expect(e.radius).toBeGreaterThanOrEqual(3);
     expect(h.radius).toBeGreaterThanOrEqual(6); expect(h.radius).toBeGreaterThan(e.radius);
+  });
+  it('beside the bowler on a phone the ball is not wider than his head, and grows on the way', () => {
+    // A phone held sideways: 844 px wide, a man at the bowler's end is about 35 px tall and his helmet 6 px wide.
+    const release = ballAid(.65, 15, 'enhanced', 844), bat = ballAid(1.6, 0, 'enhanced', 844);
+    expect(release.radius * 2).toBeLessThanOrEqual(6);
+    expect(bat.radius).toBeGreaterThan(release.radius * 1.3);
+  });
+  it('a struck ball stays a little larger, its trail is often hidden behind it', () => {
+    expect(ballAid(.5, 40, 'enhanced', 844, true).radius).toBeGreaterThan(ballAid(.5, 40, 'enhanced', 844).radius * 1.2);
   });
   it('gives way to the 3D ball only when that is large on screen', () => {
     expect(ballAid(9, 0.5, 'enhanced', W).fade).toBe(0);
