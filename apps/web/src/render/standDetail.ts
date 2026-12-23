@@ -3,9 +3,13 @@
  * the pale fabric roof seen from below, and the slats and frame of the sightscreens.
  */
 import * as THREE from 'three';
+import type { RoofLamps } from './nightShow';
 
 /** From below, a fabric roof glows with the sunlight that comes through it. Seams run round it and steel ribs across it. */
 export const MEMBRANE_GLSL = /* glsl */`
+#ifdef NIGHT_ROOF
+uniform vec3 roofWave;
+#endif
 vec3 membrane(vec3 at, vec3 glow) {
   float round = atan(at.z * .92, at.x) * ${(96 / (2 * Math.PI)).toFixed(4)}; // 96 bays
   float out_ = length(at.xz * vec2(1., .945));
@@ -19,6 +23,7 @@ vec3 membrane(vec3 at, vec3 glow) {
     // Lamps at the foot of every rib wash the cloth in the ground's colour, brightest beside them.
     float depth = clamp((out_ - 80.) / 21., 0., 1.), beside = bay / (out_ * ${(Math.PI / 96).toFixed(4)});
     float wash = mix(.16, 1.9, depth * depth) * mix(.55, 1.25, beside * beside);
+    wash *= 1. + roofWave.y * sin(atan(at.z * .92, at.x) * 5. - roofWave.x) + .35 * roofWave.z; // nightShow.ts
     vec3 lit = (glow + vec3(.05, .03, .02) * wash * wash) * wash * (1. - .8 * rib) * (1. - .45 * seam);
     return lit;
   #else
@@ -57,12 +62,12 @@ const placed = (shader: Shader) => {
 };
 
 /** The roof and the ceiling under it, for the settings that draw the stadium in its own materials. */
-export function fabricRoof(material: THREE.MeshStandardMaterial, night: boolean) {
+export function fabricRoof(material: THREE.MeshStandardMaterial, night: boolean, lamps?: RoofLamps) {
   if (night) material.defines = { ...material.defines, NIGHT_ROOF: '' };
   material.aoMap = null;
   material.onBeforeCompile = shader => {
     placed(shader as unknown as Shader);
-    (shader.uniforms as Record<string, unknown>).roofGlow = { value: membraneGlow(night) };
+    Object.assign(shader.uniforms, lamps ?? { roofGlow: { value: membraneGlow(night) }, roofWave: { value: new THREE.Vector3() } });
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vStand; uniform vec3 roofGlow;\n${MEMBRANE_GLSL}`)
       .replace('#include <opaque_fragment>', 'if (cameraPosition.y < vStand.y) outgoingLight = membrane(vStand, roofGlow);\n#include <opaque_fragment>');

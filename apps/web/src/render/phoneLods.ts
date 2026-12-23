@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { RoofLamps } from './nightShow';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundMeshes } from './ring';
 import { MEMBRANE_GLSL, membraneGlow, ROOM_POWER, ROOMS_GLSL, SCREEN_GLSL } from './standDetail';
@@ -105,13 +106,13 @@ function bakedLight(shader:{uniforms:Record<string,{value:unknown}>;vertexShader
         vec2 baked = vTone.a > .5 ? textureGrad(shellLight, vShellUv, sx, sy).rg : vec2(1.);
         diffuseColor.rgb = vTone.rgb * (shellSun * vLit.x * mix(1., baked.g, .8) + shellSky * vLit.y * mix(1., baked.r, .8)) + .035 * shellSky;
         #ifdef NIGHT_ROOF
-          diffuseColor.rgb += vTone.rgb * roofGlow * .6 * smoothstep(17., 31., vStand.y) * step(vStand.y, 34.);
+          diffuseColor.rgb += vTone.rgb * roofGlow * .6 * mix(smoothstep(17., 31., vStand.y), 1., .4 * roofWave.z) * step(vStand.y, 34.);
         #endif
         // and the 4 % that any surface mirrors: see onePiece.ts
       }`);
 }
 
-export interface ShellLight { toSun:THREE.Vector3; sun:number; sky:number; night:boolean }
+export interface ShellLight { toSun:THREE.Vector3; sun:number; sky:number; night:boolean; /** The lamps in the roof (nightShow.ts). */ lamps?:RoofLamps }
 
 /** Single seats that arrived after the stadium (a phone set to better graphics). */
 export const SEAT_BATCH = 'stadium_batch_seats';
@@ -184,7 +185,7 @@ export function phoneGround(scene: THREE.Scene, light?: ShellLight) {
   if(real){
     lit=new THREE.MeshBasicMaterial({side:THREE.DoubleSide,name:'PhoneShell'});
     const sun=new THREE.Color(light!.night?'#dce7ff':'#fff0d6').multiplyScalar(light!.sun),sky=new THREE.Color(light!.night?'#8fa4cc':'#d3dbe6').multiplyScalar(light!.sky);
-    const uniforms={shellLight:{value:lightMap},shellBoards:{value:boards},shellSun:{value:sun},shellSky:{value:sky},shellScreen:{value:screen},roofGlow:{value:membraneGlow(light!.night)},roomPower:{value:ROOM_POWER[light!.night?'night':'day']}};
+    const uniforms={shellLight:{value:lightMap},shellBoards:{value:boards},shellSun:{value:sun},shellSky:{value:sky},shellScreen:{value:screen},...(light!.lamps??{roofGlow:{value:membraneGlow(light!.night)},roofWave:{value:new THREE.Vector3()}}),roomPower:{value:ROOM_POWER[light!.night?'night':'day']}};
     if(light!.night)lit.defines={NIGHT_ROOF:''};
     lit.onBeforeCompile=shader=>bakedLight(shader,uniforms);
     lit.customProgramCacheKey=()=>'phone-shell-lit'+light!.night;

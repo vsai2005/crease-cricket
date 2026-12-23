@@ -90,7 +90,7 @@ export const STADIUM_FOG = { day: { near: 72, far: 620 }, night: { near: 80, far
  * left out: about a tenth of the light is lost on the way across the ground. */
 export const AIR = {
   day: { thickness: .00115, sunlight: '#ffe9cb', sun: 1.1, sky: '#a9c0e2', shade: .42, lamplight: '#ffffff', lamps: 0 },
-  night: { thickness: .0011, sunlight: '#000000', sun: 0, sky: '#6f8cc4', shade: .20, lamplight: '#dfe8ff', lamps: 1500 },
+  night: { thickness: .0011, sunlight: '#000000', sun: 0, sky: '#6f8cc4', shade: .10, lamplight: '#dfe8ff', lamps: 760 },
 } as const;
 
 /** Keep bloom concentrated at the floodlight lenses. */

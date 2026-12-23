@@ -53,6 +53,27 @@ for (const gfx of ['performance', 'balanced', 'ultra'] as const) {
   });
 }
 
+for (const gfx of ['performance', 'balanced'] as const) {
+  test(`a night match: every shader works, the roof answers to a six (${gfx})`, async ({ page }) => {
+    test.setTimeout(240_000);
+    const errors: string[] = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    await page.goto(`/?seed=2026&gfx=${gfx}&tod=night`);
+    await page.waitForFunction(() => (window as any).__arena?.umpires?.length, null, { timeout: 180_000 });
+    const night = await page.evaluate(async () => {
+      const a = (window as any).__arena; await a.ready; await a.extrasReady;
+      const red = a.roofLights.uniforms.roofGlow.value.clone();
+      await new Promise(done => setTimeout(done, 1000));
+      for (let i = 0; i < 60; i++) a.roofLights.update('SIX', 1 / 60);
+      const gold = a.roofLights.uniforms.roofGlow.value.clone(), gl = a.renderer.getContext();
+      return { broken: a.renderer.info.programs.filter((p: any) => !gl.getProgramParameter(p.program, gl.LINK_STATUS)).map((p: any) => `${p.type} ${p.name}`),
+        made: ['BoardGlow', 'PhoneTorches', 'Ribbon'].filter(n => a.scene.getObjectByName(n)?.visible), turned: gold.g > 4 * red.g };
+    });
+    expect(night).toEqual({ broken: [], made: ['BoardGlow', 'PhoneTorches', 'Ribbon'], turned: true });
+    expect(errors).toEqual([]);
+  });
+}
+
 test.describe('phone display pass', () => {
   test.use({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true });
   test('ball aids keep the low-tier drawing buffer at the scene resolution', async ({ page }) => {

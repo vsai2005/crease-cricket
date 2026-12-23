@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import type { RoofLamps } from './nightShow';
+import { membraneGlow } from './standDetail';
 import { bySector, Ring, sectorOf } from './ring';
 
 /**
@@ -53,7 +55,7 @@ export function seatPeople(seats: Float32Array, light: Uint8Array | null, seed =
 }
 
 /** `share`: how many of the seats are taken. */
-export function crowdOfPeople(map: THREE.Texture, seats: Float32Array, light: Uint8Array | null, night: boolean, share = 1) {
+export function crowdOfPeople(map: THREE.Texture, seats: Float32Array, light: Uint8Array | null, night: boolean, share = 1, lamps?: RoofLamps) {
   const made = seatPeople(seats, light), placed = Math.round(made.count * share);
   // Round the ring, twice over: whichever arc the camera sees is one run of people (render/ring.ts).
   const { order, starts } = bySector(placed, i => sectorOf(made.place[i * 4], made.place[i * 4 + 2]));
@@ -83,7 +85,7 @@ export function crowdOfPeople(map: THREE.Texture, seats: Float32Array, light: Ui
   const clock: CrowdClock = { crowdTime: { value: 0 }, crowdReaction: { value: 0 } };
   const material = new THREE.MeshStandardMaterial({ name: 'CrowdPeople', map, roughness: 1, alphaTest: .42, alphaToCoverage: true });
   material.onBeforeCompile = shader => {
-    Object.assign(shader.uniforms, clock);
+    Object.assign(shader.uniforms, clock, night ? lamps ?? { roofGlow: { value: membraneGlow(true) }, roofWave: { value: new THREE.Vector3() } } : {});
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
         attribute vec4 place, look;
@@ -117,13 +119,13 @@ export function crowdOfPeople(map: THREE.Texture, seats: Float32Array, light: Ui
         vec2 flat_ = vec2(position.x + sway, position.y + hop) * place.w;
         vec3 transformed = place.xyz + vec3(facing.y * flat_.x, flat_.y, -facing.x * flat_.x);`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vGlow;\nvarying vec3 vTint;\nvarying float vFan, vHigh;')
+      .replace('#include <common>', '#include <common>\nvarying vec2 vGlow;\nvarying vec3 vTint;\nvarying float vFan, vHigh;' + (night ? '\nuniform vec3 roofGlow, roofWave;' : ''))
       .replace('#include <map_fragment>', `#include <map_fragment>
         float white = smoothstep(.42, .62, min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b)));
         // Everyday clothes: the pictures' greens and purples are stronger than cloth, and from across a ground a crowd is
         // mostly dark. Faces, hands and warm colours keep more of theirs.
         float cloth = dot(diffuseColor.rgb, vec3(.3, .59, .11)), warmth = smoothstep(1.1, 1.7, diffuseColor.r / max(diffuseColor.b, .01));
-        diffuseColor.rgb = mix(vec3(cloth) * vec3(1.05, 1., .94), diffuseColor.rgb, mix(.4, .85, warmth)) * ${night ? '.84' : '.96'};
+        diffuseColor.rgb = mix(vec3(cloth) * vec3(1.05, 1., .94), diffuseColor.rgb, mix(.4, .85, warmth)) * ${night ? '.62' : '.96'};
         // The strong greens, blues and purples of the pictures are shirts: those are team shirts too.
         white = max(white, .9 * smoothstep(.015, .06, max(diffuseColor.g, diffuseColor.b) - diffuseColor.r));
         // Supporters: most shirts are in the colours of one side or the other (render/teamKit.ts).
@@ -134,7 +136,7 @@ export function crowdOfPeople(map: THREE.Texture, seats: Float32Array, light: Ui
         // Under a roof most of the light comes up from the bright field in front: the shaded stands were as dark as at night.
         reflectedLight.indirectDiffuse *= ${night ? '.5 + .8 * vGlow.y' : '.85 + .95 * vGlow.y'};
         reflectedLight.indirectDiffuse += diffuseColor.rgb * ${night ? 'vec3(.045, .046, .032)' : 'vec3(.25, .26, .17)'} * (1. - .5 * smoothstep(4., 32., vHigh));${night ? `
-        reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(.34, .03, .035) * smoothstep(17., 31., vHigh); // the red roof on the top tier` : ''}`)
+        reflectedLight.indirectDiffuse += diffuseColor.rgb * roofGlow * mix(smoothstep(17., 31., vHigh), 1., .4 * roofWave.z); // the lamps in the roof, on the top tier most` : ''}`)
       .replace('#include <opaque_fragment>', night ? 'if (vFan > 1.5) outgoingLight = vec3(2.2, 2.3, 2.5);\n#include <opaque_fragment>' : '#include <opaque_fragment>');
   };
   material.customProgramCacheKey = () => 'crowd-people' + night;
