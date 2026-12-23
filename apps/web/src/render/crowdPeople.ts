@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { bySector, Ring, sectorOf } from './ring';
 
 /**
  * The crowd for the detailed settings: one picture per seat, 32 people sitting or cheering, rendered from CC0 MakeHuman
@@ -51,17 +52,33 @@ export function seatPeople(seats: Float32Array, light: Uint8Array | null, seed =
   return { count, place, look, glow, tint };
 }
 
-export function crowdOfPeople(map: THREE.Texture, seats: Float32Array, light: Uint8Array | null, night: boolean): { mesh: THREE.Mesh; clock: CrowdClock; seats: number } {
-  const made = seatPeople(seats, light);
+/** `share`: how many of the seats are taken. */
+export function crowdOfPeople(map: THREE.Texture, seats: Float32Array, light: Uint8Array | null, night: boolean, share = 1) {
+  const made = seatPeople(seats, light), placed = Math.round(made.count * share);
+  // Round the ring, twice over: whichever arc the camera sees is one run of people (render/ring.ts).
+  const { order, starts } = bySector(placed, i => sectorOf(made.place[i * 4], made.place[i * 4 + 2]));
+  const ring = new Ring(), at = new THREE.Vector3();
+  const FIELDS = { place: 4, look: 4, glow: 2, tint: 3 } as const, STRIDE = 13;
+  const people = new THREE.InstancedInterleavedBuffer(new Float32Array(placed * 2 * STRIDE), STRIDE);
+  order.forEach((i, k) => {
+    let to = k * STRIDE;
+    for (const [name, n] of Object.entries(FIELDS)) for (let c = 0; c < n; c++) people.array[to++] = made[name as keyof typeof FIELDS][i * n + c];
+    at.fromArray(made.place, i * 4);
+    ring.boxes[sectorOf(at.x, at.z)].expandByPoint(at);
+  });
+  people.array.copyWithin(placed * STRIDE, 0, placed * STRIDE);
+  for (const box of ring.boxes) if (!box.isEmpty()) { box.expandByScalar(.7); box.max.y += 1.6; } // a person on their feet, arms up
   const plane = new THREE.PlaneGeometry(WIDE, HIGH).translate(0, LOW + HIGH / 2, 0);
-  const geometry = new THREE.InstancedBufferGeometry();
-  geometry.index = plane.index;
-  for (const name of ['position', 'normal', 'uv']) geometry.setAttribute(name, plane.attributes[name]);
-  geometry.setAttribute('place', new THREE.InstancedBufferAttribute(made.place, 4));
-  geometry.setAttribute('look', new THREE.InstancedBufferAttribute(made.look, 4));
-  geometry.setAttribute('glow', new THREE.InstancedBufferAttribute(made.glow, 2));
-  geometry.setAttribute('tint', new THREE.InstancedBufferAttribute(made.tint, 3));
-  geometry.instanceCount = made.count;
+  const starting = (sector: number) => {
+    const geometry = new THREE.InstancedBufferGeometry();
+    geometry.index = plane.index;
+    for (const name of ['position', 'normal', 'uv']) geometry.setAttribute(name, plane.attributes[name]);
+    let offset = starts[sector] * STRIDE;
+    for (const [name, n] of Object.entries(FIELDS)) { geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(people, n, offset)); offset += n; }
+    geometry.instanceCount = placed;
+    return geometry;
+  };
+  const arcs: (THREE.InstancedBufferGeometry | undefined)[] = [starting(0)];
   map.wrapS = map.wrapT = THREE.ClampToEdgeWrapping;
   const clock: CrowdClock = { crowdTime: { value: 0 }, crowdReaction: { value: 0 } };
   const material = new THREE.MeshStandardMaterial({ name: 'CrowdPeople', map, roughness: 1, alphaTest: .42, alphaToCoverage: true });
@@ -75,9 +92,9 @@ export function crowdOfPeople(map: THREE.Texture, seats: Float32Array, light: Ui
         uniform float crowdTime, crowdReaction;
         varying vec2 vGlow;
         varying vec3 vTint;
-        varying float vFan;`)
+        varying float vFan, vHigh;`)
       .replace('#include <uv_vertex>', `#include <uv_vertex>
-        vGlow = glow; vTint = tint; vFan = fract(look.z * 7.13);
+        vGlow = glow; vTint = tint; vHigh = place.y; vFan = fract(look.z * 7.13);
         float excited = crowdReaction * (.35 + .9 * look.w) - .1 * (1. - look.w);
         float up = step(.5, excited);${night ? `
         // Phones and cameras flash in the dark stands, many more when something happens.
@@ -96,21 +113,37 @@ export function crowdOfPeople(map: THREE.Texture, seats: Float32Array, light: Ui
         vec2 flat_ = vec2(position.x + sway, position.y + hop) * place.w;
         vec3 transformed = place.xyz + vec3(facing.y * flat_.x, flat_.y, -facing.x * flat_.x);`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vGlow;\nvarying vec3 vTint;\nvarying float vFan;')
+      .replace('#include <common>', '#include <common>\nvarying vec2 vGlow;\nvarying vec3 vTint;\nvarying float vFan, vHigh;')
       .replace('#include <map_fragment>', `#include <map_fragment>
-        // Supporters: most white shirts are in the colours of one side or the other (render/teamKit.ts).
         float white = smoothstep(.42, .62, min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b)));
-        vec3 colours = vFan < .42 ? vec3(.02, .13, .62) : vFan < .78 ? vec3(.86, .12, .012) : vec3(1.);
-        diffuseColor.rgb *= vTint * 1.12 * mix(vec3(1.), colours, white);`)
+        // Everyday clothes: the pictures' greens and purples are stronger than cloth, and from across a ground a crowd is
+        // mostly dark. Faces, hands and warm colours keep more of theirs.
+        float cloth = dot(diffuseColor.rgb, vec3(.3, .59, .11)), warmth = smoothstep(1.1, 1.7, diffuseColor.r / max(diffuseColor.b, .01));
+        diffuseColor.rgb = mix(vec3(cloth) * vec3(1.05, 1., .94), diffuseColor.rgb, mix(.4, .85, warmth)) * ${night ? '.84' : '.96'};
+        // The strong greens, blues and purples of the pictures are shirts: those are team shirts too.
+        white = max(white, .9 * smoothstep(.015, .06, max(diffuseColor.g, diffuseColor.b) - diffuseColor.r));
+        // Supporters: most shirts are in the colours of one side or the other (render/teamKit.ts).
+        vec3 colours = vFan < .32 ? vec3(.06, .14, .38) : vFan < .52 ? vec3(.62, .18, .05) : vFan < .66 ? vec3(.36, .34, .31) : vFan < .73 ? vec3(.42, .05, .05) : vec3(.80, .78, .73);
+        diffuseColor.rgb = vTint * mix(diffuseColor.rgb, colours * clamp(cloth * 2.4 + .1, .25, 1.15), white);`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
-        reflectedLight.directDiffuse *= ${night ? '.3' : 'vGlow.x'};
-        reflectedLight.indirectDiffuse *= .35 + .65 * vGlow.y;`)
+        reflectedLight.directDiffuse *= ${night ? '.4' : 'vGlow.x'};
+        reflectedLight.indirectDiffuse *= ${night ? '.5 + .8 * vGlow.y' : '.85 + .95 * vGlow.y'};${night ? `
+        reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(.34, .03, .035) * smoothstep(17., 31., vHigh); // the red roof on the top tier` : ''}`)
       .replace('#include <opaque_fragment>', night ? 'if (vFan > 1.5) outgoingLight = vec3(2.2, 2.3, 2.5);\n#include <opaque_fragment>' : '#include <opaque_fragment>');
   };
   material.customProgramCacheKey = () => 'crowd-people' + night;
-  const mesh = new THREE.Mesh(geometry, material);
+  const mesh = new THREE.Mesh(arcs[0], material);
   mesh.name = 'CrowdPeople';
   mesh.frustumCulled = false;
   mesh.castShadow = mesh.receiveShadow = false;
-  return { mesh, clock, seats: made.count };
+  return {
+    mesh, clock, seats: placed,
+    /** Only the people in view are drawn. */
+    look(view: THREE.Frustum) {
+      const { count } = ring.look(view).run(starts), arc = arcs[ring.first] ??= starting(ring.first);
+      arc.instanceCount = count;
+      mesh.geometry = arc;
+    },
+    dispose() { for (const g of arcs) g?.dispose(); },
+  };
 }

@@ -41,6 +41,43 @@ everything. "Done" means seen working. Webcam and phone play stay "ready to try"
 | 11 | Speed: frame rate, loading and a sharp picture on phones. The frame rate is also measured before and after each graphics part | `checkpoint-3.10` | Done |
 | 12 | Second round, movement: everybody's running, batters between balls, taking guard, picking up, smooth replays, no jumps | `checkpoint-4` | Done |
 | 13 | Whole test matches, every test, push, check of the live site | `checkpoint-4.1` | Next |
+| 14 | A grown-up look for the controls, menus and ball, and less work for every frame | - | Built and tested on the laptop. Needs the owner's look and a real phone |
+| 15 | Richer graphics, after the look of Cricket 26 and Dream Cricket 2026 | - | Built and tested on the laptop. Needs the owner's look and a real phone |
+
+### A television ground (row 15)
+
+The owner asked for the graphics of Cricket 26 and Dream Cricket 2026. Their store pictures were studied, not copied: no names, logos,
+kits or faces of theirs are in the game. What makes that look, and is now here on every setting:
+
+- **Lit ribbons round the tiers** (`render/ribbon.ts`). They move slowly and change for a four, a six and a wicket.
+- **The roof.** Pale cloth with the sun behind it by day; washed in the ground's red at night (`render/standDetail.ts`). By day the stadium
+  throws its real shadow on the field, and players walk in and out of it (`render/roofShade.ts`).
+- **Rooms with their lights on** in the pavilion and behind the lower tier.
+- **The crowd wears the two sides' colours**, and the stands are lit as brightly as the field asks for.
+- **Players** shine in the sun by material (helmet, pads, boots, skin, cloth) and carry the ground's name on the chest.
+- **Clouds with edges**, a finer lawn, a clean 30-yard line, slats on the sightscreens.
+- **The score bar** is solid, with the batting side's colour behind the runs.
+
+Pictures: [day, phone](graphics-v2/broadcast/day-phone.jpg), [night, phone](graphics-v2/broadcast/night-phone.jpg),
+[night, Balanced](graphics-v2/broadcast/night-balanced.jpg), [whites](graphics-v2/broadcast/whites.jpg).
+
+**Speed.** 18.4 ms for a whole frame on Performance, against 22.1 for `9da0684` ([PERFORMANCE.md](PERFORMANCE.md)).
+**Checks.** Vitest 1,335 passed, 9 skipped; 19 of 19 browser tests; lint, types and build pass.
+
+Still behind those two games: faces and hands seen close, cloth that moves, blades of grass that stand up, and the blurred background of a
+long lens. They run as installed games (Dream Cricket's download is about 1.5 GB); this one is a web page.
+
+### A calmer look and faster frames (row 14)
+
+The owner said the colours of the controls and the ball looked like a children's game. One look for the whole app replaces the navy,
+orange and yellow: dark glass, thin edges, ivory text and one pale brass accent, with drawn icons in place of symbols.
+Pictures: [before](graphics-v2/calm/before-day.jpg), [day](graphics-v2/calm/now-day.jpg),
+[night](graphics-v2/calm/now-night.jpg), [red ball](graphics-v2/calm/now-red-ball.jpg).
+
+- **Ball.** Stitched leather, white or deep red, with a soft trail (`render/ballPaint.ts`). No bright ring or glow.
+- **Kits, crowd, boards and light** are less saturated, so that the ball and the players stand out.
+- **Speed.** 22 % less work for a whole frame on Performance. Numbers: [PERFORMANCE.md](PERFORMANCE.md).
+- **Checks.** Vitest 1,326 passed, 9 skipped; 19 of 19 browser tests; lint, types and build pass.
 
 ### Last checks before the push (`checkpoint-4.1`)
 

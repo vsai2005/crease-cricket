@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import { LAMPS } from '../stadiumDressing';
+import { ROOF_SPAN, ROOF_SUN, roofUniforms, type RoofShade } from './roofShade';
 
 const LIFT = .012; // metres above the turf
 /** Under floodlights a player throws one faint shadow away from each of the four towers. Their light comes from a place, not
@@ -44,7 +45,7 @@ export function fourTimes(source: THREE.BufferGeometry): THREE.BufferGeometry {
   return out;
 }
 
-export function groundShadowMaterial(toSun: THREE.Vector3, strength: number): THREE.MeshBasicMaterial {
+export function groundShadowMaterial(toSun: THREE.Vector3, strength: number, roof?: RoofShade): THREE.MeshBasicMaterial {
   const sun = toSun.clone().normalize();
   const material = new THREE.MeshBasicMaterial({
     name: 'GroundShadow', color: '#0b1220', transparent: true, opacity: strength, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, fog: false, toneMapped: false,
@@ -59,8 +60,14 @@ export function groundShadowMaterial(toSun: THREE.Vector3, strength: number): TH
       stand.y = ${LIFT};
       vec4 mvPosition = viewMatrix * stand;
       gl_Position = projectionMatrix * mvPosition;`);
+    if (!roof) return;
+    // In the shade of the roof there is no sun to be shaded from.
+    Object.assign(shader.uniforms, roofUniforms(roof));
+    shader.vertexShader = 'varying vec2 vRoof;\n' + shader.vertexShader.replace('vec4 mvPosition = viewMatrix * stand;', `vRoof = stand.xz * ${(1 / ROOF_SPAN).toFixed(6)} + .5;
+      vec4 mvPosition = viewMatrix * stand;`);
+    shader.fragmentShader = `varying vec2 vRoof;\n${ROOF_SUN}` + shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= roofSun(vRoof);');
   };
-  material.customProgramCacheKey = () => 'ground-shadow';
+  material.customProgramCacheKey = () => 'ground-shadow' + (roof ? '-roof' : '');
   return material;
 }
 

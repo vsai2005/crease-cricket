@@ -1,5 +1,5 @@
-:root{color-scheme:dark;font-family:Inter,Arial,sans-serif;background:#0b1426;color:#f4f7fa}
+:root{color-scheme:dark;font-family:Inter,Arial,sans-serif;background:#0c0f14;color:#f4f7fa}
 @font-face{font-family:Inter;src:url('/fonts/font_2.woff2')}
 body{margin:0 auto;max-width:720px;padding:32px 22px 64px;line-height:1.65;font-size:16px}
-a{color:#ffca65}h1{font-size:34px;line-height:1.15;margin:26px 0 6px}h2{font-size:20px;margin:34px 0 8px}
+a{color:#dcbf8a}h1{font-size:34px;line-height:1.15;margin:26px 0 6px}h2{font-size:20px;margin:34px 0 8px}
 p,li{color:#d5deea}.date{color:#bac6d7;font-size:14px}ul{padding-left:20px}.home{display:inline-block;padding:10px 0;min-height:24px;text-decoration:none}

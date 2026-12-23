@@ -63,8 +63,6 @@ export const SQUARE_GLSL = `
     float turfLum = dot(diffuseColor.rgb, vec3(.2126, .7152, .0722));
     vec3 squareGrass = vec3(.205, .30, .085) / .2643 * turfLum * 1.1 * mix(.965, 1.035, strip) * mix(.99, 1.01, sqNoise);
     diffuseColor.rgb = mix(diffuseColor.rgb, squareGrass, squareMask);
-    // Vivid turf on every tier (Low has no colour grade): 10 % more saturation, the green a broadcast shows.
-    diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(.2126, .7152, .0722))), diffuseColor.rgb, 1.1);
     // Plan part 4.3: mowed blades lean along the pitch in alternate 2.8 m passes; a pass leaning away from the viewer
     // looks lighter, toward the viewer darker, so turning the camera round swaps the stripes. Outside the square.
     vec3 stripeView = cameraPosition - turfWorld;
@@ -75,42 +73,64 @@ export const SQUARE_GLSL = `
     diffuseColor.rgb *= 1. + .07 * stripeLean * stripeAlong * stripeAa * (1. - squareMask);
   }`;
 
+/** The 30-yard line. In the turf's picture it is two pixels wide, which close to the camera is a row of steps: there the
+ * picture's line is covered with the grass beside it and a clean one is drawn. */
+const RING_GLSL = `
+  float ringPaint = 0.;
+  {
+    vec2 bow = vec2(turfWorld.x, sign(turfWorld.z) * max(0., abs(turfWorld.z) - 10.06));
+    float ringR = length(bow), off = abs(ringR - 27.43), ringAa = fwidth(ringR), close_ = 1. - smoothstep(.035, .09, ringAa);
+    vec2 mapDx = dFdx(vMapUv), mapDy = dFdy(vMapUv);
+    if (off < .5 && close_ > 0.) {
+      vec3 beside = diffuse * textureGrad(map, vMapUv + bow / ringR * ((ringR > 27.43 ? .5 : -.5) / 153.), mapDx, mapDy).rgb;
+      diffuseColor.rgb = mix(diffuseColor.rgb, beside, close_ * (1. - smoothstep(.2, .5, off)));
+      ringPaint = close_ * clamp((.045 - off) / max(ringAa, .012) + .5, 0., 1.);
+    }
+  }`;
+const RING_PAINT_GLSL = 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.56, .57, .5) * (.72 + 1.6 * dot(diffuseColor.rgb, vec3(.3, .6, .1))), ringPaint * .88);';
+
 /** Premium turf: the light and dark of real blades, tufts and worn patches. One photo scan is read at three unrelated
  * sizes and angles so it does not visibly repeat. It averages to 1, so distant turf keeps its colour. */
 export const SCAN_GLSL = `
   {
     vec2 scanWarp = .22 * sin(turf.yx * vec2(.83, .71)) + .6 * sin(turf.yx * .113);
-    vec3 scanBlade = 2. * texture2D(turfScan, (turf + scanWarp) / 1.9).rgb;
-    vec3 scanTuft = 2. * texture2D(turfScan, mat2(.8, -.6, .6, .8) * (turf + scanWarp) / 7.3).rgb;
-    vec3 scanPatch = 2. * texture2D(turfScan, mat2(.39, .92, -.92, .39) * turf / 31.).rgb;
+    // The photo is about a metre of lawn. Read any wider it must also be read blurred (the last number), or its blades
+    // are drawn as long as an arm and the field looks like fur.
+    vec3 scanBlade = 2. * texture2D(turfScan, (turf + .3 * scanWarp) / 1.05).rgb;
+    vec3 scanTuft = 2. * texture2D(turfScan, mat2(.8, -.6, .6, .8) * (turf + scanWarp) / 3.7, 2.).rgb;
+    vec3 scanPatch = 2. * texture2D(turfScan, mat2(.39, .92, -.92, .39) * turf / 17., 3.).rgb;
     float scanWear = sd_fbm(turf * .16) * .6 + sd_fbm(turf * .9 + 4.) * .4;
     vec3 real = pow(scanBlade, vec3(1.05)) * pow(scanTuft, vec3(.55)) * pow(scanPatch, vec3(.3));
     diffuseColor.rgb *= real;
-    // Olive, not lime: less blue-green, with straw where the ground is worn.
-    diffuseColor.rgb *= vec3(.80, .73, .56);
+    // The deep green of watered turf, not lime, with straw where the ground is worn.
+    diffuseColor.rgb *= vec3(.66, .68, .62);
     diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(.3, .6, .1)) * vec3(1.5, 1.16, .52), smoothstep(.52, .74, scanWear) * .3);
   }`;
 
-/** The same turf for the Performance setting: two readings of the scan and no noise functions. */
+/** The same turf for the Performance setting: the blades, and the map of lush and dry patches in place of noise functions. */
 const SCAN_LIGHT_GLSL = `
   {
-    vec3 scanBlade = 2. * texture2D(turfScan, (turf + .22 * sin(turf.yx * vec2(.83, .71))) / 1.9).rgb;
-    vec3 scanPatch = 2. * texture2D(turfScan, mat2(.39, .92, -.92, .39) * turf / 31.).rgb;
-    diffuseColor.rgb *= scanBlade * mix(vec3(1.), scanPatch, .45) * vec3(.80, .73, .56);
+    vec3 scanBlade = 2. * texture2D(turfScan, (turf + .07 * sin(turf.yx * vec2(.83, .71))) / 1.05).rgb;
+    vec4 patches = texture2D(turfVariation, turfWorld.xz / ${FIELD_SPAN.toFixed(1)} + .5), clumps = texture2D(turfVariation, turfWorld.zx / 23. + .3);
+    diffuseColor.rgb *= pow(scanBlade, vec3(1.15)) * vec3(.66, .68, .62) * mix(.86, 1.12, patches.r) * mix(.9, 1.1, clumps.r);
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.16, 1.05, .7), max(patches.g * .5, clumps.g * .4));
   }`;
 
 /** Low tier: the base material plus the square, and the photo scan's grass when there is one. */
-function squareOnly(shader: { uniforms: Record<string, { value: unknown }>; vertexShader: string; fragmentShader: string }, scan?: THREE.Texture) {
-  if (scan) shader.uniforms.turfScan = { value: scan };
+function squareOnly(shader: { uniforms: Record<string, { value: unknown }>; vertexShader: string; fragmentShader: string }, scan?: THREE.Texture, variation?: THREE.Texture) {
+  if (!variation) scan = undefined;
+  if (scan) { shader.uniforms.turfScan = { value: scan }; shader.uniforms.turfVariation = { value: variation }; }
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\nvarying vec3 turfWorld;')
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nturfWorld = (modelMatrix * vec4(transformed, 1.)).xyz;');
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', '#include <common>\nvarying vec3 turfWorld;' + (scan ? '\nuniform sampler2D turfScan;' : ''))
+    .replace('#include <common>', '#include <common>\nvarying vec3 turfWorld;' + (scan ? '\nuniform sampler2D turfScan, turfVariation;' : ''))
     .replace('#include <map_fragment>', `#include <map_fragment>
       vec2 turf = vec2(turfWorld.x, -turfWorld.z);
+      ${RING_GLSL}
       ${SQUARE_GLSL}
-      ${scan ? SCAN_LIGHT_GLSL : ''}`);
+      ${scan ? SCAN_LIGHT_GLSL : ''}
+      ${RING_PAINT_GLSL}`);
 }
 
 /** The macro atlas and tiled grass normal already work on the base material. Add colour and directional sheen on
@@ -122,7 +142,7 @@ export function setMowingDetail(material: THREE.MeshStandardMaterial, opts: Turf
   const scan = opts.scan;
   material.customProgramCacheKey = () => detail ? `mowing-detail${variation ? '-var' : ''}${detailNormal ? '-dn' : ''}${scan ? '-scan' : ''}` : `mowing-base-square${scan ? '-scan' : ''}`;
   material.onBeforeCompile = shader => {
-    if (!detail) { squareOnly(shader, scan); return; }
+    if (!detail) { squareOnly(shader, scan, variation); return; }
     shader.uniforms.grassDetail = { value: detail };
     if (variation) shader.uniforms.turfVariation = { value: variation };
     if (scan) shader.uniforms.turfScan = { value: scan };
@@ -135,6 +155,7 @@ export function setMowingDetail(material: THREE.MeshStandardMaterial, opts: Turf
         + (scan ? 'uniform sampler2D turfScan;\n#define TURF_SCAN\n' : '') + NOISE)
       .replace('#include <map_fragment>', `#include <map_fragment>
         vec2 turf = vec2(turfWorld.x, -turfWorld.z);
+        ${RING_GLSL}
         vec3 turfView = cameraPosition - turfWorld;
         float detailFade = 1. - smoothstep(16., 60., length(turfView));
         // Keep the fine scan from repeating over the baked mowing pattern.
@@ -152,7 +173,8 @@ export function setMowingDetail(material: THREE.MeshStandardMaterial, opts: Turf
         ${SQUARE_GLSL}
         #ifdef TURF_SCAN
           ${SCAN_GLSL}
-        #endif`)
+        #endif
+        ${RING_PAINT_GLSL}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         // Successive passes lean the blades in opposite directions along the pitch.
         float phase = (turf.x + 76.5) * (3.14159265 / 2.8);
@@ -251,11 +273,14 @@ export function addSurfaceDetail(material: THREE.MeshStandardMaterial, kind: Sur
 const PITCH_SCAN_GLSL = `
         {
           vec2 turf = vec2(pwWorld.x, -pwWorld.z);
-          float green = smoothstep(.0, .035, diffuseColor.g - diffuseColor.r);
+          // Where the strip runs out into grass: a ragged line some 25 cm wide. (It followed the picture's own colours before,
+          // whose compressed blocks showed as saw teeth.)
+          float green = smoothstep(1.46, 1.74, abs(turf.x) + .22 * (sd_fbm(turf * vec2(6., 2.3)) - .5) + .12 * (sd_n(turf * 17.) - .5));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.128, .218, .052), green);
           vec3 fibre = 2. * texture2D(turfScan, turf / vec2(1.15, 2.3)).rgb;
           vec3 fine = 2. * texture2D(turfScan, mat2(.6, .8, -.8, .6) * turf / .62).rgb;
           float straw = dot(fibre * .6 + fine * .4, vec3(.3, .59, .11));
-          vec3 soil = diffuseColor.rgb * vec3(1.06, 1.02, .9) * mix(1., straw, .62);
+          vec3 soil = max(diffuseColor.rgb, diffuseColor.ggb * vec3(1.18, 1., 1.)) * vec3(1.06, 1.02, .9) * mix(1., straw, .62);
           vec2 warp = turf * 2.3 + .55 * vec2(sd_n(turf * 5.), sd_n(turf * 5. + 9.));
           float vein = abs(sd_n(warp) - .5) + .5 * abs(sd_n(warp * 2.1 + 3.) - .5);
           soil *= 1. - .34 * (1. - smoothstep(.0, .028, vein)) * smoothstep(.45, .7, sd_fbm(turf * .7 + 2.));

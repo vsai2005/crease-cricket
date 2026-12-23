@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { bySector, Ring, sectorOf } from './ring';
+import { MEMBRANE_GLSL, membraneGlow, ROOM_POWER, ROOMS_GLSL, SCREEN_GLSL } from './standDetail';
 
 // The packed meshes have disjoint vertices per material. Bake each group's tint
 // into a separate colour stream while retaining the shared skin and bind pose.
@@ -87,17 +90,24 @@ float crowdNoise(vec2 p) {
 function bakedLight(shader:{uniforms:Record<string,{value:unknown}>;vertexShader:string;fragmentShader:string},uniforms:Record<string,{value:unknown}>){
   Object.assign(shader.uniforms,uniforms);
   shader.vertexShader=shader.vertexShader
-    .replace('#include <common>','#include <common>\nattribute vec4 shell;\nattribute vec2 shellUv, shellLit;\nvarying vec4 vTone;\nvarying vec2 vShellUv, vLit;')
-    .replace('#include <begin_vertex>','#include <begin_vertex>\nvTone = vec4(shell.rgb * shell.rgb, shell.a * 255.); vShellUv = shellUv; vLit = shellLit;');
+    .replace('#include <common>','#include <common>\nattribute vec4 shell;\nattribute vec2 shellUv, shellLit;\nvarying vec4 vTone;\nvarying vec2 vShellUv, vLit;\nvarying vec3 vStand;')
+    .replace('#include <begin_vertex>','#include <begin_vertex>\nvTone = vec4(shell.rgb * shell.rgb, shell.a * 255.); vShellUv = shellUv; vLit = shellLit; vStand = transformed;');
   shader.fragmentShader=shader.fragmentShader
-    .replace('#include <common>','#include <common>\nuniform sampler2D shellLight, shellBoards;\nuniform vec3 shellSun, shellSky, shellScreen;\nvarying vec4 vTone;\nvarying vec2 vShellUv, vLit;')
+    .replace('#include <common>','#include <common>\nuniform sampler2D shellLight, shellBoards;\nuniform vec3 shellSun, shellSky, shellScreen, roofGlow; uniform float roomPower;\nvarying vec4 vTone;\nvarying vec2 vShellUv, vLit;\nvarying vec3 vStand;\n'+MEMBRANE_GLSL+SCREEN_GLSL+ROOMS_GLSL)
     .replace('#include <color_fragment>',`
       vec2 sx = dFdx(vShellUv), sy = dFdy(vShellUv);
-      if (vTone.a > 2.5) diffuseColor.rgb = shellScreen;
+      if (vTone.a > 5.5) diffuseColor.rgb = vec3(1.7, 1.75, 1.85);
+      else if (vTone.a > 4.5) diffuseColor.rgb = rooms(vStand, roomPower);
+      else if (vTone.a > 3.5) diffuseColor.rgb = cameraPosition.y < vStand.y ? membrane(vStand, roofGlow) : vTone.rgb * (shellSun * vLit.x + shellSky);
+      else if (vTone.a > 2.5) diffuseColor.rgb = screenBoard(vStand.xy, shellScreen) + .035 * shellSky;
       else if (vTone.a > 1.5) diffuseColor.rgb = textureGrad(shellBoards, vShellUv, sx, sy).rgb * .82;
       else {
         vec2 baked = vTone.a > .5 ? textureGrad(shellLight, vShellUv, sx, sy).rg : vec2(1.);
-        diffuseColor.rgb = vTone.rgb * (shellSun * vLit.x * mix(1., baked.g, .8) + shellSky * vLit.y * mix(1., baked.r, .8));
+        diffuseColor.rgb = vTone.rgb * (shellSun * vLit.x * mix(1., baked.g, .8) + shellSky * vLit.y * mix(1., baked.r, .8)) + .035 * shellSky;
+        #ifdef NIGHT_ROOF
+          diffuseColor.rgb += vTone.rgb * roofGlow * .6 * smoothstep(17., 31., vStand.y) * step(vStand.y, 34.);
+        #endif
+        // and the 4 % that any surface mirrors: see onePiece.ts
       }`);
 }
 
@@ -111,7 +121,7 @@ export const SEAT_BATCH = 'stadium_batch_seats';
 export function phoneGround(scene: THREE.Scene, light?: ShellLight) {
   const batches = scene.children.filter((o):o is THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial> =>
     o instanceof THREE.Mesh && o.name.startsWith('stadium_batch') &&
-    !/Grass|Pitch|Apron|ScoreboardScreen/.test(o.material.name));
+    !/Grass|Pitch|Apron/.test(o.material.name));
   const kept=batches.filter(m=>!/Seat|SteelDark|GlassBalustrade/.test(m.material.name));
   const lightMap=kept.find(m=>m.material.aoMap)?.material.aoMap??null, boards=kept.find(m=>m.material.name==='Stadium_AdBoardLED')?.material.map??null;
   const real=!!(light&&lightMap&&boards);
@@ -134,12 +144,14 @@ export function phoneGround(scene: THREE.Scene, light?: ShellLight) {
     tint.setRGB(Math.min(1,tint.r),Math.min(1,tint.g),Math.min(1,tint.b));
     const stands=m.name==='Stadium_Concrete'||m.name==='Stadium_StandsNavy';
     // The full-colour shell: the material's own colour (concrete a cool mid grey under its texture).
-    const own=(m.name==='Stadium_Concrete'?new THREE.Color('#59616e'):m.name==='Stadium_BoundaryRope'?new THREE.Color('#ececea'):m.color.clone());
-    const board=m.name==='Stadium_AdBoardLED',map=board?g.attributes.uv:m.aoMap?(m.aoMap.channel===1?g.attributes.uv1:g.attributes.uv):undefined;
+    const own=(m.name==='Stadium_Concrete'?new THREE.Color('#8b8e93'):m.name==='Stadium_BoundaryRope'?new THREE.Color('#ececea'):m.color.clone());
+    const roof=/RoofCanopy|Soffit/.test(m.name),board=m.name==='Stadium_AdBoardLED',map=board?g.attributes.uv:m.aoMap?(m.aoMap.channel===1?g.attributes.uv1:g.attributes.uv):undefined;
     for(let i=0;i<position.count;i++){
       const v=offset+i;
-      positions.setXYZ(v,position.getX(i),position.getY(i),position.getZ(i));
       const nx=normal?.getX(i)??0,ny=normal?.getY(i)??1,nz=normal?.getZ(i)??0;
+      // The boards' printed face lies 5 mm in front of its panel; at 70 m the two flickered through each other.
+      const lift=board?.04:0;
+      positions.setXYZ(v,position.getX(i)+nx*lift,position.getY(i)+ny*lift,position.getZ(i)+nz*lift);
       let k=(.68+.32*Math.max(0,ny))*(color?.getX(i)??1);
       if(m.name==='Stadium_RoofCanopy'&&ny<-.3)k*=.38; // dark underside
       colors.setXYZ(v,tint.r*k,tint.g*k,tint.b*k);
@@ -148,7 +160,7 @@ export function phoneGround(scene: THREE.Scene, light?: ShellLight) {
       if(!real)continue;
       const shade=color?.getX(i)??1,put=(c:number)=>Math.round(255*Math.sqrt(Math.min(1,Math.max(0,c*shade))));
       shell.array[v*4]=put(own.r);shell.array[v*4+1]=put(own.g);shell.array[v*4+2]=put(own.b);
-      shell.array[v*4+3]=m.name==='Stadium_SightScreen'?3:board?2:map?1:0;
+      shell.array[v*4+3]=m.name==='Stadium_FloodlightLamp'&&light!.night?6:m.name==='Stadium_BackWall'||(/PavilionGlass|Vomitory/.test(m.name)&&light!.night)?5:roof?4:m.name==='Stadium_SightScreen'?3:board?2:map?1:0;
       if(map)shellUv.setXY(v,map.getX(i),map.getY(i));
       shellLit.array[v*2]=Math.round(255*Math.max(0,nx*toSun!.x+ny*toSun!.y+nz*toSun!.z));
       shellLit.array[v*2+1]=Math.round(255*(.62+.38*ny));
@@ -161,7 +173,19 @@ export function phoneGround(scene: THREE.Scene, light?: ShellLight) {
   g.setAttribute('color',colors);
   g.setAttribute('crowd',crowd);
   if(real){g.setAttribute('shell',shell);g.setAttribute('shellUv',shellUv);g.setAttribute('shellLit',shellLit);}
-  g.setIndex(indices);
+  // Round the ring, twice over: whichever arc the camera sees is one run of triangles (render/ring.ts).
+  const ring=new Ring(),corner=new THREE.Vector3();
+  const middle=(t:number,axis:number)=>positions.array[indices[t*3]*3+axis]+positions.array[indices[t*3+1]*3+axis]+positions.array[indices[t*3+2]*3+axis];
+  const {order,starts}=bySector(indices.length/3,t=>{
+    const sector=sectorOf(middle(t,0),middle(t,2));
+    for(let c=0;c<3;c++)ring.boxes[sector].expandByPoint(corner.fromArray(positions.array,indices[t*3+c]*3));
+    return sector;
+  });
+  const round=new Uint32Array(indices.length*2);
+  order.forEach((t,k)=>{for(let c=0;c<3;c++)round[k*3+c]=indices[t*3+c];});
+  round.copyWithin(indices.length,0,indices.length);
+  g.setIndex(new THREE.BufferAttribute(size>65535?round:Uint16Array.from(round),1));
+  g.setDrawRange(0,indices.length);
   const painted=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide});
   painted.onBeforeCompile=paintCrowd;
   painted.customProgramCacheKey=()=>'phone-shell-crowd';
@@ -169,10 +193,11 @@ export function phoneGround(scene: THREE.Scene, light?: ShellLight) {
   const screen=(batches.find(m=>m.material.name==='Stadium_SightScreen')?.material.color??new THREE.Color('#e9e7df')).clone();
   if(real){
     lit=new THREE.MeshBasicMaterial({side:THREE.DoubleSide,name:'PhoneShell'});
-    const sun=new THREE.Color(light!.night?'#dce7ff':'#fff0d6').multiplyScalar(light!.sun),sky=new THREE.Color(light!.night?'#8fa4cc':'#c6d6ee').multiplyScalar(light!.sky);
-    const uniforms={shellLight:{value:lightMap},shellBoards:{value:boards},shellSun:{value:sun},shellSky:{value:sky},shellScreen:{value:screen}};
+    const sun=new THREE.Color(light!.night?'#dce7ff':'#fff0d6').multiplyScalar(light!.sun),sky=new THREE.Color(light!.night?'#8fa4cc':'#d3dbe6').multiplyScalar(light!.sky);
+    const uniforms={shellLight:{value:lightMap},shellBoards:{value:boards},shellSun:{value:sun},shellSky:{value:sky},shellScreen:{value:screen},roofGlow:{value:membraneGlow(light!.night)},roomPower:{value:ROOM_POWER[light!.night?'night':'day']}};
+    if(light!.night)lit.defines={NIGHT_ROOF:''};
     lit.onBeforeCompile=shader=>bakedLight(shader,uniforms);
-    lit.customProgramCacheKey=()=>'phone-shell-lit';
+    lit.customProgramCacheKey=()=>'phone-shell-lit'+light!.night;
   }
   const mesh=new THREE.Mesh<THREE.BufferGeometry,THREE.Material>(g,painted);
   mesh.name='PhoneShell';
@@ -188,9 +213,45 @@ export function phoneGround(scene: THREE.Scene, light?: ShellLight) {
       for(const batch of batches)batch.visible=!enabled;
       for(const o of scene.children)if(o.name===SEAT_BATCH)o.visible=!enabled;
     },
+    /** Only the arc in view is drawn. */
+    look(view:THREE.Frustum){const {from,count}=ring.look(view).run(starts);g.setDrawRange(from*3,count*3);},
     /** The sightscreens change colour with the ball. */
     screens(colour:THREE.Color){screen.copy(colour);},
   };
+}
+
+/** The faint light that turf throws back: everywhere, more at a low angle, more again looking towards the sun. Fitted to the
+ * full material without tone curve or fog, over eight views and 7,500 patches of grass; it is within .005 by day, .013 at night. */
+const TURF_SHEEN={
+  day:['.0254,.0215,.0275','.0284,.0298,.0446','.0503,.0443,.0440','.0497,.0412,.0344'],
+  night:['.0174,.0155,.0233','.0336,.0346,.0434','.0370,.0367,.0446','.0113,.0111,.0121'],
+};
+/** Turf for the Performance setting: the same colour, blades and light of the sun and sky, with a formula in place of the
+ * reflections that the full material works out for every pixel of half the screen. */
+export function phoneTurf(scene:THREE.Scene,light?:Pick<ShellLight,'toSun'|'night'>){
+  const turf=scene.children.find((o):o is THREE.Mesh<THREE.BufferGeometry,THREE.Material>=>o instanceof THREE.Mesh&&(o.material as THREE.Material).name==='Stadium_Grass');
+  const own=turf?.material;
+  if(!light||!turf||!(own instanceof THREE.MeshStandardMaterial)||!own.customProgramCacheKey().startsWith('mowing-base'))return;
+  const matte=new THREE.MeshLambertMaterial({name:'PhoneTurf',side:own.side,color:own.color,map:own.map,normalMap:own.normalMap,vertexColors:own.vertexColors});
+  matte.normalScale.copy(own.normalScale);
+  const [flat,low,sunward,glare]=TURF_SHEEN[light.night?'night':'day'].map(c=>`vec3(${c})`),heading={value:new THREE.Vector2(light.toSun.x,light.toSun.z).normalize()};
+  matte.onBeforeCompile=(shader,renderer)=>{
+    own.onBeforeCompile(shader as never,renderer);
+    shader.uniforms.sunHeading=heading;
+    shader.fragmentShader=shader.fragmentShader
+      .replace('#include <common>','#include <common>\nuniform vec2 sunHeading;')
+      .replace('#include <aomap_fragment>',`#include <aomap_fragment>
+        vec3 sheenView = normalize(cameraPosition - turfWorld);
+        float sheenLow = 1. - sheenView.y, sheenSun = -dot(sheenView.xz, sunHeading) / max(length(sheenView.xz), .001);
+        sheenLow *= sheenLow; sheenLow *= sheenLow;
+        vec3 sheen = ${flat} + sheenLow * (${low} + sheenSun * (${sunward} + sheenSun * ${glare}));
+        #ifdef ROOF_SHADE
+          sheen *= mix(.35, 1., roofLit);
+        #endif
+        reflectedLight.indirectDiffuse += sheen;`);
+  };
+  matte.customProgramCacheKey=()=>'phone-'+own.customProgramCacheKey()+(light.night?'-night':'');
+  return {show(on:boolean){turf.material=on?matte:own;},dispose(){turf.material=own;matte.dispose();}};
 }
 
 // Each split stump or bail is centred at its own pivot. Instance the repeated
@@ -217,10 +278,57 @@ export function phoneWickets(scene: THREE.Scene) {
           for(const part of parts)part.visible=!phone;
         }
         if(!phone)continue;
-        for(let i=0;i<parts.length;i++)batch.setMatrixAt(i,parts[i].matrixWorld);
-        batch.instanceMatrix.needsUpdate=true;
+        // They stand still until a ball or a hand hits them: only then is there anything to send.
+        let moved=false;
+        for(let i=0;i<parts.length;i++){
+          const e=parts[i].matrixWorld.elements,to=batch.instanceMatrix.array;
+          for(let k=0;k<16;k++)if(to[i*16+k]!==Math.fround(e[k])){to[i*16+k]=e[k];moved=true;}
+        }
+        if(moved)batch.instanceMatrix.needsUpdate=true;
       }
     },
     dispose(){for(const set of sets)set?.batch.dispose();}
+  };
+}
+
+/**
+ * A bat in one draw instead of four: blade, label, grip and cane as one shape. The blade keeps its own pictures; the
+ * grip and the cane are plain colours, carried on the corners (`batPaint`, where the last number says which it is).
+ */
+export function phoneBats(scene: THREE.Scene, lighter: (g:THREE.BufferGeometry)=>THREE.BufferGeometry) {
+  const bats:THREE.Object3D[]=[];
+  scene.traverse(o=>{if(o.name==='Bat'&&!(o instanceof THREE.Mesh))bats.push(o);});
+  const parts=(bats[0]?.children??[]).filter((o):o is THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>=>o instanceof THREE.Mesh);
+  const willow=parts.find(m=>m.material.name==='Equipment_BatWillow')?.material;
+  if(!willow)return;
+  const shapes=parts.map(({geometry,material,matrix})=>{
+    const full=material.name==='Equipment_BatGrip'?lighter(geometry):geometry,g=new THREE.BufferGeometry();
+    for(const name of ['position','normal','uv'])g.setAttribute(name,full.attributes[name]);
+    g.setIndex(full.index);
+    const flat=g.toNonIndexed().applyMatrix4(matrix),n=flat.attributes.position.count,paint=new Float32Array(n*4),wood=material===willow?1:0,c=material.color;
+    for(let i=0;i<n;i++)paint.set([c.r,c.g,c.b,wood],i*4);
+    flat.setAttribute('batPaint',new THREE.BufferAttribute(paint,4));
+    return flat;
+  });
+  const geometry=mergeGeometries(shapes)!,material=willow.clone();
+  shapes.forEach(g=>g.dispose());
+  material.name='PhoneBat';
+  material.onBeforeCompile=(shader,renderer)=>{
+    willow.onBeforeCompile(shader,renderer); // the maker's label and the worn edges (batFinish.ts)
+    shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nattribute vec4 batPaint;\nvarying vec4 vBatPaint;')
+      .replace('#include <begin_vertex>','#include <begin_vertex>\nvBatPaint = batPaint;');
+    shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nvarying vec4 vBatPaint;')
+      .replace('#include <color_fragment>','#include <color_fragment>\ndiffuseColor.rgb = mix(vBatPaint.rgb, diffuseColor.rgb, vBatPaint.a);');
+  };
+  material.customProgramCacheKey=()=>'phone-bat';
+  const whole=bats.map(bat=>{
+    const mesh=new THREE.Mesh(geometry,material);
+    mesh.name='PhoneBat';mesh.visible=false;
+    bat.add(mesh);
+    return {mesh,parts:bat.children.filter(o=>o!==mesh)};
+  });
+  return {
+    show(on:boolean){for(const {mesh,parts} of whole){mesh.visible=on;for(const p of parts)p.visible=!on;}},
+    dispose(){for(const {mesh} of whole)mesh.removeFromParent();geometry.dispose();material.dispose();}
   };
 }

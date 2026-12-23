@@ -13,7 +13,7 @@ describe('ball visibility aid', () => {
       const a = ballAid(r, crease, mode, W);
       expect(a.fade).toBeGreaterThan(0.9);
       expect(a.radius).toBeGreaterThanOrEqual(5);
-      expect(a.leatherRadius).toBeGreaterThanOrEqual(Math.min(r, a.radius - a.rimDark - a.rimLight));
+      expect(a.radius).toBeGreaterThanOrEqual(r); // never smaller than the ball itself
     }
   });
   it('far from the bat a small ball is enlarged to a readable minimum', () => {
@@ -34,10 +34,11 @@ describe('ball visibility aid', () => {
       expect(ballAid(r, c, mode, 1280).fade).toBeGreaterThan(0.99);
     }
   });
-  it('rims: the outer (dark) width stays on one side of the 1 px palette switch for the whole flight', () => {
-    for (let c = 0; c <= 10; c += 0.1) {
-      expect(ballAid(2, c, 'high', 1280).rimDark).toBeGreaterThanOrEqual(1);
-      expect(ballAid(2, c, 'enhanced', 1280).rimDark).toBeLessThan(1);
+  it('only grows on its way to the bat', () => {
+    // It used to shrink by a quarter there. A ball of the real size grows as it comes; so must the drawn one.
+    for (const mode of ['enhanced', 'high'] as const) for (const W of [844, 1280]) {
+      let before = 0;
+      for (let c = 18; c >= 0; c -= .25) { const r = ballAid(1 + (18 - c) * .12, c, mode, W).radius; expect(r).toBeGreaterThanOrEqual(before - 1e-9); before = r; }
     }
   });
 });

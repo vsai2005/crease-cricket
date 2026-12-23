@@ -1,5 +1,18 @@
 # Resume context
 
+## Television ground · 23 December 2026 · feature/premium-graphics
+
+Roof, ribbons, lit rooms, crowd in team colours, shine on the players, clouds, score bar: [row 15](PRODUCTION_PLAN.md#a-television-ground-row-15).
+The stands' details are written once in `render/standDetail.ts` and used twice: by the phone's single stadium mesh (`render/phoneLods.ts`)
+and by the stadium's own materials. The tone curve takes about 4 % off dark colours: a material without reflections must add it back
+(see `render/onePiece.ts`), or navy turns royal blue.
+
+## Look and speed round · 23 December 2026 · feature/premium-graphics
+
+Colours, icons and ball redrawn; less work for every frame. See [row 14](PRODUCTION_PLAN.md#a-calmer-look-and-faster-frames-row-14) and the last
+part of [PERFORMANCE.md](PERFORMANCE.md). To measure speed use `tools/drawcost.mjs` on two finished builds; `playprobe` is noisier.
+To look: `tools/lookshots.mjs`. `apps/motion-lab` (a test page) still has the old colours. Next: a real phone.
+
 ## Night of 23 December 2026 · feature/premium-graphics
 
 Start with [the owner's list](PRODUCTION_PLAN.md#the-owners-list-night-of-23-december-2026): one row per part, with its checkpoint tag

@@ -5,9 +5,14 @@
  *
  * Light: the scene's sun and fill with a sky and grass bounce written into the shader (no environment map), the cloth's
  * own normal map and baked creases, and a soft edge of sky light. Shared by phones and by far players everywhere.
+ *
+ * Players who wear the same textures also share the material (`Coats`): the graphics chip is given the textures and the
+ * light once for the whole field, not once a player. What is a player's own, his number and which side's colours he has
+ * on, travels in a spare pixel of his bone texture (`badge`).
  */
 import * as THREE from 'three';
-import { KIT_GLSL, kitPart, type KitPaint } from './teamKit';
+import { underRoof, type RoofShade } from './roofShade';
+import { kitDyes, kitPart, SHARED_KIT_GLSL, type KitPaint } from './teamKit';
 
 export const PARTS = { cloth: 0, legs: 1, collar: 2, skin: 3, shoes: 4, hair: 5, eyes: 6, brows: 7, plain: 8 } as const;
 export type Part = keyof typeof PARTS;
@@ -41,54 +46,74 @@ const HALF = 2;
 
 export interface OnePiece { geometry: THREE.BufferGeometry; material: THREE.MeshLambertMaterial; refresh(): void }
 
-/**
- * `source` keeps the character's groups; `materials` are the ones it is drawn with elsewhere, so a change of kit or skin
- * there shows here too (`refresh`). `near` adds the cloth's normal map and creases.
- */
-export function onePiece(source: THREE.BufferGeometry, materials: THREE.Material[], paint: KitPaint | undefined, near: boolean, night: boolean): OnePiece {
-  const geometry = new THREE.BufferGeometry();
-  for (const key of ['position', 'normal', 'uv', 'skinIndex', 'skinWeight']) geometry.setAttribute(key, source.attributes[key]);
-  geometry.setIndex(source.index);
-  const count = source.attributes.position.count;
-  const colour = new THREE.BufferAttribute(new Uint8Array(count * 4), 4, true);
-  geometry.setAttribute('opPaint', colour);
-  const own = source.attributes.color, index = source.index!;
-  const pick = (part: Part) => materials.find(m => partOf(m.name) === part) as THREE.MeshStandardMaterial | undefined;
-  const uniforms: Record<string, { value: unknown }> = {};
-  for (const [part, name] of SAMPLERS) uniforms[name] = { value: pick(part)?.map ?? none() };
-  const cloth = pick('cloth');
-  uniforms.opClothNormal = { value: cloth?.normalMap ?? none() };
-  uniforms.opClothShade = { value: cloth?.aoMap ?? none() };
-  uniforms.opSky = { value: new THREE.Color(night ? '#8b9cc4' : '#a9c4ea') };
-  uniforms.opGround = { value: new THREE.Color(night ? '#4a5836' : '#66703c') };
-  Object.assign(uniforms, paint?.uniforms);
+const NO_KIT = [0, 0, 1, 0] as const;
+/** Put a player's four numbers in the pixel after his last bone, where the shader below looks for them. */
+export function badge(skeleton: THREE.Skeleton, paint: KitPaint | undefined) {
+  if (!skeleton.boneTexture) skeleton.computeBoneTexture();
+  const to = skeleton.boneMatrices as Float32Array, at = skeleton.bones.length * 16, from = paint?.badge() ?? NO_KIT;
+  if (at + 4 > to.length) throw new Error('no spare pixel in the bone texture'); // 70 bones fill 280 of its 400
+  let same = true;
+  for (let i = 0; i < 4; i++) if (to[at + i] !== Math.fround(from[i])) { to[at + i] = from[i]; same = false; }
+  if (!same) skeleton.boneTexture!.needsUpdate = true;
+}
 
+/** The materials of one field of players, by the textures they wear. */
+export class Coats {
+  private readonly made = new Map<string, THREE.MeshLambertMaterial>();
+  private readonly dyes = kitDyes();
+  constructor(private readonly night: boolean, private readonly roof?: RoofShade) {}
+  /** `near` adds the cloth's normal map and creases. */
+  get(materials: THREE.Material[], marks: THREE.Texture | undefined, bones: number, near: boolean): THREE.MeshLambertMaterial {
+    const pick = (part: Part) => materials.find(m => partOf(m.name) === part) as THREE.MeshStandardMaterial | undefined;
+    const maps = SAMPLERS.map(([part]) => pick(part)?.map ?? none()), cloth = pick('cloth');
+    const folds = cloth?.normalMap ?? none(), creases = cloth?.aoMap ?? none();
+    const key = [near, bones, ...[...maps, folds, creases].map(t => t.id)].join();
+    let coat = this.made.get(key);
+    if (!coat) {
+      const uniforms: Record<string, { value: unknown }> = {
+        opClothNormal: { value: folds }, opClothShade: { value: creases }, opBadge: { value: bones * 4 },
+        opSky: { value: new THREE.Color(this.night ? '#8b9cc4' : '#c2cddd') }, opGround: { value: new THREE.Color(this.night ? '#4a5836' : '#7c7d52') },
+        kitDyes: { value: this.dyes }, kitMarks: { value: marks ?? none() },
+      };
+      SAMPLERS.forEach(([, name], i) => { uniforms[name] = { value: maps[i] }; });
+      this.made.set(key, coat = underRoof(coatMaterial(uniforms, near, this.night), this.roof));
+    }
+    // An umpire wears no number; whoever comes first with one brings the sheet.
+    else if (marks) (coat.userData.marks as { value: unknown }).value = marks;
+    return coat;
+  }
+  dispose() { this.made.forEach(m => m.dispose()); this.made.clear(); }
+}
+
+function coatMaterial(uniforms: Record<string, { value: unknown }>, near: boolean, night: boolean) {
   const material = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, name: near ? 'OnePieceNear' : 'OnePiece' });
-  const kit = !!paint;
+  material.userData.marks = uniforms.kitMarks;
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 opPaint;\nvarying vec4 vPaint; varying vec2 vWear; varying vec3 vBind, vBindN;')
+      .replace('#include <common>', '#include <common>\nattribute vec4 opPaint;\nuniform int opBadge;\nvarying vec4 vPaint; varying vec2 vWear; varying vec3 vBind, vBindN; flat varying vec4 vBadge;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vPaint = vec4(opPaint.rgb * ${HALF.toFixed(1)}, opPaint.a * 255.); vWear = uv; vBind = position; vBindN = normal;`);
+        vPaint = vec4(opPaint.rgb * ${HALF.toFixed(1)}, opPaint.a * 255.); vWear = uv; vBind = position; vBindN = normal;
+        { int wide = textureSize(boneTexture, 0).x; vBadge = texelFetch(boneTexture, ivec2(opBadge % wide, opBadge / wide), 0); }`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying vec4 vPaint; varying vec2 vWear; varying vec3 vBind, vBindN;
+        varying vec4 vPaint; varying vec2 vWear; varying vec3 vBind, vBindN; flat varying vec4 vBadge;
         uniform sampler2D opCloth, opSkin, opShoes, opHair, opEyes, opBrows, opClothNormal, opClothShade;
         uniform vec3 opSky, opGround;
-        ${kit ? KIT_GLSL : ''}`)
+        ${SHARED_KIT_GLSL}`)
       .replace('#include <color_fragment>', `
         int part = int(vPaint.a + .5);
         vec2 wx = dFdx(vWear), wy = dFdy(vWear); // one set of gradients: the look-ups below sit in branches
         vec3 dye = vPaint.rgb;
         float shade = 1.;
+        kitDress(vBadge);
         if (part < 2) {
           dye *= textureGrad(opCloth, vWear, wx, wy).rgb;
           ${near ? 'shade = textureGrad(opClothShade, vWear, wx, wy).r;' : ''}
-          ${kit ? `dye *= kitCloth(vBind, vBindN, part);
-          if (part == 0) dye = mix(dye, kitInk * .86, .95 * kitMark(vBind, vBindN));` : ''}
+          dye *= kitCloth(vBind, vBindN, part);
+          if (part == 0 && vBadge.w > .5) dye = mix(dye, kitInk * .86, .95 * kitMark(vBind, vBindN));
         } else if (part == 2) {
-          ${kit ? 'dye *= kitCloth(vBind, vBindN, 2);' : ''}
+          dye *= kitCloth(vBind, vBindN, 2);
         } else if (part == 3) dye *= textureGrad(opSkin, vWear, wx, wy).rgb;
         else if (part == 4) dye *= textureGrad(opShoes, vWear, wx, wy).rgb;
         else if (part == 5) {
@@ -119,17 +144,50 @@ export function onePiece(source: THREE.BufferGeometry, materials: THREE.Material
       .replace('#include <opaque_fragment>', `
         // Skin lets a little warm light through; everything catches the sky along its edge.
         float edge = 1. - saturate(dot(normal, normalize(vViewPosition)));
+        // Every surface mirrors about 4 % of the sky or the grass. The tone curve takes that much off the dark end, so without it
+        // navy cloth lost its grey and came out royal blue.
+        outgoingLight += mix(opGround, opSky, open) * ${night ? '.026' : '.034'} * shade;
         outgoingLight += (part == 3 ? dye * vec3(.075, .022, .012) : vec3(0.)) + opSky * (.07 * edge * edge * edge * open) * (.35 + dye);
+        #if NUM_DIR_LIGHTS > 0
+        {
+          // The sun's own shine: hard and bright on helmets, pads and boots, a soft sheen on skin and cloth. Then the thin
+          // bright line it draws round whoever stands between it and the camera.
+          vec3 toEye = normalize(vViewPosition), toSun = directionalLights[0].direction, halfway = normalize(toEye + toSun);
+          float facing = dot(normal, toSun), gleam = saturate(dot(normal, halfway));
+          vec3 gloss = part == 8 ? vec3(60., .30, .05) : part == 4 ? vec3(40., .16, .04) : part == 3 ? vec3(18., .085, .04) : part == 5 || part == 6 ? vec3(34., .14, .03) : vec3(9., .014, .05);
+          float sunlit = smoothstep(-.05, .25, facing);
+          float line = edge * edge * edge * smoothstep(-.35, .45, facing);
+          vec3 sun = directionalLights[0].color;
+          #ifdef ROOF_SHADE
+            sun *= roofShare;
+          #endif
+          outgoingLight += sun * (gloss.y * pow(gleam, gloss.x) * sunlit + gloss.z * line * (.4 + 1.6 * dye));
+        }
+        #endif
         #include <opaque_fragment>`);
   };
-  material.customProgramCacheKey = () => `one-piece-${near}-${kit}-${night}`;
+  material.customProgramCacheKey = () => `one-piece-${near}-${night}`;
+  return material;
+}
 
-  const last: string[] = [], tint = new THREE.Color();
+/**
+ * `source` keeps the character's groups; `materials` are the ones it is drawn with elsewhere, so a change of kit or skin
+ * there shows here too (`refresh`).
+ */
+export function onePiece(source: THREE.BufferGeometry, materials: THREE.Material[], coat: THREE.MeshLambertMaterial): OnePiece {
+  const geometry = new THREE.BufferGeometry();
+  for (const key of ['position', 'normal', 'uv', 'skinIndex', 'skinWeight']) geometry.setAttribute(key, source.attributes[key]);
+  geometry.setIndex(source.index);
+  const count = source.attributes.position.count;
+  const colour = new THREE.BufferAttribute(new Uint8Array(count * 4), 4, true);
+  geometry.setAttribute('opPaint', colour);
+  const own = source.attributes.color, index = source.index!;
+  const last = new Float64Array(source.groups.length * 3).fill(NaN), tint = new THREE.Color();
   function refresh() {
-    for (const [i, group] of source.groups.entries()) {
-      const m = materials[group.materialIndex ?? 0] as THREE.MeshStandardMaterial, key = m.color.r + ',' + m.color.g + ',' + m.color.b;
-      if (last[i] === key) continue;
-      last[i] = key;
+    for (let i = 0; i < source.groups.length; i++) {
+      const group = source.groups[i], m = materials[group.materialIndex ?? 0] as THREE.MeshStandardMaterial, c = m.color;
+      if (last[i * 3] === c.r && last[i * 3 + 1] === c.g && last[i * 3 + 2] === c.b) continue;
+      last[i * 3] = c.r; last[i * 3 + 1] = c.g; last[i * 3 + 2] = c.b;
       const part = partOf(m.name) ?? 'plain';
       tint.copy(m.color);
       if (/HelmetGrille$/.test(m.name)) tint.multiplyScalar(.7); // steel: the mirror look it has with an environment is lost
@@ -147,5 +205,5 @@ export function onePiece(source: THREE.BufferGeometry, materials: THREE.Material
     }
   }
   refresh();
-  return { geometry, material, refresh };
+  return { geometry, material: coat, refresh };
 }

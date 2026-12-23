@@ -1,9 +1,16 @@
-import { AnimationClip, InterpolateDiscrete, MathUtils } from 'three';
+import { AnimationClip, InterpolateDiscrete, MathUtils, type KeyframeTrack } from 'three';
 import type { HumanRig } from '../rig';
 
 // A single scrubbed action has no mixer weights. Bind its tracks once per actor.
 // Always write even unchanged keys, because the previous frame added IK and pose offsets.
 const samplers = new WeakMap<HumanRig, Map<AnimationClip, (time:number)=>void>>();
+
+/** The one value of a track whose keys are all the same (most bones never change their place), else undefined. */
+function constant(track:KeyframeTrack) {
+  const { values } = track, size = track.getValueSize();
+  for (let i = size; i < values.length; i++) if (values[i] !== values[i-size]) return undefined;
+  return Array.from(values.slice(0,size));
+}
 
 function bind(rig:HumanRig, clip:AnimationClip) {
   const tracks = new Map(clip.tracks.map(track => [track.name,track]));
@@ -19,6 +26,8 @@ function bind(rig:HumanRig, clip:AnimationClip) {
         const rest = rig.restRotation(bone.name);
         return () => { bone.quaternion.copy(rest); };
       }
+      const still = constant(track);
+      if (still) return () => { target.fromArray(still); };
       const curve = track.getInterpolation() === InterpolateDiscrete
         ? track.InterpolantFactoryMethodDiscrete() : track.InterpolantFactoryMethodLinear();
       return (time:number) => { target.fromArray(curve.evaluate(time)); };

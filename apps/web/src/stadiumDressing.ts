@@ -11,16 +11,17 @@ import type { GameSnapshot } from '../../../packages/cricket';
 export const LAMPS: [number, number, number][] = [[66.4, 50.2, -75.9], [66.4, 50.2, 75.9], [-66.4, 50.2, 75.9], [-66.4, 50.2, -75.9]];
 
 export function addFloodlightGlow(scene: THREE.Scene, night: boolean) {
-  const cv = document.createElement('canvas'); cv.width = cv.height = 64;
-  const g = cv.getContext('2d')!, gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  gr.addColorStop(0, 'rgba(255,250,235,1)'); gr.addColorStop(.2, 'rgba(255,240,205,.6)'); gr.addColorStop(1, 'rgba(255,232,180,0)');
-  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+  const g = cv.getContext('2d')!, gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  // As light scatters in the air and in a lens: bright at the lamps, then a long thin tail with no edge to it.
+  for (const [at, share] of [[0, 1], [.07, .62], [.16, .3], [.3, .125], [.48, .045], [.7, .013], [1, 0]]) gr.addColorStop(at, `rgba(244,246,255,${share})`);
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
   return LAMPS.map(([x, y, z]) => {
     // Pulled 1.5 m toward the ground centre, so the glow sits in front of the lamp panel, not inside the tower.
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false, opacity: night ? .8 : .055 }));
     const k = 1 - 1.5 / Math.hypot(x, z);
-    sp.position.set(x * k, y, z * k); sp.scale.setScalar(night ? 26 : 6); sp.name = 'FloodlightGlow'; sp.renderOrder = 1;
+    sp.position.set(x * k, y, z * k); sp.scale.setScalar(night ? 46 : 8); sp.name = 'FloodlightGlow'; sp.renderOrder = 1;
     scene.add(sp); return sp;
   });
 }
@@ -97,6 +98,9 @@ export class BigScreen {
   private ctx: CanvasRenderingContext2D;
   private tex: THREE.CanvasTexture;
   private key = '';
+  private shown: unknown[] = [];
+  /** The big moment on show: FOUR, SIX, OUT or nothing. */
+  last: '' | 'FOUR' | 'SIX' | 'OUT' = '';
   constructor(scene: THREE.Scene) {
     const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 386; // 21.2 x 8 m panel
     this.ctx = cv.getContext('2d')!;
@@ -114,46 +118,51 @@ export class BigScreen {
     this.draw({ score: 0, wickets: 0, balls: 0, target: 0, overs: 1, last: '', over: [] });
   }
   update(s: GameSnapshot) {
+    // Nothing on the board changes in most frames: that is seen here, before the over is written out and compared.
+    const now = [s.phase === 'result', s.score, s.wickets, s.balls, s.target, s.overs, s.history.length, s.history.at(-1)];
+    if (now.every((v, i) => v === this.shown[i])) return;
+    this.shown = now;
     const h = s.phase === 'result' ? s.history.at(-1) : undefined, last = h ? (h.wicket ? 'OUT' : h.runs === 6 ? 'SIX' : h.runs === 4 ? 'FOUR' : '') : '';
+    this.last = last;
     const v: ScreenState = { score: s.score, wickets: s.wickets, balls: s.balls, target: s.target, overs: s.overs ?? 1, last, over: thisOver(s.history) };
     const key = JSON.stringify(v);
     if (key !== this.key) { this.key = key; this.draw(v); }
   }
   private draw(v: ScreenState) {
     const c = this.ctx, W = 1024, H = 386;
-    const bg = c.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#0b1730'); bg.addColorStop(1, '#060d1c');
+    const bg = c.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#10151f'); bg.addColorStop(1, '#0a0d14');
     c.fillStyle = bg; c.fillRect(0, 0, W, H);
-    c.fillStyle = '#ff7a1a'; c.fillRect(0, 0, W, 10); c.fillRect(0, H - 10, W, 10);
+    c.fillStyle = '#8d7a52'; c.fillRect(0, 0, W, 10); c.fillRect(0, H - 10, W, 10);
     c.textBaseline = 'middle';
-    c.font = '700 40px system-ui, sans-serif'; c.fillStyle = '#ff8a2a'; c.textAlign = 'left'; c.fillText('CREASE', 44, 58);
-    c.font = '600 30px system-ui, sans-serif'; c.fillStyle = '#9fb3d6'; c.textAlign = 'right'; c.fillText('HORIZON OVAL', W - 44, 58);
+    c.font = '700 40px system-ui, sans-serif'; c.fillStyle = '#dcbf8a'; c.textAlign = 'left'; c.fillText('CREASE', 44, 58);
+    c.font = '600 30px system-ui, sans-serif'; c.fillStyle = '#a9afb8'; c.textAlign = 'right'; c.fillText('HORIZON OVAL', W - 44, 58);
     if (v.last) {
       // Big moment: a boundary or wicket fills the screen during the result phase.
       c.textAlign = 'center'; c.font = '900 168px system-ui, sans-serif';
-      c.fillStyle = v.last === 'OUT' ? '#ff4a3d' : '#ffd23f'; c.fillText(v.last, W / 2, 205);
+      c.fillStyle = v.last === 'OUT' ? '#d8594c' : '#dcbf8a'; c.fillText(v.last, W / 2, 205);
     } else {
-      c.textAlign = 'left'; c.font = '800 138px system-ui, sans-serif'; c.fillStyle = '#ffffff';
+      c.textAlign = 'left'; c.font = '800 138px system-ui, sans-serif'; c.fillStyle = '#f3f1ea';
       c.fillText(String(v.score), 44, 192);
       const sw = c.measureText(String(v.score)).width;
-      c.font = '700 84px system-ui, sans-serif'; c.fillStyle = '#9fb3d6'; c.fillText(`/${v.wickets}`, 52 + sw, 212);
-      c.textAlign = 'right'; c.font = '600 40px system-ui, sans-serif'; c.fillStyle = '#c9d6ee';
+      c.font = '700 84px system-ui, sans-serif'; c.fillStyle = '#a9afb8'; c.fillText(`/${v.wickets}`, 52 + sw, 212);
+      c.textAlign = 'right'; c.font = '600 40px system-ui, sans-serif'; c.fillStyle = '#dedbd2';
       c.fillText(`OVERS ${Math.floor(v.balls / 6)}.${v.balls % 6} / ${v.overs}`, W - 44, 140);
       if (v.target) {
         const need = v.target - v.score, left = v.overs * 6 - v.balls;
-        c.fillStyle = '#ffd23f';
+        c.fillStyle = '#dcbf8a';
         c.fillText(need > 0 ? `NEED ${need} OFF ${left}` : 'TARGET REACHED', W - 44, 200);
-        c.font = '600 30px system-ui, sans-serif'; c.fillStyle = '#7f93b8'; c.fillText(`TARGET ${v.target}`, W - 44, 252);
+        c.font = '600 30px system-ui, sans-serif'; c.fillStyle = '#868d98'; c.fillText(`TARGET ${v.target}`, W - 44, 252);
       }
     }
     // This over: one disc per ball (runs, W for a wicket, wd / nb for extras), the next ball outlined.
-    c.textAlign = 'left'; c.font = '600 24px system-ui, sans-serif'; c.fillStyle = '#7f93b8'; c.fillText('THIS OVER', 44, 328);
+    c.textAlign = 'left'; c.font = '600 24px system-ui, sans-serif'; c.fillStyle = '#868d98'; c.fillText('THIS OVER', 44, 328);
     const slots = Math.max(6, v.over.length + 1);
     for (let i = 0; i < Math.min(slots, 9); i++) {
       const x = 230 + i * 62, y = 328, b = v.over[i];
       c.beginPath(); c.arc(x, y, 24, 0, Math.PI * 2);
-      if (b) { c.fillStyle = b === 'W' ? '#ff4a3d' : b === '4' || b === '6' ? '#ffd23f' : '#22324f'; c.fill(); }
-      else { c.strokeStyle = i === v.over.length ? '#ffd23f' : '#2a3a58'; c.lineWidth = 3; c.stroke(); }
-      if (b) { c.fillStyle = b === '4' || b === '6' ? '#0b1730' : '#ffffff'; c.textAlign = 'center'; c.font = `700 ${b.length > 1 ? 18 : 26}px system-ui, sans-serif`; c.fillText(b, x, y + 1); }
+      if (b) { c.fillStyle = b === 'W' ? '#d8594c' : b === '4' || b === '6' ? '#dcbf8a' : '#2a303b'; c.fill(); }
+      else { c.strokeStyle = i === v.over.length ? '#dcbf8a' : '#3a414d'; c.lineWidth = 3; c.stroke(); }
+      if (b) { c.fillStyle = b === '4' || b === '6' ? '#10151f' : '#f3f1ea'; c.textAlign = 'center'; c.font = `700 ${b.length > 1 ? 18 : 26}px system-ui, sans-serif`; c.fillText(b, x, y + 1); }
     }
     this.tex.needsUpdate = true;
   }

@@ -35,9 +35,12 @@ export function toneCurve(search = typeof location === 'undefined' ? '' : locati
   return q === 'agx' || q === 'aces' || q === 'neutral' ? q : DEFAULT_TONE;
 }
 export const DEFAULT_TONE: ToneCurve = 'neutral';
-/** Broadcast grade: an S-curve (darks down, lights up) and more saturation. The post chain applies it as a LUT
- * (postfx.ts gradeLut); Performance has no post chain, so its tone mapping applies the same numbers. */
-export const GRADE = { curve: 0.16, saturation: 1.15 } as const;
+/** Broadcast grade: an S-curve (darks down, lights up), colours at about the strength a camera records (15 % more was
+ * candy-coloured: lime grass, orange and blue shirts that glowed), and film's split of cool shadows and warm lights. The
+ * post chain applies it as a LUT (postfx.ts gradeLut); Performance has no post chain, so its tone mapping does the same. */
+export const GRADE = { curve: 0.17, saturation: 0.96, split: 0.075 } as const;
+/** How much warmer (above 0) or cooler a tone of this brightness is drawn. Black, white and mid grey stay put. */
+export const splitTone = (l: number) => GRADE.split * 4 * l * (1 - l) * (l - .48);
 /** Neutral tone mapping followed by GRADE, for direct rendering. Used by materials only (the post chain has its own). */
 export function gradedNeutral(): ToneMapping {
   ShaderChunk.tonemapping_pars_fragment = ShaderChunk.tonemapping_pars_fragment.replace('vec3 CustomToneMapping( vec3 color ) { return color; }', `
@@ -45,6 +48,8 @@ vec3 CustomToneMapping( vec3 color ) {
   vec3 c = pow( clamp( NeutralToneMapping( color ), 0.0, 1.0 ), vec3( 1.0 / 2.2 ) );
   c -= ${GRADE.curve.toFixed(3)} * c * ( 1.0 - c ) * ( 1.0 - 2.0 * c );
   c = mix( vec3( dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ) ), c, ${GRADE.saturation.toFixed(3)} );
+  float l = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ), warm = ${(GRADE.split * 4).toFixed(3)} * l * ( 1.0 - l ) * ( l - 0.48 );
+  c += vec3( warm, warm * 0.25, - warm );
   return pow( clamp( c, 0.0, 1.0 ), vec3( 2.2 ) );
 }`);
   return CustomToneMapping;
@@ -56,7 +61,7 @@ export const SUN_POSITION = { day: [30, 33, 15], night: [30, 48, 15] } as const;
 export const DIRECTIONAL_LIGHT = {
   // Sun and sky in about the ratio of a clear afternoon (it was close to equal, which flattened faces and cloth). The fill
   // follows the camera (stadium.ts) and only lifts the faces that look away from the sun.
-  day: { key: 4.5, fill: 0.3 },
+  day: { key: 4.5, fill: 0.75 },
   // The playing area under floodlights is the brightest thing in the ground, and even all over: television asks for 1,000
   // lux and more on the players from every side (Free TV Australia OP-31). The stands stay much darker.
   night: { key: 3.1, fill: 2.9 },
@@ -76,9 +81,10 @@ export const AMBIENT = {
 export const SKY_BACKGROUND = { day: 0.9, night: 0.2 } as const;
 /** How much of the floodlight falls on the stands. */
 export const STANDS_AT_NIGHT = 0.26;
-/** Graphics V2 (plan part 4): linear haze for the far stands only; the field (boundary ~75 m) is never fogged.
- * The old exponential fog put 11-24 % grey on the outfield at 100-150 m. */
-export const STADIUM_FOG = { day: { near: 220, far: 1100 }, night: { near: 200, far: 900 } } as const;
+/** Haze between the camera and the far stands: about 7 % at the seats behind the bowler, 15 % at the back of the ground, and
+ * none on the field in front of the rope. Without any, the far side was as black and sharp as the batter's helmet and the
+ * ground had no depth. (An early version put 11-24 % grey on the outfield: too much.) */
+export const STADIUM_FOG = { day: { near: 72, far: 620 }, night: { near: 80, far: 900 } } as const;
 
 /** Keep bloom concentrated at the floodlight lenses. */
 export const FLOODLIGHT_EMISSIVE = { day: 0.12, night: 7 } as const;

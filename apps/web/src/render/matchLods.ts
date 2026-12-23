@@ -1,8 +1,10 @@
-import { phoneGround, phonePlayer, phoneWickets, type ShellLight } from './phoneLods';
+import { phoneBats, phoneGround, phonePlayer, phoneTurf, phoneWickets, type ShellLight } from './phoneLods';
+import { lateSky } from './lateSky';
 import * as THREE from 'three';
 import { floodlitShadowMaterial, fourTimes, groundShadow, groundShadowMaterial } from './groundShadow';
-import { onePiece, onePieceable, type OnePiece } from './onePiece';
+import { badge, Coats, onePiece, onePieceable, type OnePiece } from './onePiece';
 import type { KitPaint } from './teamKit';
+import type { RoofShade } from './roofShade';
 import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
 
 // Keep the original vertex buffers (including skinning and crowd VAT addresses).
@@ -32,6 +34,18 @@ function reduce(g: THREE.BufferGeometry, fraction: number, materials?: THREE.Mat
     for (const i of out) indices.push(i);
   }
   lod.setIndex(indices);
+  return lod;
+}
+
+/** The same small thing (a ball, a bat's grip) with a share of its triangles, kept within one per cent of its shape. */
+function lighter(g: THREE.BufferGeometry, fraction: number) {
+  const pos = g.attributes.position, points = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) { points[3*i] = pos.getX(i); points[3*i+1] = pos.getY(i); points[3*i+2] = pos.getZ(i); }
+  const all = Uint32Array.from({length: g.index?.count ?? pos.count}, (_, i) => g.index?.getX(i) ?? i);
+  const [out] = MeshoptSimplifier.simplify(all, points, 3, 3*Math.ceil(all.length*fraction/3), .01, []);
+  const lod = new THREE.BufferGeometry();
+  for (const [name, a] of Object.entries(g.attributes)) lod.setAttribute(name, a);
+  lod.setIndex(new THREE.BufferAttribute(out, 1));
   return lod;
 }
 
@@ -79,8 +93,12 @@ export interface LodOptions {
   toSun?: THREE.Vector3;
   /** Light of the one-piece stand shell. */
   shell?: ShellLight;
+  /** The stadium's own shadow on the field. */
+  roof?: RoofShade;
   /** Pictures of spectators are on the seats. */
   people?: () => boolean;
+  /** Told what the camera sees, before each drawing of the scene. */
+  look?: (view: THREE.Frustum) => void;
 }
 
 /** Player LODs install with the match; the crowd attaches later through `setCrowd` once it has streamed in. */
@@ -90,11 +108,12 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
   const cache = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
   const distant = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
   const faces = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
-  const shadeOf = options.night ? floodlitShadowMaterial(.2) : options.toSun && groundShadowMaterial(options.toSun, .5);
+  const shadeOf = options.night ? floodlitShadowMaterial(.2) : options.toSun && groundShadowMaterial(options.toSun, .5, options.roof);
   // A shadow is only an outline: a third of the far body's triangles draw the same one.
   const outlines = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
   const onGrass = (g: THREE.BufferGeometry) => { let o = outlines.get(g); if (!o) { o = reduce(g, .34); if (options.night) o = fourTimes(o); outlines.set(g, o); } return o; };
   type Whole = { close: OnePiece; distant: OnePiece };
+  const coats = new Coats(!!options.night, options.roof);
   const players = roots.flatMap(root => {
     const mesh = root.getObjectByName('CharacterMerged');
     if (!(mesh instanceof THREE.SkinnedMesh) || !Array.isArray(mesh.material) || !mesh.geometry.index) return [];
@@ -116,13 +135,15 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
     let whole: Whole | undefined;
     const inOnePiece = onePieceable(materials) ? () => {
       if (whole) return whole;
-      const face = faces.get(near) ?? reduce(near, .3, materials, true), paint = options.paint?.(root), night = !!options.night;
+      const face = faces.get(near) ?? reduce(near, .3, materials, true), marks = options.paint?.(root)?.uniforms.kitMarks.value as THREE.Texture | undefined;
       faces.set(near, face);
-      return whole = { close: onePiece(face, materials, paint, true, night), distant: onePiece(longShot, materials, paint, false, night) };
+      const coat = (close: boolean) => coats.get(materials, marks, mesh.skeleton.bones.length, close);
+      return whole = { close: onePiece(face, materials, coat(true)), distant: onePiece(longShot, materials, coat(false)) };
     } : undefined;
     let cast: THREE.SkinnedMesh | undefined;
     const onTurf = (make: boolean) => make && shadeOf ? cast ??= groundShadow(mesh, shadeOf) : cast;
-    return [{root,mesh,near,far,longShot,materials,inOnePiece,noSun,onTurf,made:()=>whole,swapped:false,phone:null as ReturnType<typeof phonePlayer>|null}];
+    const paint = options.paint?.(root);
+    return [{root,mesh,paint,near,far,longShot,materials,inOnePiece,noSun,onTurf,made:()=>whole,swapped:false,phone:null as ReturnType<typeof phonePlayer>|null}];
   });
   let crowdLods:{crowd:THREE.InstancedMesh,cull:(camera:THREE.Camera)=>void,full:THREE.BufferGeometry,seats:THREE.BufferGeometry,distantSeats:THREE.BufferGeometry}|undefined;
   const setCrowd=(crowd:THREE.InstancedMesh)=>{
@@ -139,15 +160,13 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
   const at=new THREE.Vector3();
   // Skinning reads bone matrices even when the render-list walk skips a
   // bone-only subtree. Keep any branches with props (notably HandBall).
-  const boneOnly:THREE.Bone[]=[];
   for(const root of roots)root.traverse(o=>{
     if(!(o instanceof THREE.Bone)||o.parent instanceof THREE.Bone)return;
     let prop=false;
     o.traverse(child=>{if(child instanceof THREE.Mesh)prop=true;});
-    if(!prop&&o.visible)boneOnly.push(o);
+    if(!prop)o.visible=false;
   });
   let wickets:ReturnType<typeof phoneWickets>|undefined;
-  let lastPacked=false;
   const flat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
   // Graphics V2: the phone path has no environment light, so players lit from behind (the batting camera faces the
   // sun) turned grey. A third of the kit colour lights itself, so whites stay white in shade.
@@ -156,19 +175,33 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
   let ground:ReturnType<typeof phoneGround>|undefined;
   let priming = false;
   const seen=new THREE.Frustum(), seenVP=new THREE.Matrix4(), patch=new THREE.Sphere(new THREE.Vector3(),2.7);
-  // Phone Performance: the far batter's bat is a few pixels, so its sticker and cane are not worth a call each.
-  const slivers:THREE.Object3D[]=[], hiddenSlivers:THREE.Object3D[]=[];
-  scene.traverse(o=>{if(/^Bat_[34]$/.test(o.name))slivers.push(o);});
-  scene.onBeforeRender = (_renderer, _scene, camera) => {
+  // The ball in the bowler's hand is 6,500 triangles for a few pixels, 20 m away. The ball in play keeps all of its own:
+  // it fills a good part of the screen as it reaches the bat.
+  const held=scene.getObjectByName('HandBall'), leather=held instanceof THREE.Mesh?held as THREE.Mesh<THREE.BufferGeometry>:undefined;
+  const ownLeather=leather?.geometry, plainLeather=ownLeather&&lighter(ownLeather,.16);
+  let bats:ReturnType<typeof phoneBats>, smallThings=false;
+  let turf:ReturnType<typeof phoneTurf>, sky:ReturnType<typeof lateSky>|undefined, backdrop:THREE.Scene['background']=null;
+  scene.onBeforeRender = (renderer, _scene, camera) => {
     const packed=lightTier(),small=phoneDisplay(); // packed: the Performance setting's way of drawing, on any device
     if(packed&&!ground)ground=phoneGround(scene,options.shell);
     if((small||packed)&&!wickets)wickets=phoneWickets(scene); // instanced stumps and bails (10 calls -> 2)
-    if(packed!==lastPacked){
-      for(const bone of boneOnly)bone.visible=!packed;
-      lastPacked=packed;
+    if(packed!==smallThings){
+      smallThings=packed;
+      if(leather){leather.geometry=packed?plainLeather!:ownLeather!;for(const seam of leather.children)seam.visible=!packed;}
+      if(packed){bats??=phoneBats(scene,g=>lighter(g,.1));turf??=phoneTurf(scene,options.shell);}
+      bats?.show(packed);
+      turf?.show(packed);
     }
     wickets?.draw(small||packed);
     ground?.show(packed,options.people?.());
+    seen.setFromProjectionMatrix(seenVP.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    if(packed)ground?.look(seen);
+    options.look?.(seen);
+    if(renderer&&scene.background instanceof THREE.Texture){
+      sky??=lateSky(renderer as unknown as THREE.WebGLRenderer,scene.background as THREE.Texture<{height:number}>,scene);
+      backdrop=scene.background;scene.background=null; // for this drawing only
+    }
+    if(sky)sky.mesh.visible=!!backdrop;
     if(crowdLods?.crowd.visible)crowdLods.cull(camera);
     eye.setFromMatrixPosition(camera.matrixWorld);
     const low=performanceTier();
@@ -183,10 +216,6 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
       mesh.castShadow=false;unshadowed.push(mesh);
     }
     let odd=false;
-    seen.setFromProjectionMatrix(seenVP.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
-    if(packed){
-      if(!priming)for(const o of slivers)if(o.visible&&at.setFromMatrixPosition(o.matrixWorld).distanceToSquared(eye)>144){o.visible=false;hiddenSlivers.push(o);}
-    }
     for (const player of players) {
       const {root,mesh,near,far,longShot,materials}=player;
       const d2=root.position.distanceToSquared(eye);
@@ -202,6 +231,7 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
         if(player.inOnePiece){
           const whole=player.inOnePiece(),piece=(priming?(odd=!odd):d2<(packed?144:0))?whole.close:whole.distant;
           piece.refresh();
+          badge(mesh.skeleton,player.paint);
           mesh.geometry=piece.geometry;
           mesh.material=piece.material;
           // Performance has no shadow map: the nearer players' shadows are pressed onto the turf.
@@ -225,9 +255,8 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
   };
   // Kit changes and tier transitions must see the authored materials.
   scene.onAfterRender=()=>{
+    if(backdrop){scene.background=backdrop;backdrop=null;}
     for(const o of unshadowed)o.castShadow=true;
-    for(const o of hiddenSlivers)o.visible=true;
-    hiddenSlivers.length=0;
     unshadowed.length=0;
     for(const p of players)if(p.swapped){p.mesh.material=p.materials;p.swapped=false;}
   };
@@ -248,14 +277,18 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
     ground?.show(false);
     wickets?.dispose();
     flat.dispose();
+    coats.dispose();
     shadeOf?.dispose();
     for(const p of players){
       p.phone?.geometry.dispose();
       const whole=p.made();
-      if(whole)for(const piece of [whole.close,whole.distant]){piece.geometry.dispose();piece.material.dispose();}
+      if(whole)for(const piece of [whole.close,whole.distant])piece.geometry.dispose();
     }
     for(const g of faces.values())g.dispose();
     for(const g of outlines.values())g.dispose();
+    if(leather&&ownLeather){leather.geometry=ownLeather;for(const seam of leather.children)seam.visible=true;}
+    plainLeather?.dispose();
+    bats?.show(false);bats?.dispose();turf?.dispose();sky?.dispose();
     for (const [near,far] of cache) { near.dispose(); far.dispose(); }
     for (const lod of distant.values()) lod.dispose();
     if (crowdLods) {

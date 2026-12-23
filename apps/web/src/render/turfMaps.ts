@@ -27,7 +27,8 @@ function noise(x: number, y: number, period: number, seed: number): number {
   return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
 }
 
-function fbm(u: number, v: number, base: number, seed: number): number {
+/** Tileable cloudy noise, 0 to 1, with `base` lumps across. */
+export function fbm(u: number, v: number, base: number, seed: number): number {
   let sum = 0, amp = 0.5, norm = 0;
   for (let o = 0; o < 4; o++) {
     const f = base << o;

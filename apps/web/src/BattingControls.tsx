@@ -44,7 +44,7 @@ const ICONS: Record<BattingButton, ReactNode> = {
   run: <><circle cx="14.800" cy="4.600" r="1.900" fill="currentColor" stroke="none" /><path d="m13 8.500-3.500 4 3.800 2.700-1.300 5.300M9.500 12.500 6 14M13 8.500 9.300 7.600 6.700 10M13 8.500l3 3 3-.7M10 16l-3 4.200" /></>,
   stop: <path d="M8 11V5.700a1.300 1.300 0 0 1 2.600 0V10M10.600 10V4.300a1.300 1.300 0 0 1 2.600 0V10M13.200 10V5.300a1.300 1.300 0 0 1 2.600 0V12M15.800 11V8a1.300 1.300 0 0 1 2.600 0v6c0 4-2.600 6.800-6.200 6.800-2.700 0-4.300-1.300-5.500-3.600L4.300 13a1.300 1.300 0 0 1 2.300-1.300L8 13.800" />,
 };
-const Icon = ({ id }: { id: BattingButton }) => <svg className="bat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.900" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{ICONS[id]}</svg>;
+const Icon = ({ id }: { id: BattingButton }) => <svg className="bat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.500" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{ICONS[id]}</svg>;
 
 function ShotControl({ input, id, layout, confidence }: { input: BattingInput; id: BattingButton; layout: BattingLayout; confidence?: number }) {
   const label = controlLabel(id, input.style);
@@ -52,10 +52,10 @@ function ShotControl({ input, id, layout, confidence }: { input: BattingInput; i
   const [shown] = useState(() => performance.now());
   const running = id === 'run' || id === 'stop';
   const loft = id === 'loft' ? input.loft : undefined;
-  // Loft carries the batter's confidence as a ring (the confidence bar over the batter was removed): green once lofted
-  // shots are safe (LOFT_CONFIDENCE), amber below.
+  // Loft carries the batter's confidence as a ring (the confidence bar over the batter was removed): brass once lofted
+  // shots are safe (LOFT_CONFIDENCE), grey below.
   const ring = id === 'loft' && confidence !== undefined
-    ? { '--confidence': `${Math.round(confidence * 100)}%`, '--confidence-colour': confidence >= LOFT_CONFIDENCE ? '#5fe08a' : '#f0b54a' } : {};
+    ? { '--confidence': `${Math.round(confidence * 100)}%`, '--confidence-colour': confidence >= LOFT_CONFIDENCE ? '#dcbf8a' : '#a9afb8' } : {};
   return <button type="button" className={`bat-control${id === 'loft' && confidence !== undefined ? ' with-confidence' : ''}`} data-control={id}
     style={{ ...placementStyle(layout, id, input.style), ...ring } as CSSProperties}
     aria-label={label + (id === 'loft' && confidence !== undefined ? `, batter confidence ${Math.round(confidence * 100)}%` : '')} aria-pressed={loft}
@@ -84,7 +84,7 @@ function ShotControl({ input, id, layout, confidence }: { input: BattingInput; i
 function StickRim({ aim, covered }: { aim: MapDot; covered: boolean }) {
   const aimed = Math.hypot(aim.x, aim.y) > 0, turn = Math.atan2(aim.x, aim.y) * 180 / Math.PI;
   return <svg className="bat-stick-rim" viewBox="-50 -50 100 100" aria-hidden>
-    {[0, 90, 180, 270].map(a => <path key={a} d="M-4-36 0-40.500 4-36" transform={`rotate(${a})`} />)}
+    {[0, 90, 180, 270].map(a => <path key={a} d="M-3.200-38.500 0-41.700 3.200-38.500" transform={`rotate(${a})`} />)}
     {aimed && <path className={covered ? 'lit covered' : 'lit'} d="M-17.800-43.200A46.700 46.700 0 0 1 17.800-43.200" transform={`rotate(${turn})`} />}
   </svg>;
 }

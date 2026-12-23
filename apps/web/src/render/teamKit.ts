@@ -10,12 +10,14 @@ import { AWAY, HOME, type Team } from '../../../../packages/cricket/teams';
 export type TeamSide = 'home' | 'away';
 export interface TeamColours { main: string; side: string; trim: string; legs: string; pads: string; ink: string }
 export const TEAM_COLOURS: Record<TeamSide, TeamColours> = {
-  home: { main: '#1f55c4', side: '#12265e', trim: '#5fd0f2', legs: '#1b46a6', pads: '#3f74e0', ink: '#ffffff' },
-  away: { main: '#f0601c', side: '#1c2440', trim: '#ffc247', legs: '#1c2440', pads: '#4a5578', ink: '#ffffff' },
+  home: { main: '#224a90', side: '#1a2a56', trim: '#a9c3d6', legs: '#1e3158', pads: '#4a628f', ink: '#f6f4ee' },
+  away: { main: '#b94a1c', side: '#26304c', trim: '#d6b06a', legs: '#26304c', pads: '#454e69', ink: '#f6f4ee' },
 };
 const TEAMS: Record<TeamSide, Team> = { home: HOME, away: AWAY };
 
 const CELLS = 5, PER_TEAM = 11; // the atlas is 5 x 5 names and numbers, home first
+
+const WHITES_INK = '#1c2a4e'; // the number on whites
 
 /** Names and numbers of both sides, white on nothing: only the alpha is read. */
 export function marksTexture(cell = 192): THREE.Texture {
@@ -32,6 +34,11 @@ export function marksTexture(cell = 192): THREE.Texture {
       c.fillText(String(p.number), x, y + cell * .9, cell * .8);
     });
   }
+  if (c) {
+    // The three places left over hold the name on the chest.
+    c.font = `800 ${Math.round(cell * .8)}px "Barlow Condensed", "Arial Narrow", Arial, sans-serif`;
+    c.fillText('CREASE', 3.5 * cell, 4.78 * cell, 2.86 * cell);
+  }
   const texture = new THREE.CanvasTexture(canvas);
   texture.anisotropy = 4;
   return texture;
@@ -47,6 +54,8 @@ export function marksCell(team: TeamSide, player: number): [number, number] {
 export class KitPaint {
   readonly uniforms: Record<string, { value: unknown }>;
   private team: TeamSide = 'home';
+  /** For players who share one material (onePiece.ts): 1 whites, 2 home colours, 3 away colours. 0 is no kit at all. */
+  private dress = 1;
   constructor(marks: THREE.Texture, private player = 0) {
     this.uniforms = {
       kitMain: { value: new THREE.Color() }, kitSide: { value: new THREE.Color() }, kitTrim: { value: new THREE.Color() },
@@ -61,8 +70,9 @@ export class KitPaint {
     const c = TEAM_COLOURS[team], u = this.uniforms;
     (u.kitMain.value as THREE.Color).set(c.main); (u.kitSide.value as THREE.Color).set(c.side);
     (u.kitTrim.value as THREE.Color).set(c.trim); (u.kitLegs.value as THREE.Color).set(c.legs);
-    (u.kitInk.value as THREE.Color).set(coloured ? c.ink : '#1c2a4e');
+    (u.kitInk.value as THREE.Color).set(coloured ? c.ink : WHITES_INK);
     u.kitOn.value = coloured ? 1 : 0;
+    this.dress = !coloured ? 1 : team === 'home' ? 2 : 3;
     this.number(this.player);
   }
   /** Who it is: the place in the side's list (teams.ts). */
@@ -73,13 +83,16 @@ export class KitPaint {
   }
   /** A left-handed striker is drawn as a mirror picture: his name and number are written the other way round for that. */
   mirror(on: boolean) { this.uniforms.kitFlip.value = on ? -1 : 1; }
+  /** Everything about this one player's shirt in four numbers: the corner of his name and number, which way round, and the dress. */
+  badge(): readonly [x: number, y: number, flip: number, dress: number] {
+    const { x, y } = this.uniforms.kitCell.value as THREE.Vector3;
+    return [x, y, this.uniforms.kitFlip.value as number, this.dress];
+  }
   get who() { return TEAMS[this.team].players[this.player % PER_TEAM]; }
 }
 
 /** `kitCloth(p, n, part)`: the dye at a point of the bind pose. part 0 shirt, 1 trousers, 2 collar and waistband. */
-export const KIT_GLSL = /* glsl */`
-uniform vec3 kitMain, kitSide, kitTrim, kitLegs, kitInk, kitCell;
-uniform float kitOn, kitFlip;
+const KIT_PATTERN = /* glsl */`
 uniform sampler2D kitMarks;
 float kitBand(float d, float w) { float a = fwidth(d) + 1e-4; return 1. - smoothstep(w - a, w + a, abs(d)); }
 vec3 kitCloth(vec3 p, vec3 n, int part) {
@@ -111,14 +124,36 @@ vec3 kitCloth(vec3 p, vec3 n, int part) {
   c = mix(c, kitTrim, smoothstep(.412, .414, ax));
   return c;
 }
-/** Name and number across the shoulder blades (0..1). */
+/** Name and number across the shoulder blades, and the ground's name on the chest (0..1). */
 float kitMark(vec3 p, vec3 n) {
   vec2 at = vec2(.145 - p.x * kitFlip, p.y - 1.135) / .29;
   vec2 cell = clamp(at, 0., 1.);
-  float ink = texture2D(kitMarks, kitCell.xy + cell * kitCell.z).a;
+  bool chest = n.z > .2 && p.z > .02;
+  vec2 on = vec2(.5 + p.x * kitFlip / .27, (p.y - 1.222) / .09), sign_ = clamp(on, 0., 1.);
+  float ink = texture2D(kitMarks, chest ? vec2(.4 + .6 * sign_.x, .2 * sign_.y) : kitCell.xy + cell * kitCell.z).a;
+  if (chest) return ink * step(abs(on.x - .5), .499) * step(abs(on.y - .5), .499);
   return ink * step(n.z, -.15) * step(p.z, -.06) * step(abs(at.x - .5), .499) * step(abs(at.y - .5), .499);
 }
 `;
+
+/** One player's colours as uniforms of his own material. */
+export const KIT_GLSL = `
+uniform vec3 kitMain, kitSide, kitTrim, kitLegs, kitInk, kitCell;
+uniform float kitOn, kitFlip;` + KIT_PATTERN;
+
+/** The colours of both sides in one material: `kitDress(badge)` puts on those of the player being drawn. */
+export const SHARED_KIT_GLSL = `
+uniform vec3 kitDyes[11];
+vec3 kitMain, kitSide, kitTrim, kitLegs, kitInk, kitCell;
+float kitOn, kitFlip;` + KIT_PATTERN + `
+void kitDress(vec4 badge) {
+  int dress = int(badge.w + .5), side = dress == 3 ? 5 : 0;
+  kitOn = dress > 1 ? 1. : 0.; kitFlip = badge.z; kitCell = vec3(badge.xy, ${(1 / CELLS).toFixed(4)});
+  kitMain = kitDyes[side]; kitSide = kitDyes[side + 1]; kitTrim = kitDyes[side + 2]; kitLegs = kitDyes[side + 3];
+  kitInk = kitDyes[dress > 1 ? side + 4 : 10];
+}
+`;
+export const kitDyes = () => [...[TEAM_COLOURS.home, TEAM_COLOURS.away].flatMap(c => [c.main, c.side, c.trim, c.legs, c.ink]), WHITES_INK].map(c => new THREE.Color(c));
 
 const PART = { shirt: 0, trousers: 1, collar: 2 } as const;
 export type KitPart = keyof typeof PART;

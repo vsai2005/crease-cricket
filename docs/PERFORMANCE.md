@@ -167,3 +167,56 @@ Finished builds, four alternating runs each, 4x CPU slowdown, phone-size window,
 | Live site (`d69833c`) | 29.6 / 29.4 / 29.4 / 29.1 | 33.3 ms | 36.7 to 41.4 ms | 14.2 to 15.3 ms | 34 | 759 to 801 px wide |
 
 The rate is the same: under this slow-down both settle at 30 a second. The slowest frames are about 4 ms longer than on the live site, at roughly three times the pixels.
+
+### After the look and speed round (23 December 2026)
+
+"Before" is `9da0684`, "now" the finished build of this round. Phone-size window (844 x 390, sharpness 2), Performance setting, this
+laptop. **No real phone was measured.**
+
+**The same frames, drawn by both builds** (`tools/drawcost.mjs`: a spell of play is recorded once and drawn again by each build, in
+turns; every frame keeps its best time):
+
+| Milliseconds for one frame | Before | Now |
+| --- | ---: | ---: |
+| Whole frame, waiting for the graphics chip (`WAIT=1`): mean / slowest 5 % from | 21.0 / 25.2 | 16.3 / 19.3 |
+| Processor only: mean / slowest 5 % from | 8.0 / 11.5 | 5.4 / 7.7 |
+| Balanced on the same window, whole frame: mean | 42.8 | 38.7 |
+| Balanced on a computer (1280 x 720), whole frame: mean | 40.0 | 38.4 |
+
+**Real play** (`tools/playprobe.mjs`, two runs each in turns, 10 s):
+
+| Processor slowed down | Frames a second, before | Now | Script work, middle, before | Now |
+| --- | --- | --- | --- | --- |
+| 2 times | 48.9 / 48.4 | 56.9 / 56.9 | 14.1 / 14.1 ms | 9.1 / 7.4 ms |
+| 4 times | 32.0 / 32.5 | 32.0 / 31.8 | 16.7 / 15.2 ms | 11.9 / 11.3 ms |
+
+At 4 times both builds stay at the steady 30 a phone is held to (`PhoneRate`), so the gain there is room to spare, not more pictures.
+One frame went from 40 draws and 219,000 triangles to 34 and 147,000.
+
+What did it:
+
+- **Only what is in view is sent to the chip** (`render/ring.ts`). The stands and 21,000 spectators are kept in order round the ground, twice
+  over, so the arc in view is one run and still one draw. About 2.4 ms.
+- **The sky is painted last**, only where nothing hides it (`render/lateSky.ts`; on every setting since the next round). About 0.9 ms.
+- **Grass without reflections** on Performance (`phoneTurf`). A formula fitted to the full material gives back the light they added; the mean
+  colour differs by less than .001. About 0.75 ms.
+- **Bones that did not move are not worked out again** (`render/stillBones.ts`), and nothing is uploaded for a player standing still.
+- **All players share their materials** (`Coats` in `render/onePiece.ts`); a bat is one draw; the ball in the bowler's hand has 800 triangles, not 6,500.
+
+Tried and left out, no gain on this laptop: drawing the players before the grass, and simpler shaders for the pitch and the crowd.
+
+### After the television ground (23 December 2026)
+
+Row 15 of the plan added the roof's shadow, ribbons, lit rooms, shine on the players and clouds. Three finished builds in turns: `9da0684`,
+the look and speed round above, and this one. Same laptop and method. **No real phone was measured.**
+
+| Milliseconds for one frame | `9da0684` | Look and speed round | Now |
+| --- | ---: | ---: | ---: |
+| Performance, phone window, whole frame: mean / slowest 5 % from | 22.1 / 26.1 | 17.1 / 22.0 | 18.4 / 23.6 |
+| Performance, phone window, processor only: mean / slowest 5 % from | 8.9 / 15.3 | 6.8 / 12.0 | 5.8 / 9.7 |
+| Balanced on a computer, whole frame: mean / slowest 5 % from | 42.2 / 48.1 | 39.2 / 45.4 | 39.2 / 45.8 |
+
+Real play, Performance, processor slowed down 2 times, two runs of 8 s each: 53.1 / 49.8 frames a second on `9da0684`, 57.5 / 56.1 now.
+
+The new picture costs the graphics chip about 1.2 ms a frame on Performance, a quarter of what the round before had saved. The roof's shadow is drawn once,
+while the game loads; the ribbon is one draw.

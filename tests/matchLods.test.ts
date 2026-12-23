@@ -36,13 +36,15 @@ it('draws each player in one call on the light path, then restores the original 
   for(const player of [striker,near,far])expect(player.mesh.material).toBeInstanceOf(THREE.MeshLambertMaterial);
   expect(wicket.visible).toBe(false);
   expect(stand.visible).toBe(false);
-  for(const mesh of [pitch,grass,score])expect(mesh.visible).toBe(true);
+  for(const mesh of [pitch,grass])expect(mesh.visible).toBe(true);
+  expect(score.visible).toBe(false); // the dark panel behind the big screen is part of the stands' one mesh
   scene.onAfterRender(...args);
   for(const player of [striker,near,far])expect(player.mesh.material).toBe(player.materials);
   enabled=false;
   scene.onBeforeRender(...args);
   expect(wicket.visible).toBe(true);
   expect(stand.visible).toBe(true);
+  expect(score.visible).toBe(true);
   expect(far.mesh.material).toBe(far.materials);
   expect(far.mesh.geometry.groups.length).toBeGreaterThan(0);
   scene.onAfterRender(...args);

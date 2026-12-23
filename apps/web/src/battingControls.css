@@ -1,9 +1,14 @@
+/* One material for everything the thumbs touch: smoked glass with a hairline edge and white signs. One accent, pale brass,
+   marks the main button and what is switched on. Colour is kept for the cricket. No blur behind the glass: it would cost a
+   phone part of every frame. */
 .manual-batting, .bat-layout-editor {
-  --bat-panel: #0a1529d9;
-  --bat-rim: #b8c9df75;
-  --bat-green: #79e9a8;
-  --bat-yellow: #f5be55;
-  --bat-red: #b64750;
+  --bat-panel: #0b0e13d6;
+  --bat-rim: #ffffff3d;
+  --bat-ink: #f3f1ea;
+  --bat-brass: #dcbf8a;
+  --bat-green: #9fc7ab;
+  --bat-yellow: #dcbf8a;
+  --bat-red: #8f4a46;
   --bat-side: max(16px, env(safe-area-inset-right));
   --bat-left: max(16px, env(safe-area-inset-left));
   --bat-bottom: max(16px, env(safe-area-inset-bottom));
@@ -12,28 +17,27 @@
 main.manual-batting { min-height: 0; }
 .bat-control-layer { position: absolute; inset: 0; z-index: 8; pointer-events: none; }
 .bat-control {
-  --tint: #8fb4d6;
   position: absolute;
   display: grid;
   place-content: center;
   justify-items: center;
-  gap: 2px;
+  gap: 4px;
   width: var(--control-size);
   height: var(--control-size);
   min-width: 56px;
   min-height: 56px;
-  border: 2px solid color-mix(in srgb, var(--tint) 78%, #fff 8%);
+  border: 1px solid #ffffff42;
   border-radius: 50%;
-  background:
-    radial-gradient(circle at 50% -12%, #ffffff47, #ffffff0d 46%, transparent 58%),
-    radial-gradient(circle at 50% 38%, color-mix(in srgb, var(--tint) 42%, #0b1830d9), #071022db 88%);
-  box-shadow: 0 0 0 3px #050c1a66, inset 0 -8px 14px #02081066, 0 5px 14px #02060f8c;
-  color: #fff;
-  text-shadow: 0 1px 2px #020814;
-  font-size: clamp(11px, 1.1vw, 13px);
-  font-weight: 700;
-  transition: transform .08s ease-out, filter .08s;
-  line-height: 1.04;
+  background: linear-gradient(180deg, #232932b8, #0c0f14cc);
+  box-shadow: 0 0 0 1px #05070a73, inset 0 1px 0 #ffffff1f, 0 6px 16px #03050859;
+  color: var(--bat-ink);
+  font-family: 'Barlow Condensed', Inter, sans-serif;
+  font-size: clamp(12px, 1.25vw, 14px);
+  font-weight: 600;
+  letter-spacing: .9px;
+  text-transform: uppercase;
+  transition: transform .08s ease-out, background-color .12s, border-color .12s;
+  line-height: 1;
   padding: 4px;
   text-align: center;
   pointer-events: auto;
@@ -41,54 +45,58 @@ main.manual-batting { min-height: 0; }
   user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
-.bat-control span { max-width: 8ch; }
-.bat-icon { width: calc(var(--control-size) * .36); height: calc(var(--control-size) * .36); filter: drop-shadow(0 1px 2px #0209148c); }
-.bat-control[data-control="front"] { --tint: #ff8a24; }
-.bat-control[data-control="back"] { --tint: #4aa3ff; }
-.bat-control[data-control="loft"] { --tint: #b98cff; }
-.bat-control[data-control="advance"] { --tint: #2fd0c0; }
-.bat-control[data-control="leave"] { --tint: #a9b8ca; }
-.bat-control[data-control="run"] { --tint: #45d483; }
-.bat-control[data-control="stop"] { --tint: #ff6a5e; }
-/* Loft: the batter's confidence as a ring round the button (green once lofted shots are safe). */
+.bat-control span { max-width: 9ch; }
+.bat-icon { width: calc(var(--control-size) * .33); height: calc(var(--control-size) * .33); }
+/* Loft: the batter's confidence as a thin ring round the button, brass once lofted shots are safe. */
+/* Four lines in one circle (picture, name, on or off, key): the picture gives way so that the key stays inside. */
+@media (hover: hover) and (pointer: fine) {
+  .bat-control.with-confidence { gap: 2px; }
+  .bat-control.with-confidence .bat-icon { width: calc(var(--control-size) * .24); height: calc(var(--control-size) * .24); }
+  .bat-control.with-confidence small { margin-top: 0; }
+}
 .bat-control.with-confidence {
   background:
-    radial-gradient(circle at 50% 38%, #43345fe6, #0a1024f2 88%) padding-box,
-    conic-gradient(var(--confidence-colour) var(--confidence), #ffffff3d 0) border-box;
-  border: 4px solid transparent;
+    linear-gradient(180deg, #20262ef2, #0d1015f2) padding-box,
+    conic-gradient(var(--confidence-colour) var(--confidence), #3c434d 0) border-box;
+  border: 2px solid transparent;
 }
 .bat-control kbd {
-  border: 1px solid #a7bdd36b;
+  border: 1px solid #ffffff4d;
   border-radius: 3px;
   padding: 2px 4px;
   max-width: calc(var(--control-size) - 14px);
   overflow: hidden;
   text-overflow: ellipsis;
+  font-family: Inter, sans-serif;
   font-size: 10px;
+  letter-spacing: 0;
   line-height: 1;
   white-space: nowrap;
 }
 .bat-control kbd.pad-hint { font-size: 12px; }
-.bat-control small { display: block; margin-top: 2px; font-size: 9px; text-transform: uppercase; }
-@media (hover: hover) { .bat-control:hover { filter: brightness(1.12); } }
+.bat-control small { display: block; margin-top: 3px; font-size: 10px; letter-spacing: 1px; color: #f3f1ea9e; }
+@media (hover: hover) { .bat-control:hover { border-color: #ffffff80; } }
 .bat-control:focus-visible, .bat-layout-toolbar button:focus-visible, .bat-settings button:focus-visible,
 .bat-settings summary:focus-visible {
   outline: 2px solid var(--gold);
   outline-offset: 3px;
 }
-.bat-control:not(.bat-joystick):active { transform: scale(.93); filter: brightness(1.3); }
+.bat-control:not(.bat-joystick):active { transform: scale(.95); background-color: #dcbf8a66; border-color: var(--bat-brass); }
 .bat-control[aria-pressed="true"] {
   background:
-    radial-gradient(circle at 50% -12%, #ffffff73, #ffffff1a 46%, transparent 58%) padding-box,
-    radial-gradient(circle at 50% 40%, #9a63ff, #4a21a8 92%) padding-box,
-    conic-gradient(var(--confidence-colour, #d9c2ff) var(--confidence, 100%), #ffffff66 0) border-box;
-  box-shadow: 0 0 0 3px #b98cff66, 0 0 22px #9a63ffb3;
+    linear-gradient(180deg, #6d5a37f2, #2f2718f2) padding-box,
+    linear-gradient(var(--bat-brass), var(--bat-brass)) border-box;
+  color: #fff8ea;
 }
+.bat-control[aria-pressed="true"] small { color: var(--bat-brass); }
+/* The main button: the same glass with a brass edge, set apart by its size and a second, inner ring. */
 .bat-control[data-control="front"], .bat-control[data-control="run"] {
-  background:
-    radial-gradient(circle at 50% -12%, #ffffff80, #ffffff1f 44%, transparent 57%),
-    radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--tint) 88%, #fff), color-mix(in srgb, var(--tint) 62%, #1a0c04) 96%);
+  border: 1.5px solid var(--bat-brass);
+  background: radial-gradient(circle at 50% 28%, #4b412cdb, #17150fe0 78%);
+  box-shadow: 0 0 0 1px #05070a73, inset 0 0 0 4px #0c0b08b3, inset 0 0 0 5px #dcbf8a3d, 0 8px 20px #03050866;
 }
+.bat-control[data-control="front"] .bat-icon, .bat-control[data-control="run"] .bat-icon { color: var(--bat-brass); }
+.bat-control[data-control="stop"] .bat-icon { color: #e0a49a; }
 .bat-control[data-control="front"] { right: var(--bat-side); bottom: calc(var(--bat-bottom) + 108px); }
 .bat-control[data-control="back"] { right: var(--bat-side); bottom: var(--bat-bottom); }
 .bat-control[data-control="advance"] { right: calc(var(--bat-side) + 108px); bottom: calc(var(--bat-bottom) + 50px); }
@@ -96,43 +104,43 @@ main.manual-batting { min-height: 0; }
 .bat-control[data-control="loft"] { right: calc(var(--bat-side) + 11px); bottom: calc(var(--bat-bottom) + 215px); }
 .bat-control[data-control="aim"] { left: var(--bat-left); bottom: var(--bat-bottom); }
 /* Easy: Hit under the thumb, the rest in an arc round it. */
-[data-style="easy"] .bat-control[data-control="front"] { right: var(--bat-side); bottom: var(--bat-bottom); font-size: 21px; font-weight: 800; letter-spacing: .5px; text-transform: uppercase; }
+[data-style="easy"] .bat-control[data-control="front"] { right: var(--bat-side); bottom: var(--bat-bottom); font-size: 23px; letter-spacing: 2px; }
 [data-style="easy"] .bat-control[data-control="back"] { right: calc(var(--bat-side) + 128px); bottom: var(--bat-bottom); }
 [data-style="easy"] .bat-control[data-control="advance"] { right: calc(var(--bat-side) + 112px); bottom: calc(var(--bat-bottom) + 94px); }
 [data-style="easy"] .bat-control[data-control="loft"] { right: calc(var(--bat-side) + 14px); bottom: calc(var(--bat-bottom) + 130px); }
 /* Running replaces the shot buttons after contact. */
-.bat-control[data-control="run"] { right: var(--bat-side); bottom: var(--bat-bottom); font-size: 21px; font-weight: 800; text-transform: uppercase; }
+.bat-control[data-control="run"] { right: var(--bat-side); bottom: var(--bat-bottom); font-size: 23px; letter-spacing: 2px; }
 .bat-control[data-control="stop"] { right: calc(var(--bat-side) + 128px); bottom: var(--bat-bottom); }
-/* The ball is on its way: the main button lights up. */
-[data-live] .bat-control[data-control="front"] { border-color: #fff; box-shadow: 0 0 0 4px #ffb066a6, 0 0 26px 4px #ff8a24b3; }
+/* The ball is on its way: the main button's edge brightens. */
+[data-live] .bat-control[data-control="front"] { border-color: #f6e6c4; background: radial-gradient(circle at 50% 28%, #7a683fe0, #2a2416e6 80%); }
 .bat-control-layer > .run-risk {
   position: absolute;
   right: calc(var(--bat-side) + 112px);
   bottom: calc(var(--bat-bottom) + 98px);
   margin-left: 0;
-  box-shadow: 0 0 0 1px #0a1529a0;
-}
+  }
 
 .bat-joystick {
   cursor: grab;
-  border-color: #dbe9f77a;
-  background: radial-gradient(circle, #0a162bb8 34%, #0f213ca6 62%, #223d5fa6 100%);
-  box-shadow: 0 0 0 3px #050c1a4d, inset 0 0 22px #020810a6, 0 5px 14px #02060f73;
+  border-color: #ffffff33;
+  background: radial-gradient(circle, #0c0f1466 40%, #0c0f1494 72%, #1a1f27a8 100%);
+  box-shadow: 0 0 0 1px #05070a59, 0 6px 16px #0305084d;
 }
 .bat-joystick:active { cursor: grabbing; }
-.bat-stick-rim { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: #dcebfa9e; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
-.bat-stick-rim .lit { stroke: var(--bat-green); stroke-width: 5.5; filter: drop-shadow(0 0 3px #79e9a8); }
-.bat-stick-rim .lit.covered { stroke: var(--bat-yellow); filter: drop-shadow(0 0 3px #f5be55); }
+.bat-stick-rim { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: #ffffff8c; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.bat-stick-rim .lit { stroke: var(--bat-ink); stroke-width: 2.6; }
+.bat-stick-rim .lit.covered { stroke: #d98f6c; }
 .bat-joystick span { pointer-events: none; }
+/* A machined thumb pad: a dark dish inside a lighter lip. */
 .bat-joystick-knob {
   position: absolute;
-  width: 40%;
+  width: 41%;
   aspect-ratio: 1;
-  border: 1px solid #ffffffb8;
+  border: 1px solid #ffffff59;
   border-radius: 50%;
   transform: translate(-50%, -50%);
-  background: radial-gradient(circle at 50% 18%, #fdfeff, #b9cbdc 46%, #6b859f 100%);
-  box-shadow: 0 4px 10px #02081199, inset 0 -5px 9px #3a546e80;
+  background: radial-gradient(circle at 50% 62%, #3b424c, #242a32 52%, #4a525d 66%, #2b313a 100%);
+  box-shadow: 0 5px 12px #03050880, inset 0 1px 0 #ffffff40;
 }
 .bat-joystick .bat-joystick-caption {
   position: absolute;
@@ -140,11 +148,11 @@ main.manual-batting { min-height: 0; }
   left: 50%;
   max-width: none;
   transform: translateX(-50%);
-  font-size: 12px;
+  font-size: 13px;
   white-space: nowrap;
-  background: #081426d9;
-  padding: 4px 9px;
-  border-radius: 99px;
+  background: #0b0e13d6;
+  padding: 5px 10px;
+  border-radius: 4px;
 }
 
 .bat-meters {
@@ -155,13 +163,13 @@ main.manual-batting { min-height: 0; }
   transform: translateX(-50%);
   width: min(34%, 380px);
   padding: 10px 13px;
-  border: 1px solid #bccde456;
-  border-radius: 8px;
+  border: 1px solid #ffffff2e;
+  border-radius: 6px;
   background: var(--bat-panel);
   box-shadow: 0 4px 16px #0005;
   pointer-events: none;
 }
-.bat-meter-label { display: flex; justify-content: space-between; color: #eff6ff; font-size: 11px; line-height: 1.3; }
+.bat-meter-label { display: flex; justify-content: space-between; color: #f3f1ea; font-size: 11px; line-height: 1.3; }
 .bat-timing-track {
   position: relative;
   height: 8px;
@@ -171,7 +179,7 @@ main.manual-batting { min-height: 0; }
 }
 .bat-timing-track span { position: absolute; inset-block: 0; }
 .bat-timing-edge { background: var(--bat-yellow); }
-.bat-timing-good { background: #459d74; }
+.bat-timing-good { background: #5d8a6d; }
 .bat-timing-perfect { background: var(--bat-green); }
 .bat-timing-track i {
   position: absolute;
@@ -179,7 +187,7 @@ main.manual-batting { min-height: 0; }
   width: 2px;
   transform: translateX(-50%);
   background: #fff;
-  box-shadow: 0 0 0 1px #122033;
+  box-shadow: 0 0 0 1px #161a21;
 }
 .bat-timing-track .bat-timing-cursor { opacity: 0; }
 .bat-timing-track .bat-timing-cursor.in-window { box-shadow: 0 0 5px 1px #b5f7cf; }
@@ -213,7 +221,7 @@ main.manual-batting { min-height: 0; }
   padding: 14px;
   border: 1px solid var(--bat-rim);
   border-radius: 8px;
-  background: #101f34;
+  background: #14181e;
   box-shadow: 0 6px 18px #02081280;
 }
 .bat-layout-toolbar h2 { margin: 0; font-size: 17px; }
@@ -224,9 +232,9 @@ main.manual-batting { min-height: 0; }
 .bat-layout-toolbar button, .bat-settings button {
   min-height: 38px;
   padding: 7px 11px;
-  border: 1px solid #b8c9df75;
+  border: 1px solid #b4b6b875;
   border-radius: 5px;
-  background: #172d47;
+  background: #232831;
   color: #f4f8ff;
   font-size: 12px;
 }

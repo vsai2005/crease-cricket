@@ -7,12 +7,13 @@
 //   left the batter and stumps soft in close-ups and cost 13 calls; removed on the owner's request (2026-12-20).
 // The renderer itself stays at NoToneMapping while the chain is on (tone mapping happens in the chain).
 import * as THREE from 'three';
-import { GRADE, toneCurve } from '../stadiumLighting';
+import { GRADE, splitTone, toneCurve } from '../stadiumLighting';
 import {
   BlendFunction, BloomEffect, Effect, EffectAttribute, EffectComposer, EffectPass, LookupTexture, LUT3DEffect,
   RenderPass, SMAAEffect, SMAAPreset, ToneMappingEffect, ToneMappingMode,
 } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
+import { BALL_PAINT, BALL_PAINT_UNIFORMS } from './ballPaint';
 
 export type PostTier = 'off' | 'balanced' | 'ultra';
 
@@ -20,12 +21,15 @@ export type PostTier = 'off' | 'balanced' | 'ultra';
 export interface BallAidUniforms {
   viewport: THREE.Vector2;   // CSS px
   ball: THREE.Vector4;       // centre (CSS px), radius (CSS px), fade
-  rimStyle: THREE.Vector2;   // inner light / outer dark rim widths (CSS px)
   depth: THREE.Vector3;      // near, far, front of the ball (view-space m)
-  glow: { value: number };   // halo width (CSS px)
+  glow: { value: number };   // reach of the soft shade behind the ball (CSS px)
   feather: { value: number };
   leatherBase: THREE.Vector3; // sRGB leather colour and its highlight (red or white ball)
   leatherSpec: THREE.Vector3;
+  seamColour: THREE.Vector3;
+  surround: THREE.Vector4;   // the shade behind the ball: sRGB, strength
+  ballLight: THREE.Vector3;  // to the light, and the seam's axle, as the camera sees them
+  seamAxis: THREE.Vector3;
   smear: THREE.Vector2;      // CSS px from the ball back along its screen motion (stretch)
 }
 
@@ -47,43 +51,22 @@ export function postTierFor(quality: string, cameraPlay: boolean): PostTier {
 
 const ballAidFragment = /* glsl */`
 uniform vec2 viewport;
-uniform vec4 ball;
-uniform vec2 rimStyle;
 uniform vec3 ballDepth;
-uniform float glow;
-uniform vec3 leatherBase, leatherSpec;
-uniform vec2 smear;
-uniform float feather;
-
-vec3 toLinear(vec3 c) { return pow(c, vec3(2.2)); }
+${BALL_PAINT_UNIFORMS}
+${BALL_PAINT}
 
 void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
   outputColor = inputColor;
   if (ball.w <= 0.0) return;
   vec2 delta = uv * viewport - ball.xy;
-  // Graphics V2: stretched along its on-screen motion (smear: head to tail, CSS px) instead of motion blur.
   if (max(abs(delta.x), abs(delta.y)) > ball.z + glow + 1.0 + length(smear)) return;
-  float smearLength = dot(smear, smear);
-  float along = smearLength > 0.0 ? clamp(dot(delta, smear) / smearLength, 0.0, 1.0) : 0.0;
-  float r = length(delta - smear * along);
-  float edge = feather;
-  float outer = 1.0 - smoothstep(ball.z - edge, ball.z + edge, r);
-  float halo = glow > 0.0 ? (1.0 - smoothstep(ball.z, ball.z + glow, r)) : 0.0;
-  if (outer <= 0.0 && halo <= 0.0) return;
+  vec4 paint = paintBall(delta);
+  if (paint.a <= 0.0) return;
   float centerDistance = -getViewZ(readDepth(ball.xy / viewport));
   float sceneDistance = -getViewZ(depth);
   if (min(centerDistance, sceneDistance) + 0.01 < ballDepth.z) return;
-  float leatherRadius = ball.z - rimStyle.x - rimStyle.y;
-  float leather = 1.0 - smoothstep(leatherRadius - edge, leatherRadius + edge, r);
-  float lightRim = 1.0 - smoothstep(ball.z - rimStyle.y - edge, ball.z - rimStyle.y + edge, r);
-  float highlight = 1.0 - smoothstep(0.0, 0.55, length(delta / leatherRadius - vec2(-0.30, 0.40))); // Graphics V2: a small specular spot, not a lit disc
-  vec3 red = mix(leatherBase, leatherSpec, highlight);
-  vec3 dark = mix(vec3(0.14, 0.047, 0.055), vec3(0.055, 0.018, 0.025), step(1.0, rimStyle.y));
-  vec3 light = mix(vec3(0.99, 0.88, 0.76), vec3(1.0, 0.96, 0.86), step(1.0, rimStyle.y));
-  vec3 rim = mix(dark, light, lightRim);
-  // The chain runs in linear light; the aid's palette was designed in sRGB (BallVisibility display pass).
-  outputColor.rgb = mix(outputColor.rgb, toLinear(vec3(1.0, 0.92, 0.38)), halo * halo * 0.65 * ball.w);
-  outputColor.rgb = mix(outputColor.rgb, toLinear(mix(rim, red, leather)), outer * ball.w);
+  // The chain runs in linear light; the ball's colours are display colours.
+  outputColor.rgb = mix(outputColor.rgb, pow(paint.rgb / paint.a, vec3(2.2)), paint.a);
 }
 `;
 
@@ -94,7 +77,8 @@ class BallAidEffect extends Effect {
       attributes: EffectAttribute.DEPTH,
       uniforms: new Map<string, THREE.Uniform>([
         ['viewport', new THREE.Uniform(u.viewport)], ['ball', new THREE.Uniform(u.ball)],
-        ['rimStyle', new THREE.Uniform(u.rimStyle)], ['ballDepth', new THREE.Uniform(u.depth)],
+        ['ballDepth', new THREE.Uniform(u.depth)], ['seamColour', new THREE.Uniform(u.seamColour)], ['surround', new THREE.Uniform(u.surround)],
+        ['ballLight', new THREE.Uniform(u.ballLight)], ['seamAxis', new THREE.Uniform(u.seamAxis)],
         ['glow', u.glow as THREE.Uniform], ['feather', u.feather as THREE.Uniform],
         ['leatherBase', new THREE.Uniform(u.leatherBase)], ['leatherSpec', new THREE.Uniform(u.leatherSpec)],
         ['smear', new THREE.Uniform(u.smear)],
@@ -108,13 +92,13 @@ export function gradeLut(): LookupTexture {
   const lut = LookupTexture.createNeutral(32);
   const data = lut.image.data as Float32Array | Uint8Array;
   const scale = data instanceof Uint8Array ? 255 : 1;
-  // Broadcast grade (Sai, 2026-12-19: vivid like modern mobile cricket games, the ball easier to see): a firmer S-curve
-  // (darks down, lights up: the dark red ball against the bright pitch) and 15 % more saturation (red against green).
+  // The numbers and the reasons are with GRADE (stadiumLighting.ts).
   const curve = (value: number) => value - GRADE.curve * value * (1 - value) * (1 - 2 * value);
   for (let i = 0; i < data.length; i += 4) {
     let r = curve(data[i] / scale), g = curve(data[i + 1] / scale), b = curve(data[i + 2] / scale);
     const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
     r = l + (r - l) * GRADE.saturation; g = l + (g - l) * GRADE.saturation; b = l + (b - l) * GRADE.saturation;
+    const warm = splitTone(l); r += warm; g += warm * .25; b -= warm;
     data[i] = Math.min(1, Math.max(0, r)) * scale;
     data[i + 1] = Math.min(1, Math.max(0, g)) * scale;
     data[i + 2] = Math.min(1, Math.max(0, b)) * scale;
