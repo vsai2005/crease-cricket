@@ -126,6 +126,7 @@ vec3 clothMove(vec3 p, vec3 n, int part, int first) {
   clothTilt = n;
   if (loose <= 0.) return vec3(0.);
   vec4 trail = clothPixel(first + place);
+  if (trail.w <= 0.) return vec3(0.); // too far away to be seen moving: it hangs as it was modelled
   float beat = clothPixel(first + ${PLACES}).x;
   // Out on the lee side; on the windward side it only presses against the body.
   float out_ = dot(n, trail.xyz);

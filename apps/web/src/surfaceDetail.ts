@@ -5,13 +5,29 @@
  * and the batters' guard area, darker and rougher, from the physical places they come from.
  */
 import * as THREE from 'three';
-import { FIELD_SPAN } from './render/turfMaps';
+import { FIELD_SPAN, NOISE_SIZE, noiseValues } from './render/turfMaps';
 
+const FBM = 'float sd_fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<4;i++){v+=a*sd_n(p);p*=2.07;a*=.5;}return v;}\n';
 const NOISE = `
 float sd_h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float sd_n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(sd_h(i),sd_h(i+vec2(1,0)),f.x),mix(sd_h(i+vec2(0,1)),sd_h(i+vec2(1,1)),f.x),f.y);}
-float sd_fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<4;i++){v+=a*sd_n(p);p*=2.07;a*=.5;}return v;}
-`;
+${FBM}`;
+
+let noise: THREE.DataTexture | undefined;
+function noiseTexture(): THREE.DataTexture {
+  if (noise) return noise;
+  noise = new THREE.DataTexture(noiseValues(), NOISE_SIZE, NOISE_SIZE, THREE.RedFormat);
+  noise.wrapS = noise.wrapT = THREE.RepeatWrapping; noise.magFilter = noise.minFilter = THREE.LinearFilter; noise.unpackAlignment = 1;
+  noise.needsUpdate = true;
+  return noise;
+}
+/** The same noise read from that picture: one look-up in place of four sines and three blends. The turf and the pitch ask for
+ * up to forty values a pixel, over most of the screen. Its steps are 1/255, too coarse to take a slope from: folds in cloth
+ * are worked out (NOISE). */
+const NOISE_READ = `
+uniform sampler2D sdNoise;
+float sd_n(vec2 p){vec2 i=floor(p),f=p-i;return textureLod(sdNoise,(i+f*f*(3.-2.*f)+.5)/${NOISE_SIZE}.,0.).r;}
+${FBM}`;
 
 const SHIRT_FOLDS = `
   // Diagonal folds and local creases in the shared T-pose, with arms extended along X.
@@ -89,9 +105,15 @@ const RING_GLSL = `
   }`;
 const RING_PAINT_GLSL = 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.56, .57, .5) * (.72 + 1.6 * dot(diffuseColor.rgb, vec3(.3, .6, .1))), ringPaint * .88);';
 
+/** How worn the ground is: patches some 6 m and 1 m across. */
+const WEAR = 'sd_fbm(turf * .16) * .6 + sd_fbm(turf * .9 + 4.) * .4';
+/** The same for the whole field: the large patches come with the map of lush and dry ones (turfMaps.ts), and of the small ones
+ * the two layers that show. Eight look-ups a pixel, scattered over a field that runs to the horizon, cost more than they saved. */
+const WEAR_READ = 'turfVar.a * .6 + .4 * (.5 * sd_n(turf * .9 + 4.) + .25 * sd_n((turf * .9 + 4.) * 2.07) + .094)';
+
 /** Premium turf: the light and dark of real blades, tufts and worn patches. One photo scan is read at three unrelated
  * sizes and angles so it does not visibly repeat. It averages to 1, so distant turf keeps its colour. */
-export const SCAN_GLSL = `
+const scanGlsl = (wear: string) => `
   {
     vec2 scanWarp = .22 * sin(turf.yx * vec2(.83, .71)) + .6 * sin(turf.yx * .113);
     // The photo is about a metre of lawn. Read any wider it must also be read blurred (the last number), or its blades
@@ -99,7 +121,7 @@ export const SCAN_GLSL = `
     vec3 scanBlade = 2. * texture2D(turfScan, (turf + .3 * scanWarp) / 1.05).rgb;
     vec3 scanTuft = 2. * texture2D(turfScan, mat2(.8, -.6, .6, .8) * (turf + scanWarp) / 3.7, 2.).rgb;
     vec3 scanPatch = 2. * texture2D(turfScan, mat2(.39, .92, -.92, .39) * turf / 17., 3.).rgb;
-    float scanWear = sd_fbm(turf * .16) * .6 + sd_fbm(turf * .9 + 4.) * .4;
+    float scanWear = ${wear};
     vec3 real = pow(scanBlade, vec3(1.05)) * pow(scanTuft, vec3(.55)) * pow(scanPatch, vec3(.3));
     diffuseColor.rgb *= real;
     // The deep green of watered turf, not lime, with straw where the ground is worn.
@@ -143,7 +165,7 @@ export function setMowingDetail(material: THREE.MeshStandardMaterial, opts: Turf
   material.customProgramCacheKey = () => detail ? `mowing-detail${variation ? '-var' : ''}${detailNormal ? '-dn' : ''}${scan ? '-scan' : ''}` : `mowing-base-square${scan ? '-scan' : ''}`;
   material.onBeforeCompile = shader => {
     if (!detail) { squareOnly(shader, scan, variation); return; }
-    shader.uniforms.grassDetail = { value: detail };
+    shader.uniforms.grassDetail = { value: detail }; shader.uniforms.sdNoise = { value: noiseTexture() };
     if (variation) shader.uniforms.turfVariation = { value: variation };
     if (scan) shader.uniforms.turfScan = { value: scan };
     shader.vertexShader = shader.vertexShader
@@ -152,7 +174,7 @@ export function setMowingDetail(material: THREE.MeshStandardMaterial, opts: Turf
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 turfWorld; uniform sampler2D grassDetail;\n'
         + (variation ? 'uniform sampler2D turfVariation;\n#define TURF_VARIATION\n' : '') + (detailNormal ? '#define TURF_DETAIL_NORMAL\n' : '')
-        + (scan ? 'uniform sampler2D turfScan;\n#define TURF_SCAN\n' : '') + NOISE)
+        + (scan ? 'uniform sampler2D turfScan;\n#define TURF_SCAN\n' : '') + NOISE_READ)
       .replace('#include <map_fragment>', `#include <map_fragment>
         vec2 turf = vec2(turfWorld.x, -turfWorld.z);
         ${RING_GLSL}
@@ -172,7 +194,7 @@ export function setMowingDetail(material: THREE.MeshStandardMaterial, opts: Turf
         #endif
         ${SQUARE_GLSL}
         #ifdef TURF_SCAN
-          ${SCAN_GLSL}
+          ${scanGlsl(variation ? WEAR_READ : WEAR)}
         #endif
         ${RING_PAINT_GLSL}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
@@ -208,6 +230,7 @@ export function addSurfaceDetail(material: THREE.MeshStandardMaterial, kind: Sur
   const varying = shirtFolds ? 'varying vec3 sdBind;' : 'varying vec3 sdWorld;';
   material.onBeforeCompile = shader => {
     shader.uniforms.sdStrength = { value: strength };
+    if (kind !== 'cloth') shader.uniforms.sdNoise = { value: noiseTexture() };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + varying)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + (shirtFolds
@@ -245,7 +268,7 @@ export function addSurfaceDetail(material: THREE.MeshStandardMaterial, kind: Sur
       float big=sd_fbm(sdWorld.xz*.08);
       diffuseColor.rgb*=mix(1.,mix(.9,1.07,big),sdStrength);`;
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + varying + '\nuniform float sdStrength;' + NOISE)
+      .replace('#include <common>', '#include <common>\n' + varying + '\nuniform float sdStrength;' + (kind === 'cloth' ? NOISE : NOISE_READ))
       .replace('#include <map_fragment>', '#include <map_fragment>\n' + (shirtFolds ? SHIRT_FOLDS : '') + '{' + body + '}');
     if (shirtFolds) shader.fragmentShader = shader.fragmentShader
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
@@ -286,7 +309,7 @@ const PITCH_SCAN_GLSL = `
           soil *= 1. - .34 * (1. - smoothstep(.0, .028, vein)) * smoothstep(.45, .7, sd_fbm(turf * .7 + 2.));
           // Dry and pale, as a rolled strip looks on television, with a greener tinge where the grass was left a little longer.
           soil = mix(soil, dot(soil, vec3(.3, .6, .1)) * vec3(1.14, 1., .77), .45) * mix(vec3(1.13), vec3(1.0, 1.06, .92), .5 * smoothstep(.5, .75, sd_fbm(turf * vec2(1.4, .5) + 11.)));
-          ${SCAN_GLSL}
+          ${scanGlsl(WEAR)}
           diffuseColor.rgb = mix(soil, diffuseColor.rgb, green);
         }`;
 
@@ -303,19 +326,20 @@ export function addPitchWear(material: THREE.MeshStandardMaterial, marks: readon
   const packed = Array.from({ length: n }, (_, i) => marks[i] ? new THREE.Vector4(marks[i].x, marks[i].z, marks[i].r, marks[i].depth) : new THREE.Vector4(0, 0, 0, 0));
   material.onBeforeCompile = shader => {
     shader.uniforms.pwMarks = { value: packed };
-    shader.uniforms.pwStrength = { value: strength };
+    shader.uniforms.pwStrength = { value: strength }; shader.uniforms.sdNoise = { value: noiseTexture() };
     if (scan) shader.uniforms.turfScan = { value: scan };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 pwWorld;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\npwWorld=(modelMatrix*vec4(transformed,1.)).xyz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 pwWorld;uniform vec4 pwMarks[${n}];uniform float pwStrength;${scan ? 'uniform sampler2D turfScan;' : ''}${NOISE}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 pwWorld;uniform vec4 pwMarks[${n}];uniform float pwStrength;${scan ? 'uniform sampler2D turfScan;' : ''}${NOISE_READ}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
         float pwFoot = 0., pwRim = 0.;
         for (int i = 0; i < ${n}; i++) {
           vec4 m = pwMarks[i];
           // Ragged edge: the radius wobbles with angle and noise, like a scuff, not a circle.
           vec2 d = pwWorld.xz - m.xy;
+          if (dot(d, d) > 2.4 * m.z * m.z) continue; // beyond its rim at its widest
           float wob = 1. + .28 * (sd_n(d * 9. + m.xy * 3.) - .5) + .12 * sin(atan(d.y, d.x) * 3. + m.x * 7.);
           float k = 1. - length(d) / max(m.z * wob, 1e-3);
           pwFoot = max(pwFoot, m.w * smoothstep(0., .45, k));

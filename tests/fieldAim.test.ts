@@ -1,7 +1,8 @@
+import { PerspectiveCamera, Vector3 } from 'three';
 import { expect, it } from 'vitest';
 import { CricketGame, STEP } from '../packages/cricket';
 import { WICKET_Z } from '../packages/cricket/config';
-import { ballArrival, batterFacing, bearing, throwInFlight, throwTarget, towards, type GroundPoint } from '../apps/web/src/render/fieldAim';
+import { ballArrival, batterFacing, bearing, below, throwInFlight, throwTarget, towards, type GroundPoint } from '../apps/web/src/render/fieldAim';
 
 const gap = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 
@@ -75,4 +76,12 @@ it('keeps the other batter facing the play as he steps back into his ground, and
   }
   expect(stepped).toBeGreaterThan(20);
   expect(ran).toBeGreaterThan(20);
+});
+
+it('tells what lies under the picture of a camera', () => {
+  const camera = new PerspectiveCamera(47, 16 / 9, .1, 400); camera.position.set(1.8, 4.3, 19.8); camera.lookAt(0, 1, -3); camera.updateMatrixWorld();
+  expect(below(new Vector3(0, 1.1, 9.5), camera)).toBe(false); // the batter
+  expect(below(new Vector3(-.1, .7, 10.8), camera)).toBe(false); // a keeper up to the stumps
+  expect(below(new Vector3(-.1, .7, 18), camera)).toBe(true); // standing back
+  expect(below(new Vector3(-.1, .7, 21), camera)).toBe(true); // behind the camera
 });

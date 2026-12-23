@@ -14,7 +14,7 @@ import { finishBat } from './render/batFinish';
 import { fitGloves } from './render/gloves';
 import { flexKeeperPads } from './render/keeperPads';
 import { installMatchLods } from './render/matchLods';
-import { AIM_HEIGHT, ballArrival, batterFacing, bearing, keepsBall, throwInFlight, throwTarget, towards, WATCH_ANGLE, type GroundPoint } from './render/fieldAim';
+import { AIM_HEIGHT, ballArrival, batterFacing, bearing, keepsBall, below, throwInFlight, throwTarget, towards, WATCH_ANGLE, type GroundPoint } from './render/fieldAim';
 import { turnBody } from '../../../packages/cricket/fielding';
 import { makeRunners } from '../../../packages/cricket/running';
 import * as THREE from 'three';
@@ -50,6 +50,7 @@ import { AMBIENT, DIRECTIONAL_LIGHT, FLOODLIGHT_EMISSIVE, gradedNeutral, NO_SHAD
 import { FULL_BATTER, PHONE_DENSITY, PHONE_SEATS, PHONE_STADIUM, pixelRatio, TURF_SCAN } from './render/graphics';
 import { postTierFor } from './render/postfx';
 import { SEAT_BATCH } from './render/phoneLods';
+import { RoundMeshes } from './render/ring';
 import { againUnderRoof, drawRoofShade, underRoof, type RoofShade } from './render/roofShade';
 import { Ribbon } from './render/ribbon';
 import { fabricRoof, litRooms, slattedScreen } from './render/standDetail';
@@ -1151,10 +1152,11 @@ export class Stadium {
     }
     this.ball.castShadow=true;
     // Pass 9: the crowd streams in after the match is playable; it never blocks the lobby or the first ball.
+    this.roundStands();
     // Player LODs (and the phone path) are part of the match, so their materials are what precompile() sees.
     this.lods = await installMatchLods(this.scene, this.shadowActors.map(a => a.root), ()=>this.quality==='low',()=>this.lightPath,()=>this.phoneDisplay,
       {roof:this.roof,paint:root=>[...this.kitPaint].find(([a])=>a.root===root)?.[1],night:this.night,
-        toSun:this.sun.position.clone().sub(this.sun.target.position),people:()=>!!this.people?.visible,look:view=>{if(this.people?.visible)this.lookAtPeople?.(view);},
+        toSun:this.sun.position.clone().sub(this.sun.target.position),people:()=>!!this.people?.visible,look:view=>{if(!this.lightPath)this.roundMeshes.look(view);if(this.people?.visible)this.lookAtPeople?.(view);},
         shell:{toSun:this.sun.position.clone().sub(this.sun.target.position),night:this.night,sun:this.night?.62:1.45,sky:this.night?.5:1.02}});
     this.disposeLods = this.lods?.dispose;
     for (const actor of this.shadowActors) stillBones(actor.root); // everything they carry is in their hands by now
@@ -1178,6 +1180,12 @@ export class Stadium {
   /** The stadium's shadow on the field; by night there is no sun. */
   private roof?:RoofShade;
   private lookAtPeople?:(view:THREE.Frustum)=>void;
+  private readonly roundMeshes=new RoundMeshes();
+  /** Seats, steps and steelwork go all round the ground: from now on only the arc in view is drawn (render/ring.ts). */
+  private roundStands(){
+    if(this.lightPath)return;
+    for(const o of this.scene.children)if(o instanceof THREE.Mesh&&/^stadium_batch(_seats)?$/.test(o.name)&&!/Grass|Pitch|Apron/.test((o.material as THREE.Material).name)&&(o.geometry.index??o.geometry.attributes.position).count>30000)this.roundMeshes.add(o.geometry);
+  }
   private disposePeople?:()=>void;
   private async loadCrowd(loader:GLTFLoader,stadiumScene:THREE.Object3D){
     if(this.ktx){
@@ -1286,6 +1294,7 @@ export class Stadium {
         seats.name = SEAT_BATCH; seats.matrixAutoUpdate = false; seats.receiveShadow = true; seats.visible = !this.lightPath;
         this.scene.add(seats); o.geometry.dispose();
       });
+      this.roundStands();
       this.backdropVersion++;
     } catch (e) { this.slim = true; console.warn('seats unavailable', e); }
   }
@@ -1304,6 +1313,7 @@ export class Stadium {
     this.applyGroundFiltering();
     this.updateTurfDetail();
     setCharacterSheen(this.characterMaterials.values(),quality!=='low');
+    this.roundStands();
     if(tierChanged)this.onQuality?.(quality);
     this.resize();
   }
@@ -1734,8 +1744,8 @@ export class Stadium {
       }
       this.camera.position.copy(view.position);this.camera.lookAt(view.look);
       if(Math.abs(this.camera.fov-view.fov)>0.01){this.camera.fov=view.fov;this.camera.updateProjectionMatrix();}
+      this.camera.updateMatrixWorld();
       if(this.lightPath||this.cameraFieldBudget){
-        this.camera.updateMatrixWorld();
         this.phoneFrustum.setFromProjectionMatrix(this.phoneVP.multiplyMatrices(this.camera.projectionMatrix,this.camera.matrixWorldInverse));
       }
     }
@@ -2331,6 +2341,7 @@ export class Stadium {
         return;
       }
       const agent=i===0?keeper:outfield[i-1];
+      if(agent&&this.onlyHisHat(agent)){actor.root.visible=false;for(const {lock} of actor.legs)lock.reset();return;}
       const distance2=agent ? (agent.x-this.camera.position.x)**2+(agent.z-this.camera.position.z)**2 : 0;
       const background=this.cameraFieldBudget && agent && backgroundFielder(i,agent.state,agent.hasBall,distance2);
       if(this.cameraFieldBudget && agent && s.phase==='bowling' &&
@@ -2365,6 +2376,13 @@ export class Stadium {
     });
   }
 
+  /** The camera behind the batter looks over the keeper and the slips when they stand back: at the bottom of a wide screen there
+   * was a hat without a man. Whoever is so close under it that his chest is out of the picture is left out until it is in. */
+  private onlyHisHat(a:FielderView){
+    if(this.debug||this.replaying||a.hasBall||this.inLobby||(this.director.state!=='batting'&&this.director.state!=='delivery'))return false;
+    const eye=this.camera.position;
+    return Math.hypot(a.x-eye.x,a.z-eye.z)<8&&below(this.tmpA.set(a.x,a.role==='keeper'?.7:1.15,a.z),this.camera);
+  }
   /** The rendered actor for an engine fielder (keeper, bowler or the n-th outfielder, as poseAll assigns them). */
   /** Dive lean (radians about the run direction): eases into a full-length dive in ~0.2 s and back up in ~0.4 s
    * (it used to snap from 52 degrees to upright when the dive state ended). */

@@ -1,4 +1,5 @@
 import type { FielderView, GameEvent, GameSnapshot } from '../../../../packages/cricket';
+import type { PerspectiveCamera, Vector3 } from 'three';
 import type { Point } from '../../../../packages/cricket/physics';
 import { WICKET_Z } from '../../../../packages/cricket/config';
 import { creaseZ, restZ, timeToGround } from '../../../../packages/cricket/running';
@@ -14,6 +15,12 @@ export const AIM_HEIGHT = 1.1;
 
 /** Angle (radians) about +y that points +z at the target. */
 export const bearing = (from: GroundPoint, to: GroundPoint) => Math.atan2(to.x - from.x, to.z - from.z);
+
+/** Is this point behind the camera or under the lower edge of its picture? Changes `p`. */
+export function below(p: Vector3, camera: PerspectiveCamera): boolean {
+  p.applyMatrix4(camera.matrixWorldInverse);
+  return p.z > -.1 || p.y / -p.z < -Math.tan(camera.fov * Math.PI / 360) / camera.zoom;
+}
 
 /** A man watching the ball turns his body no further than he has to: his neck does the last of it (radians). */
 export const WATCH_ANGLE = .5;

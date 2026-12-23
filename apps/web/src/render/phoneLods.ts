@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { bySector, Ring, sectorOf } from './ring';
+import { RoundMeshes } from './ring';
 import { MEMBRANE_GLSL, membraneGlow, ROOM_POWER, ROOMS_GLSL, SCREEN_GLSL } from './standDetail';
 
 // The packed meshes have disjoint vertices per material. Bake each group's tint
@@ -165,7 +165,7 @@ export function phoneGround(scene: THREE.Scene, light?: ShellLight) {
       shellLit.array[v*2]=Math.round(255*Math.max(0,nx*toSun!.x+ny*toSun!.y+nz*toSun!.z));
       shellLit.array[v*2+1]=Math.round(255*(.62+.38*ny));
     }
-    for(let i=0;i<(g.index?.count??position.count);i++)indices.push(offset+(g.index?.getX(i)??i));
+    for(let i=0,all=(g.userData.once as number|undefined)??g.index?.count??position.count;i<all;i++)indices.push(offset+(g.index?.getX(i)??i));
     offset+=position.count;
   }
   const g=new THREE.BufferGeometry();
@@ -174,18 +174,8 @@ export function phoneGround(scene: THREE.Scene, light?: ShellLight) {
   g.setAttribute('crowd',crowd);
   if(real){g.setAttribute('shell',shell);g.setAttribute('shellUv',shellUv);g.setAttribute('shellLit',shellLit);}
   // Round the ring, twice over: whichever arc the camera sees is one run of triangles (render/ring.ts).
-  const ring=new Ring(),corner=new THREE.Vector3();
-  const middle=(t:number,axis:number)=>positions.array[indices[t*3]*3+axis]+positions.array[indices[t*3+1]*3+axis]+positions.array[indices[t*3+2]*3+axis];
-  const {order,starts}=bySector(indices.length/3,t=>{
-    const sector=sectorOf(middle(t,0),middle(t,2));
-    for(let c=0;c<3;c++)ring.boxes[sector].expandByPoint(corner.fromArray(positions.array,indices[t*3+c]*3));
-    return sector;
-  });
-  const round=new Uint32Array(indices.length*2);
-  order.forEach((t,k)=>{for(let c=0;c<3;c++)round[k*3+c]=indices[t*3+c];});
-  round.copyWithin(indices.length,0,indices.length);
-  g.setIndex(new THREE.BufferAttribute(size>65535?round:Uint16Array.from(round),1));
-  g.setDrawRange(0,indices.length);
+  g.setIndex(indices);
+  const ring=new RoundMeshes();ring.add(g);
   const painted=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide});
   painted.onBeforeCompile=paintCrowd;
   painted.customProgramCacheKey=()=>'phone-shell-crowd';
@@ -214,7 +204,7 @@ export function phoneGround(scene: THREE.Scene, light?: ShellLight) {
       for(const o of scene.children)if(o.name===SEAT_BATCH)o.visible=!enabled;
     },
     /** Only the arc in view is drawn. */
-    look(view:THREE.Frustum){const {from,count}=ring.look(view).run(starts);g.setDrawRange(from*3,count*3);},
+    look(view:THREE.Frustum){ring.look(view);},
     /** The sightscreens change colour with the ball. */
     screens(colour:THREE.Color){screen.copy(colour);},
   };

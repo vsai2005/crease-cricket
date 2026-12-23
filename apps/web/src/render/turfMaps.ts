@@ -4,7 +4,7 @@
  *   R  brightness variation (watering, shade, wear: broad patches 8-40 m across)
  *   G  dryness (yellower patches, mostly toward the rope where it gets less water)
  *   B  roughness offset (worn, dry patches are rougher; lush patches slightly glossier), 0.5 = none
- *   A  unused (1)
+ *   A  worn patches some 6 m across, where straw shows (surfaceDetail.ts adds the smaller ones)
  */
 import * as THREE from 'three';
 
@@ -38,9 +38,32 @@ export function fbm(u: number, v: number, base: number, seed: number): number {
   return sum / norm;
 }
 
+export const NOISE_SIZE = 256;
+/** The noise of the ground's shaders at whole numbers: repeating, centred on 0 so that the middle of the ground keeps its
+ * patches. */
+export function noiseValues(): Uint8Array<ArrayBuffer> {
+  const size = NOISE_SIZE, out = new Uint8Array(size * size), near = (i: number) => i < size / 2 ? i : i - size;
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const h = Math.sin(near(x) * 127.1 + near(y) * 311.7) * 43758.5453;
+    out[y * size + x] = Math.round((h - Math.floor(h)) * 255);
+  }
+  return out;
+}
+/** Four layers of it added up, as the shaders' sd_fbm does (0 to .94). */
+function groundFbm(values: Uint8Array, x: number, y: number): number {
+  const at = (i: number, j: number) => values[((j % NOISE_SIZE + NOISE_SIZE) % NOISE_SIZE) * NOISE_SIZE + (i % NOISE_SIZE + NOISE_SIZE) % NOISE_SIZE] / 255;
+  let sum = 0;
+  for (let o = 0, amp = .5; o < 4; o++, amp *= .5, x *= 2.07, y *= 2.07) {
+    const i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+    const top = at(i, j) + (at(i + 1, j) - at(i, j)) * sx, low = at(i, j + 1) + (at(i + 1, j + 1) - at(i, j + 1)) * sx;
+    sum += amp * (top + (low - top) * sy);
+  }
+  return sum;
+}
+
 /** Pure data (testable without WebGL): SIZE x SIZE RGBA bytes. */
 export function turfVariationData(size = SIZE): Uint8Array {
-  const data = new Uint8Array(size * size * 4);
+  const data = new Uint8Array(size * size * 4), values = noiseValues();
   for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
     const u = i / size, v = j / size;
     const patches = fbm(u, v, 4, 11);          // ~40 m features
@@ -52,7 +75,7 @@ export function turfVariationData(size = SIZE): Uint8Array {
     data[k] = Math.round(255 * (0.35 + 0.45 * patches + 0.2 * clumps));
     data[k + 1] = Math.round(255 * dry);
     data[k + 2] = Math.round(255 * Math.min(1, Math.max(0, 0.5 + 0.35 * dry - 0.2 * (patches - 0.5))));
-    data[k + 3] = 255;
+    data[k + 3] = Math.round(255 * groundFbm(values, (u - .5) * FIELD_SPAN * .16, -(v - .5) * FIELD_SPAN * .16));
   }
   return data;
 }

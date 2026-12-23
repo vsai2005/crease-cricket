@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { crowdOfPeople } from '../apps/web/src/render/crowdPeople';
-import { bySector, Ring, sectorOf, SECTORS } from '../apps/web/src/render/ring';
+import { bySector, Ring, RoundMeshes, sectorOf, SECTORS } from '../apps/web/src/render/ring';
 
 const bytes = readFileSync('public/assets/stadium_seats.bin');
 const seats = new Float32Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
@@ -56,5 +56,24 @@ describe('the arc of the ground in view', () => {
       drawn.push(list.length / placed);
     }
     expect(Math.max(...drawn.slice(0, 5))).toBeLessThan(.6); // from inside the ground, never the whole ring
+  });
+
+  it('draws every triangle of the stands the camera can see, each once, with one arc for all meshes', () => {
+    const ground = new RoundMeshes(), meshes = [20, 7].map((high, m) => {
+      const g = new THREE.CylinderGeometry(80 + m, 75 + m, high, 300, 4, true); ground.add(g); ground.add(g); return g;
+    });
+    const corners = (g: THREE.BufferGeometry, from: number, count: number) => Array.from({ length: count / 3 }, (_, t) => [0, 1, 2].map(c => g.index!.getX(from + t * 3 + c)));
+    for (const g of meshes) expect([g.userData.once, g.drawRange.count, g.index!.count]).toEqual([300 * 4 * 6, 300 * 4 * 6, 300 * 4 * 12]);
+    const share: number[] = [], at = new THREE.Vector3();
+    for (const view of views()) {
+      ground.look(view);
+      for (const g of meshes) {
+        const drawn = corners(g, g.drawRange.start, g.drawRange.count).map(String), some = new Set(drawn);
+        expect(some.size).toBe(drawn.length);
+        for (const t of corners(g, 0, g.userData.once as number)) if (!some.has(String(t)) && t.some(i => view.containsPoint(at.fromBufferAttribute(g.attributes.position, i)))) throw new Error('missing ' + t);
+        share.push(drawn.length * 3 / (g.userData.once as number));
+      }
+    }
+    expect(Math.max(...share.slice(0, 10))).toBeLessThan(.6); // from inside the ground, never the whole ring
   });
 });

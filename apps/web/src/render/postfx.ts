@@ -157,6 +157,13 @@ export class WebGLPostChain implements PostChain {
     const bloom = new BloomEffect({ luminanceThreshold: 1.05, luminanceSmoothing: 0.18, intensity: 0.25, mipmapBlur: true, radius: 0.42 });
     // A phone-sized view needs half the blur chain (8 -> 4 levels: 15 full-screen passes -> 7).
     if (Math.min(innerWidth, innerHeight) < 500) bloom.mipmapBlurPass.levels = 4;
+    // Balanced: the glow is soft, so what glows is picked out of a picture of half the size (each of its pixels the mean of four)
+    // and blurred from there. At full size it took 2 of the 25 ms of a picture on a laptop.
+    if (!ultra) {
+      const whole = bloom.setSize.bind(bloom);
+      bloom.setSize = (width, height) => whole(Math.ceil(width / 2), Math.ceil(height / 2));
+      bloom.mipmapBlurPass.levels--;
+    }
     const curve = toneCurve();
     const tone = new ToneMappingEffect({ mode: curve === 'neutral' ? ToneMappingMode.NEUTRAL : curve === 'aces' ? ToneMappingMode.ACES_FILMIC : ToneMappingMode.AGX });
     this.lut = gradeLut();
