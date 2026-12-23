@@ -12,6 +12,8 @@ import * as THREE from 'three';
 export const CLOTH_PIXEL = 1;
 /** How many it uses. */
 export const CLOTH_PIXELS = 6;
+/** Then a player's look (onePiece.ts), then his limbs (bodyShade.ts). */
+export const LOOK_PIXEL = CLOTH_PIXEL + CLOTH_PIXELS;
 const PLACES = CLOTH_PIXELS - 1, SHIRT = 0, SLEEVE = 1, LEG = 3;
 /** How far cloth may leave the body, metres. */
 export const LOOSE = .042;

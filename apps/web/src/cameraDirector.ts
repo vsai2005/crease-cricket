@@ -8,6 +8,7 @@
  * and inside the ground (never through the stands). During batting the view is fixed so the player can judge the ball;
  * the motion-input mapping never depends on the camera.
  */
+import { partyCamera } from './render/wicketParty';
 import * as THREE from 'three';
 import { insideRope, type GameSnapshot } from '../../../packages/cricket';
 import { ropeScale } from '../../../packages/cricket/config';
@@ -133,7 +134,7 @@ export class CameraDirector {
       }
     }
     if (this.party && !(holding && this.stateTime < 0.9)) {
-      if (this.state !== 'huddle') this.partyFrom.set(this.party.to.x - this.party.at.x, 0, this.party.to.z - this.party.at.z);
+      if (this.state !== 'huddle') this.partyFrom.set(this.party.at.x, 0, this.party.at.z);
       this.set('huddle'); return;
     }
     if (holding) return;
@@ -291,9 +292,8 @@ export class CameraDirector {
       case 'huddle': {
         // In front of the man who took it as he runs, low, with the stands behind him; then slowly round the group.
         const p = this.party; if (!p) break;
-        const u = this.along.copy(this.partyFrom); if (u.lengthSq() < 0.25) u.set(0, 0, 1); u.normalize();
-        const a = 0.5 * hand + this.stateTime * 0.11 * hand, c = Math.cos(a), n = Math.sin(a);
-        this.wantPos.set(p.to.x + (u.x * c + u.z * n) * 7.6, 1.75, p.to.z + (u.z * c - u.x * n) * 7.6);
+        const at = partyCamera(this.partyFrom, p.to, hand, this.stateTime);
+        this.wantPos.set(at.x, 1.75, at.z);
         this.wantLook.set((p.at.x + p.to.x) / 2, 1.12, (p.at.z + p.to.z) / 2);
         this.look.stiffness = 7;
         fov = 31; break;
@@ -363,7 +363,7 @@ export class CameraDirector {
   private shotFocus = false;
   /** This picture is the first of another camera. */
   get justCut() { return this.cutAt === this.clock; }
-  /** How far away the subject of a close-up is (m): there the stands behind are out of focus (render/farBlur.ts). 0 in any
+  /** How far away the subject of a close-up is (m). 0 in any
    * other view, and near the rope, where the boards stand right behind the man. */
   get closeUp(): number {
     const close = this.state === 'celebrate' || this.state === 'huddle' || this.state === 'wicket' || this.state === 'catch' || ((this.state === 'replay' && this.replayShot === 'side' || this.state === 'shot') && this.shotFocus);

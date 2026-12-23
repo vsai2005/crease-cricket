@@ -3,7 +3,6 @@ import * as THREE from 'three';
 import { CameraDirector } from '../apps/web/src/cameraDirector';
 import { frameAt, type ReplayFrame } from '../apps/web/src/replay';
 import { reviewRows, wave } from '../apps/web/src/ReviewPanel';
-import { FAR_THINGS } from '../apps/web/src/render/farBlur';
 import { pitchedAt, ReviewScene } from '../apps/web/src/render/reviewScene';
 import { cutaway, cutawayAfter, milestone, milestoneShot, REPLAY_ANGLES, replayShot, reviewPicture, WALK, walkPicture, WALK_SECONDS, type ReviewSetting } from '../apps/web/src/render/scenes';
 import { BOWLER_CREASE_Z, STRIKER_CREASE_Z } from '../packages/cricket/config';
@@ -89,7 +88,6 @@ describe('the path of the ball', () => {
     scene.begin([], [], null); expect(tubes()).toHaveLength(0); scene.dispose();
   });
 });
-it('all that stands round the ground is blurred together: no sharp signs on a soft stand', () => { for (const name of ['StandSigns', 'PhoneTorches', 'CrowdFlags', 'Ribbon', 'BigScreen']) expect(FAR_THINGS.test(name)).toBe(true); });
 
 describe('cinematic angles', () => {
   const o = { hand: 1 as const, ball: 3, bowler: { x: .6, z: -24 }, batter: { x: -.55, z: 9.5 } }, kinds = ['bowler', 'stumps', 'guard', 'crowd', 'crane'] as const;

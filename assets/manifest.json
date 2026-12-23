@@ -1952,5 +1952,109 @@
         "title": "Cricket ball bouncing on a bat"
       }
     ]
+  },
+  {
+    "asset_id": "match-moves",
+    "category": "animation",
+    "author": "Carnegie Mellon University Graphics Lab",
+    "license": "Free for use in research and commercial projects (CMU Graphics Lab Motion Capture Database)",
+    "source_url": "https://mocap.cs.cmu.edu/",
+    "format": "JSON (three.js AnimationClips)",
+    "modifications": "Eight short parts of recordings put on the game skeleton at 24 frames a second by tools/retarget_bvh.mjs (all parts and options in tools/match_moves.sh). BVH conversion by Bruce Hahne (cgspeed.com). Funding of the recordings: NSF EIA-0196217.",
+    "status": "Every setting. Fielders at rest, batters going off, celebrations.",
+    "path": "public/assets/anim/match_moves.json",
+    "bytes": 331536,
+    "sha256": "3394d41fc1b4cacc837a36791ab2d1c2db9e4d174a82163d591f907b5e6bd5c9",
+    "acquired": "2026-12-24",
+    "source_assets": [
+      {
+        "author": "Carnegie Mellon University Graphics Lab",
+        "license": "Free for use in research and commercial projects",
+        "license_url": "https://github.com/una-dinosauria/cmu-mocap/blob/master/READMEFIRST.txt",
+        "asset_url": "https://mocap.cs.cmu.edu/search.php?subjectnumber=77",
+        "filename": "77_02.bvh",
+        "source_url": "https://github.com/una-dinosauria/cmu-mocap",
+        "bytes": 705155,
+        "sha256": "d6eef8f4ab182bef1bb5db0c46cbec0261b81a63ce1720b8a19777b7e79887a9",
+        "title": "Subject 77 trial 02"
+      },
+      {
+        "author": "Carnegie Mellon University Graphics Lab",
+        "license": "Free for use in research and commercial projects",
+        "license_url": "https://github.com/una-dinosauria/cmu-mocap/blob/master/READMEFIRST.txt",
+        "asset_url": "https://mocap.cs.cmu.edu/search.php?subjectnumber=137",
+        "filename": "137_28.bvh",
+        "source_url": "https://github.com/una-dinosauria/cmu-mocap",
+        "bytes": 2791961,
+        "sha256": "10ee250f5676265860a4fa4bad8c5d74af7116c038f9fea998e1bbd7f4d395ad",
+        "title": "Subject 137 trial 28"
+      },
+      {
+        "author": "Carnegie Mellon University Graphics Lab",
+        "license": "Free for use in research and commercial projects",
+        "license_url": "https://github.com/una-dinosauria/cmu-mocap/blob/master/READMEFIRST.txt",
+        "asset_url": "https://mocap.cs.cmu.edu/search.php?subjectnumber=138",
+        "filename": "138_24.bvh",
+        "source_url": "https://github.com/una-dinosauria/cmu-mocap",
+        "bytes": 385479,
+        "sha256": "c62708d8a20400bec474ccb2a210421e058600fb7db14acb74ab966595f77731",
+        "title": "Subject 138 trial 24"
+      },
+      {
+        "author": "Carnegie Mellon University Graphics Lab",
+        "license": "Free for use in research and commercial projects",
+        "license_url": "https://github.com/una-dinosauria/cmu-mocap/blob/master/READMEFIRST.txt",
+        "asset_url": "https://mocap.cs.cmu.edu/search.php?subjectnumber=138",
+        "filename": "138_15.bvh",
+        "source_url": "https://github.com/una-dinosauria/cmu-mocap",
+        "bytes": 316662,
+        "sha256": "e68d10bdcdf80733f286b514fb97302dc20de80a9929266ea1ea855ef7279a2f",
+        "title": "Subject 138 trial 15"
+      },
+      {
+        "author": "Carnegie Mellon University Graphics Lab",
+        "license": "Free for use in research and commercial projects",
+        "license_url": "https://github.com/una-dinosauria/cmu-mocap/blob/master/READMEFIRST.txt",
+        "asset_url": "https://mocap.cs.cmu.edu/search.php?subjectnumber=138",
+        "filename": "138_16.bvh",
+        "source_url": "https://github.com/una-dinosauria/cmu-mocap",
+        "bytes": 327700,
+        "sha256": "49465a3bd15c8a33443913d7f277c429dced537f2a35d8e6e63def1c7b0e905a",
+        "title": "Subject 138 trial 16"
+      },
+      {
+        "author": "Carnegie Mellon University Graphics Lab",
+        "license": "Free for use in research and commercial projects",
+        "license_url": "https://github.com/una-dinosauria/cmu-mocap/blob/master/READMEFIRST.txt",
+        "asset_url": "https://mocap.cs.cmu.edu/search.php?subjectnumber=20",
+        "filename": "20_11.bvh",
+        "source_url": "https://github.com/una-dinosauria/cmu-mocap",
+        "bytes": 179480,
+        "sha256": "61f2179bdca4f8114acdb1965f6eca872161734157aa805c81dd95d9edc13d51",
+        "title": "Subject 20 trial 11"
+      },
+      {
+        "author": "Carnegie Mellon University Graphics Lab",
+        "license": "Free for use in research and commercial projects",
+        "license_url": "https://github.com/una-dinosauria/cmu-mocap/blob/master/READMEFIRST.txt",
+        "asset_url": "https://mocap.cs.cmu.edu/search.php?subjectnumber=79",
+        "filename": "79_69.bvh",
+        "source_url": "https://github.com/una-dinosauria/cmu-mocap",
+        "bytes": 617575,
+        "sha256": "35c5a46c0d1042b4eb4c0c0d5e71319abb39b50b4587b10202127ee1cb1ef579",
+        "title": "Subject 79 trial 69"
+      },
+      {
+        "author": "Carnegie Mellon University Graphics Lab",
+        "license": "Free for use in research and commercial projects",
+        "license_url": "https://github.com/una-dinosauria/cmu-mocap/blob/master/READMEFIRST.txt",
+        "asset_url": "https://mocap.cs.cmu.edu/search.php?subjectnumber=82",
+        "filename": "82_10.bvh",
+        "source_url": "https://github.com/una-dinosauria/cmu-mocap",
+        "bytes": 426964,
+        "sha256": "ffcc19825419a17c7c5ca16354d61b31abe1c62098a06dcfaf9b4e24722d6881",
+        "title": "Subject 82 trial 10"
+      }
+    ]
   }
 ]

@@ -147,6 +147,23 @@ export class HumanRig {
     }
   }
 
+  private readonly restThumbs = new Map<Side, THREE.Quaternion>();
+  /** A hand at rest: half closed, the thumb by the fingers. */
+  relax(side: Side) {
+    const sign = side === 'l' ? 1 : -1;
+    this.grip(side, .38);
+    this.curl(`index_01_${side}`, CURL_AXIS, sign * .24); // each finger a little more than the one before
+    this.curl(`pinky_01_${side}`, CURL_AXIS, sign * .5);
+    // The skeleton was built with the thumb spread: here it lies along the forefinger, a little into the palm.
+    let thumb = this.restThumbs.get(side);
+    if (!thumb) {
+      const { fingers, palm } = this.handFrames.get(side)!, rest = this.restRotation(`thumb_01_${side}`), beside = palm.clone().cross(fingers).multiplyScalar(sign);
+      const way = fingers.clone().addScaledVector(beside, .26).addScaledVector(palm, .16).normalize();
+      this.restThumbs.set(side, thumb = new THREE.Quaternion().setFromUnitVectors(_v.set(0, 1, 0).applyQuaternion(rest), way).multiply(rest));
+    }
+    this.b(`thumb_01_${side}`).quaternion.copy(thumb);
+  }
+
   palmNormal(side: Side) {
     return this.handFrames.get(side)!.palm.clone().applyQuaternion(this.b(`hand_${side}`).getWorldQuaternion(new THREE.Quaternion()));
   }

@@ -462,26 +462,6 @@ export function poseThrow(rig: HumanRig, k: number) {
   rig.grip('r', 0.6); rig.grip('l', 0.3);
 }
 
-/** Batter bowled/caught: head drops, free hand goes to the helmet, bat is lowered. blend 0 = stance, 1 = dismissed. */
-export function poseDismissed(rig: HumanRig, blend: number, t: number, hand: 'left' | 'right'): BatterPose {
-  const b = smooth(blend), h = hand === 'left' ? -1 : 1;
-  const frontL = h === 1;
-  const sag = Math.sin(t * 2.5) * 0.01 * b;
-  const body: BodyPose = {
-    turn: lerp(STANCE.turn, 20, b) * D2R * h, lean: lerp(STANCE.lean, 34, b) * D2R, drop: lerp(STANCE.drop, 0.12, b) + sag, shift: 0,
-    footL: V(0, FOOT_Y, frontL ? 0.0 : -0.2), footR: V(0, FOOT_Y, frontL ? -0.2 : 0.0), footYawL: h * (frontL ? -62 : -88) * D2R, footYawR: h * (frontL ? -88 : -62) * D2R,
-    headYaw: (-1.0 + Math.sin(t * 2.2) * 0.15) * b * h, headPitch: lerp(0.12, 0.45, b),
-  };
-  applyBody(rig, body);
-  const batQuat = yaw(0).multiply(pitch(lerp(STANCE.bat[0], -4, b) * D2R));
-  const topSide = frontL ? 'l' : 'r';
-  const top = V(h * lerp(STANCE.grip[0], 0.2, b), lerp(STANCE.grip[1], 0.62, b), lerp(STANCE.grip[2], 0.3, b));
-  const batOrigin = originFromGrip(top, batQuat);
-  const lower = batOrigin.clone().add(gripFrame(batQuat, topSide, false).offset);
-  seatBottomHand(rig, batQuat, batOrigin, topSide, body, false, b > 0 ? lower.lerp(V(-h * 0.2, 1.7, 0.02), b) : null);
-  return { batQuat, batOrigin, topSide };
-}
-
 // ---- Live (tracked) batting ------------------------------------------------------------------------------------
 
 /** Bat orientation (character frame) from the blade direction: handle "up" = -blade, face toward the bowler (+z). */

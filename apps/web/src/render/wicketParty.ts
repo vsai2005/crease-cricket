@@ -14,6 +14,14 @@ export const PARTY_SECONDS = 3.6;
 const NEAR = 30, COMPANY = 6;
 const RUN = 5.6, HOME_RUN = 5.8, PUSH = 9;
 
+/** The camera of the celebration, `t` seconds in: in front of the man who took it as he runs (`from` where he was, `to` where they meet),
+ * a little to the side, then slowly round the group. */
+export function partyCamera(from: { x: number; z: number }, to: { x: number; z: number }, side: number, t: number): { x: number; z: number } {
+  let x = to.x - from.x, z = to.z - from.z; const l = Math.hypot(x, z); if (l < .5) { x = 0; z = 1; } else { x /= l; z /= l; }
+  const a = (.5 + t * .11) * side, c = Math.cos(a), n = Math.sin(a);
+  return { x: to.x + (x * c + z * n) * 7.6, z: to.z + (z * c - x * n) * 7.6 };
+}
+
 export type Mood = 'star' | 'mate' | 'far';
 interface Man { x: number; z: number; vx: number; vz: number; facing: number; mood: Mood; wait: number; slot: { x: number; z: number }; there: number }
 
@@ -37,7 +45,10 @@ export class WicketParty {
     const go = Math.min(9, d * .42), c = { x: hero.x + (other.x - hero.x) / d * go, z: hero.z + (other.z - hero.z) / d * go };
     if (!deep) c.x = side * 3.4;
     this.centre = c;
-    const near = fielders.filter(f => f !== hero).map(f => ({ f, d: Math.hypot(f.x - c.x, f.z - c.z) }))
+    // Whoever would come past the camera so close that he fills the picture stays where he is.
+    const lens = [0, 1.8, 3.6].map(t => partyCamera(hero, c, side, t));
+    const blocks = (f: FielderView) => { const x = f.x - c.x, z = f.z - c.z, d = Math.hypot(x, z) || 1; return lens.some(p => { const px = p.x - c.x, pz = p.z - c.z, along = (px * x + pz * z) / d; return along > 0 && along < d + 1 && Math.abs(px * z - pz * x) / d < 1.7; }); };
+    const near = fielders.filter(f => f !== hero && (f === keeper || f === bowler || !blocks(f))).map(f => ({ f, d: Math.hypot(f.x - c.x, f.z - c.z) }))
       .sort((a, b) => a.d - b.d).filter((m, i) => m.d < NEAR && (i < COMPANY || m.f === keeper) || m.f === bowler);
     // Each comes in from his own side; the places round the man in the middle are at least a shoulder's width apart.
     const ring = near.map(m => ({ ...m, a: Math.atan2(m.f.x - c.x, m.f.z - c.z) })).sort((p, q) => p.a - q.a), gap = 2 * Math.PI / Math.max(1, ring.length);

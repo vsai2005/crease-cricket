@@ -12,7 +12,7 @@ import { AWAY, HOME, type Team } from '../../../../packages/cricket/teams';
 export type TeamSide = 'home' | 'away';
 export interface TeamColours { main: string; side: string; trim: string; legs: string; pads: string; ink: string }
 export const TEAM_COLOURS: Record<TeamSide, TeamColours> = {
-  home: { main: '#1a52e0', side: '#1433a6', trim: '#ffb41c', legs: '#1743be', pads: '#2f5bd0', ink: '#ffc42e' },
+  home: { main: '#1b4fc6', side: '#12308c', trim: '#f2ab20', legs: '#141f4a', pads: '#2a56bd', ink: '#ffc42e' },
   away: { main: '#f8590c', side: '#b81408', trim: '#ffd23a', legs: '#20242f', pads: '#1c1e28', ink: '#ffffff' },
 };
 const TEAMS: Record<TeamSide, Team> = { home: HOME, away: AWAY };

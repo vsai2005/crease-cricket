@@ -6,7 +6,7 @@ import { stepAt, type Appeal, type Review } from '../../../../packages/cricket/r
 import { BOWLER_CREASE_Z, STRIKER_CREASE_Z } from '../../../../packages/cricket/config';
 
 type V3 = readonly [x: number, y: number, z: number];
-/** `id`: another one is a cut. `focus`: a close-up, with the stands behind out of focus. */
+/** `id`: another one is a cut. `focus`: a close-up of one man. */
 export interface Shot { id: string; pos: V3; look: V3; fov: number; focus?: boolean }
 
 const mix = (a: number, b: number, k: number) => a + (b - a) * k, mix3 = (a: V3, b: V3, k: number): V3 => [mix(a[0], b[0], k), mix(a[1], b[1], k), mix(a[2], b[2], k)];

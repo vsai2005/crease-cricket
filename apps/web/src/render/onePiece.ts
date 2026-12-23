@@ -15,7 +15,8 @@ import { underRoof, type RoofShade } from './roofShade';
 import { BLEED_GLSL, EYE_GLSL, FACE_GLSL, FOREHEAD_UV } from './faces';
 import { foldMap, FOLDS_GLSL } from './clothFolds';
 import { HIDE_GLSL } from './padding';
-import { CLOTH_GLSL, CLOTH_PIXEL, CLOTH_PIXELS } from './clothMotion';
+import { shadeBody } from './bodyShade';
+import { CLOTH_GLSL, CLOTH_PIXEL, LOOK_PIXEL } from './clothMotion';
 import { kitDyes, kitPart, SHARED_KIT_GLSL, type KitPaint } from './teamKit';
 
 export const PARTS = { cloth: 0, legs: 1, collar: 2, skin: 3, shoes: 4, hair: 5, eyes: 6, brows: 7, plain: 8, felt: 9, hide: 10 } as const;
@@ -53,8 +54,6 @@ const HALF = 2;
 export interface OnePiece { geometry: THREE.BufferGeometry; material: THREE.MeshLambertMaterial; refresh(): void }
 
 const NO_KIT = [0, 0, 1, 0] as const;
-/** The pixel that holds his stubble, behind the badge and the cloth. */
-const LOOK_PIXEL = CLOTH_PIXEL + CLOTH_PIXELS;
 /** Put a player's four numbers in the pixel after his last bone, where the shader below looks for them. */
 export function badge(skeleton: THREE.Skeleton, paint: KitPaint | undefined, stubble = 0) {
   if (!skeleton.boneTexture) skeleton.computeBoneTexture();
@@ -88,7 +87,8 @@ export class Coats {
         kitDyes: { value: this.dyes }, kitMarks: { value: marks ?? none() },
       };
       SAMPLERS.forEach(([, name], i) => { uniforms[name] = { value: maps[i] }; });
-      this.made.set(key, coat = underRoof(coatMaterial(uniforms, near, this.night), this.roof, 1));
+      coat = underRoof(coatMaterial(uniforms, near, this.night), this.roof, 1);
+      this.made.set(key, near ? shadeBody(coat, bones) : coat);
     }
     // An umpire wears no number; whoever comes first with one brings the sheet.
     else if (marks) (coat.userData.marks as { value: unknown }).value = marks;
