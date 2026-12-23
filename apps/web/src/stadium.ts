@@ -44,6 +44,7 @@ import { turfVariationTexture } from './render/turfMaps';
 import { GrassCards } from './render/grassCards';
 import { CLOTH_FOLDS, foldStill, loadFolds } from './render/clothFolds';
 import { ClothMotion } from './render/clothMotion';
+import { FUZZ_REACH, HairFuzz } from './render/hairFuzz';
 import { NearGrass } from './render/nearGrass';
 import { FarBlur } from './render/farBlur';
 import { GROUND_LIGHT, GroundLight } from './render/groundLight';
@@ -67,10 +68,11 @@ import { BounceDetector, BounceMark } from './render/bounceMark';
 import { dressBowler, fieldingTrim, personaliseFielder } from './render/squad';
 import { OUTFITS, SQUAD, tailor, type Outfit } from './render/squadKit';
 import { applyProportions, setKit, stripUnitScaleTracks, type KitKind } from './render/proportions';
-import { KitPaint, kitPart, marksTexture, paintKit, type TeamSide } from './render/teamKit';
+import { KitPaint, kitPart, marksTexture, paintKit, TEAM_COLOURS, type TeamSide } from './render/teamKit';
 import { AWAY, batterSlot, bowlerSlot, HOME } from '../../../packages/cricket/teams';
 import { BottomHandIk } from './render/gripIk';
 import { slimPads, styleBattingPads } from './render/pads';
+import { sewn, shadeHollows } from './render/padding';
 import { keepBatClear, segmentDistance, BLADE_START, BLADE_END, BLADE_HALF, SHIN_R, THIGH_R, type LegSegments } from './render/batClearance';
 import { samplePose } from './render/samplePose';
 import { ACTION_STRIDE, cycleLength, poseRunning, RUN_FROM, stridesBetween } from './render/gait';
@@ -982,6 +984,11 @@ export class Stadium {
     [batterGltf,bowlerGltf,...fieldSide].forEach(g=>shapeKit(g.scene));
     [batterGltf,bowlerGltf,...fieldSide].forEach(g=>{mergeSkinned(g.scene);takeIn(g.scene);stripUnitScaleTracks(g.animations);}); // players step 2: scale tracks off (proportions in Actor)
     const padCentres=slimPads(batterGltf.scene); // players fix: slimmer pads (bind pose)
+    for(const g of [batterGltf,fielderGltf])g.scene.traverse(o=>{
+      if(!(o instanceof THREE.SkinnedMesh)||!Array.isArray(o.material))return;
+      const parts=o.geometry.groups.filter((q:{materialIndex?:number})=>/_(Gloves|Pads)$/.test(o.material[q.materialIndex??0]?.name));
+      if(parts.length)shadeHollows(o.geometry,parts,.62);
+    });
     const spawn=(gltf:typeof batterGltf)=>new Actor(clone(gltf.scene));
     batterGltf.scene.traverse(o=>{if(o instanceof THREE.Mesh){(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{const mm=m as THREE.MeshStandardMaterial;if(mm.name==='Batter_Pads')mm.color.set('#f7f7f4');else if(mm.name==='Batter_Gloves')mm.color.set('#f1f1ec');else if(mm.name==='Batter_Shoes'&&!mm.map)mm.color.set('#b9c0c8');});}});
     // The MakeHuman batter (tools/cricket/human_batter.py) brings its own helmet grille and textured cream kit.
@@ -1009,6 +1016,10 @@ export class Stadium {
         mm.metalness = 0;
       } else if (detailed && mm instanceof THREE.MeshPhysicalMaterial && mm.name.endsWith('_Skin')) {
         skinFinish(mm, mm.userData.stubble as number);
+      }
+      else if(mm.userData.crease==='modelled'&&/^Batter_(Gloves|Pads)$/.test(mm.name)){
+        const pads=mm.name==='Batter_Pads';mm.roughness=pads?.5:.62;if(mm instanceof THREE.MeshPhysicalMaterial)mm.specularIntensity=pads?.75:.5;
+        if(detailed)sewn(mm,this.hideSide);
       }
       else if(/Pads|PadWhite/.test(mm.name)){mm.roughness=.55;if(mm.userData.crease!=='modelled')addSurfaceDetail(mm,'cloth',.6);}
       else if (/HelmetGrille$/.test(mm.name)) {
@@ -1171,6 +1182,10 @@ export class Stadium {
         .map(obj=>({obj,home:obj.position.clone(),homeQ:obj.quaternion.clone(),vel:new THREE.Vector3(),spin:new THREE.Vector3(),flying:false}));
     }
     this.paintKits();
+    if(this.bowler){ // he alone plays without a cap
+      const body=this.bowler.root.getObjectByName('CharacterMerged'),hair=body instanceof THREE.SkinnedMesh&&Array.isArray(body.material)?body.material.findIndex((m:THREE.Material)=>/_Hair$/.test(m.name)&&m.userData.crease==='modelled'):-1;
+      if(hair>=0)this.hairFuzz=new HairFuzz(body as THREE.SkinnedMesh,hair);
+    }
     for(const actor of [this.batter,this.nonStriker,this.bowler,...this.fielders,...this.umpires])actor?.root.traverse(o=>{if(o instanceof THREE.Mesh)for(const m of Array.isArray(o.material)?o.material:[o.material])if(m instanceof THREE.MeshStandardMaterial)underRoof(m,this.roof,1.9);});
     const bailMeshes=new Set<THREE.Object3D>(Object.values(this.bails).flat().map(b=>b.obj));
     this.scene.traverse(o=>{if(o instanceof THREE.Mesh && !(o instanceof THREE.SkinnedMesh) && !o.name.startsWith('stadium_batch') && o!==this.contactShadows.mesh){o.castShadow=o.name!=='Field'&&!NO_SHADOW_PROPS.test(o.name)&&!bailMeshes.has(o); /* Graphics V3 step 3: small props cast none */o.receiveShadow=true;}});
@@ -1386,6 +1401,7 @@ export class Stadium {
   private sightScreen?:THREE.MeshStandardMaterial;
   /** Give each player of the full-detail squad a shirt of their own. The copies share maps and shader. */
   private readonly cloths=new Map<Actor,ClothMotion>();
+  private hairFuzz?:HairFuzz;
   private clothTime=0;
   /** Shirts and trousers trail, swing and ripple (render/clothMotion.ts) on every player near enough to be drawn with them. */
   private moveCloth(time:number,dt:number){
@@ -1431,6 +1447,8 @@ export class Stadium {
     this.fielders.forEach((f,i)=>this.kitPaint.get(f)?.number(rest[i]));
   }
   /** Players step 2: whites or team colours. `fielding` is the side in the field; the batters are the other one. */
+  /** The band on the batters' gloves. */
+  private readonly hideSide={value:new THREE.Color('#24365c')};
   setKit(kind:KitKind,fielding:TeamSide='away'){
     this.backdropVersion++;
     const leather=this.ball.material as THREE.MeshStandardMaterial;
@@ -1442,6 +1460,7 @@ export class Stadium {
     this.ballVisibility.setBallColour(kind!=='whites');
     this.ballStreak.setColour(kind!=='whites');
     const wear=(a:Actor|undefined,side:TeamSide)=>{if(!a)return;setKit(a.root,kind,side);this.kitPaint.get(a)?.wear(side,kind==='coloured');};
+    this.hideSide.value.set(kind==='coloured'?TEAM_COLOURS[fielding==='away'?'home':'away'].main:'#24365c');
     this.fieldingSide=fielding;this.dressedAs=undefined;this.atCrease='';
     for(const a of [this.batter,this.nonStriker])wear(a,fielding==='away'?'home':'away');
     for(const a of [this.bowler,...this.fielders])wear(a,fielding);
@@ -1802,6 +1821,7 @@ export class Stadium {
     this.ballWasHeld=heldNow;this.ballDrawn.copy(this.ball.position);
     this.aimPlayers(s, dt);
     this.moveCloth(s.time, dt);
+    this.hairFuzz?.show(!this.lightPath&&!this.cameraActive&&!!this.bowler?.root.visible&&this.bowler.root.position.distanceTo(this.camera.position)<FUZZ_REACH);
     this.diag?.update(s);
     if(this.debug){this.camera.position.set(...this.debug.pos);this.camera.lookAt(...this.debug.look);this.updateShadowCamera('inspect');this.updateContactShadows();this.renderer.shadowMap.needsUpdate=true;this.ballVisibility.draw(this.scene,this.camera,this.ball.position,this.ballVisibilityMode,false,false);return;}
     this.updateShadowCamera(this.director.state);
@@ -2684,7 +2704,7 @@ export class Stadium {
     if(isBowler||!actor.blend.settled(actor.poseSource)||(this.frame+i)%3===0)poseFielder(actor.rig,this.idleClock+i*.9,s.stage==='delivery'||a.role==='keeper'?1:0);
   }
 
-  dispose(){for(const a of this.fielders)if(!a.root.parent)this.scene.add(a.root);this.disposed=true;this.groundLight?.dispose();this.farBlur.dispose();this.nearGrass?.dispose();this.disposeLods?.();this.disposePeople?.();this.roof?.dispose();this.ribbon?.dispose();this.batArt?.dispose();this.observer.disconnect();this.bowlMixer?.stopAllAction();this.batMixer?.stopAllAction();this.fieldMixers.forEach(e=>e.mixer.stopAllAction());this.fieldMixers.clear();this.umpMixers.forEach(e=>e.mixer.stopAllAction());this.umpMixers.clear();this.scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});this.contactShadows.mesh.dispose();(this.contactShadows.mesh.material as THREE.MeshBasicMaterial).map?.dispose();this.glowSprites[0]?.material.map?.dispose();for(const sprite of this.glowSprites)sprite.material.dispose();this.turfVariation?.dispose();this.ballStreak.dispose();this.bounceMark.dispose();this.crowdVatTexture?.dispose();(this.people?.material as THREE.MeshStandardMaterial|undefined)?.map?.dispose();this.skyTexture?.dispose();this.environment?.dispose();this.sun.shadow.dispose();this.ballVisibility.dispose();this.renderer.dispose();this.renderer.domElement.remove();}
+  dispose(){for(const a of this.fielders)if(!a.root.parent)this.scene.add(a.root);this.disposed=true;this.hairFuzz?.dispose();this.groundLight?.dispose();this.farBlur.dispose();this.nearGrass?.dispose();this.disposeLods?.();this.disposePeople?.();this.roof?.dispose();this.ribbon?.dispose();this.batArt?.dispose();this.observer.disconnect();this.bowlMixer?.stopAllAction();this.batMixer?.stopAllAction();this.fieldMixers.forEach(e=>e.mixer.stopAllAction());this.fieldMixers.clear();this.umpMixers.forEach(e=>e.mixer.stopAllAction());this.umpMixers.clear();this.scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});this.contactShadows.mesh.dispose();(this.contactShadows.mesh.material as THREE.MeshBasicMaterial).map?.dispose();this.glowSprites[0]?.material.map?.dispose();for(const sprite of this.glowSprites)sprite.material.dispose();this.turfVariation?.dispose();this.ballStreak.dispose();this.bounceMark.dispose();this.crowdVatTexture?.dispose();(this.people?.material as THREE.MeshStandardMaterial|undefined)?.map?.dispose();this.skyTexture?.dispose();this.environment?.dispose();this.sun.shadow.dispose();this.ballVisibility.dispose();this.renderer.dispose();this.renderer.domElement.remove();}
 }
 
 /** Height of a spectator's origin (feet) relative to the seat pan's top (stadium_seats.bin y). */

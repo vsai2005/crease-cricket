@@ -110,7 +110,7 @@ export function toPhysical(source: THREE.MeshStandardMaterial): THREE.MeshPhysic
     m.depthWrite = false;
     m.forceSinglePass = true;
     m.roughness = .86;
-    m.specularIntensity = .33;
+    m.specularIntensity = .10; // more drew a pale rim round dark hair
     if (/eyebrow|eyelash/i.test(m.name)) {
       m.color.set('#402e24');
       m.opacity = /eyebrow/i.test(m.name) ? .95 : .74;

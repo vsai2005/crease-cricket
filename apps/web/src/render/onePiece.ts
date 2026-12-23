@@ -14,6 +14,7 @@ import * as THREE from 'three';
 import { underRoof, type RoofShade } from './roofShade';
 import { FACE_GLSL, FOREHEAD_UV } from './faces';
 import { foldMap, FOLDS_GLSL } from './clothFolds';
+import { HIDE_GLSL } from './padding';
 import { CLOTH_GLSL, CLOTH_PIXEL, CLOTH_PIXELS } from './clothMotion';
 import { kitDyes, kitPart, SHARED_KIT_GLSL, type KitPaint } from './teamKit';
 
@@ -115,13 +116,13 @@ function coatMaterial(uniforms: Record<string, { value: unknown }>, near: boolea
         varying vec4 vPaint; varying vec2 vWear; varying vec3 vBind, vBindN; flat varying vec4 vBadge; flat varying float vStubble;
         uniform sampler2D opCloth, opSkin, opShoes, opHair, opEyes, opBrows, opClothNormal, opClothShade;
         uniform vec3 opSky, opGround;
-        ${SHARED_KIT_GLSL}${near ? 'varying float vBend;\n' + FACE_GLSL + FOLDS_GLSL : ''}`)
+        ${SHARED_KIT_GLSL}${near ? 'varying float vBend;\n' + FACE_GLSL + FOLDS_GLSL + HIDE_GLSL : ''}`)
       .replace('#include <color_fragment>', `
         int part = int(vPaint.a + .5);
         vec2 wx = dFdx(vWear), wy = dFdy(vWear); // one set of gradients: the look-ups below sit in branches
         vec3 dye = vPaint.rgb;
         float shade = 1., glint = 1.;
-        ${near ? 'float hairs = length(fwidth(vBind)) * 740.;' : ''}
+        ${near ? 'float hairs = length(fwidth(vBind)) * 740.; vec3 hideFacing = normalize(vBindN);' : ''}
         kitDress(vBadge);
         if (part < 2) {
           dye *= textureGrad(opCloth, vWear, wx, wy).rgb;
@@ -149,6 +150,7 @@ function coatMaterial(uniforms: Record<string, { value: unknown }>, near: boolea
           // Hairs over skin: the card itself stays solid, and its thin edge takes the colour of the forehead (vPaint is the skin's).
           dye = mix(dye * textureLod(opSkin, vec2(${FOREHEAD_UV}), 3.).rgb * .72, brow.rgb * vec3(.052, .031, .022), smoothstep(.12, .5, brow.a) * .95);
         }
+        ${near ? 'if (part == 10) { hideLook(vBind, hideFacing, hairs * .00095); dye = mix(dye, kitMain * .9, hideBand * step(1.5, vBadge.w)) * hideDye; }' : ''}
         diffuseColor.rgb = dye;`)
       .replace('#include <normal_fragment_maps>', near ? `#include <normal_fragment_maps>
         if (part < 2) {
@@ -160,7 +162,7 @@ function coatMaterial(uniforms: Record<string, { value: unknown }>, near: boolea
           vec3 fold = textureGrad(opClothNormal, vWear, wx, wy).xyz * 2. - 1.;
           if (size > 0.) { float k = faceDirection / sqrt(size); normal = normalize(T * k * fold.x + B * k * fold.y + normal * fold.z); }
           normal = foldedCloth(normal, -vViewPosition, vBind, vBindN, part, vBend, faceDirection); diffuseColor.rgb *= foldLight;
-        }` : '#include <normal_fragment_maps>')
+        } else if (part == 10) normal = hideNormal(normal, -vViewPosition, vBind, faceDirection);` : '#include <normal_fragment_maps>')
       .replace('#include <lights_fragment_begin>', `#include <lights_fragment_begin>
         vec3 upward = normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz);
         float open = .5 + .5 * dot(normal, upward);
