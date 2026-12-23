@@ -47,7 +47,7 @@ export function applyProportions(root: THREE.Object3D): number {
 export type KitKind = 'whites' | 'coloured';
 
 /** With a white ball the umpires wear dark: the ball leaves the bowler's hand in front of them. */
-export const UMPIRE_SHIRT = '#7c1b2d';
+export const UMPIRE_SHIRT = '#1c2029';
 
 /**
  * Set a character's kit. Remembers each kit material's whites colour the first time, so switching back restores it.

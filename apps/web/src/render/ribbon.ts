@@ -12,10 +12,10 @@ const TURNS = 15; // times the picture goes round the ground: about 37 m each, s
 const FACE = .22; // how far it stands in front of the trim it covers
 
 const LOOK: Record<RibbonWord, { words: string[]; ground: string; ink: string; mark: string }> = {
-  '': { words: ['CREASE', 'HORIZON OVAL', 'CREASE', 'CRICKET LIVE'], ground: '#a51d22', ink: '#fbf7ef', mark: '#e9c27c' },
-  FOUR: { words: ['FOUR', 'FOUR', 'FOUR', 'FOUR', 'FOUR', 'FOUR'], ground: '#1746a6', ink: '#ffffff', mark: '#e9c27c' },
-  SIX: { words: ['SIX', 'SIX', 'SIX', 'SIX', 'SIX', 'SIX'], ground: '#e0ac4d', ink: '#17120a', mark: '#a3192b' },
-  OUT: { words: ['WICKET', 'WICKET', 'WICKET', 'WICKET', 'WICKET'], ground: '#0e1116', ink: '#ff5a4a', mark: '#fbf7ef' },
+  '': { words: ['CREASE', 'HORIZON OVAL', 'CREASE', 'CRICKET LIVE'], ground: '#d0111f', ink: '#ffffff', mark: '#ffd21f' },
+  FOUR: { words: ['FOUR', 'FOUR', 'FOUR', 'FOUR', 'FOUR', 'FOUR'], ground: '#1238dc', ink: '#ffffff', mark: '#ffd21f' },
+  SIX: { words: ['SIX', 'SIX', 'SIX', 'SIX', 'SIX', 'SIX'], ground: '#ffc414', ink: '#0a1038', mark: '#d0111f' },
+  OUT: { words: ['WICKET', 'WICKET', 'WICKET', 'WICKET', 'WICKET'], ground: '#0e1116', ink: '#ff5a4a', mark: '#ffffff' },
 };
 
 function paint(c: CanvasRenderingContext2D) {

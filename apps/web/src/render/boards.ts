@@ -2,21 +2,21 @@ import * as THREE from 'three';
 
 /**
  * The boundary boards. The stadium file carries sixteen designs in as many bright colours, lettered in coarse LED dots that
- * broke up into speckles at the far side of the ground. These replace them on the same sheet: printed lettering, in the few
- * deep colours a real ground's sponsors would share. Drawn once while the game loads; nothing to download.
+ * broke up into speckles at the far side of the ground. These replace them on the same sheet: clean lettering on the strong,
+ * plain colours of a televised ground. Drawn once while the game loads; nothing to download.
  */
 type Board = readonly [text: string, ground: string, ink: string, rule: string];
-const NAVY = '#0f1c33', COAL = '#15181d', BONE = '#d9d5c9', WINE = '#541a20', PINE = '#15332a', BRASS = '#c5a468';
+const BLUE = '#1233c4', INK = '#0a0f26', WHITE = '#f1f3f6', RED = '#cf1424', GREEN = '#0a8a3e', YELLOW = '#ffcc14', PURPLE = '#6320b4';
 /** In the order of the sheet: two to a row, eight rows. The stadium puts board (7 × bay) mod 16 on each bay. */
 export const BOARDS: readonly Board[] = [
-  ['CREASE', NAVY, BONE, BRASS], ['HORIZON OVAL', BONE, NAVY, BRASS],
-  ['CREASE', WINE, BONE, BONE], ['THE BOUNDARY CLUB', COAL, BONE, BRASS],
-  ['PLAY FAIR', PINE, BONE, BRASS], ['HORIZON OVAL', NAVY, BONE, BRASS],
-  ['CRICKET LIVE', COAL, BONE, BONE], ['FOLLOW THE BALL', BONE, COAL, WINE],
-  ['CREASE', BONE, WINE, WINE], ['HORIZON OVAL', COAL, BRASS, BRASS],
-  ['THE BOUNDARY CLUB', NAVY, BONE, BRASS], ['PLAY FAIR', COAL, BONE, BRASS],
-  ['HORIZON OVAL', WINE, BONE, BRASS], ['CRICKET LIVE', NAVY, BONE, BONE],
-  ['CREASE', COAL, BONE, BRASS], ['CREASE', PINE, BONE, BRASS],
+  ['CREASE', BLUE, WHITE, YELLOW], ['HORIZON OVAL', WHITE, BLUE, BLUE],
+  ['CREASE', RED, WHITE, WHITE], ['THE BOUNDARY CLUB', INK, YELLOW, YELLOW],
+  ['PLAY FAIR', GREEN, WHITE, WHITE], ['HORIZON OVAL', BLUE, WHITE, YELLOW],
+  ['CRICKET LIVE', PURPLE, WHITE, WHITE], ['FOLLOW THE BALL', YELLOW, INK, INK],
+  ['CREASE', WHITE, RED, RED], ['HORIZON OVAL', INK, WHITE, YELLOW],
+  ['THE BOUNDARY CLUB', BLUE, WHITE, YELLOW], ['PLAY FAIR', GREEN, WHITE, WHITE],
+  ['HORIZON OVAL', RED, WHITE, WHITE], ['CRICKET LIVE', PURPLE, WHITE, WHITE],
+  ['CREASE', INK, WHITE, YELLOW], ['CREASE', GREEN, WHITE, WHITE],
 ];
 const WIDE = 1024, HIGH = 512, ROWS = 8;
 

@@ -130,39 +130,39 @@ export class BigScreen {
   }
   private draw(v: ScreenState) {
     const c = this.ctx, W = 1024, H = 386;
-    const bg = c.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#10151f'); bg.addColorStop(1, '#0a0d14');
+    const bg = c.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#1a35c4'); bg.addColorStop(1, '#070f4a');
     c.fillStyle = bg; c.fillRect(0, 0, W, H);
-    c.fillStyle = '#8d7a52'; c.fillRect(0, 0, W, 10); c.fillRect(0, H - 10, W, 10);
+    c.fillStyle = '#ffc414'; c.fillRect(0, 0, W, 10); c.fillRect(0, H - 10, W, 10);
     c.textBaseline = 'middle';
-    c.font = '700 40px system-ui, sans-serif'; c.fillStyle = '#dcbf8a'; c.textAlign = 'left'; c.fillText('CREASE', 44, 58);
-    c.font = '600 30px system-ui, sans-serif'; c.fillStyle = '#a9afb8'; c.textAlign = 'right'; c.fillText('HORIZON OVAL', W - 44, 58);
+    c.font = '700 40px system-ui, sans-serif'; c.fillStyle = '#ffd11f'; c.textAlign = 'left'; c.fillText('CREASE', 44, 58);
+    c.font = '600 30px system-ui, sans-serif'; c.fillStyle = '#c3cdf5'; c.textAlign = 'right'; c.fillText('HORIZON OVAL', W - 44, 58);
     if (v.last) {
       // Big moment: a boundary or wicket fills the screen during the result phase.
       c.textAlign = 'center'; c.font = '900 168px system-ui, sans-serif';
-      c.fillStyle = v.last === 'OUT' ? '#d8594c' : '#dcbf8a'; c.fillText(v.last, W / 2, 205);
+      c.fillStyle = v.last === 'OUT' ? '#ff3b4a' : '#ffd11f'; c.fillText(v.last, W / 2, 205);
     } else {
       c.textAlign = 'left'; c.font = '800 138px system-ui, sans-serif'; c.fillStyle = '#f3f1ea';
       c.fillText(String(v.score), 44, 192);
       const sw = c.measureText(String(v.score)).width;
-      c.font = '700 84px system-ui, sans-serif'; c.fillStyle = '#a9afb8'; c.fillText(`/${v.wickets}`, 52 + sw, 212);
-      c.textAlign = 'right'; c.font = '600 40px system-ui, sans-serif'; c.fillStyle = '#dedbd2';
+      c.font = '700 84px system-ui, sans-serif'; c.fillStyle = '#c3cdf5'; c.fillText(`/${v.wickets}`, 52 + sw, 212);
+      c.textAlign = 'right'; c.font = '600 40px system-ui, sans-serif'; c.fillStyle = '#ffffff';
       c.fillText(`OVERS ${Math.floor(v.balls / 6)}.${v.balls % 6} / ${v.overs}`, W - 44, 140);
       if (v.target) {
         const need = v.target - v.score, left = v.overs * 6 - v.balls;
-        c.fillStyle = '#dcbf8a';
+        c.fillStyle = '#ffd11f';
         c.fillText(need > 0 ? `NEED ${need} OFF ${left}` : 'TARGET REACHED', W - 44, 200);
-        c.font = '600 30px system-ui, sans-serif'; c.fillStyle = '#868d98'; c.fillText(`TARGET ${v.target}`, W - 44, 252);
+        c.font = '600 30px system-ui, sans-serif'; c.fillStyle = '#a9b5ea'; c.fillText(`TARGET ${v.target}`, W - 44, 252);
       }
     }
     // This over: one disc per ball (runs, W for a wicket, wd / nb for extras), the next ball outlined.
-    c.textAlign = 'left'; c.font = '600 24px system-ui, sans-serif'; c.fillStyle = '#868d98'; c.fillText('THIS OVER', 44, 328);
+    c.textAlign = 'left'; c.font = '600 24px system-ui, sans-serif'; c.fillStyle = '#a9b5ea'; c.fillText('THIS OVER', 44, 328);
     const slots = Math.max(6, v.over.length + 1);
     for (let i = 0; i < Math.min(slots, 9); i++) {
       const x = 230 + i * 62, y = 328, b = v.over[i];
       c.beginPath(); c.arc(x, y, 24, 0, Math.PI * 2);
-      if (b) { c.fillStyle = b === 'W' ? '#d8594c' : b === '4' || b === '6' ? '#dcbf8a' : '#2a303b'; c.fill(); }
-      else { c.strokeStyle = i === v.over.length ? '#dcbf8a' : '#3a414d'; c.lineWidth = 3; c.stroke(); }
-      if (b) { c.fillStyle = b === '4' || b === '6' ? '#10151f' : '#f3f1ea'; c.textAlign = 'center'; c.font = `700 ${b.length > 1 ? 18 : 26}px system-ui, sans-serif`; c.fillText(b, x, y + 1); }
+      if (b) { c.fillStyle = b === 'W' ? '#ff3b4a' : b === '4' || b === '6' ? '#ffd11f' : '#3454e6'; c.fill(); }
+      else { c.strokeStyle = i === v.over.length ? '#ffd11f' : '#5a70e0'; c.lineWidth = 3; c.stroke(); }
+      if (b) { c.fillStyle = b === '4' || b === '6' ? '#0a1038' : '#ffffff'; c.textAlign = 'center'; c.font = `700 ${b.length > 1 ? 18 : 26}px system-ui, sans-serif`; c.fillText(b, x, y + 1); }
     }
     this.tex.needsUpdate = true;
   }

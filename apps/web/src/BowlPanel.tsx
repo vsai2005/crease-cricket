@@ -48,7 +48,7 @@ export function BowlPanel(p: { pick: BowlRequest; setPick: (f: (p: BowlRequest) 
         <div className="bowl-row bowl-field" role="group" aria-label="Field (from the next ball)"><span className="tiny">FIELD</span>{FIELDS.map(([f, t]) => <button key={f} className={p.field === f ? 'on' : ''} aria-pressed={p.field === f} onClick={() => p.setField(f)}>{t}</button>)}</div>
         <div className="bowl-row bowl-type" role="group" aria-label="Variation (keys A / D)"><span className="tiny">BALL</span><button className={!p.pick.variation ? 'on' : ''} aria-pressed={!p.pick.variation} onClick={() => set('variation', undefined)}>Stock</button>{p.variations.map(v => <button key={v} className={p.pick.variation === v ? 'on' : ''} aria-pressed={p.pick.variation === v} onClick={() => set('variation', v)}>{label(v)}</button>)}</div>
       </div>
-      <button className="bowl-go" disabled={!p.ready} onClick={p.onBowl}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden><circle cx="15" cy="9" r="5.6" fill="#8e2f2a" stroke="#dcbf8a" /><path d="M12.300 5.500c1.500 1.800 4.200 5.200 5.400 7M3 20l4.500-4.500M2.500 14l3-3M8.500 21l3-3" /></svg>Bowl <kbd>Space</kbd></button>
+      <button className="bowl-go" disabled={!p.ready} onClick={p.onBowl}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden><circle cx="15" cy="9" r="5.6" fill="#e0263c" stroke="#ffffff" /><path d="M12.300 5.500c1.500 1.800 4.200 5.200 5.400 7M3 20l4.500-4.500M2.500 14l3-3M8.500 21l3-3" /></svg>Bowl <kbd>Space</kbd></button>
     </div>
   );
 }

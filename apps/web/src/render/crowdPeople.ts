@@ -95,6 +95,8 @@ export function crowdOfPeople(map: THREE.Texture, seats: Float32Array, light: Ui
         varying float vFan, vHigh;`)
       .replace('#include <uv_vertex>', `#include <uv_vertex>
         vGlow = glow; vTint = tint; vHigh = place.y; vFan = fract(look.z * 7.13);
+        // Supporters of a side sit together: blocks that are mostly blue, then mostly orange, with others among them.
+        if (vFan < .56) vFan = fract(look.z * 3.77) < .5 + .46 * sin(atan(place.z, place.x) * 5. + 1.1) ? .2 : .45;
         float excited = crowdReaction * (.35 + .9 * look.w) - .1 * (1. - look.w);
         float up = step(.5, excited);${night ? `
         // Phones and cameras flash in the dark stands, many more when something happens.
@@ -123,7 +125,7 @@ export function crowdOfPeople(map: THREE.Texture, seats: Float32Array, light: Ui
         // The strong greens, blues and purples of the pictures are shirts: those are team shirts too.
         white = max(white, .9 * smoothstep(.015, .06, max(diffuseColor.g, diffuseColor.b) - diffuseColor.r));
         // Supporters: most shirts are in the colours of one side or the other (render/teamKit.ts).
-        vec3 colours = vFan < .32 ? vec3(.06, .14, .38) : vFan < .52 ? vec3(.62, .18, .05) : vFan < .66 ? vec3(.36, .34, .31) : vFan < .73 ? vec3(.42, .05, .05) : vec3(.80, .78, .73);
+        vec3 colours = vFan < .33 ? vec3(.05, .17, .68) : vFan < .56 ? vec3(.88, .22, .02) : vFan < .64 ? vec3(.90, .62, .05) : vFan < .71 ? vec3(.34, .34, .36) : vFan < .75 ? vec3(.56, .04, .06) : vec3(.82, .82, .80);
         diffuseColor.rgb = vTint * mix(diffuseColor.rgb, colours * clamp(cloth * 2.4 + .1, .25, 1.15), white);`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
         reflectedLight.directDiffuse *= ${night ? '.4' : 'vGlow.x'};
