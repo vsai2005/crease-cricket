@@ -702,7 +702,7 @@ engine.current.inputTimeScale=slowK;
        if(feedback==='green')setHitGlow(g=>g+1);
        if(navigator.maxTouchPoints>0){try{navigator.vibrate?.(feedback==='green'?25:feedback==='yellow'?15:10);}catch{/* Haptics are optional. */}}
        if(s.timingError!==undefined)learnFrom(s.timingError*1000);
-       showFlash((timing.quality==='good'&&s.timingError?`Good · a little ${s.timingError<0?'early':'late'}`:timing.label)+(feedback==='red'?(s.contactQuality==='miss'?' · Miss':' · Top edge'):'')+(s.manualBatting?.footwork==='good'?' · Good feet':s.manualBatting?.footwork==='poor'?' · Wrong place':''),kind);
+       showFlash((timing.quality==='good'&&s.timingError?`Good · a little ${s.timingError<0?'early':'late'}`:timing.label)+(feedback==='red'?(s.contactQuality==='miss'?' · Miss':' · Top edge'):feedback==='yellow'?' · Edged':'')+(s.manualBatting?.footwork==='good'?' · Good feet':s.manualBatting?.footwork==='poor'?' · Wrong place':''),kind);
        continue;
       }
       const ms=v.timing!=null&&(v.kind==='early'||v.kind==='late')?` · ${Math.round(Math.abs(v.timing)*1000)} ms`:'';
@@ -1102,7 +1102,7 @@ engine.current.inputTimeScale=slowK;
  // Back after lost graphics: straight into the match, paused.
  useEffect(()=>{if(!loaded||!takeResume(sessionStorage))return;const saved=readMatch(battingStorage());if(saved)continueMatch(saved,true);},[loaded]);
  const lr=snap.lastResult;
- const resultText=!lr?'':lr.wicket?`WICKET · ${(lr.dismissal??lr.outcome??'out').replace('-',' ').toUpperCase()}`:lr.extra==='wide'?`WIDE${lr.runs>1?` +${lr.runs}`:''}`:lr.extra==='no-ball'?`NO BALL +${lr.runs}`:lr.outcome==='six'?'SIX!':lr.outcome==='four'?'FOUR!':lr.runs===0?'DOT BALL':`+${lr.runs} ${lr.extra==='bye'?'BYES':lr.extra==='leg-bye'?'LEG BYES':'RUNS'}`;
+ const resultText=!lr?'':lr.wicket?`WICKET · ${(lr.dismissal??lr.outcome??'out').replace('-',' ').toUpperCase()}`:lr.extra==='wide'?`WIDE${lr.runs>1?` +${lr.runs}`:''}`:lr.extra==='no-ball'?`NO BALL +${lr.runs}`:lr.outcome==='six'?'SIX!':lr.outcome==='four'?'FOUR!':lr.runs===0?'DOT BALL':`${lr.runs} ${lr.extra==='bye'?'BYE':lr.extra==='leg-bye'?'LEG BYE':'RUN'}${lr.runs===1?'':'S'}`;
  const lv=snap.launchVelocity,contact=snap.contact;
  const exitKmh=contact?Math.round(contact.exitSpeed*3.6):lv?Math.round(Math.hypot(lv.x,lv.y,lv.z)*3.6):null;
  const dirDeg=lv?Math.round(Math.atan2(lv.x*(hand==='left'?-1:1),-lv.z)*180/Math.PI):null;

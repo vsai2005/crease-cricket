@@ -133,8 +133,14 @@
   .with-radar .shot-card .tiny { font-size: 8.5px; letter-spacing: .8px; }
   .with-radar .shot-card b { font-size: 16px; white-space: nowrap; }
   .with-radar .delivery-label p { letter-spacing: .5px; }
+  /* What to do next, and how the last ball ended: on a board of its own, not written over the crowd or over the three numbers. */
+  .with-radar .delivery-label { width: auto; max-width: 35%; padding: 5px 13px 6px 11px; background: var(--glass); border-left: 2px solid var(--gold); border-radius: 0 4px 4px 0; }
+  .with-radar .delivery-label .eyebrow { white-space: nowrap; letter-spacing: 1.2px; }
+  .with-radar:has(.shot-card):has(#game-state[data-phase="result"]) .delivery-label { top: calc(var(--hud-top) + 86px); bottom: auto; left: calc(var(--hud-left) + 236px); max-width: 30%; padding: 3px 14px 4px 11px; }
+  .with-radar:has(.shot-card):has(#game-state[data-phase="result"]) .delivery-label :is(.eyebrow, p) { display: none; }
+  .with-radar:has(.shot-card):has(#game-state[data-phase="result"]) .delivery-label h2 { font-size: 25px; line-height: 1.15; }
 }
-@media (max-width: 700px) and (orientation: landscape) { .with-radar .shot-card > div:nth-child(4) { display: none; } }
+@media (max-width: 700px) and (orientation: landscape) { .with-radar .shot-card > div:nth-child(4) { display: none; } .with-radar:has(.shot-card):has(#game-state[data-phase="result"]) .delivery-label { left: calc(var(--hud-left) + 164px); } }
 @media (pointer: coarse) { .with-radar .interaction-bar kbd { display: none; } }
 
 /* Bowling: a small pitch to tap at the left, the ball and the field beside the big Bowl button at the right.
@@ -230,7 +236,7 @@
 .team-mark.you{background:#1f4fe0}.team-mark.them{background:#e2500c}.with-radar .team-mark{color:#f6f8ff}
 .with-radar .sb-pair .on::before{background:var(--brass)}
 /* What the last stroke was worth: a narrow strap, not a box over the bowler. */
-.with-radar .verdict-flash{top:auto;bottom:22%;padding:7px 18px 8px;border:0;border-radius:4px;background:#060a20d1;color:var(--ink);font-size:21px;font-weight:600;letter-spacing:3px;text-shadow:none;box-shadow:inset 0 -2px 0 #ffffff40}
+.with-radar .verdict-flash{top:31%;bottom:auto;padding:7px 18px 8px;border:0;border-radius:4px;background:#060a20d1;color:var(--ink);font-size:21px;font-weight:600;letter-spacing:3px;text-shadow:none;box-shadow:inset 0 -2px 0 #ffffff40}
 .with-radar .verdict-flash.v-perfect{color:#ffeeb0;box-shadow:inset 0 -2px 0 var(--brass)}.with-radar .verdict-flash:is(.v-early,.v-late,.v-edge){color:#ffe27a}.with-radar .verdict-flash.v-miss{color:#ffc4ca;box-shadow:inset 0 -2px 0 #ff5a6a}
 .with-radar .hit-glow{background:radial-gradient(ellipse at 50% 60%,#fff4dc2e,#fff4dc00 60%)}
 .with-radar .run-risk{padding:7px 12px;border:1px solid var(--edge);border-radius:4px;background:#060a20d1;color:var(--ink);font:600 14px/1 'Barlow Condensed',sans-serif;letter-spacing:1px}
@@ -353,3 +359,6 @@
 .on-tv .commentary-caption { top: 84px; bottom: auto; }
 .on-tv .verdict-flash { visibility: hidden; }
 [data-cutaway] .delivery-label, [data-cutaway] .commentary-caption { visibility: hidden; }
+/* Between two balls the picture goes round the ground: nothing to press until it is back behind the batter. */
+.with-radar .bat-control-layer { transition: opacity .25s; }
+[data-cutaway] .bat-control-layer, .with-radar:has(#game-state[data-phase="result"]) .bat-control-layer { opacity: 0; pointer-events: none; }
