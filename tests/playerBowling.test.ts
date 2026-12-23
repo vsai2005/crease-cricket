@@ -64,3 +64,24 @@ describe('captain\'s field (round 3)', () => {
     expect(defend.fours).toBeLessThan(auto.fours);
   }, 120_000);
 });
+
+describe('a match of one over', () => {
+  const innings = (seed: number, target: number) => {
+    const g = new CricketGame({ seed, difficulty: 'club', overs: 1, target, aiBatter: 'good' });
+    for (let ball = 0; ball < 12 && g.getSnapshot().phase !== 'complete'; ball++) {
+      g.requestDelivery({ length: 'good', line: 'middle' }); g.start();
+      for (let i = 0; i < 60 * 40; i++) { g.update(1 / 60); const { phase } = g.getSnapshot(); if (phase === 'ready' || phase === 'complete') break; }
+    }
+    return g.getSnapshot().score;
+  };
+  // The computer used to block all six balls, batting first or needing one run to win.
+  it('is all hitting for the computer, even off good balls on the stumps', () => {
+    const scores = Array.from({ length: 12 }, (_, k) => innings(300 + k, 0));
+    expect(scores.reduce((a, b) => a + b) / 12).toBeGreaterThan(4.5);
+    expect(scores.filter(s => s === 0)).toEqual([]);
+  }, 60_000);
+  it('knocks off a tiny target', () => {
+    const won = Array.from({ length: 12 }, (_, k) => innings(400 + k, 2) >= 2).filter(Boolean).length;
+    expect(won).toBeGreaterThanOrEqual(11);
+  }, 60_000);
+});

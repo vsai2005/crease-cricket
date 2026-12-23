@@ -837,10 +837,12 @@ export class CricketGame {
   requestDelivery(req: BowlRequest | null): void { this.bowlRequest = req ? { ...req } : null; }
 
   /** A limited innings is batted at a pace: a look at the bowling first, then faster, and everything at the end. Fewer
-   * wickets in hand slows it down. A single over (and the engine's bare tests, with no format) has no tempo of its own. */
+   * wickets in hand slows it down. A match of a single over is all hitting; a small target in it is knocked off in singles.
+   * The engine's bare tests name no format, and that has no tempo of its own. */
   private aiTempo(ballsLeft: number): number {
     const { overs, ballsPerOver, wickets } = this.innings.config, balls = overs * ballsPerOver;
-    if (overs < 2) return 0;
+    if (this.options.overs === undefined) return 0;
+    if (overs < 2) return this.target > 0 ? Math.max(0.5, Math.min(1, (this.target - this.innings.runs) / Math.max(1, ballsLeft))) : 1;
     const gone = 1 - ballsLeft / balls, lost = this.innings.wickets / Math.max(1, wickets);
     return Math.max(0.15, Math.min(1, 0.42 + 0.5 * gone * gone - 0.5 * Math.max(0, lost - gone * 0.7)));
   }

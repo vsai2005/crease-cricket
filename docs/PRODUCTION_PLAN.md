@@ -42,6 +42,19 @@ everything. "Done" means seen working. Webcam and phone play stay "ready to try"
 | 12 | Second round, movement: everybody's running, batters between balls, taking guard, picking up, smooth replays, no jumps | `checkpoint-4` | Done |
 | 13 | Whole test matches, every test, push, check of the live site | `checkpoint-4.1` | Next |
 
+### Last checks before the push (`checkpoint-4.1`)
+
+Whole matches played in the running page, and a clean copy built and tested the way GitHub does it, found four faults. All fixed:
+
+- **One-over matches.** The computer blocked every ball, whether it batted first or needed one run to win, because a single over
+  had no tempo. It now makes about 8 (Practice) or 13 (Club, Pro) in its over, and knocks off a tiny target in 97 of 100
+  or more (`aiTempo`, simulated). Longer matches bat as before.
+- **Advance** looked like a jog for a run, bat in one hand. The batter now skips down side-on with both hands on the bat
+  (`render/skipDown.ts`), finishes the stroke, and then runs or walks back.
+- **The ball right after a hit** was drawn out sideways when the camera turned with it. Its own movement alone does that now
+  (`ballSmear`).
+- **The offline copy** threw away files that were still arriving when another one failed. They are kept (`tools/build_pwa.mjs`).
+
 ### Second round: movement (`checkpoint-4`)
 
 Measured in the running game: every player's head, hips, hands and feet, and the ball, in each drawn picture. A move no person

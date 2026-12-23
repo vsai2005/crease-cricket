@@ -26,6 +26,9 @@ cover and leg-side strokes picked at random, 30 % lofted, normally distributed t
 - The one-over targets used to be 18, 24 and 30. Such a player almost never reached them.
 - The computer chasing reached its target in 3 of 10 (Practice), 6 of 10 (Club) and 4 of 10 (Pro) ten-over innings, with
   automatic bowling. It bats at 4.5 to 8 an over, with 45 to 60 % dot balls. A person bowling may do better or worse.
+- In a one-over match the computer hits out from the first ball (since `checkpoint-4.1`; it used to block). Simulated, 60 innings
+  each, batting first: 7.8 an over on Practice, 13.1 on Club, 13.8 on Pro; 6.6, 9.0 and 10.9 when every ball is a good length
+  outside off. Against good-length balls it reaches the one-over targets above in 38 to 58 of 100, so they stay.
 - These are simulated players. Nobody has played these numbers yet.
 
 ## Bowlers

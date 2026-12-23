@@ -39,7 +39,9 @@ export function aiBat(i: AiBatterInput, skill: AiBatterSkill, rnd: () => number)
   const threat = Math.abs(i.offX) < 0.17 && i.height < 0.78; // would hit the stumps / pads in line
   const chase = Math.max(0, Math.min(1, (i.needRate - 1) / 1.5)); // 0 relaxed .. 1 must hit out
   const tempo = Math.max(chase, Math.min(1, i.tempo ?? 0));
-  const aggression = Math.min(0.95, skill.aggression + chase * 0.4 + (i.tempo ?? 0) * 0.12);
+  // Above 0.9 there is no tomorrow (a match of one over): he goes for his shots.
+  const slog = Math.max(0, (i.tempo ?? 0) - 0.9) * 3;
+  const aggression = Math.min(0.95, skill.aggression + chase * 0.4 + (i.tempo ?? 0) * 0.12 + slog);
   // Of a few places he could play it, the one furthest from a fielder.
   const gap = (from: number, to: number) => {
     let best = from + rnd() * (to - from), room = -1;
@@ -78,7 +80,7 @@ export function aiBat(i: AiBatterInput, skill: AiBatterSkill, rnd: () => number)
   } else if (i.length === 'yorker' && !attack) {
     shot = 'straight'; shape = { angleDeg: (rnd() - 0.5) * 20, elevDeg: -2, speed: 14 };
   } else {
-    const loft = attack && (i.length === 'full' || i.length === 'full-toss') && rnd() < 0.5;
+    const loft = attack && (i.length === 'full' || i.length === 'full-toss' || slog > 0) && rnd() < 0.5;
     const angle = side === 'off' ? gap(25, 60) : side === 'leg' ? gap(-70, -35) : gap(-12, 12);
     shot = loft ? 'loft' : side === 'off' ? 'cover' : side === 'leg' ? 'pull' : 'straight';
     // A good-length ball cannot be hit with the arms free (it is still rising at the crease): less bat speed.

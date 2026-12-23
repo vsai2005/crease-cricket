@@ -1,5 +1,6 @@
+import { PerspectiveCamera, Vector2, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { ballAid, ballCreaseDistance } from '../apps/web/src/ballVisibility';
+import { ballAid, ballCreaseDistance, ballSmear } from '../apps/web/src/ballVisibility';
 
 // Playability V4 regression: in camera play the stadium renders below display resolution, so the 3D ball near the bat
 // was a ~1 px smudge while the aid was switched off there. The aid must stay drawn near the bat, at the TRUE size.
@@ -38,5 +39,23 @@ describe('ball visibility aid', () => {
       expect(ballAid(2, c, 'high', 1280).rimDark).toBeGreaterThanOrEqual(1);
       expect(ballAid(2, c, 'enhanced', 1280).rimDark).toBeLessThan(1);
     }
+  });
+});
+
+describe('the ball drawn out along its flight', () => {
+  const view = new Vector2(844, 390), ball = new Vector3(12, .5, -20);
+  const looking = (x: number) => { const c = new PerspectiveCamera(30, 844 / 390, .1, 400); c.position.set(0, 3, 14); c.lookAt(x, 1, -20); c.updateMatrixWorld(); c.updateProjectionMatrix(); return c; };
+  const seen = (c: PerspectiveCamera, p: Vector3) => { const q = p.clone().project(c); return { x: (q.x + 1) * 422, y: (q.y + 1) * 195 }; };
+  it('stays round while only the camera turns', () => {
+    for (const x of [6, 9, 12]) { const c = looking(x); expect(ballSmear(new Vector2(), c, ball.clone(), seen(c, ball), view, 12).length()).toBeLessThan(1e-6); }
+  });
+  it('points back to where the ball came from, and no further than allowed', () => {
+    const c = looking(10), was = ball.clone().add(new Vector3(-.4, 0, 0)), s = ballSmear(new Vector2(), c, was, seen(c, ball), view, 12);
+    expect(s.x).toBeLessThan(-1); expect(Math.abs(s.y)).toBeLessThan(.5);
+    expect(ballSmear(new Vector2(), c, ball.clone().add(new Vector3(-3, 0, 0)), seen(c, ball), view, 12).length()).toBeCloseTo(12, 6);
+  });
+  it('is not drawn out after a jump or without a last place', () => {
+    const c = looking(10);
+    for (const was of [new Vector3(-30, 0, -20), new Vector3(NaN, NaN, NaN), new Vector3(0, 3, 40)]) expect(ballSmear(new Vector2(), c, was, seen(c, ball), view, 12).length()).toBe(0);
   });
 });

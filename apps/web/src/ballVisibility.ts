@@ -146,6 +146,20 @@ export function ballAid(physicalRadius: number, creaseDistance: number, mode: Ex
   return { radius, fade: Math.min(1, farFade + nearFade), rimLight, rimDark, leatherRadius: radius - rimDark - rimLight, glow };
 }
 
+/**
+ * How the ball is drawn out behind itself (px, from the ball back to where it came from): half of its own movement since the
+ * last picture as this camera sees it, at most `most`; none after a jump. The camera's movement is left out: turning with a
+ * hit, it pulled the ball out sideways. `was` is where the ball was (m) and is used up.
+ */
+export function ballSmear(out: THREE.Vector2, camera: THREE.PerspectiveCamera, was: THREE.Vector3, now: { x: number; y: number }, viewport: THREE.Vector2, most: number) {
+  if (!(was.applyMatrix4(camera.matrixWorldInverse).z < -camera.near)) return out.set(0, 0); // behind the camera, or not known
+  was.applyMatrix4(camera.projectionMatrix);
+  out.set((was.x + 1) * viewport.x / 2 - now.x, (was.y + 1) * viewport.y / 2 - now.y).multiplyScalar(.5);
+  const length = out.length();
+  if (!(length < viewport.x * .25)) return out.set(0, 0);
+  return length > most ? out.setLength(most) : out;
+}
+
 /** The stadium renders once at its GPU budget. The display pass adds a depth-tested aid in CSS pixels. */
 export class BallVisibility {
   private readonly target: THREE.WebGLRenderTarget;
@@ -171,9 +185,11 @@ export class BallVisibility {
   /** sRGB leather colour of the aid and its highlight. */
   private readonly leatherBase = new THREE.Vector3(.46, .018, .028);
   private readonly leatherSpec = new THREE.Vector3(.86, .16, .12);
-  /** Stretch: CSS px from the drawn ball back toward where it was last frame (capped at 1.5 radii). */
+  /** Stretch: CSS px from the drawn ball back toward where it came from (capped at 1.5 radii). */
   private readonly smear = new THREE.Vector2();
-  private readonly lastScreen = new THREE.Vector2(NaN, NaN);
+  /** Where the ball was in the last picture (m), and one more place for the sums. */
+  private readonly lastPlace = new THREE.Vector3(NaN, NaN, NaN);
+  private readonly tail = new THREE.Vector3();
 
   constructor(private readonly renderer: THREE.WebGLRenderer) {
     const halfFloat = renderer.extensions.has('EXT_color_buffer_float');
@@ -292,7 +308,7 @@ export class BallVisibility {
     const renderer = this.renderer;
     if (this.post.tier !== 'off') {
       this.screenBall.w = 0;
-      if (showAid && mode !== 'natural') this.project(camera, ballPosition, mode, incoming); else this.lastScreen.set(NaN, NaN);
+      if (showAid && mode !== 'natural') this.project(camera, ballPosition, mode, incoming); else this.lastPlace.setScalar(NaN);
       const now = performance.now(), dt = this.lastDraw ? Math.min(.1, (now - this.lastDraw) / 1000) : 1 / 60;
       this.lastDraw = now;
       this.post.render(scene, camera, dt);
@@ -301,7 +317,7 @@ export class BallVisibility {
     if (this.target.samples === 0) {
       renderer.render(scene, camera);
       this.screenBall.w = 0;
-      if (showAid && mode !== 'natural') this.project(camera, ballPosition, mode, incoming); else this.lastScreen.set(NaN, NaN);
+      if (showAid && mode !== 'natural') this.project(camera, ballPosition, mode, incoming); else this.lastPlace.setScalar(NaN);
       if (this.screenBall.w > 0) this.drawOverlay(camera);
       return;
     }
@@ -309,7 +325,7 @@ export class BallVisibility {
     renderer.setRenderTarget(this.target);
     renderer.render(scene, camera);
     this.screenBall.w = 0;
-    if (showAid && mode !== 'natural') this.project(camera, ballPosition, mode, incoming); else this.lastScreen.set(NaN, NaN);
+    if (showAid && mode !== 'natural') this.project(camera, ballPosition, mode, incoming); else this.lastPlace.setScalar(NaN);
     renderer.setRenderTarget(null);
     // Keep the stadium's draw statistics when the display pass adds its single triangle.
     const autoReset = renderer.info.autoReset;
@@ -331,7 +347,8 @@ export class BallVisibility {
   }
 
   private project(camera: THREE.PerspectiveCamera, position: THREE.Vector3, mode: Exclude<BallVisibilityMode, 'natural'>, incoming: boolean) {
-    const p = this.viewBall.copy(position).applyMatrix4(camera.matrixWorldInverse);
+    const p = this.viewBall.copy(position).applyMatrix4(camera.matrixWorldInverse), tail = this.tail.copy(this.lastPlace);
+    this.lastPlace.copy(position);
     const distance = -p.z;
     if (distance <= camera.near + BALL_RADIUS || distance >= camera.far) return;
 
@@ -347,11 +364,7 @@ export class BallVisibility {
     if (lift > 0) p.copy(position).setY(position.y + lift).applyMatrix4(camera.matrixWorldInverse);
     p.applyMatrix4(camera.projectionMatrix);
     this.screenBall.set((p.x + 1) * this.viewport.x / 2, (p.y + 1) * this.viewport.y / 2, aid.radius, aid.fade);
-    // Half of last frame's screen motion, capped at 1.5 radii (2.5x long in all); a cut (big jump) resets it.
-    this.smear.set(this.lastScreen.x - this.screenBall.x, this.lastScreen.y - this.screenBall.y).multiplyScalar(.5);
-    if (!(this.smear.length() < this.viewport.x * .25)) this.smear.set(0, 0);
-    if (this.smear.length() > 1.5 * aid.radius) this.smear.setLength(1.5 * aid.radius);
-    this.lastScreen.set(this.screenBall.x, this.screenBall.y);
+    ballSmear(this.smear, camera, tail.setY(tail.y + Math.max(0, lift)), this.screenBall, this.viewport, 1.5 * aid.radius);
     // The front of the DRAWN ball (the stadium scales the mesh up to 3x), less 1 cm: at the physical radius the enlarged
     // mesh itself occluded the aid.
     this.depth.set(camera.near, camera.far, Math.max(camera.near, distance - this.renderScale * BALL_RADIUS - .01));
