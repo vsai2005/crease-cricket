@@ -6,6 +6,7 @@
  * How players do it: https://www.espncricinfo.com/story/then-and-now-613112
  */
 import type { FielderView } from '../../../../packages/cricket';
+import { cycleLength } from './gait';
 
 /** How long the picture stays with them before the replay, and before the bowler walks back. */
 export const PARTY_SECONDS = 3.6;
@@ -88,22 +89,22 @@ export class WicketParty {
 /** Where the bowler's-end umpire stands, and where he goes once the ball is hit: out to the side it went, level with the
  * crease, so that he sees the ball, the throw and the line (https://sites.google.com/site/eastridingumpiresandscorers/laws-of-the-game/the-umpires/umpires-positioning). */
 export class UmpireWalk {
-  x: number; z: number; yaw = 0; speed = 0; stride = 0;
+  x: number; z: number; yaw = 0; speed = 0; cycles = 0;
   private side = 0;
   constructor(private readonly homeX: number, private readonly homeZ: number, private readonly creaseZ: number) { this.x = homeX; this.z = homeZ; }
-  step(dt: number, s: { phase: string; stage?: string; events?: readonly { type: string; t: number }[]; time: number; ball: { x: number; z: number } }): void {
+  step(dt: number, s: { phase: string; stage?: string; events?: readonly { type: string; t: number }[]; time: number; ball: { x: number; z: number } }, cut = false): void {
     const hit = s.stage === 'in-play' || s.stage === 'dead' ? s.events?.find(e => e.type === 'bat') : undefined;
     if (hit && s.time - hit.t > .3) { if (!this.side) this.side = Math.abs(s.ball.x) > .4 ? Math.sign(s.ball.x) : -1; }
     const away = this.side !== 0 && s.phase !== 'ready' && s.phase !== 'complete' && s.stage !== 'runup' && s.stage !== 'delivery';
     if (!away) this.side = 0;
     const tx = away ? this.side * 4.4 : this.homeX, tz = away ? this.creaseZ - .3 : this.homeZ;
-    // A long wait between two drawn pictures (another screen, a cut): he is where he should be.
-    if (dt > .5 || s.stage === 'delivery') { this.x = tx; this.z = tz; }
+    // A long wait between two drawn pictures (another screen), or the start or end of a replay: he is where he should be.
+    if (cut || dt > .5 || s.stage === 'delivery') { this.x = tx; this.z = tz; }
     const dx = tx - this.x, dz = tz - this.z, d = Math.hypot(dx, dz), want = d < .03 || s.phase === 'result' ? 0 : Math.min(away ? 3.1 : 1.7, d * 3 + .15);
     this.speed += Math.max(-6 * dt, Math.min(6 * dt, want - this.speed)); if (d < .03) this.speed = 0;
     const go = Math.min(d, this.speed * dt);
     if (d > 1e-4) { this.x += dx / d * go; this.z += dz / d * go; }
-    this.stride += go;
+    this.cycles += go / cycleLength(this.speed);
     // He runs out with his chest to the pitch and never turns his back on the ball.
     // There: square to the crease and the runners. His head follows the ball.
     const watch = Math.abs(this.x - this.homeX) > .3 ? Math.atan2(-this.x, (away && s.phase !== 'result' ? this.creaseZ + 3.5 : 9) - this.z) : 0;

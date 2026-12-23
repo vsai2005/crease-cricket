@@ -316,22 +316,31 @@ export function poseCelebrate(rig: HumanRig, t: number) {
 }
 
 /** Running between the wickets: alternating strides, arm pump, bat carried in the lead hand. */
-export function poseRun(rig: HumanRig, t: number, hand: 'left' | 'right'): { batQuat: THREE.Quaternion; topSide: 'l' | 'r' } {
-  const h = hand === 'left' ? -1 : 1;
-  const ph = t * Math.PI * 2 * 2.4, s = Math.sin(ph), c = Math.cos(ph);
-  const lift = (x: number) => FOOT_Y + Math.max(0, x) * 0.2;
+export function poseRun(rig: HumanRig, t: number, hand: 'left' | 'right', gait = { pace: 1, stride: 1 }): { batQuat: THREE.Quaternion; topSide: 'l' | 'r' } {
+  const h = hand === 'left' ? -1 : 1, { pace, stride } = gait;
+  const ph = t * Math.PI * 2 * 2.4, s = Math.sin(ph) * stride, c = Math.cos(ph) * stride;
+  const reach = lerp(0.3, 0.42, pace), up = lerp(0.09, 0.2, pace);
+  const lift = (x: number) => FOOT_Y + Math.max(0, x) * up;
   applyBody(rig, {
-    turn: s * 6 * D2R, lean: 14 * D2R, drop: 0.07 + Math.abs(c) * 0.03, shift: 0.1,
-    footL: V(0.12, lift(c), s * 0.42), footR: V(-0.12, lift(-c), -s * 0.42), footYawL: 0, footYawR: 0, headYaw: 0, headPitch: -0.1,
+    turn: s * 6 * D2R, lean: lerp(3, 14, pace) * D2R, drop: lerp(0.02, 0.07, pace) + Math.abs(c) * 0.03, shift: 0.1 * pace,
+    footL: V(0.12, lift(c), s * reach), footR: V(-0.12, lift(-c), -s * reach), footYawL: 0, footYawR: 0, headYaw: 0, headPitch: -0.1 * pace,
   });
-  const batQuat = pitch(-30 * D2R + c * 0.12).multiply(roll(h * 8 * D2R));
+  const batQuat = pitch(lerp(-16, -30, pace) * D2R + c * 0.12 * pace).multiply(roll(h * 8 * D2R));
   const topSide: 'l' | 'r' = h === 1 ? 'r' : 'l', freeSide: 'l' | 'r' = h === 1 ? 'l' : 'r';
   const sx = topSide === 'r' ? -1 : 1;
   applyArms(rig, [
-    { side: topSide, pos: V(sx * 0.26, 0.95, 0.3 + s * 0.12), fingers: V(0, 0, 1) },
-    { side: freeSide, pos: V(-sx * 0.26, 1.05 + c * 0.1, 0.25 - s * 0.3), fingers: V(0, 0.3, 1) },
+    { side: topSide, pos: V(sx * lerp(0.29, 0.26, pace), lerp(0.86, 0.95, pace), lerp(0.16, 0.3, pace) + s * 0.12), fingers: V(0, 0, 1) },
+    { side: freeSide, pos: V(-sx * lerp(0.3, 0.26, pace), lerp(0.82, 1.05, pace) + c * 0.1 * pace, lerp(0.06, 0.25, pace) - s * lerp(0.18, 0.3, pace)), fingers: V(0, lerp(-1, 0.3, pace), lerp(0.25, 1, pace)) },
   ], 0.5);
   return { batQuat, topSide };
+}
+
+/** The arm that carries the bat, over a captured walk, run or stand. `beat` swings it with the opposite leg (-1 to 1). */
+export function poseBatArm(rig: HumanRig, beat: number, pace: number, hand: 'left' | 'right'): { batQuat: THREE.Quaternion; topSide: 'l' | 'r' } {
+  const h = hand === 'left' ? -1 : 1, topSide: 'l' | 'r' = h === 1 ? 'r' : 'l', sx = -h;
+  applyArms(rig, [{ side: topSide, pos: V(sx * lerp(0.29, 0.25, pace), lerp(0.86, 1.0, pace) + beat * 0.07 * pace, lerp(0.16, 0.27, pace) + beat * lerp(0.1, 0.2, pace)), fingers: V(0, 0, 1) }], 0.5);
+  rig.grip(topSide, 0.9);
+  return { batQuat: pitch((lerp(-16, -38, pace) - beat * 10 * pace) * D2R).multiply(roll(h * 8 * D2R)), topSide };
 }
 
 // ---- Catching, throwing, fielder run, dismissal -------------------------------------------------

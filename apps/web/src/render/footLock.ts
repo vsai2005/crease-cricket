@@ -28,6 +28,12 @@ export class FootLock {
   private planted = false;
   private blend = 0;
   private corrected = false;
+  /** Letting go: from where the foot was drawn to where the pose has it, as a small step (m, s). */
+  private readonly drawn = new Vector3();
+  private readonly offset = new Vector3();
+  private stepTime = 0;
+  private stepLength = 0;
+  private stepAt = 0;
 
   constructor(
     private readonly thigh: Object3D,
@@ -39,7 +45,7 @@ export class FootLock {
   reset() {
     this.lastPole.set(0,0,0);
     this.sampled = this.planted = false;
-    this.blend = 0;
+    this.blend = this.stepTime = 0;
   }
 
   restore() {
@@ -61,22 +67,40 @@ export class FootLock {
     const plant = enabled && (contact ?? (this.planted
       ? height <= 0.065 && this.ankle.distanceToSquared(this.anchor) <= 0.18 ** 2
       : height <= PLANT_HEIGHT && dt > 0 && delta / dt < PLANT_SPEED));
-    // When releasing into a run, taper the correction at the old anchor.
-    // Otherwise a trailing foot is pulled backwards as the root accelerates.
     if (plant && !this.planted) {
       // The low-speed test already observed two contact samples. Pin the first
       // one immediately instead of letting the foot skate through an 80 ms fade.
       const quiet = contact === undefined && this.previous.y <= groundAnkle + PLANT_HEIGHT;
       this.anchor.copy(quiet ? this.previous : this.ankle);
       if (quiet) this.blend = 1;
+      // Still finishing the last step: it lands where it is drawn, instead of sliding on to the pose's own spot.
+      if (this.stepTime) { this.anchor.set(this.drawn.x, this.ankle.y, this.drawn.z); this.blend = 1; this.stepTime = 0; }
       this.lastPole.set(0,0,0);
+    }
+    if (this.planted && !plant && dt > 0) {
+      // Up to 18 cm used to vanish in one frame. The foot now goes with the pose and closes the gap as a short step. One
+      // that is already flying into a stride is let go at once: held back, it would trail behind the run.
+      this.offset.subVectors(this.drawn, this.ankle).multiplyScalar(1 - MathUtils.smoothstep(Math.hypot(this.ankle.x - this.previous.x, this.ankle.z - this.previous.z) / dt, 3.5, 8));
+      this.stepLength = this.offset.length();
+      this.stepTime = this.stepLength > .002 ? MathUtils.clamp(this.stepLength / 1.2, BLEND_TIME, .16) : 0;
+      this.stepAt = 0;
     }
     this.planted = plant;
     this.previous.copy(this.ankle);
     this.sampled = true;
-    this.blend = MathUtils.clamp(this.blend + (plant ? dt : -dt) / BLEND_TIME, 0, 1);
-    const release = plant ? 1 : 1-MathUtils.smoothstep(this.ankle.distanceTo(this.anchor),.07,.21);
-    return this.pin(this.anchor, release*MathUtils.smoothstep(this.blend, 0, 1));
+    this.blend = plant ? Math.min(1, this.blend + dt / BLEND_TIME) : 0;
+    if (plant) {
+      const weight = MathUtils.smoothstep(this.blend, 0, 1);
+      this.drawn.copy(this.ankle).lerp(this.anchor, weight);
+      return this.pin(this.anchor, weight);
+    }
+    if (!this.stepTime) return false;
+    this.stepAt += dt;
+    if (this.stepAt >= this.stepTime) { this.stepTime = 0; return false; }
+    const k = this.stepAt / this.stepTime;
+    this.drawn.copy(this.ankle).addScaledVector(this.offset, 1 - MathUtils.smoothstep(k, 0, 1));
+    this.drawn.y += Math.sin(Math.PI * k) * Math.max(0, this.stepLength - .05) * .3;
+    return this.pin(this.drawn, 1);
   }
 
   /** Apply an authored contact, preserving the sampled shoe rotation for the pivot. */

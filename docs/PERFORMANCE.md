@@ -133,14 +133,14 @@ part everybody must download went from 36.1 to 20.8 MB.
 
 **Phone page in play, finished builds, settled at 30 pictures a second, taken in turns, laptop otherwise idle:**
 
-| | Before (3 runs) | Now (2 runs) |
+| | Before (4 runs) | Now (4 runs) |
 |---|---|---|
-| Pictures a second | 29.6-30.0 | 29.6 |
-| 95 % of the gaps are under | 36.3-36.9 ms | 41.6-42.4 ms |
-| Work for one picture (median) | 14.1-14.4 ms | 16.1-17.1 ms |
+| Pictures a second | 29.1-29.7 | 28.9-29.6 |
+| 95 % of the gaps are under | 36.0-36.6 ms | 40.8-46.0 ms |
+| Work for one picture (median) | 13.7-14.8 ms | 16.0-17.7 ms |
 | Picture size | 759-844 pixels wide | 1266-1350 pixels wide |
 
-So the same frame rate at about 2.5 times the pixels, with slightly less even gaps. Without the slow-down the page now
+So practically the same frame rate at about 2.6 times the pixels, with slightly less even gaps. Without the slow-down the page now
 draws up to 60 pictures a second; the version before stopped at 30. On the development server six runs in turns gave 404
 pictures (before) and 420 (now) in 14 s.
 
@@ -156,3 +156,14 @@ Webcam play on Auto uses this setting too; the body tracking then runs about twi
 
 The first four, six or wicket of a session no longer stops a slow phone for up to 95 ms: the big screen's letters are
 prepared while the game loads.
+
+### After the movement round (`checkpoint-4`)
+
+Finished builds, four alternating runs each, 4x CPU slowdown, phone-size window, Performance, 14 s of play. This is a slowed-down laptop, not a real phone.
+
+| Build | Frames a second | Middle frame gap | Slowest 5% of gaps start at | Script work, middle | Draws | Picture drawn |
+| --- | --- | --- | --- | --- | ---: | --- |
+| `checkpoint-4` | 29.4 / 29.7 / 29.6 / 29.4 | 33.4 ms | 41.2 to 43.7 ms | 15.8 to 17.2 ms | 40 | 1266 to 1434 px wide |
+| Live site (`d69833c`) | 29.6 / 29.4 / 29.4 / 29.1 | 33.3 ms | 36.7 to 41.4 ms | 14.2 to 15.3 ms | 34 | 759 to 801 px wide |
+
+The rate is the same, held at the 30-a-second cap. The slowest frames are about 4 ms longer than on the live site, at roughly three times the pixels.

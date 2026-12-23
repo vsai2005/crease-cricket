@@ -50,6 +50,16 @@ export function makeRunners(hand: 'left' | 'right', bowlerSide: 1 | -1 = 1): [Ru
   return [striker, non];
 }
 
+/** The non-striker backs up: he walks this far out of his ground with the bowler's last strides, and is there at the release. */
+export const BACKING_UP = { z: BOWLER_CREASE_Z + .35, seconds: .9 };
+export function backUp(r: Runner, untilRelease: number): void {
+  if (r.state !== 'set' || untilRelease > BACKING_UP.seconds) return;
+  const k = 1 - Math.max(0, untilRelease) / BACKING_UP.seconds, from = restZ('bowler'), way = BACKING_UP.z - from;
+  r.z = from + way * k * k * (3 - 2 * k);
+  r.v = untilRelease > 0 ? way * 6 * k * (1 - k) / BACKING_UP.seconds : 0;
+  r.ground = r.z;
+}
+
 /** Time to run from the current position/velocity to make ground at an end (s). */
 export function timeToGround(r: Runner, end: 'striker' | 'bowler', p: RunnerParams = RUNNER): number {
   const goal = creaseZ(end) + (end === 'striker' ? 1 : -1) * 0.05;

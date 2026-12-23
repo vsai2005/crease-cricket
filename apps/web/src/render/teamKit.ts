@@ -51,7 +51,7 @@ export class KitPaint {
     this.uniforms = {
       kitMain: { value: new THREE.Color() }, kitSide: { value: new THREE.Color() }, kitTrim: { value: new THREE.Color() },
       kitLegs: { value: new THREE.Color() }, kitInk: { value: new THREE.Color() }, kitOn: { value: 0 },
-      kitMarks: { value: marks }, kitCell: { value: new THREE.Vector3(0, 0, 1 / CELLS) },
+      kitMarks: { value: marks }, kitCell: { value: new THREE.Vector3(0, 0, 1 / CELLS) }, kitFlip: { value: 1 },
     };
     this.wear('home', false);
   }
@@ -71,13 +71,15 @@ export class KitPaint {
     const [x, y] = marksCell(this.team, player);
     (this.uniforms.kitCell.value as THREE.Vector3).set(x, y, 1 / CELLS);
   }
+  /** A left-handed striker is drawn as a mirror picture: his name and number are written the other way round for that. */
+  mirror(on: boolean) { this.uniforms.kitFlip.value = on ? -1 : 1; }
   get who() { return TEAMS[this.team].players[this.player % PER_TEAM]; }
 }
 
 /** `kitCloth(p, n, part)`: the dye at a point of the bind pose. part 0 shirt, 1 trousers, 2 collar and waistband. */
 export const KIT_GLSL = /* glsl */`
 uniform vec3 kitMain, kitSide, kitTrim, kitLegs, kitInk, kitCell;
-uniform float kitOn;
+uniform float kitOn, kitFlip;
 uniform sampler2D kitMarks;
 float kitBand(float d, float w) { float a = fwidth(d) + 1e-4; return 1. - smoothstep(w - a, w + a, abs(d)); }
 vec3 kitCloth(vec3 p, vec3 n, int part) {
@@ -111,7 +113,7 @@ vec3 kitCloth(vec3 p, vec3 n, int part) {
 }
 /** Name and number across the shoulder blades (0..1). */
 float kitMark(vec3 p, vec3 n) {
-  vec2 at = vec2(.145 - p.x, p.y - 1.135) / .29;
+  vec2 at = vec2(.145 - p.x * kitFlip, p.y - 1.135) / .29;
   vec2 cell = clamp(at, 0., 1.);
   float ink = texture2D(kitMarks, kitCell.xy + cell * kitCell.z).a;
   return ink * step(n.z, -.15) * step(p.z, -.06) * step(abs(at.x - .5), .499) * step(abs(at.y - .5), .499);

@@ -165,7 +165,7 @@ export class CameraDirector {
     }
   }
 
-  update(s: GameSnapshot, dt: number, opts: { lobby: boolean; hand: 'left' | 'right'; aspect: number; replay?: boolean }): { position: THREE.Vector3; look: THREE.Vector3; fov: number } {
+  update(s: GameSnapshot, dt: number, opts: { lobby: boolean; hand: 'left' | 'right'; aspect: number; replay?: boolean; newPair?: boolean }): { position: THREE.Vector3; look: THREE.Vector3; fov: number } {
     this.clock += dt; this.stateTime += dt;
     const hand = opts.hand === 'left' ? -1 : 1;
     if (s.stage !== 'delivery') this.battingAspect = opts.aspect;
@@ -307,6 +307,9 @@ export class CameraDirector {
       }
     }
     this.keepInside(this.wantPos);
+    // The next ball is faced from another end or by a new batter: that is shown after a cut, never as a swap on screen.
+    if (!opts.newPair) this.pairShown = false;
+    else if (!this.pairShown && (this.state === 'batting' || this.state === 'opening' || this.state === 'over-break' || this.state === 'inspect')) this.pairShown = cut = true;
     // Set the batting frame at entry and by the start of the run-up, including after field inspection.
     // A cut (not a glide) into the celebration: the ball can be 60+ m from the batter, and a spring move that far is a
     // whip pan.
@@ -332,6 +335,8 @@ export class CameraDirector {
   }
 
   private cutAt = -9;
+  /** The batters stand where the next ball finds them (see `newPair`). */
+  pairShown = false;
   private readonly thrownFrom = new THREE.Vector3();
 
   /**

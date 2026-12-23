@@ -1,6 +1,7 @@
 import { UmpireCoat } from './render/umpireCoat';
 import { matchTime } from './matchTime';
 import { UmpireWalk, WicketParty } from './render/wicketParty';
+import { BatterStride } from './render/batterStride';
 import { accessories, arm, signal, type Signal } from './render/official';
 import { fieldDetail, receive } from './render/fieldPose';
 import { leaveWeight, strokePose } from './render/strokePose';
@@ -13,6 +14,7 @@ import { flexKeeperPads } from './render/keeperPads';
 import { installMatchLods } from './render/matchLods';
 import { AIM_HEIGHT, ballArrival, bearing, keepsBall, throwInFlight, throwTarget, type GroundPoint } from './render/fieldAim';
 import { turnBody } from '../../../packages/cricket/fielding';
+import { makeRunners } from '../../../packages/cricket/running';
 import * as THREE from 'three';
 import { assetUrl } from './assetUrl';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -30,7 +32,7 @@ import { BAIL_X, BAIL_Y, STUMP_SPACING, type WicketEnd } from '../../../packages
 import { BOWL_CLIP_RELEASE, bowlerApproach, bowlingPlantTime, RELEASE_BEHIND_FOOT, type BowlerStyle } from '../../../packages/cricket/bowling';
 import { HumanRig } from './rig';
 import { BATTING_GRIP, batFrameFromTopHand, gripFrame } from './battingGrip';
-import { poseTrackingStep, poseBatter, poseBowler, poseFielder, poseCelebrate, poseRun, poseCatch, poseFielderRun, poseFielderWalk, poseFielderSlide, poseLongBarrier, poseBowlerRunup, poseUmpire, poseThrow, poseDismissed, poseBatterLive, poseBatterBody, seatBottomHand, type LiveBody } from './poses';
+import { poseTrackingStep, poseBatter, poseBowler, poseFielder, poseCelebrate, poseBatArm, poseRun, poseCatch, poseFielderRun, poseFielderWalk, poseFielderSlide, poseLongBarrier, poseBowlerRunup, poseUmpire, poseThrow, poseDismissed, poseBatterLive, poseBatterBody, seatBottomHand, type LiveBody } from './poses';
 import bowlingTiming from '../../../tools/cricket/bowling_timing.json';
 import { CameraBody } from './render/cameraBody';
 import type { WorldBody } from '../../../packages/body-tracking';
@@ -58,6 +60,7 @@ import { BottomHandIk } from './render/gripIk';
 import { slimPads, styleBattingPads } from './render/pads';
 import { keepBatClear, segmentDistance, BLADE_START, BLADE_END, BLADE_HALF, SHIN_R, THIGH_R, type LegSegments } from './render/batClearance';
 import { samplePose } from './render/samplePose';
+import { ACTION_STRIDE, cycleLength, poseRunning, RUN_FROM, stridesBetween } from './render/gait';
 import { FootLock } from './render/footLock';
 import { HeadLookAt } from './render/lookAt';
 import { PoseBlend } from './render/poseBlend';
@@ -131,6 +134,8 @@ function mergeSkinned(root: THREE.Object3D) {
   addShadowProxy(mesh); // Graphics V3 step 6: one shadow draw per character, not one per material group
 }
 
+/** How a batter holds the bat: ready to play, running, or walking off. */
+type BatHold = 'both' | 'one' | 'out';
 /** Skinned character posed by sampled clips or the procedural rig. */
 class Actor {
   readonly rig: HumanRig;
@@ -143,9 +148,11 @@ class Actor {
   lockFeet = false;
   /** Ground distance run (m) and the last root position: the run cycle advances with distance, so feet do not slide. */
   stride = 0;
+  /** The same in strides of the length people take at that speed. */
+  cycles = 0;
   private lastX = NaN; private lastZ = NaN;
   /** Accumulate the distance the root moved on the ground since the last call (bounded: a teleport/reset adds 0). */
-  travel(): number { const p = this.root.position, d = Number.isFinite(this.lastX) ? Math.hypot(p.x - this.lastX, p.z - this.lastZ) : 0; this.lastX = p.x; this.lastZ = p.z; if (d < 2) this.stride += d; return this.stride; }
+  travel(speed = 0): number { const p = this.root.position, d = Number.isFinite(this.lastX) ? Math.hypot(p.x - this.lastX, p.z - this.lastZ) : 0; this.lastX = p.x; this.lastZ = p.z; if (d < 2) { this.stride += d; this.cycles += d / cycleLength(speed); } return this.stride; }
   constructor(readonly root: THREE.Object3D) {
     this.rig = new HumanRig(root);
     // Players step 2: after the rig's skeleton.pose() (which rebuilds every bone from the bind matrices, scale too).
@@ -232,7 +239,6 @@ type FieldClipName =
   // tools/retarget_ual.mjs into /assets/anim/field_ual.json.
   | 'UAL_Idle' | 'UAL_Walk' | 'UAL_Jog' | 'UAL_Sprint' | 'UAL_CrouchIdle';
 /** Metres covered per loop of each locomotion clip (tools/retarget_ual.mjs: two steps at the widest foot spread). */
-const UAL_CYCLE_M = { UAL_Walk: 1.31, UAL_Jog: 2.44 } as const;
 const FIELD_CLIP_NAMES: readonly FieldClipName[] = [
   'Field_Ready', 'Field_Walk', 'Field_Run', 'Field_Pickup', 'Field_Throw', 'Field_Catch', 'Field_Dive',
   'Keep_Crouch', 'Keep_Rise', 'Keep_Take', 'Keep_DiveR', 'Keep_DiveL', 'Keep_Stump',
@@ -377,11 +383,12 @@ export class Stadium {
     return clip;
   }
 
-  private poseBowlerRunupAt(stride: number) {
-    const dur = this.bowlActions.get('RunUp')?.getClip().duration ?? 0.769;
-    if (!this.sampleBowlerClip('RunUp', (stride / 1.9 * dur) % dur) && this.bowler) {
-      poseBowlerRunup(this.bowler.rig, stride / 4.8);
-    } else if(this.bowler) approach(this.bowler.rig,stride);
+  private poseBowlerRunupAt(cycles: number, speed: number) {
+    if (!this.bowler) return;
+    const short = this.bowlActions.get('RunUp')?.getClip(), long = this.moves.get('UAL_Jog');
+    if (short && long) { poseRunning(this.bowler.rig, short, long, cycles, Math.max(RUN_FROM, speed)); approach(this.bowler.rig, cycles * 1.9); }
+    else if (short && this.sampleBowlerClip('RunUp', THREE.MathUtils.euclideanModulo(cycles, 1) * short.duration)) approach(this.bowler.rig, cycles * 1.9);
+    else poseBowlerRunup(this.bowler.rig, cycles * .4);
   }
 
   private batMixer?: THREE.AnimationMixer;
@@ -424,7 +431,10 @@ export class Stadium {
       turn(rig,'upperarm_l',-.19*lift);
       turn(rig,'hand_l',.67*lift);
     } else if(shot!=='Stance') strokePose(rig,shot,progress);
-    this.batter.blend.apply(leaving?'leave':key, this.lastDt, !!this.debug);
+    const settled = this.batter.blend.apply(leaving?'leave':key, this.lastDt, !!this.debug);
+    // Taking the bat in both hands again (after a run, after a wicket): the solve below would pull the whole upper body
+    // to the handle in one frame, so it comes in with the blend.
+    const regrip = settled < 1 && this.batHeld.get(this.batPivot)?.way !== 'both' ? rig.capturePose() : null;
     const modern = this.batActions.has('Stance');
     const batQuat = this.batQuatFromSockets(this.batter, 'l', modern);
     if (!batQuat) return false;
@@ -441,7 +451,12 @@ export class Stadium {
       const target = root.localToWorld(origin.clone().add(gripFrame(batQuat, 'l', false).offset));
       this.bottomGripError = this.bottomIk.solve(target);
     }
+    if (regrip) for (const { bone, position, quaternion } of regrip) {
+      bone.position.lerp(position, 1 - settled);
+      bone.quaternion.slerp(quaternion, 1 - settled);
+    }
     this.placeBat(this.batter, this.batPivot, batQuat, origin);
+    this.carryBat(this.batter, this.batPivot, 'both', settled);
     this.mirrorClip=this.hand==='left';
     return true;
   }
@@ -496,12 +511,27 @@ export class Stadium {
   private calmClipTime(i:number){return .03*(1-Math.cos(2*Math.PI*.21*this.idleClock+i*1.7));}
   /** Run / walk loops phased by the distance covered (`stride`, m), so planted feet do not slide: the library clip when
    * it is bound, else the hand-keyed one. */
-  private poseFielderRunAt(actor:Actor,stride:number){
-    return this.poseFielderClipAt(actor,'UAL_Jog',(stride/UAL_CYCLE_M.UAL_Jog)*this.fieldClipDuration(actor,'UAL_Jog',.967),true)
+  private poseFielderRunAt(actor:Actor,stride:number,speed:number){
+    return this.runAt(actor,actor.cycles,speed)
       ||this.poseFielderClipAt(actor,'Field_Run',(stride/1.8)*this.fieldClipDuration(actor,'Field_Run',0.7667),true);
   }
+  /** The run and walk everybody shares: fielders, batters, the bowler on his way back and the umpires have one skeleton. */
+  private readonly moves=new Map<FieldClipName,THREE.AnimationClip>();
+  private runAt(actor:Actor,cycles:number,speed:number):boolean{
+    const short=this.moves.get('Field_Run'),long=this.moves.get('UAL_Jog');
+    if(!short||!long)return false;
+    poseRunning(actor.rig,short,long,cycles,speed);
+    actor.poseSource='UAL_Jog';actor.lockFeet=false;
+    return true;
+  }
+  private walkAt(actor:Actor,cycles:number):boolean{
+    const walk=this.moves.get('UAL_Walk');
+    if(!walk)return false;
+    samplePose(actor.rig,walk,cycles*walk.duration,true);
+    return true;
+  }
   private poseFielderWalkAt(actor:Actor,stride:number){
-    return this.poseFielderClipAt(actor,'UAL_Walk',(stride/UAL_CYCLE_M.UAL_Walk)*this.fieldClipDuration(actor,'UAL_Walk',1.367),true)
+    return this.poseFielderClipAt(actor,'UAL_Walk',actor.cycles*this.fieldClipDuration(actor,'UAL_Walk',1.367),true)
       ||this.poseFielderClipAt(actor,'Field_Walk',(stride/1.32)*this.fieldClipDuration(actor,'Field_Walk',0.9),true);
   }
   /** Outfield throw at progress k (release at k = 0.6, synced to Field_Throw's 0.45 s release frame). The library
@@ -539,7 +569,7 @@ export class Stadium {
   /** One of the men in the celebration: he runs in with his arms up, hands meet, and they close in round him. */
   private poseParty(actor:Actor,a:FielderView,stride:number,i:number){
     const speed=Math.hypot(a.vx,a.vz),party=this.party,star=party.mood(a.id)==='star',there=party.arrived(a.id);
-    if(speed>2.2)this.poseFielderRunAt(actor,stride);
+    if(speed>RUN_FROM)this.poseFielderRunAt(actor,stride,speed);
     else if(speed>.45)this.poseFielderWalkAt(actor,stride);
     else if(!this.poseFielderClipAt(actor,'UAL_Idle',this.idleClock+i*.91,true))poseFielder(actor.rig,this.idleClock+i*.9,0);
     if(!party.active)return;
@@ -564,6 +594,8 @@ export class Stadium {
   private umpMixers=new Map<Actor,{mixer:THREE.AnimationMixer;actions:Map<UmpClipName,THREE.AnimationAction>}>();
   private coat?:UmpireCoat;
   private coatClock=0;
+  /** How far the keeper has come up out of his squat (0 to 1). */
+  private keeperRise=0;
   private raisedBall?:THREE.Mesh;
   private umpState:Array<{clip:UmpClipName;clock:number}>=[];
   private bindUmpClips(actor:Actor,clips:readonly (readonly [UmpClipName,THREE.AnimationClip])[]){
@@ -662,7 +694,7 @@ export class Stadium {
   private walkSeen = -1;
   private walkFrom = new THREE.Vector3();
   /** Run-up distance travelled (drives the running cadence so the feet match the ground speed). */
-  private bowlerStride = 0;
+  private bowlerCycles = 0;
   private diag: PhysicsDiagnostics | null = null;
   private tmpA = new THREE.Vector3();
   private tmpB = new THREE.Vector3();
@@ -1040,6 +1072,7 @@ export class Stadium {
     const fieldClips:Array<readonly [FieldClipName,THREE.AnimationClip]>=useFieldClip
       ?FIELD_CLIP_NAMES.map(name=>[name,fielderGltf.animations.find(c=>c.name===name)??ualClips.find(c=>c.name===name)] as const).filter((x):x is readonly [FieldClipName,THREE.AnimationClip]=>!!x[1])
       :[];
+    for(const [name,clip] of fieldClips)this.moves.set(name,clip);
     if(fieldClips.length&&this.bowler)this.bindFieldClips(this.bowler,fieldClips);
     for (let i=0; i<10; i++) {
       const keeper = i === 0, f = spawn(keeper ? fielderGltf : outfield[i % 3]);
@@ -1306,6 +1339,7 @@ export class Stadium {
     for(const a of [this.batter,this.nonStriker])wear(a,fielding==='away'?'home':'away');
     for(const a of [this.bowler,...this.fielders])wear(a,fielding);
     for(const u of this.umpires)setKit(u.root,kind,'umpire');
+    if(this.coat)this.coat.mesh.visible=kind==='whites'; // over the pale shirt of a red-ball match
   }
   private tierCrowd=true;
   private bigScreen?:BigScreen;
@@ -1569,7 +1603,9 @@ export class Stadium {
     shadows.end();
   }
 
+  private inLobby=false;
   draw(s:GameSnapshot,dt:number,lobby:boolean,wallMs=dt*1000){
+    this.inLobby=lobby;
     if(this.resizePending)this.resize();
     const calm=s.phase!=='bowling';
     if(this.calmStance&&!calm)this.stanceStart=this.idleClock-this.calmClipTime(0); // continue from the held pose
@@ -1605,7 +1641,15 @@ export class Stadium {
     if(!this.debug){
       const hero=this.party.active?(s.fielders??[]).find(f=>this.party.mood(f.id)==='star'):undefined;
       this.director.party=hero&&this.party.centre?{at:this.party.view(hero),to:this.party.centre}:null;
-      const view=this.director.update(s,dt,{lobby,hand:this.hand,aspect:this.camera.aspect,replay:this.replaying});
+      // After an odd run, a boundary they had crossed on or a wicket, the next ball starts with other men at the ends.
+      const at=s.runners,newPair=!lobby&&!this.replaying&&s.phase==='ready'&&!!at&&(at[0].z<0||!!s.lastResult?.wicket),shown=this.director.pairShown;
+      const view=this.director.update(s,dt,{lobby,hand:this.hand,aspect:this.camera.aspect,replay:this.replaying,newPair});
+      if(this.replayShown!==this.replaying){this.replayShown=this.replaying;this.cutPlayers();}
+      if(this.director.pairShown){
+        if(!shown)this.cutBatters();
+        const home=makeRunners(this.hand,at![1].x>0?-1:1);
+        s={...s,runners:at!.map((r,i)=>({...r,x:home[i].x,z:home[i].z,v:0,state:'set' as const,ground:home[i].ground,target:home[i].target}))};
+      }
       this.camera.position.copy(view.position);this.camera.lookAt(view.look);
       if(Math.abs(this.camera.fov-view.fov)>0.01){this.camera.fov=view.fov;this.camera.updateProjectionMatrix();}
       if(this.lightPath||this.cameraFieldBudget){
@@ -1720,6 +1764,24 @@ export class Stadium {
     actor.root.localToWorld(pivot.position.copy(origin));
   }
 
+  /** How each bat is held and where it was drawn (character frame). Going from one hand to two and back takes the time the
+   * body takes (`settled`, the pose blend's weight) instead of one frame. */
+  private readonly batHeld = new Map<THREE.Group, { way: BatHold; was: BatHold; at: THREE.Vector3; turn: THREE.Quaternion; moving: boolean; done: number }>();
+  private carryBat(actor: Actor, pivot: THREE.Group, way: BatHold, settled: number) {
+    const body = actor.root.getWorldQuaternion(new THREE.Quaternion()), at = actor.root.worldToLocal(pivot.position.clone()), turn = body.clone().invert().multiply(pivot.quaternion);
+    let held = this.batHeld.get(pivot);
+    if (!held) this.batHeld.set(pivot, held = { way, was: way, at, turn, moving: false, done: 0 });
+    if (held.was !== way) { held.was = way; held.moving = true; held.done = 0; }
+    if (settled >= 1) held.moving = false;
+    if (held.moving) {
+      // From where it was last drawn, the share of the way that is left: the goal moves with the hands meanwhile.
+      const k = (settled - held.done) / Math.max(1e-6, 1 - held.done); held.done = settled;
+      at.copy(held.at.lerp(at, k)); turn.copy(held.turn.slerp(turn, k));
+      actor.root.localToWorld(pivot.position.copy(at)); pivot.quaternion.copy(body).multiply(turn);
+    } else held.way = way;
+    held.at.copy(at); held.turn.copy(turn);
+  }
+
   private batQuatFromSockets(actor: Actor, topSide: 'l' | 'r', modern: boolean): THREE.Quaternion | null {
     const { root, rig } = actor;
     const worldToChar = root.getWorldQuaternion(new THREE.Quaternion()).invert();
@@ -1740,10 +1802,9 @@ export class Stadium {
     return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(up.clone().cross(face), up, face));
   }
 
-  private poseRunner(actor:Actor,pivot:THREE.Group,r:RunnerView|undefined,idleStance:boolean){
+  private poseRunner(actor:Actor,pivot:THREE.Group,r:RunnerView|undefined){
     if(!r)return;
-    const root=actor.root;
-    root.position.x+=(r.x-root.position.x)*Math.min(1,this.lastDt*10);root.position.z=r.z;
+    const root=actor.root,stride=this.placeBatter(actor,r.x,r.z,r.v);
     // Running or turning for the next run he faces the end he is going to. Once he is home he turns round to the middle:
     // he used to stay facing the way he ran, with his back to the bowler or to his partner.
     const going=r.state==='running'||r.state==='turning'||r.state==='returning'||r.state==='stopping';
@@ -1751,19 +1812,64 @@ export class Stadium {
     const unseen=this.idleClock-(this.headingAt.get(actor)??-1);this.headingAt.set(actor,this.idleClock);
     const yaw=unseen>.25||this.debug?face:turnBody(this.heading.get(actor)??face,face,unseen);
     this.heading.set(actor,yaw);root.rotation.y=yaw;
-    const speed=Math.abs(r.v);
-    const t=(idleStance||!going)&&speed<0.3?0:this.runClock*Math.max(0.35,speed/6.5);
-    const {batQuat,topSide}=poseRun(actor.rig,t,this.hand);
-    actor.blend.apply('bat-run', this.lastDt, !!this.debug);
-    this.attachBat(actor,pivot,batQuat,topSide);
+    this.poseMover(actor,pivot,stride);
   }
 
+  /** A batter on his feet with the bat in one hand: running, walking or standing, as his place on the ground asks. */
+  private poseMover(actor:Actor,pivot:THREE.Group,way:BatterStride){
+    // A left-handed striker is drawn as the mirror picture of a right-handed one, on his feet as in his stance.
+    const mirrored=actor===this.batter&&this.hand==='left'&&!this.debug,hand=mirrored?'right':this.hand;
+    const {rig}=actor,stand=this.moves.get('UAL_Idle'),runs=way.speed>RUN_FROM,walks=!runs&&way.stride>.05;
+    let bat:ReturnType<typeof poseRun>|undefined;
+    if(stand&&!this.debug){
+      if(!runs&&!walks)samplePose(rig,stand,this.idleClock+(pivot===this.batPivot?0:.9),true);
+      if((!runs&&!walks)||(runs?this.runAt(actor,way.cycles,way.speed):this.walkAt(actor,way.cycles))){
+        const left=actor.root.worldToLocal(rig.b('foot_l').getWorldPosition(this.tmpA)).z,right=actor.root.worldToLocal(rig.b('foot_r').getWorldPosition(this.tmpB)).z;
+        const beat=runs||walks?THREE.MathUtils.clamp((left-right)/.8,-1,1)*(hand==='left'?-1:1):0;
+        bat=poseBatArm(rig,beat,way.pace,hand);
+      }
+    }
+    bat??=poseRun(rig,way.t,hand,way);
+    const settled=actor.blend.apply(runs?'bat-run':walks?'bat-walk':'bat-stand', this.lastDt, !!this.debug);
+    this.attachBat(actor,pivot,bat.batQuat,bat.topSide);
+    this.carryBat(actor,pivot,'one',settled);
+    if(mirrored)this.mirrorClip=true;
+  }
+
+  /** Where each batter is drawn. The match moves a batter at once in places (a new ball, an advance): he walks it here, and
+   * his legs go round with the ground he covers, walking or running, so they never skip or slide. */
+  private readonly strides=new Map<Actor,BatterStride>();
+  private replayShown=false;
+  private umpireCut=false;
+  /** Another camera and another moment: nobody walks or blends from what the last picture showed. */
+  private cutBatters(){
+    this.dismissBlend=0;this.stanceHand=this.runnerHand='';
+    for(const actor of [this.batter,this.nonStriker])if(actor)this.cutPlayer(actor);
+  }
+  private cutPlayers(){
+    this.cutBatters();this.umpireCut=true;
+    for(const actor of [this.bowler,...this.fielders,...this.umpires])if(actor)this.cutPlayer(actor);
+  }
+  private cutPlayer(actor:Actor){
+    this.strides.delete(actor);this.heading.delete(actor);this.headingAt.delete(actor);
+    actor.blend.cut();for(const {lock} of actor.legs)lock.reset();
+  }
+  private placeBatter(actor:Actor,x:number,z:number,v=0):BatterStride{
+    let at=this.strides.get(actor);
+    if(!at)this.strides.set(actor,at=new BatterStride(x,z));
+    at.step(x,z,v,this.debug?0:this.lastDt);
+    actor.root.position.set(at.x,0,at.z);
+    return at;
+  }
   private readonly bladeStart = new THREE.Vector3();
   private readonly bladeEnd = new THREE.Vector3();
   private readonly bladeClosest = { d: 0, c1: new THREE.Vector3(), c2: new THREE.Vector3() };
 
+  /** The planted feet give way to the bat for this long (s): they step to where the stance has them. */
+  private feetYield = 0;
   private lockBatterFeet(actor: Actor, enabled: boolean, tracked?: WorldBody) {
-    if (!actor.lockGroundedFeet(this.lastDt, enabled, tracked)) return;
+    this.feetYield = Math.max(0, this.feetYield - this.lastDt);
+    if (!actor.lockGroundedFeet(this.lastDt, enabled && this.feetYield === 0, tracked) || this.feetYield > 0) return;
     const start = this.batPivot.localToWorld(this.bladeStart.set(0, -BLADE_START, 0));
     const end = this.batPivot.localToWorld(this.bladeEnd.set(0, -BLADE_END, 0));
     for (const { thigh, calf, foot } of actor.legs) {
@@ -1772,7 +1878,7 @@ export class Stadium {
       const shinGap = segmentDistance(start, end, knee, foot.getWorldPosition(this.tmpA), this.bladeClosest).d - SHIN_R;
       if (Math.min(thighGap, shinGap) < BLADE_HALF) {
         // The glove and bat pose is final. Give the pad room by yielding the foot correction.
-        for (const { lock } of actor.legs) lock.restore();
+        if (tracked) for (const { lock } of actor.legs) lock.restore(); else this.feetYield = .25;
         return;
       }
     }
@@ -1808,17 +1914,20 @@ export class Stadium {
   }
 
   private mirrorClip=false;
+  private readonly mirrorTurn=new THREE.Quaternion();
   private readonly reflectedGaze=new THREE.Vector3();
 
   // Solve in the authored frame. Reflect the whole skin and bat together after
   // contact correction, keeping local bone and socket names in the clip frame.
   private reflectStriker(){
     const root=this.batter!.root,pivot=this.batPivot;
-    root.scale.x=-root.scale.x;
-    pivot.position.x=2*root.position.x-pivot.position.x;
+    root.scale.x=-root.scale.x;this.kitPaint.get(this.batter!)?.mirror(root.scale.x<0);
+    // In his own frame, whichever way he faces: between the wickets he turns round.
+    const turn=root.quaternion,back=this.mirrorTurn.copy(turn).invert(),p=pivot.position.sub(root.position).applyQuaternion(back);
+    p.x=-p.x;p.applyQuaternion(turn).add(root.position);
     pivot.scale.x=-pivot.scale.x;
-    const q=pivot.quaternion;
-    q.set(q.x,-q.y,-q.z,q.w);
+    const q=pivot.quaternion.premultiply(back);
+    q.set(q.x,-q.y,-q.z,q.w).premultiply(turn);
   }
 
   private readonly chest=new THREE.Vector3(0,1.08,.43);
@@ -1839,9 +1948,10 @@ export class Stadium {
     this.trackedGaze=false;
     // Reuse a complete solved stance, including both sockets and foot locks.
     // Never reuse it across a stroke, live tracking, movement or a hand change.
-    const idle=!this.replaying&&this.lightPath&&!this.liveBat&&progress<=0&&!s.manualBatting?.advance
+    const resting=!this.debug&&!this.inLobby&&progress<=0&&(s.phase==='ready'||s.phase==='result'||s.phase==='complete');
+    const idle=!resting&&!this.replaying&&this.lightPath&&!this.liveBat&&progress<=0&&!s.manualBatting?.advance&&(!this.batter||this.strides.get(this.batter)?.still!==false)
       &&!s.manualBatting?.leftBall&&(s.phase==='ready'||s.stage==='runup')&&this.dismissBlend===0
-      &&!s.runners?.some(r=>r.id===0&&r.state!=='set');
+      &&!s.runners?.some(r=>r.id===0&&r.state!=='set')&&!!this.batter?.blend.settled('Stance');
     const reuse=idle&&this.stanceHand===this.hand&&this.phoneFrame%(this.leanPhone?4:2)!==0;
     this.stanceHand=idle?this.hand:'';
     if(!reuse){
@@ -1871,13 +1981,14 @@ export class Stadium {
       this.dismissBlend=this.debug?target:THREE.MathUtils.clamp(this.dismissBlend+Math.sign(target-this.dismissBlend)*Math.min(Math.abs(target-this.dismissBlend),(target>this.dismissBlend?2.2:3)*this.lastDt),0,1);
       if(this.dismissBlend>0.001){
         const {batQuat,batOrigin}=poseDismissed(this.batter.rig,this.dismissBlend,this.idleClock,this.hand);
-        this.batter.blend.apply('bat-dismissed', this.lastDt, true);
+        const settled=this.batter.blend.apply('bat-dismissed', this.lastDt, !!this.debug);
         this.placeBat(this.batter,this.batPivot,batQuat,batOrigin);
+        this.carryBat(this.batter,this.batPivot,'out',settled);
       }else if(runs){
         this.runClock=this.debug!.runT!;const {batQuat,topSide}=poseRun(this.batter.rig,this.runClock,this.hand);this.attachBat(this.batter,this.batPivot,batQuat,topSide);
         this.batter.blend.apply('bat-run', this.lastDt, true);
       }else if(strikerRunning&&!this.debug){
-        this.poseRunner(this.batter,this.batPivot,striker,false);this.wasLive=false;
+        this.poseRunner(this.batter,this.batPivot,striker);this.wasLive=false;
       }else if(this.liveBat&&this.liveBody&&!this.debug){
         // Motion V3: the tracked body owns the batter (root, turn, lean, crouch, head, feet); the tracked bat owns the
         // hands. The bat is never moved to fit the body.
@@ -1936,7 +2047,13 @@ export class Stadium {
         const root=this.batter.root;
         const advance=this.debug?0:s.manualBatting?.advance??0;
         const z=9.5-advance;
-        if(this.wasLive||Math.abs(root.position.z-z)>0.001||root.rotation.y!==Math.PI){this.wasLive=false;this.liveLift=0;root.position.set(this.hand==='left'?.65:-.65,0,z);root.rotation.y=Math.PI;}
+        if(this.wasLive){this.wasLive=false;this.liveLift=0;this.strides.delete(this.batter);}
+        const way=this.placeBatter(this.batter,this.hand==='left'?.65:-.65,z);root.rotation.y=Math.PI;
+        // On his way down the pitch, or back to his guard: on his feet, not gliding in his stance.
+        // Between balls he stands up out of his stance; he takes guard again as the bowler starts to run in.
+        if(!this.debug&&(way.walking&&progress<=0||resting)){
+          this.poseMover(this.batter,this.batPivot,way);
+        }else{
         const left=this.debug?.leaveT!==undefined ? this.poseLeave(this.debug.leaveT)
           : !this.debug&&s.manualBatting?.leftBall&&this.poseLeave(s.time-s.contactTime+.36);
         if(!left&&!this.poseBatterClipAt((this.debug?undefined:s.manualBatting?.clip)??shot,progress)){
@@ -1944,19 +2061,20 @@ export class Stadium {
           this.batter.blend.apply('bat-procedural', this.lastDt, true);
           this.placeBat(this.batter,this.batPivot,batQuat,batOrigin);
         }
+        }
       }
       if (this.debug) for (const { lock } of this.batter.legs) lock.reset();
-      else this.lockBatterFeet(this.batter, this.dismissBlend <= 0.001 && !strikerRunning && !s.manualBatting?.advance, trackedFeet);
+      else this.lockBatterFeet(this.batter, this.dismissBlend <= 0.001 && !strikerRunning && !s.manualBatting?.advance && this.strides.get(this.batter)?.still!==false, trackedFeet);
     }
     if(this.mirrorClip&&!reuse)this.reflectStriker();
-    // An idle runner samples poseRun at t=0 every draw. Once settled,
+    // An idle runner stands the same way every draw. Once settled,
     // reuse it until the hand, direction or position changes.
     const stationary=(this.lightPath||this.cameraFieldBudget)&&non&&non.state==='set'
-      &&Math.abs(non.v)<.3&&this.nonStriker?.blend.settled('bat-run')
+      &&Math.abs(non.v)<.3&&this.nonStriker?.blend.settled('bat-stand')&&this.strides.get(this.nonStriker)?.still
       &&this.nonStriker.root.rotation.y===(non.target==='striker'?0:Math.PI)
       &&Math.abs(non.x-this.nonStriker.root.position.x)<.001&&non.z===this.nonStriker.root.position.z;
     if(this.nonStriker&&!this.debug&&(!stationary||this.runnerHand!==this.hand))
-      this.poseRunner(this.nonStriker,this.batPivot2,non,true);
+      this.poseRunner(this.nonStriker,this.batPivot2,non);
     this.runnerHand=stationary?this.hand:'';
     // Bowler: run-up/delivery clip with the hand placed at the engine's release point; then the engine's bowler agent.
     this.stepParty(s);
@@ -1993,8 +2111,8 @@ export class Stadium {
           const step=Math.min(distance,1.65*this.lastDt);
           b.position.x+=dx*step/distance;b.position.z+=dz*step/distance;
           b.rotation.y=Math.atan2(dx,dz);
-          this.bowlerStride+=step;
-          poseFielderWalk(actor.rig,this.bowlerStride/3.43);
+          this.bowlerCycles+=step/cycleLength(1.65);
+          if(!this.walkAt(actor,this.bowlerCycles))poseFielderWalk(actor.rig,this.bowlerCycles*.4);
         }else{
           b.rotation.y=Math.PI;
           poseBowler(actor.rig,0);
@@ -2013,12 +2131,13 @@ export class Stadium {
         if(w.k<1){
           const k=w.k,e=k*k*(3-2*k);
           const nx=this.walkFrom.x+(relX-this.walkFrom.x)*e,nz=this.walkFrom.z+(markZ-this.walkFrom.z)*e;
-          this.bowlerStride+=Math.hypot(nx-b.position.x,nz-b.position.z);b.position.set(nx,0,nz);b.rotation.y=Math.PI;
-          poseFielderWalk(this.bowler.rig,this.bowlerStride/3.43);
+          const step=Math.hypot(nx-b.position.x,nz-b.position.z),pace=this.lastDt>0?Math.min(8,step/this.lastDt):0;
+          this.bowlerCycles+=step/cycleLength(pace);b.position.set(nx,0,nz);b.rotation.y=Math.PI;
+          if(!(pace>RUN_FROM?this.runAt(actor,this.bowlerCycles,pace):this.walkAt(actor,this.bowlerCycles)))poseFielderWalk(actor.rig,this.bowlerCycles*.4);
           const weight=blendWeight(w.k*tl.walkBack);
           const turn=Math.atan2(Math.sin(Math.PI-this.walkYaw),Math.cos(Math.PI-this.walkYaw));
           b.rotation.y=this.walkYaw+turn*weight-Math.PI*(1-blendWeight((1-w.k)*tl.walkBack));
-          actor.blend.apply('bowl-walk',this.lastDt);
+          actor.blend.apply(pace>RUN_FROM?'bowl-jog':'bowl-walk',this.lastDt);
         }else{
           b.position.set(relX,0,markZ);b.rotation.y=0;poseBowler(actor.rig,0);
           actor.blend.apply('bowl-mark',this.lastDt);
@@ -2029,9 +2148,10 @@ export class Stadium {
         // Ease any small lateral difference between the mark and this delivery's release line over the first 0.5 s.
         const x=b.position.x+(relX-b.position.x)*Math.min(1,this.lastDt*4);
         if(a.phase==='runup'||a.phase==='mark'){
-          const z=relZ+a.offset;this.bowlerStride+=Math.max(0,z-b.position.z);b.position.set(x,0,z);b.rotation.y=0;
-          // Run-up cycle (2.6 Hz, ~1.9 m per cycle): phase from distance keeps the feet planted (no slide).
-          this.poseBowlerRunupAt(this.bowlerStride);
+          const z=relZ+a.offset;b.position.set(x,0,z);b.rotation.y=0;
+          // The strides are counted back from the action, so he always arrives at it on the same foot.
+          this.bowlerCycles=ACTION_STRIDE-stridesBetween(t=>bowlerApproach(tl,t).speed,s.time,tl.runup);
+          this.poseBowlerRunupAt(this.bowlerCycles,a.speed);
           actor.blend.apply('RunUp',this.lastDt);
           actor.lockGroundedFeet(this.lastDt,true);
         }else{
@@ -2060,7 +2180,7 @@ export class Stadium {
       const w=this.umpireWalk;
       if(i===0){
         if(this.debug)u.root.position.set(-.45,0,BOWLER_CREASE_Z-3.4);
-        else{w.step(this.lastDt,s);u.root.position.set(w.x,0,w.z);}
+        else{w.step(this.lastDt,s,this.umpireCut);this.umpireCut=false;u.root.position.set(w.x,0,w.z);}
         u.root.rotation.y=this.debug?0:w.yaw;
       }
       else{u.root.position.set(14*h,0,9.2);u.root.rotation.y=-Math.PI/2*h;}
@@ -2074,13 +2194,14 @@ export class Stadium {
       const clipTime=this.debug?.ump&&i===0
         ?(this.debug.k??0)*this.umpClipDuration(u,wantClip,1.2)
         :wantClip==='Ump_Stand'?this.idleClock+i*1.7:st.clock;
-      if(strolling){(w.speed>2.2?poseFielderRun:poseFielderWalk)(u.rig,w.speed>2.2?w.stride/4.68:w.stride/3.43);u.blend.apply('Ump_Walk',this.lastDt);if(!this.lightPath)u.lockGroundedFeet(this.lastDt,true);this.coat?.pose(u.rig,this.bowler?.rig,this.coatClock);return;}
+      if(strolling&&this.raisedBall)this.raisedBall.visible=false;
+      if(strolling){if(!(w.speed>RUN_FROM?this.runAt(u,w.cycles,w.speed):this.walkAt(u,w.cycles)))poseFielderWalk(u.rig,w.cycles*.4);u.blend.apply(w.speed>RUN_FROM?'Ump_Run':'Ump_Walk',this.lastDt);if(!this.lightPath)u.lockGroundedFeet(this.lastDt,true);if(this.coat?.mesh.visible)this.coat.pose(u.rig,this.bowler?.rig,this.coatClock);return;}
       if(!this.poseUmpClipAt(u,wantClip,clipTime,wantClip==='Ump_Stand')){
         poseUmpire(u.rig,this.idleClock+i*1.7,i===0?watching:0);
       }
       u.blend.apply(wantClip,this.lastDt,!!this.debug);
       if(!this.debug&&!this.lightPath)u.lockGroundedFeet(this.lastDt,true);
-      if(i===0)this.coat?.pose(u.rig,this.bowler?.rig,this.coatClock);
+      if(i===0&&this.coat?.mesh.visible)this.coat.pose(u.rig,this.bowler?.rig,this.coatClock);
     });
     this.distantActors.clear();
     this.fielders.forEach((actor,i)=>{
@@ -2203,9 +2324,10 @@ export class Stadium {
     if((!this.lightPath&&!this.distantActors.has(actor))||isBowler||i===0)actor.lockGroundedFeet(this.lastDt,actor.lockFeet);
   }
 
+  private readonly bending=new Map<Actor,{at:number;k:number}>();
   private sampleFielderActor(actor:Actor,a:FielderView,s:GameSnapshot,i:number,isBowler:boolean){
     const root=actor.root;
-    root.position.set(a.x,0,a.z);const stride=actor.travel();
+    root.position.set(a.x,0,a.z);const stride=actor.travel(Math.hypot(a.vx,a.vz));
     const isKeeper=a.role==='keeper';
     // The simulation blends travel with the ball bearing. Preserve lateral keeper dives.
     const pitchFace=Math.atan2(-a.x,-a.z);
@@ -2317,22 +2439,25 @@ export class Stadium {
       if(a.state==='recover'&&a.action==='dived'&&this.poseFielderClipAt(actor,this.keeperDiveClip,0.45+(a.stateTime??0)))return;
       if((a.state==='catch'||a.state==='collect')&&this.poseFielderClipAt(actor,'Keep_Take',.16+stateTime,false,false,takePoint()))return;
       if(s.phase==='result'&&(a.action==='caught'||(a.action==='collected'&&this.resultClock<0.6))&&speed<0.8&&this.poseFielderClipAt(actor,'Keep_Take',0.26+this.resultClock))return;
-      if(speed>2.2&&this.poseFielderRunAt(actor,stride))return;
+      if(speed>RUN_FROM&&this.poseFielderRunAt(actor,stride,speed))return;
       if(speed>0.6&&a.state!=='keep'&&this.poseFielderWalkAt(actor,stride))return;
       const ballIncoming=(s.stage==='delivery'||(s.stage==='in-play'&&s.ball.z<=a.z+0.5))&&!a.hasBall&&(s.ballHeld??-1)<0&&s.phase!=='result';
       // The ball has been hit or has gone past: he stands up with his gloves ready and follows it, he does not squat
       // again until the next ball.
       const struck=!!s.events?.some(e=>e.type==='bat')||s.ball.z>a.z||throwInFlight(s);
       const played=struck&&s.stage==='in-play'&&!a.hasBall&&(a.state==='cover-stumps'||a.state==='intercept'||a.state==='ready');
-      if(played&&this.poseFielderClipAt(actor,'Keep_Rise',this.fieldClipDuration(actor,'Keep_Rise',.6)))return;
+      // He comes up at his own speed from where the ball found him, not in the frame of the hit.
+      if(played)this.keeperRise=Math.min(1,this.keeperRise+this.lastDt/.3);
+      if(played&&this.poseFielderClipAt(actor,'Keep_Rise',this.keeperRise*this.fieldClipDuration(actor,'Keep_Rise',.6)))return;
       if(ballIncoming){
         if(ballDist<1.65&&this.poseFielderClipAt(actor,'Keep_Take',.16*(1-ballDist/1.65),false,false,takePoint()))return;
         const startZ=THREE.MathUtils.clamp(s.delivery?.pitch?.z??s.pitchPrediction?.z??2.0,-2.0,7.0);
         if(s.ball.z>=startZ){
-          const riseK=THREE.MathUtils.clamp((s.ball.z-startZ)/Math.max(2.5,a.z-0.5-startZ),0,1);
+          const riseK=this.keeperRise=THREE.MathUtils.clamp((s.ball.z-startZ)/Math.max(2.5,a.z-0.5-startZ),0,1);
           if(this.poseFielderClipAt(actor,'Keep_Rise',riseK*this.fieldClipDuration(actor,'Keep_Rise',0.6)))return;
         }
       }
+      if(s.stage!=='in-play')this.keeperRise=0;
       if(this.poseFielderClipAt(actor,'Keep_Crouch',this.calmClipTime(i),true,s.bowling?.style==='finger-spin'||s.bowling?.style==='wrist-spin'))return;
     }
     if(isKeeper&&s.phase==='result'&&out==='caught'&&a.hasBall===false&&a.action==='caught'){
@@ -2354,8 +2479,14 @@ export class Stadium {
       if(took.y>.55&&this.poseFielderClipAt(actor,'Field_Catch',.16+stateTime,false,false,took))return;
     }
     if(useClip&&a.state==='collect'&&this.poseFielderClipAt(actor,'Field_Pickup',0.28+(a.stateTime??0)*1.68))return;
-    if(useClip&&ballNear&&!a.hasBall&&(s.ballHeld??-1)<0&&s.phase!=='result'){
-      const approach=THREE.MathUtils.clamp(1-ballDist/2.2,0,1);
+    // He goes down for a ball along the ground while it is on its way, not in the last tenth of a second.
+    const meets=useClip&&!a.hasBall&&(s.ballHeld??-1)<0&&s.phase!=='result'&&s.ball.y<.9?ballArrival(a,s.ball,this.aimEye.copy(this.ballVel).sub(this.tmpB.set(a.vx,0,a.vz))):null;
+    const bend=meets&&meets.point.y<.55?1-meets.t/(speed>2.5?.24:.42):0;
+    // Once he is on his way down he stays down: a last step sideways does not bring him up again.
+    const low=this.bending.get(actor),stay=low&&this.idleClock-low.at<.2?low.k:0;
+    if(useClip&&(ballNear||bend>0||stay>0)&&!a.hasBall&&(s.ballHeld??-1)<0&&s.phase!=='result'){
+      const approach=THREE.MathUtils.clamp(Math.max(bend,1-ballDist/2.2,stay),0,1);
+      if(ballNear||bend>0)this.bending.set(actor,{at:this.idleClock,k:approach});
       if(s.ball.y>0.55){if(this.poseFielderClipAt(actor,'Field_Catch',approach*.16,false,false,takePoint()))return;}
       else if(this.poseFielderClipAt(actor,'Field_Pickup',approach*0.30))return;
     }
@@ -2370,14 +2501,15 @@ export class Stadium {
       const forward=(a.vx*Math.sin(head)+a.vz*Math.cos(head))/speed;
       const lateral=(a.vx*Math.cos(head)-a.vz*Math.sin(head))/speed;
       if(forward<.72){
-        actor.poseSource=forward<-.5?'field-backpedal':'field-shuffle';
+        const high=s.ball.y>2;
+        actor.poseSource=(forward<-.5?'field-backpedal':'field-shuffle')+(high?'-high':''); // hands up or down: blended
         actor.lockFeet=false;
-        poseTrackingStep(actor.rig,stride,forward,lateral,s.ball.y>2);return;
+        poseTrackingStep(actor.rig,stride,forward,lateral,high);return;
       }
     }
     // Run cycle from distance (Field_Run / poseFielderRun cover ~1.8 m per cycle).
     if(speed>2.2&&a.state!=='walk-in'){
-      if(useClip&&this.poseFielderRunAt(actor,stride))return;
+      if(useClip&&this.poseFielderRunAt(actor,stride,speed))return;
       actor.poseSource='field-run';actor.lockFeet=false;
       poseFielderRun(actor.rig,stride/4.68);return;
     }

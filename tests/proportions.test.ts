@@ -37,4 +37,15 @@ describe('players step 2: proportions and kit', () => {
     setKit(root, 'coloured', 'umpire');
     expect(kit.color.getHex()).toBe(whites);
   });
+
+  it('dresses the umpires dark for a white ball and pale for a red one', () => {
+    const shirt = new THREE.MeshStandardMaterial({ name: 'Umpire_Shirt', color: '#cfe1f5' }), trousers = new THREE.MeshStandardMaterial({ name: 'Umpire_Trousers', color: '#2b2f38' });
+    const root = new THREE.Group(); root.add(new THREE.Mesh(new THREE.BoxGeometry(), [shirt, trousers]));
+    const light = (c: THREE.Color) => c.getHSL({ h: 0, s: 0, l: 0 }).l, pale = light(shirt.color);
+    setKit(root, 'coloured', 'umpire');
+    expect(light(shirt.color)).toBeLessThan(pale / 3);
+    expect('#' + trousers.color.getHexString()).toBe('#2b2f38');
+    setKit(root, 'whites', 'umpire');
+    expect(light(shirt.color)).toBeCloseTo(pale);
+  });
 });

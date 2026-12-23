@@ -34,8 +34,9 @@ describe('player bowling through the engine', () => {
   it('bowls the requested length', () => {
     for (const l of ['yorker', 'good', 'short', 'bouncer'] as const) expect(['full-toss', l]).toContain(ball(l, 'off', 8100).length);
   });
-  it('good length on off is far cheaper than short or full on the stumps (20 balls each)', () => {
-    const rate = (length: LengthKind, line: BowlLine) => { let runs = 0; for (let k = 0; k < 20; k++) runs += ball(length, line, 8200 + k).r?.runs ?? 0; return runs / 20; };
+  it('good length on off is far cheaper than short or full on the stumps (80 balls each)', () => {
+    // 20 balls used to sit one single from the limit; over 160 balls the gaps are 1.4 and 1.1 runs a ball.
+    const rate = (length: LengthKind, line: BowlLine) => { let runs = 0; for (let k = 0; k < 80; k++) runs += ball(length, line, 8200 + k).r?.runs ?? 0; return runs / 80; };
     const good = rate('good', 'off');
     expect(good).toBeLessThan(1.1);
     expect(rate('full', 'middle')).toBeGreaterThan(good + 0.8);

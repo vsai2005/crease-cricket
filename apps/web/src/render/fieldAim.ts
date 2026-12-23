@@ -1,7 +1,7 @@
 import type { FielderView, GameEvent, GameSnapshot } from '../../../../packages/cricket';
 import type { Point } from '../../../../packages/cricket/physics';
 import { WICKET_Z } from '../../../../packages/cricket/config';
-import { timeToGround } from '../../../../packages/cricket/running';
+import { creaseZ, timeToGround } from '../../../../packages/cricket/running';
 
 // Drawing only: which way a fielder's body and eyes should point. The simulation keeps the direction he last ran in
 // while he throws or waits for a throw; nothing here is fed back to it.
@@ -35,13 +35,16 @@ export function throwTarget(a: FielderView, s: GameSnapshot): GroundPoint {
 
 const onTheMove = (r: Runner) => (r.target === 'striker' || r.target === 'bowler') && (r.state === 'running' || r.state === 'turning' || r.state === 'returning');
 
+/** The non-striker stepping back into his ground after backing up: nobody throws at that. */
+const homeSoon = (r: Runner) => Math.abs(r.z - creaseZ(r.target as 'striker' | 'bowler')) < 1.2;
+
 /**
  * He has the ball at the stumps and nobody is running: the simulation lets him keep it. It still goes through its 'prepare-throw' state
  * first, and the keeper wound up and spun round after every throw he took (seen on film).
  */
 export function keepsBall(a: FielderView, s: GameSnapshot): boolean {
   if (!a.hasBall || (a.role === 'fielder' && Math.hypot(a.x, Math.abs(a.z) - WICKET_Z) >= 3)) return false;
-  return !(s.runners ?? []).some(onTheMove);
+  return !(s.runners ?? []).some(r => onTheMove(r) && !homeSoon(r));
 }
 
 /** The last throw of this ball, from its release until somebody gathers, drops or deflects it. */

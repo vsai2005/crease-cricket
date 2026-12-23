@@ -1,5 +1,13 @@
 # Resume context
 
+## Night of 23 December 2026 · feature/premium-graphics
+
+Start with [the owner's list](PRODUCTION_PLAN.md#the-owners-list-night-of-23-december-2026): one row per part, with its checkpoint tag
+and state. Each part is one commit. Ready to try, not proven: webcam play ([CAMERA_SWING.md](CAMERA_SWING.md)) and the phone as a bat
+([PHONE_LINK.md](PHONE_LINK.md)). Speed numbers and what still needs a real phone: [PERFORMANCE.md](PERFORMANCE.md).
+The phone link's helper is `api/`. The website finds it only when the Azure workflow has `api_location: "api"`.
+`python3 -I tests/test_assets.py` has 5 errors in this checkout: `assets/originals/athlete.blend` is not here.
+
 ## Merged game · 2026-12-22 · feature/premium-graphics
 
 Camera batting (feature/camera-batting d02cd7a) and controls v3 with match length (a2c6439) are joined in 7fd4452. Continue

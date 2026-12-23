@@ -33,6 +33,20 @@ describe('camera director: boundary celebration (Stage 8A)', () => {
     expect(back.position.distanceTo(batting)).toBeLessThan(1e-6);
   });
 
+  it('shows new men at the ends after a cut, and only once the batting camera is back', () => {
+    const d = new CameraDirector(), ready = snap({ phase: 'ready', stage: 'between', ball: { x: 0, y: .1, z: 0 } } as Partial<GameSnapshot>);
+    for (let i = 0; i < 30; i++) d.update(ready, 1 / 60, opts);
+    // A single: the result camera is near the batting one, so without this the move is a short glide.
+    for (let i = 0; i < 90; i++) d.update(snap({ phase: 'result', stage: 'result', ball: { x: 0, y: .1, z: 0 }, history: [{ runs: 1, wicket: false } as GameSnapshot['history'][number]] }), 1 / 60, opts);
+    d.update(ready, 1 / 60, { ...opts, newPair: true });
+    expect(d.state).toBe('batting'); expect(d.pairShown).toBe(true);
+    const at = d.update(ready, 1 / 60, { ...opts, newPair: true }).position.clone();
+    for (let i = 0; i < 60; i++) d.update(ready, 1 / 60, { ...opts, newPair: true });
+    expect(d.update(ready, 1 / 60, { ...opts, newPair: true }).position.distanceTo(at)).toBeLessThan(1e-3); // it cut, it does not glide
+    d.update(snap({ phase: 'bowling', stage: 'runup' }), 1 / 60, opts);
+    expect(d.pairShown).toBe(false);
+  });
+
   it('a single or a wicket does not celebrate', () => {
     for (const h of [{ runs: 1, wicket: false }, { runs: 0, wicket: true }, { runs: 4, wicket: true }]) {
       const d = new CameraDirector();

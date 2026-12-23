@@ -39,7 +39,27 @@ everything. "Done" means seen working. Webcam and phone play stay "ready to try"
 | 9 | Webcam play | `checkpoint-3.8` | Built. Plays the swings in a video of a real person. Ready to try with a real webcam |
 | 10 | Phone as bat on the public site, with a free helper on Azure | `checkpoint-3.9` | Built. Ready to try with a real phone |
 | 11 | Speed: frame rate, loading and a sharp picture on phones. The frame rate is also measured before and after each graphics part | `checkpoint-3.10` | Done |
-| 12 | Second round over all of it, whole test matches, every test, push, check of the live site | `checkpoint-4` | Working on it |
+| 12 | Second round, movement: everybody's running, batters between balls, taking guard, picking up, smooth replays, no jumps | `checkpoint-4` | Done |
+| 13 | Whole test matches, every test, push, check of the live site | `checkpoint-4.1` | Next |
+
+### Second round: movement (`checkpoint-4`)
+
+Measured in the running game: every player's head, hips, hands and feet, and the ball, in each drawn picture. A move no person
+could make in that time counts as a jump. Before: hundreds of them in five balls. After: one, of 30 cm, in 4,509 pictures.
+
+- **Running.** The captured run was played as if two steps covered 2.44 m; its feet cover far more, so legs went round almost
+  twice too fast and planted feet slid about 40 cm. `render/gait.ts` now sets the stride by speed (1.9 to 3.8 steps a second)
+  and a planted foot stays within 8 cm. Fielders, both batters, the umpire and the bowler's run-up share it. The bowler
+  always reaches his action on the same foot.
+- **Batters.** They stand up with the bat in one hand between balls and take guard as the bowler runs in. The non-striker walks
+  out of his ground with the bowler. The bat goes from hand to hands smoothly. Left-handers had their name and number in mirror
+  writing.
+- **New batter, changed ends.** Shown after a cut to the batting camera, never as a swap on screen.
+- **Replays** were a row of held pictures (up to 14 screen frames each in slow motion). `between()` in `replay.ts` now draws
+  what happened between two of them, through the points where the ball met the bat and the ground.
+- **Fielders** go down for a ground ball while it is on its way. A ball is taken when it is in the hands (at most half a metre away), not
+  when it enters the reach of a dive: 81 of 535 takes used to jump more than 1.2 m, now 15 of 545. Runs and wickets stayed the
+  same (6.83 and 6.79 an over on Club, 7.44 and 7.47 on Pro).
 
 ## The steps
 

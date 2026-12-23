@@ -46,6 +46,9 @@ export function applyProportions(root: THREE.Object3D): number {
 
 export type KitKind = 'whites' | 'coloured';
 
+/** With a white ball the umpires wear dark: the ball leaves the bowler's hand in front of them. */
+export const UMPIRE_SHIRT = '#7c1b2d';
+
 /**
  * Set a character's kit. Remembers each kit material's whites colour the first time, so switching back restores it.
  * `side` picks the team; umpires keep their own colours. Cloth that paints itself (teamKit.ts) only loses its cream here.
@@ -64,6 +67,7 @@ export function setKit(root: THREE.Object3D, kind: KitKind, side: TeamSide | 'um
         const dyed = kind === 'coloured' || side === 'umpire';
         m.sheenColor.setScalar(dyed ? .06 : 1); m.specularIntensity = dyed ? .3 : 1;
       }
+      if (side === 'umpire' && kind === 'coloured' && /_(Shirt|Collar)$/.test(m.name)) { m.color.set(UMPIRE_SHIRT); continue; }
       if (kind === 'whites' || side === 'umpire') { m.color.copy(ud.whites); continue; }
       const c = TEAM_COLOURS[side];
       if (m.userData.painted) m.color.setScalar(1.08);

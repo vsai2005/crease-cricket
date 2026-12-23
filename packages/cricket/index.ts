@@ -33,7 +33,7 @@ import { ROPE_LEAP, oacMemory, oacVelocity, type OacMemory,
   timeToReach, type Fielder, type InterceptPlan, type PredictedSample,
 } from './fielding';
 import { FIELD_POSITIONS, type FieldPreset } from './fieldPositions';
-import { creaseZ, inGround, makeRunners, restZ, stepRunner, timeToGround, type Runner } from './running';
+import { BACKING_UP, backUp, creaseZ, inGround, makeRunners, restZ, stepRunner, timeToGround, type Runner } from './running';
 import { decideLbw, padContact, padsFor, type LbwDecision } from './lbw';
 import { applyDelivery, createInnings, type BatterLine, type DeliveryEvent, type Dismissal, type InningsState } from './rules';
 import { isMatchState, type MatchState } from './matchState';
@@ -271,6 +271,8 @@ export function shotDirOf(from: Point, to: Point, hand: 1 | -1): { angleDeg: num
   const r1 = (v: number) => Math.round(v * 10) / 10;
   return { angleDeg: r1(Math.atan2(dx * hand, -dz) * 180 / Math.PI), distance: r1(Math.hypot(dx, dz)) };
 }
+/** A ball on its way to a fielder is taken this far in front of him (m). */
+const HANDS_REACH = 0.5;
 /** How far a charging striker advances down the pitch (m). */
 export const CHARGE_M = 1.4;
 /** A fielder's time from the ball reaching the hands to the throw leaving (collect + prepare), as played out. */
@@ -1202,6 +1204,7 @@ export class CricketGame {
     if ((w.stage === 'runup' && time > this.releaseT - 0.1) || w.stage === 'delivery' || (w.stage === 'in-play' && !w.batTouched && time - w.passedT < this.historyWin)) this.checkpoint();
     if (w.stage === 'runup') {
       // Ball in the bowler's hand: no physics until release.
+      backUp(w.runners[1], this.releaseT - time);
       if (time >= this.releaseT - 1e-9) this.release(time);
       this.stepJolt(time);
       this.stepFielders(STEP);
@@ -1287,8 +1290,8 @@ export class CricketGame {
     // Front-foot no-ball (Law 21.5): no part of the front foot behind the popping crease.
     if (d.frontFootZ - 0.15 > BOWLER_CREASE_Z) { w.noBall = true; w.calls.push('no-ball'); this.event({ type: 'no-ball', detail: 'front foot' }); }
     w.runners[1].state = 'backing-up';
-    w.runners[1].z = BOWLER_CREASE_Z + 0.35; // backing up: out of ground at the bowler's end
-    w.runners[1].ground = w.runners[1].z;
+    w.runners[1].z = w.runners[1].ground = BACKING_UP.z; // out of his ground at the bowler's end, where backUp() walked him
+    w.runners[1].v = 0;
     // Follow-through away from the pitch on the bowler's own side (bowlerSideX: arm AND over/around).
     const side = bowlerSideX(this.bowler);
     for (const f of w.fielders) {
@@ -2061,6 +2064,9 @@ export class CricketGame {
       const maxH = inAir ? 2.45 : 1.6;
       const k = reachContact(f, from, to, reach, maxH, centre);
       if (k < 0) continue;
+      // Still coming at him: he has it when it gets to his hands, or where it passes closest, not when it enters his
+      // reach. A diving man used to own a fast ball 2.5 m in front of him.
+      if (k === 1 && !w.ball.stopped && Math.hypot(to.x - (centre?.x ?? f.x), to.z - (centre?.z ?? f.z)) > HANDS_REACH) continue;
       const at = mixPoint(from, to, k);
       // A settled fielder under a dropping ball lets it come down to the hands (chest height) instead of snatching at
       // it overhead as it enters reach (round 2: every skier was taken at 2.3-2.45 m).

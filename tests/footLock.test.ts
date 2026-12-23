@@ -47,6 +47,20 @@ describe('foot planting', () => {
     }
   });
 
+  it('never drops a planted foot back in one frame when the body has moved on',()=>{
+    const {root,lock,ankle}=leg();
+    for(let i=0;i<12;i++)lock.update(1/60,.1);
+    let last=ankle(),worst=0;
+    for(let i=1;i<=40;i++){
+      lock.restore();
+      root.position.x=Math.min(.3,i*.015); // walking off slowly: the lock holds for 18 cm, then lets go
+      lock.update(1/60,.1);
+      worst=Math.max(worst,ankle().distanceTo(last));last=ankle();
+    }
+    expect(worst).toBeLessThan(.05);
+    expect(last.distanceTo(new Vector3(.3,ankle().y,ankle().z))).toBeLessThan(.02);
+  });
+
   it('releases the old anchor during a running step without pulling the ankle back',()=>{
     const {root,lock,ankle}=leg();
     for(let i=0;i<12;i++)lock.update(1/60,.1);
