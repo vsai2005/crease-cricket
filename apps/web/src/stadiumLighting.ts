@@ -86,6 +86,13 @@ export const STANDS_AT_NIGHT = 0.26;
  * ground had no depth. (An early version put 11-24 % grey on the outfield: too much.) */
 export const STADIUM_FOG = { day: { near: 72, far: 620 }, night: { near: 80, far: 900 } } as const;
 
+/** The air on Balanced and Ultra, where it is lit by the sun or the floodlights (render/airLight.ts) and the plain haze above is
+ * left out: about a tenth of the light is lost on the way across the ground. */
+export const AIR = {
+  day: { thickness: .00095, sunlight: '#ffe9cb', sun: .95, sky: '#a9c0e2', shade: .36, lamplight: '#ffffff', lamps: 0 },
+  night: { thickness: .0011, sunlight: '#000000', sun: 0, sky: '#6f8cc4', shade: .20, lamplight: '#dfe8ff', lamps: 1500 },
+} as const;
+
 /** Keep bloom concentrated at the floodlight lenses. */
 export const FLOODLIGHT_EMISSIVE = { day: 0.12, night: 7 } as const;
 

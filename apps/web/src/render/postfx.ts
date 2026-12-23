@@ -13,6 +13,7 @@ import {
   RenderPass, SMAAEffect, SMAAPreset, ToneMappingEffect, ToneMappingMode,
 } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
+import { AirEffect, type Air } from './airLight';
 import { BALL_PAINT, BALL_PAINT_UNIFORMS } from './ballPaint';
 
 export type PostTier = 'off' | 'balanced' | 'ultra';
@@ -38,6 +39,7 @@ export interface PostChain {
   readonly tier: PostTier;
   setTier(tier: PostTier): void;
   setSize(width: number, height: number): void;
+  setAir(air: Air): void;
   render(scene: THREE.Scene, camera: THREE.Camera, deltaSeconds: number): void;
   /** Compile the scene's and the passes' shaders for this chain without blocking (load time). */
   precompile(scene: THREE.Scene, camera: THREE.Camera): Promise<void>;
@@ -109,6 +111,9 @@ export function gradeLut(): LookupTexture {
 
 export class WebGLPostChain implements PostChain {
   tier: PostTier = 'off';
+  /** The light in the air of the ground; set once the stadium is built. */
+  private air?: Air;
+  setAir(air: Air) { this.air = air; this.teardown(); }
   private composer?: EffectComposer;
   private renderPass?: RenderPass;
   private ao?: InstanceType<typeof N8AOPostPass>;
@@ -169,7 +174,7 @@ export class WebGLPostChain implements PostChain {
     this.lut = gradeLut();
     const lut = new LUT3DEffect(this.lut, { blendFunction: BlendFunction.NORMAL });
     const smaa = new SMAAEffect({ preset: ultra ? SMAAPreset.HIGH : SMAAPreset.MEDIUM });
-    const grade = new EffectPass(camera, bloom, tone, lut, new BallAidEffect(this.aid)), last = new EffectPass(camera, smaa);
+    const grade = new EffectPass(camera, ...(this.air ? [new AirEffect(this.air)] : []), bloom, tone, lut, new BallAidEffect(this.aid)), last = new EffectPass(camera, smaa);
     composer.addPass(grade);
     composer.addPass(last);
     const blur = bloom.mipmapBlurPass as unknown as { downsamplingMaterial: THREE.Material; upsamplingMaterial: THREE.Material };

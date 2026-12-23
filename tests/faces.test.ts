@@ -43,7 +43,7 @@ describe('faces and hands', () => {
   });
 
   it('keeps the light of the camera on players in the shade of the roof, but not on the ground', () => {
-    const roof = { map: new THREE.Texture(), slope: new THREE.Vector2(), dispose() {} };
+    const roof = { map: new THREE.Texture(), soft: new THREE.Texture(), slope: new THREE.Vector2(), dispose() {} };
     const person = compile(underRoof(new THREE.MeshPhysicalMaterial(), roof, 1.9), 'physical').fragmentShader, ground = compile(underRoof(new THREE.MeshPhysicalMaterial(), roof), 'physical').fragmentShader;
     expect(person).toContain('directionalLights[1]'); expect(ground).not.toContain('directionalLights[1]');
     const keys = [1.9, 0].map(p => underRoof(new THREE.MeshPhysicalMaterial(), roof, p).customProgramCacheKey());

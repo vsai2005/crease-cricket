@@ -47,8 +47,8 @@ import { ClothMotion } from './render/clothMotion';
 import { NearGrass } from './render/nearGrass';
 import { FarBlur } from './render/farBlur';
 import { GROUND_LIGHT, GroundLight } from './render/groundLight';
-import { addFloodlightGlow, BigScreen, ContactShadows } from './stadiumDressing';
-import { AMBIENT, DIRECTIONAL_LIGHT, FLOODLIGHT_EMISSIVE, gradedNeutral, NO_SHADOW_PROPS, shadowFrame, SKY_BACKGROUND, STANDS_AT_NIGHT, SUN_POSITION, skyPeakAzimuth, skyYawToKey, STADIUM_FOG, TONE_EXPOSURE, toneCurve, stadiumMSAA } from './stadiumLighting';
+import { addFloodlightGlow, BigScreen, ContactShadows, LAMPS } from './stadiumDressing';
+import { AIR, AMBIENT, DIRECTIONAL_LIGHT, FLOODLIGHT_EMISSIVE, gradedNeutral, NO_SHADOW_PROPS, shadowFrame, SKY_BACKGROUND, STANDS_AT_NIGHT, SUN_POSITION, skyPeakAzimuth, skyYawToKey, STADIUM_FOG, TONE_EXPOSURE, toneCurve, stadiumMSAA } from './stadiumLighting';
 import { FULL_BATTER, PHONE_DENSITY, PHONE_SEATS, PHONE_STADIUM, pixelRatio, TURF_SCAN } from './render/graphics';
 import { postTierFor } from './render/postfx';
 import { SEAT_BATCH } from './render/phoneLods';
@@ -882,6 +882,9 @@ export class Stadium {
      wall.name='stadium_batch_wall';wall.matrixAutoUpdate=false;wall.frustumCulled=false;this.scene.add(wall);}
     if(!this.night)this.roof=drawRoofShade(this.renderer,this.scene.children.filter((o):o is THREE.Mesh=>o instanceof THREE.Mesh&&o.name.startsWith('stadium_batch')
       &&!/Grass|Pitch|Apron|Rope|AdBoard|BoundaryPad/.test((o.material as THREE.Material).name)),this.sun.position.clone().sub(this.sun.target.position));
+    const air=AIR[this.night?'night':'day'];
+    this.ballVisibility.setAir({roof:this.roof,toSun:this.sun.position.clone().sub(this.sun.target.position),sunlight:new THREE.Color(air.sunlight).multiplyScalar(air.sun),sky:new THREE.Color(air.sky).multiplyScalar(air.shade),
+      thickness:air.thickness,lamps:LAMPS.map(l=>new THREE.Vector3(...l)),lamplight:new THREE.Color(air.lamplight).multiplyScalar(air.lamps)});
     const rebuiltGround = [...materials].some(material => material instanceof THREE.MeshStandardMaterial
       && material.name === 'Stadium_Pitch' && material.roughnessMap);
     for (const material of materials) {
@@ -1328,6 +1331,8 @@ export class Stadium {
     this.ballVisibility.setAntialias(stadiumMSAA(quality, this.budget && !this.tierCrowd, this.renderKnobs.aa));
     const postTier = postTierFor(quality, this.budget || this.cameraActive);
     this.ballVisibility.setPostTier(postTier);
+    // With the lit air the plain haze is left out; its shader stays the same.
+    const haze=STADIUM_FOG[this.night?'night':'day'];if(this.fog){this.fog.near=postTier==='off'?haze.near:5000;this.fog.far=postTier==='off'?haze.far:9000;}
 
     this.renderer.shadowMap.enabled=quality!=='low'&&!(this.budget&&!this.renderKnobs.shadow);
     const ultra=quality==='ultra'&&!this.budget,size=ultra?2048:1024;

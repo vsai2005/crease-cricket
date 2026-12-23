@@ -10,7 +10,7 @@ import * as THREE from 'three';
 export const ROOF_SPAN = 164;
 const SPAN = ROOF_SPAN, SIZE = 1024; // metres across, pixels: 16 cm each, and the edge is softened over more than that
 
-export interface RoofShade { readonly map: THREE.Texture; readonly slope: THREE.Vector2; dispose(): void }
+export interface RoofShade { readonly map: THREE.Texture; /** The same, small and blurred more and more (mipmaps), for the light in the air. */ readonly soft: THREE.Texture; readonly slope: THREE.Vector2; dispose(): void }
 
 export function drawRoofShade(renderer: THREE.WebGLRenderer, casters: readonly THREE.Mesh[], toSun: THREE.Vector3): RoofShade {
   const slope = new THREE.Vector2(toSun.x / toSun.y, toSun.z / toSun.y);
@@ -43,9 +43,11 @@ export function drawRoofShade(renderer: THREE.WebGLRenderer, casters: readonly T
   const sheet = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), blur);
   sheet.frustumCulled = false;
   renderer.setRenderTarget(soft); renderer.render(sheet, camera);
+  const air = new THREE.WebGLRenderTarget(256, 256, { format: THREE.RedFormat, depthBuffer: false, stencilBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+  renderer.setRenderTarget(air); renderer.render(sheet, camera);
   renderer.setRenderTarget(before); renderer.setClearColor(colour, alpha); renderer.autoClear = auto;
   sheet.geometry.dispose(); press.dispose(); blur.dispose(); hard.dispose();
-  return { map: soft.texture, slope, dispose: () => soft.dispose() };
+  return { map: soft.texture, soft: air.texture, slope, dispose: () => { soft.dispose(); air.dispose(); } };
 }
 
 /** Shader text for a material that wants to know: `roofPlace(world)` in the vertex shader, `roofSun(place)` for 0 shade to 1 sun. */

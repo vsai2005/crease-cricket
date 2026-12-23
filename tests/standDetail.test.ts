@@ -32,7 +32,7 @@ describe('details of the stands', () => {
 });
 
 describe('the shadow of the roof', () => {
-  const roof: RoofShade = { map: new THREE.Texture(), slope: new THREE.Vector2(.9, .45), dispose() {} };
+  const roof: RoofShade = { map: new THREE.Texture(), soft: new THREE.Texture(), slope: new THREE.Vector2(.9, .45), dispose() {} };
   it('takes the sun, and not the sky, off what stands in it', () => {
     const { vertexShader, fragmentShader, uniforms } = compile(underRoof(new THREE.MeshLambertMaterial(), roof), 'lambert');
     expect(vertexShader).toContain('vRoof = roofPlace(');

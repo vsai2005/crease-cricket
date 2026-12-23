@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { pixelRatio } from './render/graphics';
 import { BALL_RADIUS, CONTACT_Z, LAST_CONTACT_Z } from '../../../packages/cricket/config';
+import type { Air } from './render/airLight';
 import { WebGLPostChain, type PostChain, type PostTier } from './render/postfx';
 import { BALL_COLOURS, BALL_PAINT, BALL_PAINT_UNIFORMS } from './render/ballPaint';
 
@@ -232,6 +233,7 @@ export class BallVisibility {
 
   /** Post tier (postfx.ts postTierFor). Call resize afterwards. */
   setPostTier(tier: PostTier) { this.post.setTier(tier); }
+  setAir(air: Air) { this.post.setAir(air); }
   get postTier(): PostTier { return this.post.tier; }
   /** The stadium is drawn straight to the screen, not into a buffer first. */
   get toScreen() { return this.post.tier === 'off' && this.target.samples === 0; }
