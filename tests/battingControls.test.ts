@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BATTING_LAYOUT_KEY, loadBattingLayout, moveControl, resetBattingLayout, resizeControl, saveBattingLayout,
 } from '../apps/web/src/input/battingLayout';
-import { calibrationOffset, TAP_BEATS, TAP_PERIOD_MS } from '../apps/web/src/input/battingCalibration';
+import { calibrationOffset, INPUT_OFFSET_KEY, LEARN, learnOffset, loadInputOffset, TAP_BEATS, TAP_PERIOD_MS, TOUCH_DELAY_MS } from '../apps/web/src/input/battingCalibration';
 
 function storage() {
   const values = new Map<string, string>();
@@ -50,5 +50,29 @@ describe('eight-beat timing calibration', () => {
     const incomplete = Array.from({ length: TAP_BEATS - 1 }, (_, i) => beat(i) + 20);
     expect(calibrationOffset(start, [...incomplete, beat(0) + 5, beat(7) - 310, NaN])).toBeNull();
     expect(calibrationOffset(start, [...incomplete, beat(0) + 5, beat(7) + 20])).toBe(-20);
+  });
+});
+
+describe('getting used to the player', () => {
+  /** A player who is `habit` ms late on this screen and `spread` ms out from shot to shot. */
+  const play = (habit: number, spread: number, shots: number, offset = -TOUCH_DELAY_MS) => {
+    let seed = 11; const dice = () => { seed = seed * 16807 % 2147483647; return seed / 2147483647; }, all: number[] = [];
+    for (let i = 0; i < shots; i++) { const error = habit + offset + spread * Math.sqrt(-2 * Math.log(dice())) * Math.cos(6.2832 * dice()); offset = learnOffset(error, offset, i); all.push(offset); }
+    return all;
+  };
+  it('takes off what is the same from shot to shot', () => {
+    expect(play(90, 0, 14).at(-1)!).toBeLessThan(-80);
+    expect(play(0, 0, 14).at(-1)!).toBeGreaterThan(-10);
+    for (const habit of [0, 60, 90]) for (const o of play(habit, 45, 200).slice(20)) expect(Math.abs(o + habit)).toBeLessThan(45); // it does not wander off with the luck of a few shots
+  });
+  it('stays within reason, keeps what was set by hand, and ignores a swing at nothing', () => {
+    expect(play(400, 0, 60).at(-1)!).toBeGreaterThanOrEqual(LEARN.late);
+    expect(learnOffset(150, -200, 0)).toBe(-200);
+    expect(learnOffset(-400, -45, 0)).toBe(-45); expect(learnOffset(NaN, -45, 0)).toBe(-45);
+  });
+  it('begins with the delay of a usual touch screen, until something is saved', () => {
+    const store = storage(); expect(loadInputOffset(true, store)).toBe(-TOUCH_DELAY_MS); expect(loadInputOffset(false, store)).toBe(0);
+    store.setItem(INPUT_OFFSET_KEY, '0'); expect(loadInputOffset(true, store)).toBe(0);
+    store.setItem(INPUT_OFFSET_KEY, '-900'); expect(loadInputOffset(true, store)).toBe(-250);
   });
 });

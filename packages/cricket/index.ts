@@ -21,7 +21,7 @@ import { contactVerdict, missVerdict, type VerdictInfo } from './verdict';
 import { classicImpact, type ManualImpact, type SwingShape } from './stroke';
 import { BatterConfidence } from './confidence';
 import { canLeave, type BattingClip, type BattingFormat } from './manualStroke';
-import { judgeTiming, MANUAL_WIND_UP_MS, predictArrival, timingError, type Arrival, type ManualTiming } from './timing';
+import { judgeTiming, MANUAL_WIND_UP_MS, predictArrival, settledEase, timingError, type Arrival, type ManualTiming } from './timing';
 import { aiBat, AI_BATTERS, type AiBatterLevel, type AiDecision } from './aiBatter';
 import { BAT_GEOMETRY, batAt, batBodyPose, closestOnBat, crossCheckContact, estimateFace, respond, sampleDir, sweepContact, type BatCcdDisagreement, type BallSample, type BatSample, type ContactRegion, type LiveHit, type LiveQuality } from './livebat';
 import { BAT_BOX_LENGTH, initJolt, JoltWorld, type WicketEnd, type WicketPoses } from './jolt';
@@ -947,23 +947,25 @@ export class CricketGame {
       || (this.phase !== 'bowling' && this.phase !== 'flight') || w.stroke || w.manualLeave
       || w.batTouched || w.bodyTouched || w.verdict || press > arrival.last + 0.25) return false;
     const error = timingError(press * 1000, MANUAL_WIND_UP_MS, this.manualOffsetMs, arrival.contact * 1000);
-    const timing = judgeTiming(error, this.difficulty);
+    const confidence = this.battingConfidence.get(this.innings.striker), timing = judgeTiming(error, this.difficulty, settledEase(confidence));
     const requestedImpact = arrival.contact + error / 1000;
     const lastImpact = arrival.last - 1e-6;
     const time = w.tick * STEP;
     const impact = Math.min(Math.max(arrival.contact, requestedImpact), lastImpact);
     // Within the timing window the bat can meet the ball as it approaches or passes the ideal plane.
     // A press after the reachable plane still animates and gets feedback, but cannot strike the ball.
-    const quality = press > lastImpact ? 'miss' : timing.quality;
+    // A negative offset is the delay of this screen: the finger was down that much earlier than the press says.
+    const down = press + Math.min(0, this.manualOffsetMs) / 1000;
+    const quality = down > lastImpact ? 'miss' : timing.quality;
     const stroke: Swing = {
       shot, power, inputTime: press, timingError: error / 1000, quality,
       impactTime: quality === 'miss' ? press + MANUAL_WIND_UP_MS / 1000 : impact,
-      manual: { angle, timing, clip, confidence: this.battingConfidence.get(this.innings.striker) },
+      manual: { angle, timing, clip, confidence },
     };
     const commit = () => {
       this.world.stroke = stroke;
       this.world.shot = shot;
-      if (press <= lastImpact) this.world.strokeAttempted = true;
+      if (down <= lastImpact) this.world.strokeAttempted = true;
       else this.world.lateSwing = stroke.timingError;
       if (quality === 'miss') this.world.contactQuality = 'miss';
     };
@@ -1441,7 +1443,7 @@ export class CricketGame {
         const lateWindow = Math.min(this.lateWin, d.lastContactTime - d.contactTime);
         const timingWindow = w.stroke.timingError <= 0 ? this.earlyWin : lateWindow;
         // Template swing through the bat-ball impulse model: exit speed and direction come from the contact (stroke.ts).
-        const fraction = w.stroke.timingError / timingWindow * (this.autoHit ? 0.6 : this.batControl === 'live' && this.swingAssist ? 0.8 : 1);
+        const fraction = w.stroke.manual ? w.stroke.manual.timing.fraction : w.stroke.timingError / timingWindow * (this.autoHit ? 0.6 : this.batControl === 'live' && this.swingAssist ? 0.8 : 1);
         const imp = classicImpact(w.stroke.shot, w.stroke.quality, w.stroke.power, fraction, this.handedness,
           w.ball, w.stroke.impactTime, w.stroke.shape, w.stroke.manual);
         if (w.stroke.manual) w.stroke.topEdge = imp.topEdge;

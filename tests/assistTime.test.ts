@@ -36,4 +36,15 @@ describe('auto timing fix', () => {
     expect(autoOffset([0.03, 0.04, 0.05], 40).used).toBe(false);
     expect(autoOffset([0.2, 0.2], 40).used).toBe(false);
   });
+
+  it('closes at the press for the buttons, from full size whatever the pace of the ball', () => {
+    for (const flight of [.5, .9]) {
+      const s = { phase: 'bowling', releaseTime: 3, contactTime: 3 + flight + .1, due: 3 + flight, perfect: .045 };
+      expect(ringView({ ...s, time: 3 })!.scale).toBeCloseTo(4, 5);
+      expect(ringView({ ...s, time: 3 + flight - .05 })).toMatchObject({ now: false });
+      const at = ringView({ ...s, time: 3 + flight })!; expect(at.scale).toBeCloseTo(1, 5); expect(at.now).toBe(true);
+      expect(ringView({ ...s, time: 3 + flight + .04 })!.now).toBe(true); // late, and still perfect
+      expect(ringView({ ...s, time: 3 + flight + .2 })).toBeNull();
+    }
+  });
 });

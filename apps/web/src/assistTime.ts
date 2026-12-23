@@ -5,7 +5,11 @@
  * - ringView: an approach ring that closes on the ball exactly as it reaches the bat (an osu!-style "now" cue).
  * - autoOffset: nudges the player's saved timing offset when their last swings were consistently early or late.
  */
-export interface TimeInput { phase: string; time: number; contactTime: number; releaseTime?: number }
+export interface TimeInput {
+  phase: string; time: number; contactTime: number; releaseTime?: number;
+  /** Buttons: when to press (s) and how far either side of it is still perfect. The ring then closes at the press. */
+  due?: number; perfect?: number;
+}
 
 export const SLOW = { factor: 0.5, inStart: 0.75, inEnd: 0.45, outStart: 0.1, outEnd: 0.4 } as const;
 const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -45,9 +49,10 @@ export const RING = { lead: 1.0, maxScale: 4 } as const;
 /** Ring scale (1 = touching the ball) and opacity, or null when there is nothing to show. `now` at the moment. */
 export function ringView(s: TimeInput): { scale: number; opacity: number; now: boolean } | null {
   if (s.phase !== 'bowling' || s.releaseTime === undefined || s.time < s.releaseTime) return null;
-  const k = (s.contactTime - s.time) / RING.lead; // 1 -> 0 as the ball arrives
+  const at = s.due ?? s.contactTime, lead = s.due === undefined ? RING.lead : Math.max(.3, Math.min(RING.lead, s.due - s.releaseTime));
+  const k = (at - s.time) / lead; // 1 -> 0 as the ball arrives
   if (k > 1 || k < -0.12) return null;
-  return { scale: 1 + (RING.maxScale - 1) * Math.max(0, k), opacity: k < 0 ? Math.max(0, 1 + k / 0.12) : Math.min(1, (1 - k) * 3), now: k <= 0.05 };
+  return { scale: 1 + (RING.maxScale - 1) * Math.max(0, k), opacity: k < 0 ? Math.max(0, 1 + k / 0.12) : Math.min(1, (1 - k) * 3), now: s.perfect === undefined ? k <= 0.05 : Math.abs(s.time - at) <= s.perfect };
 }
 
 /** New offset (ms) after `errors` (s, + = late): when the last 3 all lean the same way by > 60 ms, move halfway. */

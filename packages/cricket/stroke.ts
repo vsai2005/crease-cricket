@@ -41,6 +41,8 @@ export const DRAG_COMPENSATION = 1.04;
 const LOFT_COMPENSATION = 1.08;
 /** How much more a lofted stroke loses to poor timing than one along the ground (exponent on the loss of bat speed). */
 const LOFT_TIMING = 1.8;
+/** And it goes up instead of out: degrees for the whole of the bat speed lost. */
+const LOFT_SKY = 60;
 
 export const STROKES: Record<Shot, StrokeTemplate> = {
   straight: { speed: 21, swingElev: 4, faceElev: -6, height: 0.35, heightBand: [0.25, 1.05], crossBat: false },
@@ -118,7 +120,7 @@ export function classicImpact(
   // A rising swing opens the face with it (loft); a level or chopping swing keeps it closed over the ball.
   let faceElev = (shape ? T.faceElev + (swingElev - T.swingElev) * 0.8 : T.faceElev) + faceLift, region: ContactRegion, along: number = BAT_GEOMETRY.sweetCentre;
   const loft = manual && shot === 'loft' ? loftConfidence(manual.confidence) : undefined;
-  if (loft) faceElev += loft.extraElevation;
+  if (loft) faceElev += loft.extraElevation + LOFT_SKY * (1 - manual!.timing.speedScale);
   if (manual && shot === 'pull') faceElev -= 14;
   let topEdge = false;
   let normal: Point;

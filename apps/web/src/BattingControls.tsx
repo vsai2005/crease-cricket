@@ -2,7 +2,7 @@ import { memo, useRef, useState, type CSSProperties, type PointerEvent, type Rea
 import type { GameSnapshot } from '../../../packages/cricket';
 import { canLeave, type DirectionSector } from '../../../packages/cricket/manualStroke';
 import { LOFT_CONFIDENCE } from '../../../packages/cricket/confidence';
-import { manualTimingMeter, MANUAL_WIND_UP_MS } from '../../../packages/cricket/timing';
+import { manualTimingMeter, MANUAL_WIND_UP_MS, settledEase, timingWindows } from '../../../packages/cricket/timing';
 import { eventPressTime, gamepadHint, type BattingButton, type BattingInput, type ControlStyle } from './input/battingInput';
 import { aimCovered, type MapDot } from './input/fieldMap';
 import {
@@ -143,11 +143,18 @@ export function battingMeter(snapshot: GameSnapshot) {
   if (!manual) return null;
   const arrival = (manual.arrival?.contact ?? 0) * 1000;
   const style = snapshot.bowling?.style === 'pace' ? 'pace' : 'spin';
-  const bar = manualTimingMeter(snapshot.time * 1000, arrival, manual.offsetMs, manual.difficulty, style);
+  const ease = settledEase(manual.confidence), bar = manualTimingMeter(snapshot.time * 1000, arrival, manual.offsetMs, manual.difficulty, style, ease);
   const press = manual.timing && snapshot.timingError !== undefined
     ? manualTimingMeter(arrival - MANUAL_WIND_UP_MS - manual.offsetMs + snapshot.timingError * 1000,
-      arrival, manual.offsetMs, manual.difficulty, style).marker : null;
+      arrival, manual.offsetMs, manual.difficulty, style, ease).marker : null;
   return { ...bar, press, marker: manual.arrival && snapshot.phase === 'bowling' && !manual.timing ? bar.marker : null };
+}
+
+/** When to press for this ball, for the ring that closes on it. Null when there is nothing to time. */
+export function pressMoment(s: GameSnapshot): { due: number; perfect: number } | null {
+  const m = s.manualBatting;
+  if (!m?.arrival || m.timing || m.leftBall) return null;
+  return { due: m.arrival.contact - (MANUAL_WIND_UP_MS + m.offsetMs) / 1000, perfect: Math.max(45, timingWindows(m.difficulty, settledEase(m.confidence)).perfect) / 1000 }; // a shorter flash is not seen
 }
 
 /** `showTiming` false is the default since Sai found the timing bar distracting. The batter-confidence meter sat over the

@@ -17,12 +17,12 @@ import { WagonWheel } from './WagonWheel';
 import { autoFoot, mapStroke, type BattingDirection } from '../../../packages/cricket/manualStroke';
 import { BattingInput, eventPressTime, swipeDirection, type BattingAction, type ControlStyle } from './input/battingInput';
 import { GearIcon, HandIcon, PauseIcon, PhoneIcon } from './icons';
-import { BattingControls, BattingLayoutEditor, BattingMeters, battingMeter, keyHint } from './BattingControls';
+import { BattingControls, BattingLayoutEditor, BattingMeters, battingMeter, keyHint, pressMoment } from './BattingControls';
 import { fieldMap, type MapDot } from './input/fieldMap';
 import { FieldRadar, type Radar } from './FieldRadar';
-import { BattingSettings } from './BattingSettings';
+import { BattingSettings, type TimingRing } from './BattingSettings';
 import { battingStorage, loadBattingLayout, loadControlStyle, saveBattingLayout, saveControlStyle, type BattingLayout } from './input/battingLayout';
-import { clampInputOffset, loadInputOffset, saveInputOffset } from './input/battingCalibration';
+import { clampInputOffset, learnOffset, loadInputOffset, saveInputOffset } from './input/battingCalibration';
 import { impactFeel, shudder } from './impactFeel';
 import type { PhoneSwing, Vec3 as PhoneVec } from '../../../packages/phone-link/protocol';
 import { TO_CLASSIC } from '../../../packages/bat-tracking/swing';
@@ -303,10 +303,21 @@ function App(){
  function enterPlay(){if(calibRef.current||(screenRef.current==='camera'&&phone.current&&!phone.current.active))return;navigate('play');readyFor.current=0;walkNeeded.current=false;auto.current=0;}
  const [batting]=useState(()=>new BattingInput(handleBattingAction,battingStorage()));
  const [battingLayout,setBattingLayout]=useState(()=>loadBattingLayout(battingStorage()));
- const [manualOffset,setManualOffset]=useState(loadInputOffset);
+ const [manualOffset,setManualOffset]=useState(()=>loadInputOffset(coarsePointer));
  // The engine reads this options object for each stroke, including after settings change mid-innings.
  const [manualOptions]=useState(()=>({format:batting.format,inputOffsetMs:manualOffset}));
  function changeManualOffset(ms:number){const offset=clampInputOffset(ms);manualOptions.inputOffsetMs=offset;setManualOffset(offset);saveInputOffset(offset);}
+ // The ring that closes on the ball, and the game getting used to this player's timing (docs/CONTROLS_V4.md).
+ const [timingRing,setTimingRing]=useState(()=>stored('crease.timingRing.v1','auto',['auto','on','off']) as TimingRing),timingRingRef=useRef(timingRing);timingRingRef.current=timingRing;
+ function changeTimingRing(ring:TimingRing){setTimingRing(ring);store('crease.timingRing.v1',ring);}
+ const [learnTiming,setLearnTiming]=useState(()=>stored('crease.learnTiming.v1','on',['on','off'])==='on'),learnRef=useRef(learnTiming);learnRef.current=learnTiming;
+ function changeLearnTiming(on:boolean){setLearnTiming(on);store('crease.learnTiming.v1',on?'on':'off');}
+ const learned=useRef(0);
+ function learnFrom(error:number){
+  if(!learnRef.current||inputRef.current!=='manual'||phoneBatRef.current)return;
+  const offset=learnOffset(error,manualOptions.inputOffsetMs,learned.current++);
+  if(offset!==manualOptions.inputOffsetMs)changeManualOffset(offset);
+ }
  function changeBattingLayout(layout:BattingLayout){setBattingLayout(layout);saveBattingLayout(layout,battingStorage());}
  const [matchOvers,setMatchOvers]=useState<MatchOvers>(()=>Number(stored('crease.matchOvers.v1',String(DEFAULT_OVERS),MATCH_OVERS.map(String))) as MatchOvers);
  function changeMatchOvers(overs:MatchOvers){setMatchOvers(overs);store('crease.matchOvers.v1',String(overs));}
@@ -673,7 +684,8 @@ engine.current.inputTimeScale=slowK;
        const kind=feedback==='red'?'miss':feedback==='yellow'?'edge':timing.quality==='perfect'?'perfect':'clean';
        if(feedback==='green')setHitGlow(g=>g+1);
        if(navigator.maxTouchPoints>0){try{navigator.vibrate?.(feedback==='green'?25:feedback==='yellow'?15:10);}catch{/* Haptics are optional. */}}
-       showFlash(timing.label+(feedback==='red'?(s.contactQuality==='miss'?' · Miss':' · Top edge'):''),kind);
+       if(s.timingError!==undefined)learnFrom(s.timingError*1000);
+       showFlash((timing.quality==='good'&&s.timingError?`Good · a little ${s.timingError<0?'early':'late'}`:timing.label)+(feedback==='red'?(s.contactQuality==='miss'?' · Miss':' · Top edge'):''),kind);
        continue;
       }
       const ms=v.timing!=null&&(v.kind==='early'||v.kind==='late')?` · ${Math.round(Math.abs(v.timing)*1000)} ms`:'';
@@ -784,12 +796,13 @@ engine.current.inputTimeScale=slowK;
     // Playability V4 swing-now ring (camera Beginner / Easy): closes on the ball as it reaches the bat.
     const rg=ringEl.current;
     if(rg){
-     const show=inputRef.current==='camera'&&controlRef.current!=='natural'&&screenRef.current==='play'&&!player.current.active;
+     const level=drawSnap.manualBatting?.difficulty,buttons=manualBatter()&&inputRef.current==='manual'&&(timingRingRef.current==='on'||timingRingRef.current==='auto'&&level!=='pro');
+     const show=(buttons||inputRef.current==='camera'&&controlRef.current!=='natural')&&screenRef.current==='play'&&!player.current.active;let hitNow=false;
      // The projected ball only changes after a scene draw. Keep the ring in
      // sync with it without forcing layout on skipped display refreshes.
      if(!show)rg.style.opacity='0';
      else if(drew){
-      const rv=ringView(drawSnap),bs=rv?stadium.ballScreen():null;
+      const moment=buttons?pressMoment(drawSnap):null,rv=buttons?moment&&ringView({...drawSnap,...moment}):ringView(drawSnap),bs=rv?stadium.ballScreen():null;hitNow=buttons&&!!rv?.now;
       if(!rv||!bs||!host.current)rg.style.opacity='0';
       else{
        const hr=host.current.getBoundingClientRect(),size=Math.max(22,bs.r*5)*rv.scale;
@@ -798,6 +811,9 @@ engine.current.inputTimeScale=slowK;
        rg.classList.toggle('now',rv.now);
       }
      }
+     rg.classList.toggle('buttons',buttons);
+     // The Hit button lights up at the same moment, for a player who looks at the ball and feels for the button.
+     if(hitNow!==(rg.dataset.hit==='1')){rg.dataset.hit=hitNow?'1':'';rg.parentElement?.toggleAttribute('data-hit-now',hitNow);}
     }
     radar.current?.draw(s,now,manualBatter()&&!heldRef.current?batting.aim:null);
     // The cursor and automation clock follow simulation, even between React commits.
@@ -1042,7 +1058,7 @@ engine.current.inputTimeScale=slowK;
  const battingField=React.useMemo(()=>JSON.parse(fieldSeen.current) as MapDot[],[fieldSeen.current]);
  const shotKeys=batting.keyboardBindings;
  const manualHint=role==='bowl'?(snap.phase==='ready'?(coarsePointer?'TAP THE PITCH MAP · THEN BOWL':'KEYS 1-5 LENGTH · Z X C V LINE · A D BALL'):''):camSwing?(snap.phase==='flight'?'':snap.phase==='bowling'?'SWING WHEN THE BALL ARRIVES · LIFT YOUR HANDS ABOVE YOUR SHOULDERS TO HIT IN THE AIR':'STAND READY · RAISE ONE HAND HIGH TO STOP THE BOWLER'):phoneBats?(snap.manualBatting?.canRun?'':'SWING THE PHONE WHEN THE BALL ARRIVES · HOLD YOUR THUMB ON IT TO HIT IN THE AIR'):snap.manualBatting?.canRun?(coarsePointer?'TAP RUN FOR A RUN · STOP TO SEND THEM BACK':`${keyHint(shotKeys.run)} TO RUN · ${keyHint(shotKeys.stop)} TO STOP`)
-  :coarsePointer?`AIM AT A GAP · TAP ${controlStyle==='easy'?'HIT':'A FOOT'} OR SWIPE ON THE RIGHT`
+  :coarsePointer?`AIM AT A GAP · TAP ${controlStyle==='easy'?'HIT':'A FOOT'} OR SWIPE ${timingRing==='off'||timingRing==='auto'&&difficulty==='pro'?'ON THE RIGHT':'AS THE RING CLOSES ON THE BALL'}`
   :`DRAG OR ARROWS TO AIM · ${keyHint(shotKeys.front)} ${controlStyle==='easy'?'TO HIT':'FRONT FOOT'} · ${keyHint(shotKeys.back)} ${controlStyle==='easy'?'TO DEFEND':'BACK FOOT'}`;
  const tbar=manualHud?null:timingBar(snap);
  const runRisk=snap.phase==='flight'&&(input==='camera'||snap.manualBatting?.canRun)?engine.current.runRisk():null;
@@ -1115,7 +1131,7 @@ engine.current.inputTimeScale=slowK;
   {screen==='results'&&second&&matchNow.current?.full?.done&&<FullResult match={matchNow.current.full} second={second} onAgain={()=>{endMatch();toToss();}} onLeave={leave}/>}
   {screen==='results'&&!second&&<section className="menu-card results panel-enter"><div className="eyebrow">{longMatch?'INNINGS COMPLETE':'THE OVER IS YOURS'}</div><h2>{role==='bowl'?(snap.score>=snap.target?'The batters got there.':'Target defended.'):snap.score>=snap.target?'Target conquered.':'Every ball teaches.'}</h2><div className="result-head"><div className="result-score">{snap.score}<span> / {snap.wickets}</span></div><div className="result-stats"><div><span className="tiny">BALLS</span><strong>{snap.balls}</strong></div><div><span className="tiny">BOUNDARIES</span><strong>{snap.history.filter(x=>x.runs>=4).length}</strong></div><div><span className="tiny">TARGET</span><strong>{snap.target}</strong></div></div></div><p>{snap.score>=snap.target?'A composed innings at Horizon Oval.':`${Math.max(0,snap.target-snap.score)} runs short. Find your rhythm in another ${longMatch?'match':'over'}.`}</p>{longMatch?<><ol className="result-overs" aria-label="Runs in each over">{played.map((o,i)=><li key={i} className={o.wickets?'w':''}><span className="tiny">OV {i+1}</span><strong>{o.runs}</strong>{o.wickets>0&&<small>{o.wickets}W</small>}</li>)}</ol>{bowling?.order&&<p className="result-bowlers" aria-label="Wickets and runs for each bowler">{[...new Set(bowling.order.slice(0,played.length))].map(n=><span key={n}>{nameOf(n)} <b>{figuresText(bowlerFigures(snap.history,bowling.order!,n))}</b></span>)}</p>}</>:<div className="result-balls" aria-label="This over">{snap.history.map((r,i)=><span key={i} className={r.wicket?'w':r.runs>=4?'b':''}>{r.wicket?'W':r.runs}</span>)}</div>}<WagonWheel history={snap.history}/><button className="primary" onClick={()=>void begin()}>{longMatch?'Play another match':'Play another over'} <span>↗</span></button><button className="text-button" onClick={leave}>Return to ground</button></section>}
   {settings&&editingLayout&&<BattingLayoutEditor layout={battingLayout} style={controlStyle} onChange={changeBattingLayout} onClose={()=>setEditingLayout(false)}/>}
-  {settings&&!editingLayout&&<div className="modal-backdrop"><section className="menu-card" role="dialog" aria-modal="true" aria-label="Settings"><div className="eyebrow">YOUR EXPERIENCE</div><h2>Settings.</h2><label>Control mode<select value={input} onChange={e=>changeInput(e.target.value as typeof input)}><option value="manual">Keyboard / pointer · manual</option><option value="camera">Camera · air batting</option></select></label>{playing&&<p className="tiny">Changing control mode returns you to match setup.</p>}<BattingSettings input={batting} style={controlStyle} onStyle={changeControlStyle} offset={manualOffset} onOffset={changeManualOffset} onEditLayout={()=>setEditingLayout(true)}/><label className="check"><input type="checkbox" checked={sound} onChange={e=>setSound(e.target.checked)}/> Procedural sound effects</label><label className="check"><input type="checkbox" checked={commentaryOn} onChange={e=>setCommentary(e.target.checked)}/> Voice commentary</label><label className="check"><input type="checkbox" checked={autoRun} onChange={e=>setAutoRun(e.target.checked)}/> Auto Running (off: call runs yourself)</label><label className="check"><input type="checkbox" checked={timingMeter} onChange={e=>setTimingMeter(e.target.checked)}/> Show timing meter</label><label className="check"><input type="checkbox" checked={large} onChange={e=>setLarge(e.target.checked)}/> Larger HUD text</label><label className="check"><input type="checkbox" checked={autoBowl} onChange={e=>setAutoBowl(e.target.checked)}/> Automatic next delivery</label><label>Match time<select aria-label="Time of day" value={timeOfDay} disabled={switching} onChange={e=>changeTime(e.target.value as MatchTime)}><option value="day">Day · afternoon sun</option><option value="night">Night · under floodlights</option></select></label><label>Kit<select aria-label="Kit" value={kit} onChange={e=>{const v=e.target.value as 'whites'|'coloured';setKitSetting(v);store('crease.kit.v2',v);}}><option value="coloured">Team colours · white ball</option><option value="whites">Whites · red ball</option></select></label><label>Time between balls<select aria-label="Time between balls" value={ballGap} onChange={e=>setBallGap(e.target.value as BallGap)}><option value="quick">Quick · 0.8 s after the bowler is back</option><option value="normal">Normal · 1.8 s</option><option value="relaxed">Relaxed · 3.5 s</option></select></label><label className="check"><input type="checkbox" checked={replaysOn} onChange={e=>setReplaysOn(e.target.checked)}/> Replays of boundaries and wickets (turn off on slow devices)</label>
+  {settings&&!editingLayout&&<div className="modal-backdrop"><section className="menu-card" role="dialog" aria-modal="true" aria-label="Settings"><div className="eyebrow">YOUR EXPERIENCE</div><h2>Settings.</h2><label>Control mode<select value={input} onChange={e=>changeInput(e.target.value as typeof input)}><option value="manual">Keyboard / pointer · manual</option><option value="camera">Camera · air batting</option></select></label>{playing&&<p className="tiny">Changing control mode returns you to match setup.</p>}<BattingSettings input={batting} style={controlStyle} onStyle={changeControlStyle} offset={manualOffset} onOffset={changeManualOffset} learn={learnTiming} onLearn={changeLearnTiming} ring={timingRing} onRing={changeTimingRing} onEditLayout={()=>setEditingLayout(true)}/><label className="check"><input type="checkbox" checked={sound} onChange={e=>setSound(e.target.checked)}/> Procedural sound effects</label><label className="check"><input type="checkbox" checked={commentaryOn} onChange={e=>setCommentary(e.target.checked)}/> Voice commentary</label><label className="check"><input type="checkbox" checked={autoRun} onChange={e=>setAutoRun(e.target.checked)}/> Auto Running (off: call runs yourself)</label><label className="check"><input type="checkbox" checked={timingMeter} onChange={e=>setTimingMeter(e.target.checked)}/> Show timing meter</label><label className="check"><input type="checkbox" checked={large} onChange={e=>setLarge(e.target.checked)}/> Larger HUD text</label><label className="check"><input type="checkbox" checked={autoBowl} onChange={e=>setAutoBowl(e.target.checked)}/> Automatic next delivery</label><label>Match time<select aria-label="Time of day" value={timeOfDay} disabled={switching} onChange={e=>changeTime(e.target.value as MatchTime)}><option value="day">Day · afternoon sun</option><option value="night">Night · under floodlights</option></select></label><label>Kit<select aria-label="Kit" value={kit} onChange={e=>{const v=e.target.value as 'whites'|'coloured';setKitSetting(v);store('crease.kit.v2',v);}}><option value="coloured">Team colours · white ball</option><option value="whites">Whites · red ball</option></select></label><label>Time between balls<select aria-label="Time between balls" value={ballGap} onChange={e=>setBallGap(e.target.value as BallGap)}><option value="quick">Quick · 0.8 s after the bowler is back</option><option value="normal">Normal · 1.8 s</option><option value="relaxed">Relaxed · 3.5 s</option></select></label><label className="check"><input type="checkbox" checked={replaysOn} onChange={e=>setReplaysOn(e.target.checked)}/> Replays of boundaries and wickets (turn off on slow devices)</label>
    <label>Ball size<select aria-label="Ball size"  value={activeBallVisibility} onChange={e=>{
     const mode=e.target.value as BallVisibilityMode;
     setBallVisibility(mode);store('crease.ballVisibility',mode);

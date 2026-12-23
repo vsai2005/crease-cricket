@@ -113,6 +113,8 @@ main.manual-batting { min-height: 0; }
 .bat-control[data-control="stop"] { right: calc(var(--bat-side) + 128px); bottom: var(--bat-bottom); }
 /* The ball is on its way: the main button's edge brightens. */
 [data-live] .bat-control[data-control="front"] { border-color: #ffeeb0; background: radial-gradient(circle at 50% 28%, #3560ffe0, #1632b0e6 80%); }
+/* Now: the ring has closed on the ball. */
+[data-hit-now] .bat-control[data-control="front"] { border-color: #3ddc84; box-shadow: 0 0 0 1px #02051a73, inset 0 0 0 4px #060b34b3, 0 0 0 4px #3ddc8480; transition: none; }
 .bat-control-layer > .run-risk {
   position: absolute;
   right: calc(var(--bat-side) + 112px);

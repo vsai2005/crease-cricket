@@ -70,8 +70,10 @@ function TapCalibration({ onOffset }: { onOffset: (ms: number) => void }) {
   </div>;
 }
 
-export function BattingSettings({ input, style, onStyle, offset, onOffset, onEditLayout }: {
+export type TimingRing = 'auto' | 'on' | 'off';
+export function BattingSettings({ input, style, onStyle, offset, onOffset, learn, onLearn, ring, onRing, onEditLayout }: {
   input: BattingInput; style: ControlStyle; onStyle: (style: ControlStyle) => void; offset: number; onOffset: (ms: number) => void; onEditLayout: () => void;
+  learn: boolean; onLearn: (on: boolean) => void; ring: TimingRing; onRing: (ring: TimingRing) => void;
 }) {
   const [capture, setCapture] = useState<keyof BattingBindings | null>(null);
   const [message, setMessage] = useState('');
@@ -83,7 +85,13 @@ export function BattingSettings({ input, style, onStyle, offset, onOffset, onEdi
       <option value="easy">Easy · Hit and Defend, footwork is automatic</option>
       <option value="pro">Pro · choose front or back foot</option>
     </select></label>
+    <label>Timing ring<select aria-label="Timing ring" value={ring} onChange={event => onRing(event.target.value as TimingRing)}>
+      <option value="auto">On Practice and Club</option>
+      <option value="on">Always</option>
+      <option value="off">Never</option>
+    </select></label>
     <button type="button" aria-label="Edit batting layout" onClick={onEditLayout}>Edit batting layout</button>
+    <label className="check"><input type="checkbox" checked={learn} onChange={event => onLearn(event.target.checked)} /> Learn my timing from my shots</label>
     <label className="bat-offset">Input offset <output>{offset > 0 ? '+' : ''}{offset} ms</output>
       <input type="range" min={-MAX_INPUT_OFFSET_MS} max={MAX_INPUT_OFFSET_MS} aria-label="Input offset"
         value={offset} onChange={event => onOffset(event.currentTarget.valueAsNumber)} />
