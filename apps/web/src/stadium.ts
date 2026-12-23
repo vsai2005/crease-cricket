@@ -57,7 +57,8 @@ import { SEAT_BATCH } from './render/phoneLods';
 import { RoundMeshes } from './render/ring';
 import { againUnderRoof, drawRoofShade, underRoof, type RoofShade } from './render/roofShade';
 import { Ribbon } from './render/ribbon';
-import { fabricRoof, litRooms, slattedScreen } from './render/standDetail';
+import { fabricRoof, glassFront, litRooms, paintedPanels, paintedSteps, slattedScreen } from './render/standDetail';
+import { standSigns } from './render/standSigns';
 import { boardGlow, phoneTorches, RoofLights, tension } from './render/nightShow';
 import { backgroundFielder, distantFieldDetail, SCALE_FLOOR } from './adaptive';
 import { BallVisibility, type BallVisibilityMode } from './ballVisibility';
@@ -727,7 +728,7 @@ export class Stadium {
   }
   /** Everything that is not the ground itself. */
   private onTheField() {
-    return this.scene.children.filter(o => !(o instanceof THREE.Light) && !/^(stadium_batch|PhoneShell|CrowdPeople|Crowd|LateSky|Ribbon|FloodlightGlow|BigScreen|BoardGlow|PhoneTorches|Sky)/.test(o.name));
+    return this.scene.children.filter(o => !(o instanceof THREE.Light) && !/^(stadium_batch|PhoneShell|CrowdPeople|Crowd|LateSky|Ribbon|FloodlightGlow|BigScreen|BoardGlow|PhoneTorches|StandSigns|Sky)/.test(o.name));
   }
   private lightPeople() {
     if (!this.groundLight) return;
@@ -936,7 +937,11 @@ export class Stadium {
       } else if (material.name === 'Stadium_OutfieldApron' && !rebuiltGround) {
         addSurfaceDetail(material, 'apron');
       } else if (material.name === 'Stadium_StandsNavy') {
-        material.color.set('#56616f');
+        material.color.set('#56616f'); paintedPanels(material);
+      } else if (material.name === 'Stadium_Concrete') {
+        paintedSteps(material);
+      } else if (material.name === 'Stadium_GlassBalustrade') {
+        glassFront(material);
       } else if (material.name === 'Stadium_RoofCanopy' || material.name === 'Stadium_Soffit') {
         fabricRoof(material, this.night, this.roofLights?.uniforms);
       } else if (/PavilionGlass|Vomitory/.test(material.name) && this.night) {
@@ -972,7 +977,7 @@ export class Stadium {
     }
     stadium.scene.traverse(o=>{if(o instanceof THREE.Mesh)o.geometry.dispose();});
     this.applyGroundFiltering();
-    this.bigScreen=new BigScreen(this.scene);
+    this.bigScreen=new BigScreen(this.scene);this.scene.add(standSigns(this.night));
     this.ribbon=new Ribbon(this.scene.children.filter((o):o is THREE.Mesh=>o instanceof THREE.Mesh&&/^Stadium_Trim(Gold|Orange)$/.test((o.material as THREE.Material).name)),this.night);
     this.scene.add(this.ribbon.mesh);
     const leds=this.night&&this.scene.children.find((o):o is THREE.Mesh=>o instanceof THREE.Mesh&&(o.material as THREE.Material).name==='Stadium_AdBoardLED');

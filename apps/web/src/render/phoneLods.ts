@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { RoofLamps } from './nightShow';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundMeshes } from './ring';
-import { MEMBRANE_GLSL, membraneGlow, ROOM_POWER, ROOMS_GLSL, SCREEN_GLSL } from './standDetail';
+import { MEMBRANE_GLSL, membraneGlow, ROOM_POWER, ROOMS_GLSL, SCREEN_GLSL, STAND_GLSL } from './standDetail';
 
 // The packed meshes have disjoint vertices per material. Bake each group's tint
 // into a separate colour stream while retaining the shared skin and bind pose.
@@ -94,17 +94,20 @@ function bakedLight(shader:{uniforms:Record<string,{value:unknown}>;vertexShader
     .replace('#include <common>','#include <common>\nattribute vec4 shell;\nattribute vec2 shellUv, shellLit;\nvarying vec4 vTone;\nvarying vec2 vShellUv, vLit;\nvarying vec3 vStand;')
     .replace('#include <begin_vertex>','#include <begin_vertex>\nvTone = vec4(shell.rgb * shell.rgb, shell.a * 255.); vShellUv = shellUv; vLit = shellLit; vStand = transformed;');
   shader.fragmentShader=shader.fragmentShader
-    .replace('#include <common>','#include <common>\nuniform sampler2D shellLight, shellBoards;\nuniform vec3 shellSun, shellSky, shellScreen, roofGlow; uniform float roomPower;\nvarying vec4 vTone;\nvarying vec2 vShellUv, vLit;\nvarying vec3 vStand;\n'+MEMBRANE_GLSL+SCREEN_GLSL+ROOMS_GLSL)
+    .replace('#include <common>','#include <common>\nuniform sampler2D shellLight, shellBoards;\nuniform vec3 shellSun, shellSky, shellScreen, roofGlow; uniform float roomPower;\nvarying vec4 vTone;\nvarying vec2 vShellUv, vLit;\nvarying vec3 vStand;\n'+MEMBRANE_GLSL+SCREEN_GLSL+ROOMS_GLSL+STAND_GLSL)
     .replace('#include <color_fragment>',`
       vec2 sx = dFdx(vShellUv), sy = dFdy(vShellUv);
-      if (vTone.a > 5.5) diffuseColor.rgb = vec3(1.7, 1.75, 1.85);
-      else if (vTone.a > 4.5) diffuseColor.rgb = rooms(vStand, roomPower);
-      else if (vTone.a > 3.5) diffuseColor.rgb = cameraPosition.y < vStand.y ? membrane(vStand, roofGlow) : vTone.rgb * (shellSun * vLit.x + shellSky);
-      else if (vTone.a > 2.5) diffuseColor.rgb = screenBoard(vStand.xy, shellScreen) + .035 * shellSky;
-      else if (vTone.a > 1.5) diffuseColor.rgb = textureGrad(shellBoards, vShellUv, sx, sy).rgb * .82;
+      vec3 standX = dFdx(vStand), standY = dFdy(vStand);
+      if (vTone.a > 5.5 && vTone.a < 6.5) diffuseColor.rgb = vec3(1.7, 1.75, 1.85);
+      else if (vTone.a > 4.5 && vTone.a < 6.5) diffuseColor.rgb = rooms(vStand, roomPower);
+      else if (vTone.a > 3.5 && vTone.a < 6.5) diffuseColor.rgb = cameraPosition.y < vStand.y ? membrane(vStand, roofGlow) : vTone.rgb * (shellSun * vLit.x + shellSky);
+      else if (vTone.a > 2.5 && vTone.a < 6.5) diffuseColor.rgb = screenBoard(vStand.xy, shellScreen) + .035 * shellSky;
+      else if (vTone.a > 1.5 && vTone.a < 6.5) diffuseColor.rgb = textureGrad(shellBoards, vShellUv, sx, sy).rgb * .82;
       else {
-        vec2 baked = vTone.a > .5 ? textureGrad(shellLight, vShellUv, sx, sy).rg : vec2(1.);
-        diffuseColor.rgb = vTone.rgb * (shellSun * vLit.x * mix(1., baked.g, .8) + shellSky * vLit.y * mix(1., baked.r, .8)) + .035 * shellSky;
+        vec2 baked = vTone.a > .5 && vTone.a < 6.5 ? textureGrad(shellLight, vShellUv, sx, sy).rg : vec2(1.);
+        vec3 tone = vTone.rgb;
+        if (vTone.a > 6.5) tone = standPanels(vStand, tone, standUpright(standX, standY)); else if (vTone.a > .5) tone = standSteps(vStand, tone, standX, standY);
+        diffuseColor.rgb = tone * (shellSun * vLit.x * mix(1., baked.g, .8) + shellSky * vLit.y * mix(1., baked.r, .8)) + .035 * shellSky;
         #ifdef NIGHT_ROOF
           diffuseColor.rgb += vTone.rgb * roofGlow * .6 * mix(smoothstep(17., 31., vStand.y), 1., .4 * roofWave.z) * step(vStand.y, 34.);
         #endif
@@ -161,7 +164,7 @@ export function phoneGround(scene: THREE.Scene, light?: ShellLight) {
       if(!real)continue;
       const shade=color?.getX(i)??1,put=(c:number)=>Math.round(255*Math.sqrt(Math.min(1,Math.max(0,c*shade))));
       shell.array[v*4]=put(own.r);shell.array[v*4+1]=put(own.g);shell.array[v*4+2]=put(own.b);
-      shell.array[v*4+3]=m.name==='Stadium_FloodlightLamp'&&light!.night?6:m.name==='Stadium_BackWall'||(/PavilionGlass|Vomitory/.test(m.name)&&light!.night)?5:roof?4:m.name==='Stadium_SightScreen'?3:board?2:map?1:0;
+      shell.array[v*4+3]=m.name==='Stadium_FloodlightLamp'&&light!.night?6:m.name==='Stadium_BackWall'||(/PavilionGlass|Vomitory/.test(m.name)&&light!.night)?5:roof?4:m.name==='Stadium_SightScreen'?3:board?2:map?1:m.name==='Stadium_StandsNavy'?7:0;
       if(map)shellUv.setXY(v,map.getX(i),map.getY(i));
       shellLit.array[v*2]=Math.round(255*Math.max(0,nx*toSun!.x+ny*toSun!.y+nz*toSun!.z));
       shellLit.array[v*2+1]=Math.round(255*(.62+.38*ny));
