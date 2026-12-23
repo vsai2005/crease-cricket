@@ -61,6 +61,7 @@ import { standSigns } from './render/standSigns';
 import type { Shot as Picture } from './render/scenes';
 import { ReviewScene } from './render/reviewScene';
 import { BODY_REACH, bodySticks, shadeBody } from './render/bodyShade';
+import { across, drawBall, noReach, reachFor, strokeProgress, TILT, touch, watches } from './render/meetBall';
 import { boardGlow, phoneTorches, RoofLights, tension } from './render/nightShow';
 import { backgroundFielder, distantFieldDetail, SCALE_FLOOR } from './adaptive';
 import { BallVisibility, type BallVisibilityMode } from './ballVisibility';
@@ -460,6 +461,25 @@ export class Stadium {
   }
   /** Players step 3: distance (m) of the bottom hand's grip socket from its handle point after the CCD solve. */
   bottomGripError = 0;
+  /** The arms take the bat to the ball: the top hand by the two bones of its arm, the bat with it, tilted to a ball that is lower or
+   * wider than the stroke was made for; the bottom hand follows on the handle. */
+  private reachOut(batQuat: THREE.Quaternion, origin: THREE.Vector3) {
+    const { root, rig } = this.batter!, { arms, weight, ball, tilt, exact } = this.toBall, body = root.getWorldQuaternion(new THREE.Quaternion());
+    const go = arms.clone().multiplyScalar(weight), grip = origin.clone().add(go), blade = new THREE.Vector3(0, -1, 0).applyQuaternion(batQuat), to = ball.clone().sub(grip);
+    const turned = new THREE.Quaternion().setFromUnitVectors(blade, to.clone().normalize()), angle = 2 * Math.acos(Math.min(1, Math.abs(turned.w)));
+    turned.slerp(new THREE.Quaternion(), 1 - tilt * Math.min(1, TILT / Math.max(angle, 1e-3)));
+    blade.applyQuaternion(turned); batQuat.premultiply(turned);
+    // On the middle, or a little above or below it.
+    go.addScaledVector(to.addScaledVector(blade, -THREE.MathUtils.clamp(to.dot(blade), .38, .64)), exact).clampLength(0, .7);
+    const hand = rig.b('hand_l'), was = hand.getWorldPosition(new THREE.Vector3()), kept = hand.getWorldQuaternion(new THREE.Quaternion());
+    // The wrist goes round the grip as the bat tilts.
+    const wrist = root.worldToLocal(was.clone()).sub(origin).applyQuaternion(turned).add(origin).add(go);
+    const shoulder = rig.b('upperarm_l').getWorldPosition(new THREE.Vector3()), elbow = rig.b('lowerarm_l').getWorldPosition(new THREE.Vector3());
+    rig.ik('l', 'arm', root.localToWorld(wrist.clone()), elbow.sub(shoulder.lerp(was, .5)));
+    hand.quaternion.copy(hand.parent!.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(body.clone().multiply(turned).multiply(body.clone().invert()).multiply(kept)));
+    hand.updateWorldMatrix(true, true);
+    origin.add(go).add(root.worldToLocal(hand.getWorldPosition(new THREE.Vector3())).sub(wrist)); // as far as the arm can go
+  }
   private poseLeave(seconds:number) {
     return this.poseBatterClipAt('backdefend',.18*leaveWeight(seconds),true);
   }
@@ -497,11 +517,14 @@ export class Stadium {
     // Players fix (Sai): never through the legs or pads. With the legs final (seatBottomHand may move the pelvis), turn
     // the bat about the top-hand grip until the blade is clear; the CCD pass below then re-pins the bottom hand on it.
     this.batClear = keepBatClear(origin, batQuat, this.legSegments(this.batter));
+    if (!inStance && !leaving && this.toBall.weight > 0 && !this.debug) this.reachOut(batQuat, origin);
     // Players step 3: pin the bottom hand on the handle with CCD IK, after the mixer and the posture / reach solve.
     if (modern) {
       this.bottomIk ??= new BottomHandIk(root, n => rig.b(n), 'r');
       const target = root.localToWorld(origin.clone().add(gripFrame(batQuat, 'l', false).offset));
       this.bottomGripError = this.bottomIk.solve(target);
+      // Reaching for a ball the hands are further from the pose: a few more rounds.
+      for (let i = 0; i < 4 && this.toBall.weight > 0 && this.bottomGripError > .01; i++) this.bottomGripError = this.bottomIk.solve(target);
     }
     if (regrip) for (const { bone, position, quaternion } of regrip) {
       bone.position.lerp(position, 1 - settled);
@@ -1885,7 +1908,7 @@ export class Stadium {
     if(this.handBall)this.handBall.visible=(inHand&&s.officialDecision!=='NewBall')||(!!this.debug&&this.debug.outcome===undefined);
     this.ball.visible=!inHand&&!lobby;
     // Physics plan step 6: draw the render-interpolated ball (between fixed ticks, rotations slerped).
-    {const bp=s.ballRender??s.ball,bq=s.ballOrientationRender??s.ballOrientation;this.ball.position.set(bp.x,bp.y,bp.z);
+    {const bp=s.ballRender??s.ball,bq=s.ballOrientationRender??s.ballOrientation;this.ball.position.set(bp.x,bp.y,bp.z);if(this.playsClip(s))drawBall(s.stroke,s.launchVelocity,this.hand==='left'?-1:1,s.time,s.ball,this.ball.position);
     if(bq)this.ball.quaternion.set(bq.x,bq.y,bq.z,bq.w);}
     this.idleClock+=dt;this.lastDt=dt;
     if(this.fill){const c=this.camera;this.fill.position.copy(c.position).add(this.fillUp);c.getWorldDirection(this.fill.target.position).multiplyScalar(30).add(c.position);}
@@ -1925,7 +1948,8 @@ export class Stadium {
         this.phoneFrustum.setFromProjectionMatrix(this.phoneVP.multiplyMatrices(this.camera.projectionMatrix,this.camera.matrixWorldInverse));
       }
     }
-    this.poseAll(this.debug?.shot??s.shot,this.debug?.progress??s.swingProgress,s);
+    this.poseAll(this.debug?.shot??s.shot,this.debug?.progress??(this.playsClip(s)?strokeProgress(s.stroke!,s.time):s.swingProgress),s);
+    if(this.playsClip(s)&&this.toBall.weight>0&&(s.ballHeld??-1)<0){this.batPivot.updateMatrixWorld(true);touch(s.stroke,this.toBall.exact,this.bladeStart.set(0,-BLADE_START,0).applyMatrix4(this.batPivot.matrixWorld),this.bladeEnd.set(0,-BLADE_END,0).applyMatrix4(this.batPivot.matrixWorld),this.ball.position);}
     // Possession sync (render only): a ball in a fielder's hands is drawn in that fielder's throwing hand (finger
     // socket, as for the bowler), not at the engine's fixed carry point 0.3 m in front at 1.05 / 1.7 m (37-46 cm from
     // the drawn hand through the throw wind-up). It stays in the hand as the fielder walks back after the ball.
@@ -2258,12 +2282,16 @@ export class Stadium {
     this.ballWas.set(s.ball.x,s.ball.y,s.ball.z);this.ballWasAt=s.time;
   }
 
+  /** A stroke drawn from a clip (render/meetBall.ts): buttons, touch, keys and the computer's batter; not the bat in the player's own hands. */
+  private playsClip(s:GameSnapshot){return !!s.stroke&&!this.liveBat&&!this.debug;}
+  private readonly toBall=noReach();
   private poseAll(shot:Shot,progress:number,s:GameSnapshot){
     this.trackBall(s);
     this.trackedGaze=false;
     // Reuse a complete solved stance, including both sockets and foot locks.
     // Never reuse it across a stroke, live tracking, movement or a hand change.
-    const resting=!this.debug&&!this.inLobby&&progress<=0&&(s.phase==='ready'||s.phase==='result'||s.phase==='complete'||!!s.review);
+    const played=progress<=0&&this.playsClip(s)&&watches(s.stroke,s.time);
+    const resting=!this.debug&&!this.inLobby&&progress<=0&&(s.phase==='ready'||s.phase==='result'||s.phase==='complete'||!!s.review||played);
     const idle=!resting&&!this.replaying&&this.lightPath&&!this.liveBat&&progress<=0&&!s.manualBatting?.advance&&!this.skip.moving&&!this.side.moving&&(!this.batter||this.strides.get(this.batter)?.still!==false)
       &&!s.manualBatting?.leftBall&&(s.phase==='ready'||s.stage==='runup')&&this.dismissBlend===0
       &&!s.runners?.some(r=>r.id===0&&r.state!=='set')&&!!this.batter?.blend.settled('Stance');
@@ -2363,8 +2391,11 @@ export class Stadium {
         const advance=this.debug?0:s.manualBatting?.advance??0;
         const z=9.5-advance;
         if(this.wasLive){this.wasLive=false;this.liveLift=0;this.strides.delete(this.batter);}
-        const guard=this.hand==='left'?.65:-.65,shift=this.debug||resting?0:s.manualBatting?.shift??0;
-        const way=this.placeBatter(this.batter,guard+shift,z);root.rotation.y=Math.PI;
+        const guard=this.hand==='left'?.65:-.65,shift=this.debug||resting&&!played?0:s.manualBatting?.shift??0,h=this.hand==='left'?-1:1;
+        // To the line of the ball, and into it (render/meetBall.ts); the match keeps him at his guard.
+        const line=this.debug||this.inLobby||resting&&!played?0:h*across(s.arrival,h,(guard+shift)*h,s.time),reach=this.playsClip(s)?reachFor(s.stroke!,h,{x:guard+shift+line,y:0,z},s.time,this.toBall):null;
+        this.toBall.weight=reach?reach.weight:0;
+        const way=this.placeBatter(this.batter,guard+shift+line+(reach?h*reach.off:0),z-(reach?.on??0));root.rotation.y=Math.PI;
         // On his way down the pitch, or back to his guard: on his feet, not gliding in his stance.
         // Between balls he stands up out of his stance; he takes guard again as the bowler starts to run in.
         // Advancing to the ball he stays side-on with both hands on the bat, and skips.

@@ -21,7 +21,7 @@ import { contactVerdict, missVerdict, type VerdictInfo } from './verdict';
 import { classicImpact, footing, type ManualImpact, type SwingShape } from './stroke';
 import { BatterConfidence } from './confidence';
 import { canLeave, type BattingClip, type BattingFormat } from './manualStroke';
-import { judgeTiming, MANUAL_WIND_UP_MS, predictArrival, settledEase, timingError, type Arrival, type ManualTiming } from './timing';
+import { meetingAt, type Meeting, judgeTiming, MANUAL_WIND_UP_MS, predictArrival, settledEase, timingError, type Arrival, type ManualTiming } from './timing';
 import { aiBat, AI_BATTERS, type AiBatterLevel, type AiDecision } from './aiBatter';
 import { BAT_GEOMETRY, batAt, batBodyPose, closestOnBat, crossCheckContact, estimateFace, respond, sampleDir, sweepContact, type BatCcdDisagreement, type BallSample, type BatSample, type ContactRegion, type LiveHit, type LiveQuality } from './livebat';
 import { BAT_BOX_LENGTH, initJolt, JoltWorld, type WicketEnd, type WicketPoses } from './jolt';
@@ -128,6 +128,10 @@ export type GameSnapshot = {
   lastResult: DeliveryResult | null;
   shot: Shot;
   swingProgress: number;
+  /** When and where the ball passes the bat (classic control), for the feet of the batter. */
+  arrival?: Arrival | null;
+  /** The stroke he is playing, for the picture: when it began, when it meets the ball, and where. */
+  stroke?: { input: number; impact: number; quality: ContactQuality; clip: BattingClip; meet: Meeting } | null;
   manualBatting?: {
     arrival: Arrival | null;
     difficulty: Difficulty;
@@ -269,7 +273,7 @@ export const PITCH_MARKER_MAX_Z = WICKET_Z - 0.25;
 export type LiveContact = { time: number; point: Point; batSpeed: number; quality: LiveQuality; exitSpeed: number; region?: ContactRegion };
 
 type Swing = { shot: Shot; power: number; /** Physics V2: the measured swing (overrides the shot template). */ shape?: SwingShape; inputTime: number; timingError: number; impactTime: number; quality: ContactQuality; /** Timed but the ball was out of the stroke's reach (wide / too high): not a timing miss. */ outOfReach?: boolean;
-  manual?: ManualImpact & { clip: BattingClip }; topEdge?: boolean };
+  manual?: ManualImpact & { clip: BattingClip }; topEdge?: boolean; /** Where he meets it: worked out once, before the impact. */ meet?: Meeting };
 
 const DEFAULT_SEED = 0x43524541;
 const FOLLOW_THROUGH = 0.43;
@@ -1193,6 +1197,8 @@ export class CricketGame {
       } : undefined,
       verdict: w.verdict ? { ...w.verdict } : null,
       swingProgress: this.getSwingProgress(time),
+      arrival: this.batControl === 'classic' ? w.manualArrival : null,
+      stroke: w.stroke?.meet ? { input: w.stroke.inputTime, impact: w.stroke.impactTime, quality: w.stroke.quality, clip: w.stroke.manual?.clip ?? w.stroke.shot, meet: w.stroke.meet } : null,
       deliverySpeed: d ? Math.hypot(d.velocity.x, d.velocity.y, d.velocity.z) : 0,
       deliveryInfo: d ? { length: d.length, variation: d.variation } : null,
       releaseTime: this.releaseT,
@@ -1379,7 +1385,7 @@ export class CricketGame {
     const after = time - this.releaseT;
     if (after > 1e-9) { advanceBall(w.ball, after, true); this.recordBall(time); }
     else this.recordBall(time);
-    if (this.options.manualBatting) w.manualArrival = predictArrival(w.ball, time);
+    if (this.options.manualBatting || this.aiBatter) w.manualArrival = predictArrival(w.ball, time);
     // Pitch indicator: step an independent copy on the engine's own schedule (next update advances one full STEP).
     // Always computed (diagnostics: predicted vs actual); the indicator setting only controls the visible marker.
     w.pitchPrediction = predictFirstBounce(w.ball, STEP, STEP, PITCH_MARKER_MAX_Z, 400, this.predictBall);
@@ -1496,6 +1502,7 @@ export class CricketGame {
       return;
     }
     const from = copyPoint(w.prevBall, w.ball.position);
+    if (w.stroke && !w.stroke.meet && !w.batTouched && w.stage === 'delivery') w.stroke.meet = meetingAt(w.ball, w.stroke.impactTime - (time - STEP), p => this.autoHit || canReachBall(w.stroke!.shot, p, RULES[this.difficulty].reach, this.shift), this.charged ? CHARGE_M : 0);
     // Classic stroke: launch at the impact time if the ball is reachable.
     if (w.stroke && !w.batTouched && w.stroke.quality !== 'miss' && w.stroke.impactTime <= time && w.stage === 'delivery') {
       const before = Math.max(0, w.stroke.impactTime - (time - STEP));
@@ -1522,7 +1529,7 @@ export class CricketGame {
       if (b) {
         if (!w.pitchPoint && !w.batTouched && w.stage === 'delivery') {
           w.pitchPoint = { ...b };
-          if (this.options.manualBatting) w.manualArrival = predictArrival(w.ball, time, this.charged ? CHARGE_M : 0) ?? w.manualArrival;
+          if (this.options.manualBatting || this.aiBatter) w.manualArrival = predictArrival(w.ball, time, this.charged ? CHARGE_M : 0) ?? w.manualArrival;
         }
         if (w.ball.bounces <= 3) this.event({ type: 'bounce', x: b.x, y: b.y, z: b.z });
       }
@@ -2263,7 +2270,7 @@ export class CricketGame {
     w.strikerBody.z -= CHARGE_M;
     w.runners[0].z -= CHARGE_M;
     this.charged = true;
-    if (this.options.manualBatting) w.manualArrival = predictArrival(w.ball, w.tick * STEP, CHARGE_M);
+    if (this.options.manualBatting || this.aiBatter) w.manualArrival = predictArrival(w.ball, w.tick * STEP, CHARGE_M);
     return true;
   }
   get hasCharged(): boolean { return this.charged; }

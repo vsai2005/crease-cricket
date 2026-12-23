@@ -36,6 +36,15 @@ export function predictArrival(ball: Ball, time: number, advance = 0): Arrival |
   return null;
 }
 
+/** Where bat and ball meet in a stroke: the ball at the moment of impact, and how it is coming. For drawing only. */
+export interface Meeting { readonly x: number; readonly y: number; readonly z: number; readonly vx: number; readonly vy: number; readonly vz: number; /** The bat can get there. */ readonly reach: boolean; /** How far down the pitch he has come (m). */ readonly advance: number }
+export function meetingAt(ball: Ball, seconds: number, reach: (p: { x: number; y: number; z: number }) => boolean, advance = 0): Meeting {
+  const probe = copyBall(ballAt(ball.position, ball.velocity), ball);
+  for (let left = Math.min(1, seconds); left > 1e-9; left -= STEP) advanceBall(probe, Math.min(STEP, left));
+  const { position: p, velocity: v } = probe;
+  return { x: p.x, y: p.y, z: p.z, vx: v.x, vy: v.y, vz: v.z, reach: reach(p), advance };
+}
+
 /** A batter who has settled in sees the ball earlier: windows up to a fifth wider at full confidence, never narrower than a new
  * batter's. */
 export const settledEase = (confidence: number) => 1 + 0.2 * Math.max(0, Math.min(1, (confidence - START_CONFIDENCE) / (1 - START_CONFIDENCE)));
