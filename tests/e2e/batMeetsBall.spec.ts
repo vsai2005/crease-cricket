@@ -1,7 +1,6 @@
 // The drawn bat meets the drawn ball (render/meetBall.ts): every stroke, against real deliveries, right- and left-handed.
 import { expect, test } from '@playwright/test';
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 for (const hand of ['right', 'left'] as const) test(`the bat is at the ball in every stroke of a ${hand}-hander`, async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 320, height: 240 });
