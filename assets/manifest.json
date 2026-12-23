@@ -1960,11 +1960,11 @@
     "license": "Free for use in research and commercial projects (CMU Graphics Lab Motion Capture Database)",
     "source_url": "https://mocap.cs.cmu.edu/",
     "format": "JSON (three.js AnimationClips)",
-    "modifications": "Eight short parts of recordings put on the game skeleton at 24 frames a second by tools/retarget_bvh.mjs (all parts and options in tools/match_moves.sh). BVH conversion by Bruce Hahne (cgspeed.com). Funding of the recordings: NSF EIA-0196217.",
-    "status": "Every setting. Fielders at rest, batters going off, celebrations.",
+    "modifications": "Eleven short parts of recordings put on the game skeleton at 24 frames a second by tools/retarget_bvh.mjs (all parts and options in tools/match_moves.sh). BVH conversion by Bruce Hahne (cgspeed.com). Funding of the recordings: NSF EIA-0196217.",
+    "status": "Every setting. Walking and running of everybody, fielders at rest, batters going off, celebrations.",
     "path": "public/assets/anim/match_moves.json",
-    "bytes": 331536,
-    "sha256": "3394d41fc1b4cacc837a36791ab2d1c2db9e4d174a82163d591f907b5e6bd5c9",
+    "bytes": 410284,
+    "sha256": "b3f502bbc5727cef72088652c8c5c69f176aa20c26a580e521a26834bf39574b",
     "acquired": "2026-12-24",
     "source_assets": [
       {
@@ -2054,6 +2054,39 @@
         "bytes": 426964,
         "sha256": "ffcc19825419a17c7c5ca16354d61b31abe1c62098a06dcfaf9b4e24722d6881",
         "title": "Subject 82 trial 10"
+      },
+      {
+        "author": "Carnegie Mellon University Graphics Lab",
+        "license": "Free for use in research and commercial projects",
+        "license_url": "https://github.com/una-dinosauria/cmu-mocap/blob/master/READMEFIRST.txt",
+        "asset_url": "https://mocap.cs.cmu.edu/search.php?subjectnumber=104",
+        "filename": "104_19.bvh",
+        "source_url": "https://github.com/una-dinosauria/cmu-mocap",
+        "bytes": 691487,
+        "sha256": "2f368aed30bd053a33ccf81c78825bb60ed9070fcde744cf6aa407fd23e841a4",
+        "title": "Subject 104 trial 19"
+      },
+      {
+        "author": "Carnegie Mellon University Graphics Lab",
+        "license": "Free for use in research and commercial projects",
+        "license_url": "https://github.com/una-dinosauria/cmu-mocap/blob/master/READMEFIRST.txt",
+        "asset_url": "https://mocap.cs.cmu.edu/search.php?subjectnumber=2",
+        "filename": "02_03.bvh",
+        "source_url": "https://github.com/una-dinosauria/cmu-mocap",
+        "bytes": 135012,
+        "sha256": "6f4d38b92b041221030de2e1058903e0f7a8fa08f9c6c9efabf7df9a128011ac",
+        "title": "Subject 02 trial 03"
+      },
+      {
+        "author": "Carnegie Mellon University Graphics Lab",
+        "license": "Free for use in research and commercial projects",
+        "license_url": "https://github.com/una-dinosauria/cmu-mocap/blob/master/READMEFIRST.txt",
+        "asset_url": "https://mocap.cs.cmu.edu/search.php?subjectnumber=9",
+        "filename": "09_01.bvh",
+        "source_url": "https://github.com/una-dinosauria/cmu-mocap",
+        "bytes": 116013,
+        "sha256": "90641ccca814b9d8d59f63576a548bb5612477364462d142a9f741268fbe3b78",
+        "title": "Subject 09 trial 01"
       }
     ]
   }

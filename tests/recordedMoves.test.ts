@@ -13,7 +13,7 @@ const posed = (name: string, k: number) => { const rig = characterRig('fielder')
 
 describe('movement recorded from people', () => {
   it('is all there, and turns only bones the players have', () => {
-    expect([...clips.keys()].sort()).toEqual(['Cel_ArmsUp', 'Cel_Fist', 'Cel_FiveHigh', 'Cel_Glad', 'Cel_Wings', 'Stand_Easy', 'Stand_Hips', 'Walk_Sad']);
+    expect([...clips.keys()].sort()).toEqual(['Cel_ArmsUp', 'Cel_Fist', 'Cel_FiveHigh', 'Cel_Glad', 'Cel_Wings', 'Go_Jog', 'Go_Run', 'Go_Walk', 'Stand_Easy', 'Stand_Hips', 'Walk_Sad']);
     const rig = characterRig('fielder');
     for (const c of clips.values()) for (const t of c.tracks) { expect(() => rig.b(t.name.split('.')[0]), t.name).not.toThrow(); expect(t.values.every(Number.isFinite)).toBe(true); }
   });

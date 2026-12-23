@@ -112,4 +112,12 @@ describe('camera director: follows the ball after the hit', () => {
     d.update(snap({ phase: 'bowling', stage: 'runup' }), 1 / 60, opts);
     expect(d.state).toBe('batting');
   });
+  it('looks over a keeper who stands up to the stumps, and keeps that picture until the ball is played', () => {
+    const d = new CameraDirector(), at = (z: number, extra: Partial<GameSnapshot> = {}) => snap({ phase: 'ready', stage: 'runup', fielders: [{ id: 0, role: 'keeper', x: 0, z }] as unknown as GameSnapshot['fielders'], ...extra });
+    let p = 0; const settle = (s: GameSnapshot) => { for (let i = 0; i < 240; i++) p = d.update(s, 1 / 60, opts).position.y; return p; };
+    expect(settle(at(21))).toBeCloseTo(2.35, 1); expect(settle(at(11.6))).toBeCloseTo(3.9, 1);
+    expect(settle(at(21, { phase: 'flight', stage: 'delivery' }))).toBeCloseTo(3.9, 1);
+    // A replay of a quick bowler's ball in between changes nothing.
+    d.update(at(21), 1 / 60, { ...opts, replay: true }); expect(settle(at(11.6, { phase: 'flight', stage: 'delivery' }))).toBeCloseTo(3.9, 1);
+  });
 });

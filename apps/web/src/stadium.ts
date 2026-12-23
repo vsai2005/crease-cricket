@@ -9,7 +9,7 @@ import { fieldDetail, receive } from './render/fieldPose';
 import { leaveWeight, strokePose } from './render/strokePose';
 import { deliveryPose, deliverySample } from './render/deliveryPose';
 import { approach, keeperSet, officialSet, trigger, turn } from './render/cricketPoses';
-import { fitUnderKit, shapeKit, takeIn } from './render/kitFit';
+import { fitUnderKit, refit, shapeKit, takeIn } from './render/kitFit';
 import { finishBat } from './render/batFinish';
 import { fitGloves } from './render/gloves';
 import { flexKeeperPads } from './render/keeperPads';
@@ -82,7 +82,7 @@ import { slimPads, styleBattingPads } from './render/pads';
 import { sewn, shadeHollows } from './render/padding';
 import { keepBatClear, segmentDistance, BLADE_START, BLADE_END, BLADE_HALF, SHIN_R, THIGH_R, type LegSegments } from './render/batClearance';
 import { layerPose, samplePose } from './render/samplePose';
-import { ACTION_STRIDE, cycleLength, poseRunning, RUN_FROM, stridesBetween } from './render/gait';
+import { ACTION_STRIDE, cycleLength, poseRunning, poseWalking, RUN_FROM, type Strides, stridesBetween } from './render/gait';
 import { FootLock } from './render/footLock';
 import { HeadLookAt } from './render/lookAt';
 import { PoseBlend } from './render/poseBlend';
@@ -265,7 +265,7 @@ type BailState = { obj: THREE.Object3D; home: THREE.Vector3; homeQ: THREE.Quater
 const BAT_CLIP_KEYS = [...SHOTS, 'cut', 'backdefend', 'Stance'] as const;
 type BatClipKey = typeof BAT_CLIP_KEYS[number];
 /** People recorded at Carnegie Mellon, put on this skeleton by tools/retarget_bvh.mjs: whole bodies standing, upper bodies for the rest. */
-const RECORDED = ['Stand_Easy', 'Stand_Hips', 'Cel_Fist', 'Cel_ArmsUp', 'Cel_Wings', 'Cel_FiveHigh', 'Cel_Glad', 'Walk_Sad'] as const;
+const RECORDED = ['Stand_Easy', 'Stand_Hips', 'Cel_Fist', 'Cel_ArmsUp', 'Cel_Wings', 'Cel_FiveHigh', 'Cel_Glad', 'Walk_Sad', 'Go_Walk', 'Go_Jog', 'Go_Run'] as const;
 type RecordedName = typeof RECORDED[number];
 type FieldClipName =
   | 'Field_Ready' | 'Field_Walk' | 'Field_Run' | 'Field_Pickup' | 'Field_Throw' | 'Field_Catch' | 'Field_Dive'
@@ -437,9 +437,9 @@ export class Stadium {
 
   private poseBowlerRunupAt(cycles: number, speed: number) {
     if (!this.bowler) return;
-    const short = this.bowlActions.get('RunUp')?.getClip(), long = this.moves.get('UAL_Jog');
-    if (short && long) { poseRunning(this.bowler.rig, short, long, cycles, Math.max(RUN_FROM, speed)); approach(this.bowler.rig, cycles * 1.9); }
-    else if (short && this.sampleBowlerClip('RunUp', THREE.MathUtils.euclideanModulo(cycles, 1) * short.duration)) approach(this.bowler.rig, cycles * 1.9);
+    const short = this.bowlActions.get('RunUp')?.getClip();
+    if (this.runAt(this.bowler, cycles, Math.max(RUN_FROM, speed))) return;
+    if (short && this.sampleBowlerClip('RunUp', THREE.MathUtils.euclideanModulo(cycles, 1) * short.duration)) approach(this.bowler.rig, cycles * 1.9);
     else poseBowlerRunup(this.bowler.rig, cycles * .4);
   }
 
@@ -570,17 +570,25 @@ export class Stadium {
   /** The run and walk everybody shares: fielders, batters, the bowler on his way back and the umpires have one skeleton. */
   private readonly moves=new Map<FieldClipName,THREE.AnimationClip>();
   private runAt(actor:Actor,cycles:number,speed:number):boolean{
-    const short=this.moves.get('Field_Run'),long=this.moves.get('UAL_Jog');
-    if(!short||!long)return false;
-    poseRunning(actor.rig,short,long,cycles,speed);
-    actor.poseSource='UAL_Jog';actor.lockFeet=false;
+    const strides=this.gaits();
+    if(!strides)return false;
+    poseRunning(actor.rig,strides,cycles,speed);
+    for(const side of ['l','r'] as const)actor.rig.grip(side,.5);
+    actor.poseSource='Go_Run';actor.lockFeet=false;
     return true;
   }
-  private walkAt(actor:Actor,cycles:number):boolean{
-    const walk=this.moves.get('UAL_Walk');
-    if(!walk)return false;
-    samplePose(actor.rig,walk,cycles*walk.duration,true);
+  private walkAt(actor:Actor,cycles:number,speed=1.24):boolean{
+    const strides=this.gaits();
+    if(!strides)return false;
+    poseWalking(actor.rig,strides,cycles,speed);
+    for(const side of ['l','r'] as const)actor.rig.relax(side);
+    actor.poseSource='Go_Walk';actor.lockFeet=true;
     return true;
+  }
+  private recorded?:Strides|null;
+  private gaits():Strides|null{
+    if(this.recorded===undefined&&this.moves.size){const of=(n:FieldClipName)=>this.moves.get(n),walk=of('Go_Walk'),jog=of('Go_Jog'),run=of('Go_Run'),long=of('UAL_Jog');this.recorded=walk&&jog&&run&&long?{walk,jog,run,long}:null;}
+    return this.recorded??null;
   }
   /** A recorded upper body over whatever the legs do. `only`: just these bones of it. */
   private layer(actor:Actor,name:RecordedName,seconds:number,weight:number,only?:RegExp){const clip=this.moves.get(name);if(clip&&weight>0)layerPose(actor.rig,clip,seconds,weight,only);}
@@ -590,8 +598,8 @@ export class Stadium {
     for(const side of ['l','r'] as const)actor.rig.relax(side);
     return true;
   }
-  private poseFielderWalkAt(actor:Actor,stride:number){
-    return this.poseFielderClipAt(actor,'UAL_Walk',actor.cycles*this.fieldClipDuration(actor,'UAL_Walk',1.367),true)
+  private poseFielderWalkAt(actor:Actor,stride:number,speed:number){
+    return this.walkAt(actor,actor.cycles,speed)
       ||this.poseFielderClipAt(actor,'Field_Walk',(stride/1.32)*this.fieldClipDuration(actor,'Field_Walk',0.9),true);
   }
   /** Outfield throw at progress k (release at k = 0.6, synced to Field_Throw's 0.45 s release frame). The library
@@ -645,7 +653,7 @@ export class Stadium {
   private poseParty(actor:Actor,a:FielderView,stride:number,i:number){
     const speed=Math.hypot(a.vx,a.vz),party=this.party,star=party.mood(a.id)==='star',there=party.arrived(a.id),{smoothstep,clamp}=THREE.MathUtils;
     if(speed>RUN_FROM)this.poseFielderRunAt(actor,stride,speed);
-    else if(speed>.45)this.poseFielderWalkAt(actor,stride);
+    else if(speed>.45)this.poseFielderWalkAt(actor,stride,speed);
     else if(!this.poseStanding(actor,i+1))poseFielder(actor.rig,this.idleClock+i*.9,0);
     if(!party.active)return;
     actor.root.updateMatrixWorld(true);
@@ -1042,7 +1050,7 @@ export class Stadium {
     fitUnderKit(fielderGltf.scene);
     const fieldSide=[fielderGltf,...outfield];
     [batterGltf,bowlerGltf,...fieldSide].forEach(g=>shapeKit(g.scene));
-    [batterGltf,bowlerGltf,...fieldSide].forEach(g=>{mergeSkinned(g.scene);takeIn(g.scene);stripUnitScaleTracks(g.animations);}); // players step 2: scale tracks off (proportions in Actor)
+    [batterGltf,bowlerGltf,...fieldSide].forEach(g=>{mergeSkinned(g.scene);takeIn(g.scene);refit(g.scene);stripUnitScaleTracks(g.animations);}); // players step 2: scale tracks off (proportions in Actor)
     const padCentres=slimPads(batterGltf.scene); // players fix: slimmer pads (bind pose)
     for(const g of [batterGltf,fielderGltf])g.scene.traverse(o=>{
       if(!(o instanceof THREE.SkinnedMesh)||!Array.isArray(o.material))return;
@@ -1179,7 +1187,7 @@ export class Stadium {
     try{
       const ug=await loader.loadAsync(assetUrl('/assets/umpire.glb'));
       dressUmpire?.(ug.scene);
-      shapeKit(ug.scene);mergeSkinned(ug.scene);takeIn(ug.scene); // Graphics V3: one skinned mesh per umpire (was 8 parts: suit, hair, eyes, hat...)
+      shapeKit(ug.scene);mergeSkinned(ug.scene);takeIn(ug.scene);refit(ug.scene); // Graphics V3: one skinned mesh per umpire (was 8 parts: suit, hair, eyes, hat...)
       upgradeCharacterMaterials(ug.scene,this.characterMaterials);
       if (this.quality !== 'low') for (const m of this.characterMaterials.values()) {
         if (!(m instanceof THREE.MeshPhysicalMaterial)) continue;
@@ -2127,7 +2135,7 @@ export class Stadium {
     let bat:ReturnType<typeof poseRun>|undefined;
     if(stand&&!this.debug){
       if(!runs&&!walks)samplePose(rig,stand,this.idleClock+(pivot===this.batPivot?0:.9),true);
-      if((!runs&&!walks)||(runs?this.runAt(actor,way.cycles,way.speed):this.walkAt(actor,backwards?1-way.cycles%1:way.cycles))){
+      if((!runs&&!walks)||(runs?this.runAt(actor,way.cycles,way.speed):this.walkAt(actor,backwards?1-way.cycles%1:way.cycles,way.speed))){
         const left=actor.root.worldToLocal(rig.b('foot_l').getWorldPosition(this.tmpA)).z,right=actor.root.worldToLocal(rig.b('foot_r').getWorldPosition(this.tmpB)).z;
         const beat=runs||walks?THREE.MathUtils.clamp((left-right)/.8,-1,1)*(hand==='left'?-1:1):0;
         if(reach>0){turn(rig,'pelvis',.30*reach);turn(rig,'thigh_l',-.30*reach);turn(rig,'thigh_r',-.30*reach);turn(rig,'spine_01',.46*reach);turn(rig,'spine_02',.36*reach);turn(rig,'neck_01',-.62*reach);}
@@ -2422,7 +2430,7 @@ export class Stadium {
           b.position.x+=dx*step/distance;b.position.z+=dz*step/distance;
           b.rotation.y=Math.atan2(dx,dz);
           this.bowlerCycles+=step/cycleLength(1.65);
-          if(!this.walkAt(actor,this.bowlerCycles))poseFielderWalk(actor.rig,this.bowlerCycles*.4);
+          if(!this.walkAt(actor,this.bowlerCycles,1.65))poseFielderWalk(actor.rig,this.bowlerCycles*.4);
         }else{
           b.rotation.y=Math.PI;
           poseBowler(actor.rig,0);
@@ -2443,13 +2451,13 @@ export class Stadium {
           const nx=this.walkFrom.x+(relX-this.walkFrom.x)*e,nz=this.walkFrom.z+(markZ-this.walkFrom.z)*e;
           const step=Math.hypot(nx-b.position.x,nz-b.position.z),pace=this.lastDt>0?Math.min(8,step/this.lastDt):0;
           this.bowlerCycles+=step/cycleLength(pace);b.position.set(nx,0,nz);b.rotation.y=Math.PI;
-          if(!(pace>RUN_FROM?this.runAt(actor,this.bowlerCycles,pace):this.walkAt(actor,this.bowlerCycles)))poseFielderWalk(actor.rig,this.bowlerCycles*.4);
+          if(!(pace>RUN_FROM?this.runAt(actor,this.bowlerCycles,pace):this.walkAt(actor,this.bowlerCycles,pace)))poseFielderWalk(actor.rig,this.bowlerCycles*.4);
           const weight=blendWeight(w.k*tl.walkBack);
           const turn=Math.atan2(Math.sin(Math.PI-this.walkYaw),Math.cos(Math.PI-this.walkYaw));
           b.rotation.y=this.walkYaw+turn*weight-Math.PI*(1-blendWeight((1-w.k)*tl.walkBack));
           actor.blend.apply(pace>RUN_FROM?'bowl-jog':'bowl-walk',this.lastDt);
         }else{
-          b.position.set(relX,0,markZ);b.rotation.y=0;poseBowler(actor.rig,0);
+          b.position.set(relX,0,markZ);b.rotation.y=0;if(!this.poseStanding(actor,1))poseBowler(actor.rig,0);
           actor.blend.apply('bowl-mark',this.lastDt);
         }
         actor.lockGroundedFeet(this.lastDt,true);
@@ -2505,7 +2513,7 @@ export class Stadium {
         ?(this.debug.k??0)*this.umpClipDuration(u,wantClip,1.2)
         :wantClip==='Ump_Stand'?this.idleClock+i*1.7:st.clock;
       if(strolling&&this.raisedBall)this.raisedBall.visible=false;
-      if(strolling){if(!(w.speed>RUN_FROM?this.runAt(u,w.cycles,w.speed):this.walkAt(u,w.cycles)))poseFielderWalk(u.rig,w.cycles*.4);u.blend.apply(w.speed>RUN_FROM?'Ump_Run':'Ump_Walk',this.lastDt);if(!this.lightPath)u.lockGroundedFeet(this.lastDt,true);if(this.coat?.mesh.visible)this.coat.pose(u.rig,this.bowler?.rig,this.coatClock);return;}
+      if(strolling){if(!(w.speed>RUN_FROM?this.runAt(u,w.cycles,w.speed):this.walkAt(u,w.cycles,w.speed)))poseFielderWalk(u.rig,w.cycles*.4);u.blend.apply(w.speed>RUN_FROM?'Ump_Run':'Ump_Walk',this.lastDt);if(!this.lightPath)u.lockGroundedFeet(this.lastDt,true);if(this.coat?.mesh.visible)this.coat.pose(u.rig,this.bowler?.rig,this.coatClock);return;}
       if(!this.poseUmpClipAt(u,wantClip,clipTime,wantClip==='Ump_Stand')){
         poseUmpire(u.rig,this.idleClock+i*1.7,i===0?watching:0);
       }
@@ -2764,7 +2772,7 @@ export class Stadium {
       if((a.state==='catch'||a.state==='collect')&&this.poseFielderClipAt(actor,'Keep_Take',.16+stateTime,false,false,takePoint()))return;
       if(s.phase==='result'&&(a.action==='caught'||(a.action==='collected'&&this.resultClock<0.6))&&speed<0.8&&this.poseFielderClipAt(actor,'Keep_Take',0.26+this.resultClock))return;
       if(speed>RUN_FROM&&this.poseFielderRunAt(actor,stride,speed))return;
-      if(speed>0.6&&a.state!=='keep'&&this.poseFielderWalkAt(actor,stride))return;
+      if(speed>0.6&&a.state!=='keep'&&this.poseFielderWalkAt(actor,stride,speed))return;
       const ballIncoming=(s.stage==='delivery'||(s.stage==='in-play'&&s.ball.z<=a.z+0.5))&&!a.hasBall&&(s.ballHeld??-1)<0&&s.phase!=='result';
       // The ball has been hit or has gone past: he stands up with his gloves ready and follows it, he does not squat
       // again until the next ball.
@@ -2839,7 +2847,7 @@ export class Stadium {
     }
     // Walk cycle from distance (Field_Walk / poseFielderWalk: 0.66 m per step, 1.32 m per 2-step cycle).
     if(speed>0.4){
-      if(useClip&&this.poseFielderWalkAt(actor,stride))return;
+      if(useClip&&this.poseFielderWalkAt(actor,stride,speed))return;
       actor.poseSource='field-walk';
       poseFielderWalk(actor.rig,stride/3.43);return;
     }

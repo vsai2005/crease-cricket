@@ -219,10 +219,10 @@ function App(){
  // Graphics V2: the aid is on by default for every input. 2026-12-23 (Sai: the ball looks big, but it must not be lost when it
  // is small): a phone in the hand has the small, sharp ball with its trail (ballVisibility.ts); camera play keeps the large one.
  const activeBallVisibility=ballVisibility||(input==='camera'?'high':'enhanced');
- // Playability V4: camera play defaults to the close batting view (the ball near the bat is ~2.4x larger on screen).
+ // Low behind the batter, as in the cricket games people know: he fills the picture and the ball near the bat is ~2.4x larger.
  const [battingView,setBattingView]=useState<BattingView|''>(()=>stored<BattingView|''>('crease.battingView','',['','close','broadcast']));
  const [ballView,setBallView]=useState<BallView>(()=>stored<BallView|''>('crease.ballView','',['','follow','still'])||(matchMedia('(prefers-reduced-motion: reduce)').matches?'still':'follow'));
- const activeBattingView=battingView||(input==='camera'?'close':'broadcast');
+ const activeBattingView=battingView||'close';
  const [edgeHint,setEdgeHint]=useState<string|null>(null),edgeRef=useRef<string|null>(null);
  // Commentary caption: the line being spoken, shown for a few seconds (also when the browser has no voice).
  const [caption,setCaption]=useState<{id:number;text:string}|null>(null);

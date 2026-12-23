@@ -10,8 +10,8 @@ export const CLOTH_FOLDS = '/assets/textures/cloth_folds.webp';
 const SIZE = 512;
 /** The slope that full white stands for (printed by the tool). */
 const STEEPEST = 1.3;
-/** Deeper than simulated: a camera at ten metres sees little of a fold a centimetre high. */
-const DEPTH = 1.25;
+/** Shallower than simulated: at full depth dark cloth looked like camouflage. */
+const DEPTH = .8;
 
 /** One picture for every material; level cloth until it has arrived, so nothing waits for it and no shader is built twice. */
 export const foldMap: { value: THREE.Texture } = { value: level() };
@@ -67,7 +67,7 @@ vec3 foldedCloth(vec3 normal, vec3 seen, vec3 p, vec3 n, int part, float bend, f
   vec4 f = (textureGrad(foldMap, vec2(at.x * side, at.y), dx * vec2(side, 1.), dy * vec2(side, 1.)) * 255. - 128.) * ${(STEEPEST * DEPTH / 127).toFixed(5)};
   vec2 slope = f.xy * squeezed + f.zw * twisted;
   slope.x *= side;
-  foldLight = mix(1., .74, 1. - exp(-1.6 * dot(slope, slope)));
+  foldLight = mix(1., .82, 1. - exp(-1.6 * dot(slope, slope)));
   // From slopes round and along the limb to a slope on the screen, and from there to a normal.
   vec2 rise = .5 * vec2(dot(slope, dx), dot(slope, dy));
   vec3 px = dFdx(seen), py = dFdy(seen), a = cross(py, normal), b = cross(normal, px);

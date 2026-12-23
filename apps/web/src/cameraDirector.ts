@@ -28,6 +28,10 @@ const BATTING_FRAMES: Record<BattingView, { pos: THREE.Vector3; look: THREE.Vect
   broadcast: { pos: BATTING_POS, look: BATTING_LOOK, fov: 47 },
   close: { pos: new THREE.Vector3(1.1, 2.35, 14.6), look: new THREE.Vector3(-0.1, 0.95, -3), fov: 42 },
 };
+/** The close view when the keeper stands up to the stumps, for a spinner: over his head, so the batter, the stumps and the ball stay in sight. */
+const OVER_KEEPER = { pos: new THREE.Vector3(1.5, 3.9, 15.2), look: new THREE.Vector3(-0.05, 0.3, 0), fov: 43 };
+/** Nearer than this (z) he stands up; back for the quick bowlers he is behind the camera. */
+const KEEPER_UP = 14;
 /** After the hit: 'follow' rides behind the ball like a television camera; 'still' stays behind the batter and only turns. */
 export type BallView = 'follow' | 'still';
 /** Seconds of the batting view after the hit, so the ball is seen leaving the bat; less for a ball hit square or behind,
@@ -79,7 +83,8 @@ export class CameraDirector {
   /** The fielding side celebrating a wicket: who took it (where he is now) and where they meet. */
   party: { at: { x: number; z: number }; to: { x: number; z: number } } | null = null;
   private readonly partyFrom = new THREE.Vector3();
-  battingView: BattingView = 'broadcast';
+  battingView: BattingView = 'close';
+  private keeperUp = false;
   ballView: BallView = 'follow';
   /** The follow camera: direction of travel on the ground, when the ball was hit, the ball's measured velocity. */
   private readonly along = new THREE.Vector3(0, 0, -1);
@@ -90,7 +95,7 @@ export class CameraDirector {
   private readonly ballWas = new THREE.Vector3();
   private readonly raw = new THREE.Vector3();
   private readonly hitFrom = new THREE.Vector3(0, 1, 9.3);
-  private get frame() { return BATTING_FRAMES[this.battingView]; }
+  private get frame() { return this.battingView === 'close' && this.keeperUp ? OVER_KEEPER : BATTING_FRAMES[this.battingView]; }
   /** Replay (Stage 8A): side-on at the striker until the ball has passed the bat and left, then follow the ball. */
   private replayShot: 'side' | 'follow' = 'side';
   private replays = 0;
@@ -175,6 +180,8 @@ export class CameraDirector {
     this.clock += dt; this.stateTime += dt;
     const hand = opts.hand === 'left' ? -1 : 1;
     if (s.stage !== 'delivery') this.battingAspect = opts.aspect;
+    // Settled before the ball is on its way: the picture never moves while it is judged.
+    if (!opts.replay && (s.phase === 'ready' || s.stage === 'runup')) { const keeper = s.fielders?.find(f => f.role === 'keeper'); if (keeper) this.keeperUp = keeper.z < KEEPER_UP; }
     const previous = this.state;
     if (opts.shot) {
       // A shot of the television director (render/scenes.ts) says exactly where the camera is; another one is a cut.

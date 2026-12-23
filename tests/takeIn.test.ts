@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { takeIn } from '../apps/web/src/render/kitFit';
+import { refit, takeIn } from '../apps/web/src/render/kitFit';
 
 /** An upright tube, 18 cm in radius, open at both ends, with its sides facing straight out. */
 function barrel(radius = .18) {
@@ -42,5 +42,21 @@ describe('the waist of the kit', () => {
       if (p.getY(i) > .95 && p.getY(i) < 1.03) expect(n.getY(i)).toBeGreaterThan(0); // the top of the hips
       if (p.getY(i) > 1.22 && p.getY(i) < 1.32) expect(n.getY(i)).toBeLessThan(0); // under the ribs
     }
+  });
+});
+
+describe('the second fitting', () => {
+  /** The same tube as shirt and skin or collar, one inside the other. */
+  const dressed = (names: string[]) => names.map((name, i) => { const b = barrel(.125 - i * .02); (b.root.children[0] as THREE.SkinnedMesh).material = Object.assign(new THREE.MeshBasicMaterial(), { name }); return b; });
+  const neck = (g: THREE.BufferGeometry) => { const p = g.attributes.position; let most = 0; for (let i = 0; i < p.count; i++) if (p.getY(i) > 1.44) most = Math.max(most, Math.hypot(p.getX(i), p.getZ(i) + .023)); return most; };
+  it('closes neckline and collar round the neck, over a neck that keeps its size', () => {
+    const [shirt, skin] = dressed(['Bowler_KitWhite', 'Bowler_Skin']), collar = barrel(.125); (collar.root.children[0] as THREE.SkinnedMesh).material = Object.assign(new THREE.MeshBasicMaterial(), { name: 'Bowler_Collar' });
+    const before = neck(shirt.g), bare = neck(skin.g); for (const { root } of [shirt, skin, collar]) refit(root);
+    expect(neck(shirt.g)).toBeLessThan(before * .93); expect(neck(collar.g)).toBeLessThanOrEqual(neck(shirt.g)); expect(Math.abs(neck(skin.g) - bare)).toBeLessThan(.002);
+  });
+  it('takes a tenth off the depth of the chest and leaves the hands, the pads and the hat alone', () => {
+    const [shirt] = dressed(['Fielder_TeamKit']), [pads] = dressed(['Batter_Pads']), deep = shirt.reach(1.29, 1.35, 2), was = pads.g.attributes.position.array.slice();
+    expect(refit(shirt.root)).toBeGreaterThan(0); expect(shirt.reach(1.29, 1.35, 2)).toBeCloseTo(deep * .9, 3); expect(refit(shirt.root)).toBe(0);
+    expect(refit(pads.root)).toBe(0); expect(pads.g.attributes.position.array).toEqual(was);
   });
 });

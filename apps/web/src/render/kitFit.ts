@@ -82,6 +82,47 @@ export function takeIn(root:Object3D) {
   return moved;
 }
 
+/** The neck in the bind pose, seen from above: its middle lies this far back. */
+const NECK_Z=-.023;
+/**
+ * The tailor's second fitting. The collar lay open 13 cm from the middle of the neck and hid it, so the head sat on a cape: neckline and
+ * collar close in, and the points of the collar are shorter. The chest was 27 cm deep and the hips 39 cm across, on a man of 80 kg:
+ * a tenth and a twentieth less. One rule of place for cloth and skin, so nothing comes apart. After `takeIn`, on the same figures.
+ */
+export function refit(root:Object3D) {
+  let moved=0;
+  root.traverse(mesh=>{
+    if(!(mesh instanceof SkinnedMesh))return;
+    const p=mesh.geometry.attributes.position,groups=mesh.geometry.groups,index=mesh.geometry.index,materials=Array.isArray(mesh.material)?mesh.material:[mesh.material];
+    if(refitted.has(p))return;
+    refitted.add(p);
+    const part=new Uint8Array(p.count); // 1 cloth, 2 collar; the rest is not the tailor's
+    for(const g of groups.length?groups:[{start:0,count:index?.count??p.count,materialIndex:0}]){
+      const name=materials[g.materialIndex??0]?.name??'',kind=/_Collar$/.test(name)?2:/_(KitWhite|TeamKit|Shirt|Trousers)$/.test(name)?1:/_Skin$/.test(name)?3:0;
+      if(kind)for(let i=g.start;i<g.start+g.count&&i<(index?.count??p.count);i++)part[index?index.getX(i):i]=kind;
+    }
+    for(let i=0;i<p.count;i++){
+      const kind=part[i];if(!kind)continue;
+      let x=p.getX(i),z=p.getZ(i);const y=p.getY(i),body=1-step(.2,.28,Math.abs(x));
+      if(body===0)continue;
+      const chest=step(1.12,1.28,y)*(1-step(1.40,1.50,y))*body,hips=step(.70,.84,y)*(1-step(.94,1.04,y));
+      z=SPINE_Z+(z-SPINE_Z)*(1-.10*chest);
+      x*=1-.055*hips;
+      if(kind<3){
+        const dz=z-NECK_Z,r=Math.hypot(x,dz),up=step(1.36,1.42,y);
+        let k=1-.15*up*(1-step(.115,.175,r));
+        if(kind===2&&dz>0&&y>1.36)k*=1-.13*step(.07,.12,r)*step(0,.06,dz); // the points
+        x*=k;z=NECK_Z+dz*k;
+      }
+      if(x===p.getX(i)&&z===p.getZ(i))continue;
+      p.setX(i,x);p.setZ(i,z);moved++;
+    }
+    p.needsUpdate=true;
+  });
+  return moved;
+}
+const refitted=new WeakSet<object>();
+
 /** The collar above the top of the shirt keeps this share of its height. */
 const COLLAR_SEAM=1.522,COLLAR_KEEP=.72;
 /** Where a cap's crown begins to close, its top, and the middle of the head from front to back. */
