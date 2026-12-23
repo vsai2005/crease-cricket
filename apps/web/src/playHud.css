@@ -338,7 +338,7 @@
 .review-answer b { width: 100%; box-sizing: border-box; padding: 10px 34px 8px; text-align: center; font: 800 58px/1 'Barlow Condensed', sans-serif; letter-spacing: 3px; } .review-answer.out b { background: #d91e36; } .review-answer.in b { background: #0b8f4d; }
 .review-answer span { width: 100%; box-sizing: border-box; padding: 7px 16px; text-align: center; background: #0a1038f2; font-size: 16px; letter-spacing: 1.4px; }
 @keyframes rv-up { from { opacity: 0; transform: translate(-50%, 24px); } } @keyframes rv-in { from { opacity: 0; transform: translate(-24px, -50%); } } @keyframes rv-pop { from { opacity: 0; transform: translateX(-50%) scale(.7); } }
-@media (max-height: 460px) { .review-card { bottom: 12px; } .review-card button { min-height: 46px; } .rv-row { padding: 4px 10px; } .rv-row b { font-size: 17px; min-height: 18px; } .review-answer b { font-size: 44px; } .review-answer { bottom: 8%; } .rv-wave { bottom: 14px; } }
+@media (max-height: 460px) { .review-card { bottom: 12px; } .review-card button { min-height: 46px; } .rv-row { padding: 4px 10px; } .rv-row b { font-size: 17px; min-height: 18px; } .review-answer b { font-size: 44px; } .review-answer { bottom: 8%; left: 64%; } .rv-wave { bottom: 14px; left: 60%; transform: translateX(-46%); width: 42vw; } }
 @media (prefers-reduced-motion: reduce) { .review-card, .review-board, .review-answer { animation: none; } }
 
 /* Whose picture this is: the batter who goes and the one who comes */
