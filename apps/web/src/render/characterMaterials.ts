@@ -8,7 +8,7 @@
  * Only characters use these; the stadium and crowd keep MeshStandardMaterial.
  */
 import * as THREE from 'three';
-import { FACE_GLSL } from './faces';
+import { BLEED_GLSL, EYE_GLSL, FACE_GLSL, PORES_GLSL } from './faces';
 
 /** Layer only the sun's shadow camera renders (the main camera and post passes stay on layer 0). */
 export const SHADOW_LAYER = 2;
@@ -23,15 +23,44 @@ export function skinFinish(m: THREE.MeshPhysicalMaterial, stubble: number) {
     shader.uniforms.beardDensity = { value: THREE.MathUtils.clamp(stubble, 0, 1) };
     shader.vertexShader = 'varying vec3 skinPos, skinOut;\n' + shader.vertexShader.replace(
       '#include <begin_vertex>', '#include <begin_vertex>\nskinPos = position; skinOut = normal;');
-    shader.fragmentShader = 'varying vec3 skinPos, skinOut; uniform float beardDensity;\n' + FACE_GLSL + shader.fragmentShader.replace(
+    shader.fragmentShader = 'varying vec3 skinPos, skinOut; uniform float beardDensity;\n' + FACE_GLSL + PORES_GLSL + shader.fragmentShader.replace(
       '#include <color_fragment>', `#include <color_fragment>
       diffuseColor.rgb = faceTone(diffuseColor.rgb, diffuse, skinPos, normalize(skinOut), beardDensity, length(fwidth(skinPos)) * 740.);
       if (!gl_FrontFacing) diffuseColor.rgb *= .2; // inside an ear`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = clamp(roughnessFactor + .14 * faceBeard - .065 * faceFlush - .25 * faceNail, .30, .92);`)
+        roughnessFactor = clamp(roughnessFactor + .14 * faceBeard - .065 * faceFlush - .25 * faceNail - .10 * faceOil, .30, .92);`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        skinSmooth = normalize(mix(normal, nonPerturbedNormal, .6)); // light that has been inside comes out blurred: no small bumps in it
+        normal = poreNormal(normal, -vViewPosition, skinPos, dFdx(skinPos), dFdy(skinPos), 1. - .5 * faceNail, faceDirection);`)
+      .replace('#include <lights_physical_pars_fragment>', `#include <lights_physical_pars_fragment>
+        vec3 skinSmooth;
+        ${BLEED_GLSL}
+        void RE_Direct_Skin(const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight) {
+          RE_Direct_Physical(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+          float turned = dot(geometryNormal, directLight.direction);
+          reflectedLight.directDiffuse += directLight.color * BRDF_Lambert(material.diffuseColor) * (skinBleed(dot(skinSmooth, directLight.direction), 1.) - saturate(turned));
+          // Over the dull shine of the skin itself, the narrow one of the oil on it.
+          PhysicalMaterial oil = material; oil.roughness = .34;
+          reflectedLight.directSpecular += saturate(turned) * directLight.color * BRDF_GGX(directLight.direction, geometryViewDir, geometryNormal, oil) * (.07 + .22 * faceOil);
+          // An ear before the light glows.
+          reflectedLight.directDiffuse += directLight.color * faceEar * vec3(.30, .045, .02) * pow(saturate(-dot(geometryViewDir, directLight.direction)), 3.);
+        }
+        #undef RE_Direct
+        #define RE_Direct RE_Direct_Skin`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         // Light goes into skin and comes out again, redder: shaded sides of a face never turn grey or black.
         reflectedLight.indirectDiffuse += material.diffuseColor * vec3(.075, .030, .020);`);
+  };
+}
+
+/** The eyes: painted by angle, under a clear wet coat that mirrors the sky. */
+export function eyeFinish(m: THREE.MeshPhysicalMaterial) {
+  m.customProgramCacheKey = () => 'player-eye';
+  m.onBeforeCompile = shader => {
+    shader.vertexShader = 'varying vec3 eyePos, eyeOut;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\neyePos = position; eyeOut = normal;');
+    shader.fragmentShader = 'varying vec3 eyePos, eyeOut;\n' + EYE_GLSL + shader.fragmentShader
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = eyeLook(eyePos, eyeOut);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(.30, .16, eyeIris); // the cornea is the smoothest thing on a face');
   };
 }
 
@@ -94,8 +123,10 @@ export function toPhysical(source: THREE.MeshStandardMaterial): THREE.MeshPhysic
     m.specularIntensity = 0.5; m.roughness = m.roughnessMap ? 1 : 0.55; m.metalness = 0;
     if (source.name.endsWith('high-poly')) {
       m.specularIntensity = .88;
-      m.color.set('#e2d8c7');
+      m.color.set('#ffffff');
       m.roughness = .18;
+      m.specularIntensity = .42; // all of it, and a bowl of grass is mirrored over the iris
+      eyeFinish(m);
     }
   } else if (part === 'hair' && solidHair(source)) {
     // Quaternius UBC hair and brows are solid meshes with opaque maps: draw them like skin, not as blended strands.

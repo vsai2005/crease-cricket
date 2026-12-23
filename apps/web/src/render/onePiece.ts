@@ -12,7 +12,7 @@
  */
 import * as THREE from 'three';
 import { underRoof, type RoofShade } from './roofShade';
-import { FACE_GLSL, FOREHEAD_UV } from './faces';
+import { BLEED_GLSL, EYE_GLSL, FACE_GLSL, FOREHEAD_UV } from './faces';
 import { foldMap, FOLDS_GLSL } from './clothFolds';
 import { HIDE_GLSL } from './padding';
 import { CLOTH_GLSL, CLOTH_PIXEL, CLOTH_PIXELS } from './clothMotion';
@@ -116,9 +116,10 @@ function coatMaterial(uniforms: Record<string, { value: unknown }>, near: boolea
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec4 vPaint; varying vec2 vWear; varying vec3 vBind, vBindN; flat varying vec4 vBadge; flat varying float vStubble;
+        ${near ? 'float opSkinned = 0.;' : ''}
         uniform sampler2D opCloth, opSkin, opShoes, opHair, opEyes, opBrows, opClothNormal, opClothShade;
         uniform vec3 opSky, opGround;
-        ${SHARED_KIT_GLSL}${near ? 'varying float vBend;\n' + FACE_GLSL + FOLDS_GLSL + HIDE_GLSL : ''}`)
+        ${SHARED_KIT_GLSL}${near ? 'varying float vBend;\n' + FACE_GLSL + EYE_GLSL + FOLDS_GLSL + HIDE_GLSL : ''}`)
       .replace('#include <color_fragment>', `
         int part = int(vPaint.a + .5);
         vec2 wx = dFdx(vWear), wy = dFdy(vWear); // one set of gradients: the look-ups below sit in branches
@@ -136,7 +137,7 @@ function coatMaterial(uniforms: Record<string, { value: unknown }>, near: boolea
         } else if (part == 3) {
           dye *= textureGrad(opSkin, vWear, wx, wy).rgb;
           if (!gl_FrontFacing) dye *= .2; // inside an ear
-          ${near ? 'dye = faceTone(dye, vPaint.rgb, vBind, vBindN, vStubble, hairs); glint = 1. - .5 * faceBeard + 2.5 * faceNail;' : ''}
+          ${near ? 'dye = faceTone(dye, vPaint.rgb, vBind, vBindN, vStubble, hairs); glint = 1. - .5 * faceBeard + 2.5 * faceNail + .7 * faceOil; opSkinned = 1.;' : ''}
         }
         else if (part == 4) dye *= textureGrad(opShoes, vWear, wx, wy).rgb;
         else if (part == 5) {
@@ -145,7 +146,7 @@ function coatMaterial(uniforms: Record<string, { value: unknown }>, near: boolea
           dye *= strand.rgb;
           glint = 3. * dot(strand.rgb, vec3(.3, .6, .1)); // it shines strand by strand
           glint *= glint;
-        } else if (part == 6) dye *= textureGrad(opEyes, vWear, wx, wy).rgb;
+        } else if (part == 6) ${near ? 'dye = eyeLook(vBind, vBindN);' : 'dye *= textureGrad(opEyes, vWear, wx, wy).rgb;'}
         else if (part == 7) {
           vec4 brow = textureGrad(opBrows, vWear, wx, wy);
           if (brow.a < .16) discard;
@@ -165,6 +166,15 @@ function coatMaterial(uniforms: Record<string, { value: unknown }>, near: boolea
           if (size > 0.) { float k = faceDirection / sqrt(size); normal = normalize(T * k * fold.x + B * k * fold.y + normal * fold.z); }
           normal = foldedCloth(normal, -vViewPosition, vBind, vBindN, part, vBend, faceDirection); diffuseColor.rgb *= foldLight;
         } else if (part == 10) normal = hideNormal(normal, -vViewPosition, vBind, faceDirection);` : '#include <normal_fragment_maps>')
+      .replace('#include <lights_lambert_pars_fragment>', near ? `#include <lights_lambert_pars_fragment>
+        ${BLEED_GLSL}
+        void RE_Direct_Coat(const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in LambertMaterial material, inout ReflectedLight reflectedLight) {
+          float turned = dot(geometryNormal, directLight.direction);
+          vec3 lit = opSkinned > .5 ? skinBleed(turned, 1.) : vec3(saturate(turned));
+          reflectedLight.directDiffuse += lit * directLight.color * BRDF_Lambert(material.diffuseColor);
+        }
+        #undef RE_Direct
+        #define RE_Direct RE_Direct_Coat` : '#include <lights_lambert_pars_fragment>')
       .replace('#include <lights_fragment_begin>', `#include <lights_fragment_begin>
         vec3 upward = normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz);
         float open = .5 + .5 * dot(normal, upward);

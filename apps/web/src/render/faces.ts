@@ -12,15 +12,18 @@ export const FOREHEAD_UV = '.240, .500';
 const glsl = (v: number) => v.toFixed(4);
 
 export const FACE_GLSL = /* glsl */`
-float faceBeard, faceFlush, faceNail;
+float faceBeard, faceFlush, faceNail, faceOil, faceEar;
 const vec3 faceNails[5] = vec3[5](${NAILS.map(n => `vec3(${n.map(glsl).join(', ')})`).join(', ')});
 /** dye: the skin as its picture has it; tint: this player's skin colour; p, n: place and normal in the bind pose;
     grain: how many hairs of the beard fall in a pixel (taken outside any branch, it needs derivatives). */
 vec3 faceTone(vec3 dye, vec3 tint, vec3 p, vec3 n, float stubble, float grain) {
   vec3 sp = vec3(abs(p.x), p.yz);
-  faceBeard = faceFlush = faceNail = 0.;
+  faceBeard = faceFlush = faceNail = faceOil = faceEar = 0.;
   dye.gb = max(dye.gb, dye.r * vec2(.27, .15)); // the picture has pure red in the ear holes, which sparkled
-  float speck = fract(sin(dot(floor(p * 740.), vec3(41.3, 73.7, 19.1))) * 43758.54), resolved = 1. - smoothstep(.45, 1.4, grain);
+  // Hairs of the beard: a round dot in most cells of a bent grid (whole cells drew the jaw in little squares).
+  vec3 hair = p * 980. + .7 * sin(p.yzx * 610.), root = floor(hair);
+  float each_ = fract(sin(dot(root, vec3(41.3, 73.7, 19.1))) * 43758.54), dot_ = 1. - smoothstep(.22, .62, length(hair - root - .5));
+  float speck = mix(.22, .5 + .9 * each_, dot_), resolved = 1. - smoothstep(.6, 1.6, grain);
   float mottle = sin(p.x * 310. + 1.3 * sin(p.z * 220.)) * sin(p.y * 270. + 1.7 * sin(p.x * 190.)) * sin(p.z * 330.);
   dye *= 1. + (.05 * mottle + .05 * (speck - .5)) * resolved;
   if (sp.x > .3) {
@@ -54,13 +57,83 @@ vec3 faceTone(vec3 dye, vec3 tint, vec3 p, vec3 n, float stubble, float grain) {
   dye *= mix(vec3(1.), vec3(1.06, .93, .89), faceFlush);
   float ear = smoothstep(.064, .079, sp.x) * (1. - smoothstep(.022, .046, abs(sp.z - .01))) * smoothstep(1.55, 1.58, sp.y) * (1. - smoothstep(1.62, 1.65, sp.y));
   dye *= mix(vec3(1.), vec3(1.12, .79, .71), ear);
+  faceEar = ear;
   float mouth = lip * (1. - smoothstep(.015, .031, sp.x)) * smoothstep(.075, .09, sp.z);
   dye *= mix(vec3(1.), vec3(.92, .66, .68), mouth);
   // With fewer triangles the closed lips let slivers of the teeth through: whatever is pale there takes the colour of the lips.
   float around = (1. - smoothstep(.010, .017, abs(sp.y - 1.565))) * (1. - smoothstep(.028, .038, sp.x)) * smoothstep(.05, .065, sp.z);
   float pale = 1. - smoothstep(.30, .45, (dye.r - dye.b) / max(dye.r, .001));
   dye = mix(dye, tint * vec3(.50, .27, .24), around * pale);
+  // The forehead is a little yellower, the middle of the face a little redder: the blood lies nearer the surface there.
+  float front = smoothstep(.045, .085, sp.z);
+  dye *= mix(vec3(1.), vec3(1.03, 1.0, .93), front * smoothstep(1.645, 1.67, sp.y));
+  float nose = (1. - smoothstep(.008, .02, sp.x)) * smoothstep(1.578, 1.59, sp.y) * (1. - smoothstep(1.625, 1.645, sp.y)) * smoothstep(.09, .108, sp.z);
+  dye *= mix(vec3(1.), vec3(1.03, .96, .94), nose);
+  // It shines where it is oily: forehead, nose, the top of the cheeks, the lips.
+  float brow = (1. - smoothstep(.02, .05, sp.x)) * smoothstep(1.65, 1.67, sp.y) * front;
+  float bone = (1. - smoothstep(.006, .016, length(vec2(sp.x - .047, (sp.y - 1.607) * 1.3)))) * front;
+  faceOil = max(max(.8 * brow, nose), max(.75 * bone, .5 * mouth));
+  // Shade where little of the sky gets in: beside and under the nose, under the lower lip, under the chin.
+  float nook = exp(-dot((vec3(sp.x - .011, sp.y - 1.5835, 0.)) * vec3(150., 230., 0.), (vec3(sp.x - .011, sp.y - 1.5835, 0.)) * vec3(150., 230., 0.))) * front;
+  nook = max(nook, .55 * exp(-pow((sp.y - 1.5535) * 210., 2.) - pow(sp.x * 48., 2.)) * front);
+  nook = max(nook, .6 * smoothstep(-.35, -.85, n.y) * (1. - smoothstep(1.53, 1.56, sp.y)));
   float socket = length((sp.xy - vec2(.032, 1.628)) / vec2(.024, .012));
-  return dye * (1. - .29 * (1. - smoothstep(.55, 1.45, socket)) * smoothstep(.07, .095, sp.z));
+  return dye * (1. - .36 * (1. - smoothstep(.55, 1.45, socket)) * smoothstep(.07, .095, sp.z)) * (1. - nook * vec3(.42, .50, .52));
 }
 `;
+
+/** Small bumps of the skin, as far as the picture can show them. at: view position, p: place in the bind pose, dx and dy: its steps to the next pixels. */
+export const PORES_GLSL = /* glsl */`
+float poreNoise(vec3 q) {
+  vec3 i = floor(q), f = q - i; f = f * f * (3. - 2. * f);
+  vec4 a = vec4(0., 57., 113., 170.) + dot(i, vec3(1., 57., 113.));
+  vec4 low = mix(fract(sin(a) * 43758.5453), fract(sin(a + 1.) * 43758.5453), f.x);
+  vec2 deep = mix(low.xz, low.yw, f.y);
+  return mix(deep.x, deep.y, f.z);
+}
+vec3 poreNormal(vec3 n, vec3 at, vec3 p, vec3 dx, vec3 dy, float strength, float facing) {
+  float step_ = max(length(dx), length(dy));
+  vec2 slope = vec2(0.);
+  float wide = strength * (1. - smoothstep(.0009, .0022, step_)), fine = strength * (1. - smoothstep(.0003, .0008, step_));
+  if (wide > 0.) { float h = poreNoise(p * 330.); slope += vec2(poreNoise((p + dx) * 330.) - h, poreNoise((p + dy) * 330.) - h) * .00042 * wide; }
+  if (fine > 0.) { float h = poreNoise(p * 1050.); slope += vec2(poreNoise((p + dx) * 1050.) - h, poreNoise((p + dy) * 1050.) - h) * .00016 * fine; }
+  vec3 sx = dFdx(at), sy = dFdy(at), r1 = cross(sy, n), r2 = cross(n, sx);
+  float size = dot(sx, r1) * facing;
+  return normalize(abs(size) * n - sign(size) * (slope.x * r1 + slope.y * r2));
+}
+`;
+
+/**
+ * Light that goes into skin and comes out again a little further on, red furthest: where a face turns away from the lamp it does not
+ * stop at a line, it fades through red (after Penner's pre-integrated skin, SIGGRAPH 2011, by formula in place of his table).
+ * turned: normal towards light; returns what to use for it, colour by colour.
+ */
+export const BLEED_GLSL = /* glsl */`
+vec3 skinBleed(float turned, float curve) {
+  vec3 far = curve * vec3(.46, .17, .09), soft = clamp((turned + far) / (1. + far), 0., 1.);
+  return soft * mix(vec3(1.), soft, far);
+}
+`;
+
+/**
+ * An eye, painted by angle on the ball: every model has the same two, looking straight ahead in the bind pose, so the normal there says how
+ * far from the pupil a place is. White that is never quite white, redder in the corners; a dark ring round a brown iris with its fibres; the
+ * shade of the lid across the top.
+ */
+export const EYE_GLSL = /* glsl */`
+float eyeIris;
+vec3 eyeLook(vec3 p, vec3 n) {
+  n = normalize(n);
+  vec2 at = vec2(n.x, n.y) - vec2(0., EYE_UP);
+  float r = n.z > 0. ? length(at) : 1., turn = atan(at.y, at.x), soft = max(fwidth(r), .012);
+  float fibre = .5 + .25 * sin(turn * 41. + 2.6 * sin(turn * 9.)) + .25 * sin(turn * 23. + 1.7 * sin(turn * 5. + 1.));
+  vec3 brown = mix(vec3(.018, .007, .004), vec3(.060, .023, .009), smoothstep(.13, .33, r) * (.4 + .6 * fibre));
+  brown *= 1. + .55 * smoothstep(.1, -.35, at.y); // the light from above gathers on the lower side
+  brown *= 1. - .8 * smoothstep(.31, .43, r);
+  brown = mix(vec3(.004), brown, smoothstep(.145 - soft, .145 + soft, r));
+  vec3 white = mix(vec3(.36, .335, .315), vec3(.29, .15, .12), smoothstep(.45, .95, abs(n.x)));
+  eyeIris = 1. - smoothstep(.43 - soft, .43 + soft, r);
+  float lid = (1. - .80 * smoothstep(-.02, .50, n.y)) * (1. - .28 * smoothstep(.25, .75, -n.y)) * (1. - .4 * smoothstep(.45, .95, abs(n.x)));
+  return mix(white, brown, eyeIris) * lid;
+}
+`.replace('EYE_UP', '0.');
