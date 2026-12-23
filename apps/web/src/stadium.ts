@@ -66,6 +66,7 @@ import { BallStreak } from './render/ballStreak';
 import { boardSheet } from './render/boards';
 import { stillBones } from './render/stillBones';
 import { BounceDetector, BounceMark } from './render/bounceMark';
+import { Effects, fireworks, flames, pitchDust, splinters, turfFlecks, WicketLights } from './render/effects';
 import { dressBowler, fieldingTrim, personaliseFielder } from './render/squad';
 import { OUTFITS, SQUAD, tailor, type Outfit } from './render/squadKit';
 import { applyProportions, setKit, stripUnitScaleTracks, type KitKind } from './render/proportions';
@@ -788,6 +789,7 @@ export class Stadium {
     this.ball.castShadow = true; this.scene.add(this.ball);
     this.scene.add(this.ballStreak.mesh); // Graphics V3 step 8
     this.scene.add(this.bounceMark.group); // Graphics V2: puff and scuff where the ball pitched
+    this.scene.add((this.effects=new Effects(this.night)).mesh);
     this.contactShadows = new ContactShadows(this.scene, 46); // ball + 15 actors x (2 feet + body)
     if (new URLSearchParams(location.search).get('physdiag') === '1') { this.diag = new PhysicsDiagnostics(); this.scene.add(this.diag.group); }
     this.ready = Promise.all([this.load(), this.addSky()])
@@ -1197,6 +1199,10 @@ export class Stadium {
     }
     this.ball.castShadow=true;
     // Pass 9: the crowd streams in after the match is playable; it never blocks the lobby or the first ball.
+    if(this.stumps.striker.length&&this.stumps.bowler.length){
+      this.wicketLights={striker:new WicketLights(this.stumps.striker,this.bails.striker.map(b=>b.obj)),bowler:new WicketLights(this.stumps.bowler,this.bails.bowler.map(b=>b.obj))};
+      for(const l of Object.values(this.wicketLights))this.scene.add(l.group);
+    }
     this.roundStands();
     // Player LODs (and the phone path) are part of the match, so their materials are what precompile() sees.
     this.lods = await installMatchLods(this.scene, this.shadowActors.map(a => a.root), ()=>this.quality==='low',()=>this.lightPath,()=>this.phoneDisplay,
@@ -1398,6 +1404,29 @@ export class Stadium {
   private readonly ballStreak=new BallStreak(BALL_RADIUS);
   private readonly bounceMark=new BounceMark();
   private readonly bounceDetector=new BounceDetector();
+  private effects!:Effects;
+  private wicketLights?:Record<'striker'|'bowler',WicketLights>;
+  /** What of this ball has been shown: how many of its events, and whether the end of the match has been celebrated. */
+  private shownEvents=0;
+  private celebrated=false;
+  /** Dust, grass, lights, flames and fireworks, from what the match says has happened. */
+  private showEvents(s:GameSnapshot){
+    const events=s.events??[],fx=this.effects;
+    if(events.length<this.shownEvents||s.phase==='ready')this.shownEvents=s.phase==='ready'?events.length:0;
+    // A replay or a view that begins in the middle of a ball does not fire everything at once.
+    const late=events.length-this.shownEvents>6;
+    for(const e of late?[]:events.slice(this.shownEvents)){
+      const v=this.ballVel,x=e.x??0,z=e.z??0;
+      if(e.type==='release'&&this.bowler)pitchDust(fx,this.bowler.root.position.x,this.bowler.root.position.z+.35,.25,0,.5);
+      else if(e.type==='bounce'){if(Math.abs(x)<1.7&&Math.abs(z)<11.2)pitchDust(fx,x,z,Math.min(1,Math.hypot(v.x,v.z)/34),v.x*.05,v.z*.05);else turfFlecks(fx,x,z,.35,v.x*.06,v.z*.06);}
+      else if(e.type==='dive'){const f=s.fielders?.find(f=>f.id===e.fielder);if(f)turfFlecks(fx,f.x,f.z,1,f.vx*.3,f.vz*.3);}
+      else if(e.type==='wicket-broken'&&e.end){splinters(fx,e.end==='striker'?WICKET_Z:-WICKET_Z,e.end==='striker'?1:-1);this.wicketLights?.[e.end].flash();}
+      else if(e.type==='boundary'&&e.value===6)flames(fx,Array.from({length:14},(_,i)=>{const a=(i+.5)/14*Math.PI*2;return [Math.cos(a)*(BOUNDARY.rx+4.2),Math.sin(a)*(BOUNDARY.rz+4.2)] as const;}));
+    }
+    this.shownEvents=events.length;
+    if(s.phase!=='complete')this.celebrated=false;
+    else if(!this.celebrated){this.celebrated=true;fireworks(fx);}
+  }
   /** Make the crowd cheer (0..1); used by boundaries / wickets and by tools (gfxshot). */
   cheerCrowd(strength=1){this.crowdReaction.trigger(strength);}
   /** Every player's own paint: team colours, name and number (render/teamKit.ts). */
@@ -1842,6 +1871,9 @@ export class Stadium {
     this.ballStreak.update(this.ball.position, dt, showAid, this.camera, Math.max(this.ball.scale.x, this.ballVisibility.drawnScale * .9));
     if(this.bounceDetector.step(this.ball.position.y,showAid&&!this.replaying)&&Math.abs(this.ball.position.z)<11)this.bounceMark.trigger(this.ball.position);
     this.bounceMark.update(dt);
+    if(!lobby)this.showEvents(s);
+    this.effects.update(dt);
+    if(this.wicketLights)for(const l of Object.values(this.wicketLights))l.update(dt);
     this.focusFar(lobby, dt);
     this.growGrass(lobby);
     this.farBlur.before(this.camera, this.ballVisibility.toScreen);
@@ -2710,7 +2742,7 @@ export class Stadium {
     if(isBowler||!actor.blend.settled(actor.poseSource)||(this.frame+i)%3===0)poseFielder(actor.rig,this.idleClock+i*.9,s.stage==='delivery'||a.role==='keeper'?1:0);
   }
 
-  dispose(){for(const a of this.fielders)if(!a.root.parent)this.scene.add(a.root);this.disposed=true;this.flags?.dispose();this.hairFuzz?.dispose();this.groundLight?.dispose();this.farBlur.dispose();this.nearGrass?.dispose();this.disposeLods?.();this.disposePeople?.();this.roof?.dispose();this.ribbon?.dispose();this.batArt?.dispose();this.observer.disconnect();this.bowlMixer?.stopAllAction();this.batMixer?.stopAllAction();this.fieldMixers.forEach(e=>e.mixer.stopAllAction());this.fieldMixers.clear();this.umpMixers.forEach(e=>e.mixer.stopAllAction());this.umpMixers.clear();this.scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});this.contactShadows.mesh.dispose();(this.contactShadows.mesh.material as THREE.MeshBasicMaterial).map?.dispose();this.glowSprites[0]?.material.map?.dispose();for(const sprite of this.glowSprites)sprite.material.dispose();this.turfVariation?.dispose();this.ballStreak.dispose();this.bounceMark.dispose();this.crowdVatTexture?.dispose();(this.people?.material as THREE.MeshStandardMaterial|undefined)?.map?.dispose();this.skyTexture?.dispose();this.environment?.dispose();this.sun.shadow.dispose();this.ballVisibility.dispose();this.renderer.dispose();this.renderer.domElement.remove();}
+  dispose(){for(const a of this.fielders)if(!a.root.parent)this.scene.add(a.root);this.disposed=true;this.effects.dispose();if(this.wicketLights)for(const l of Object.values(this.wicketLights))l.dispose();this.flags?.dispose();this.hairFuzz?.dispose();this.groundLight?.dispose();this.farBlur.dispose();this.nearGrass?.dispose();this.disposeLods?.();this.disposePeople?.();this.roof?.dispose();this.ribbon?.dispose();this.batArt?.dispose();this.observer.disconnect();this.bowlMixer?.stopAllAction();this.batMixer?.stopAllAction();this.fieldMixers.forEach(e=>e.mixer.stopAllAction());this.fieldMixers.clear();this.umpMixers.forEach(e=>e.mixer.stopAllAction());this.umpMixers.clear();this.scene.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});this.contactShadows.mesh.dispose();(this.contactShadows.mesh.material as THREE.MeshBasicMaterial).map?.dispose();this.glowSprites[0]?.material.map?.dispose();for(const sprite of this.glowSprites)sprite.material.dispose();this.turfVariation?.dispose();this.ballStreak.dispose();this.bounceMark.dispose();this.crowdVatTexture?.dispose();(this.people?.material as THREE.MeshStandardMaterial|undefined)?.map?.dispose();this.skyTexture?.dispose();this.environment?.dispose();this.sun.shadow.dispose();this.ballVisibility.dispose();this.renderer.dispose();this.renderer.domElement.remove();}
 }
 
 /** Height of a spectator's origin (feet) relative to the seat pan's top (stadium_seats.bin y). */

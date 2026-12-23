@@ -33,7 +33,8 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
   vec3 ray = airRays * vec3(uv * 2. - 1., 1.);
   float a = max(dot(ray.xz, ray.xz), 1e-6), b = dot(airEye.xz, ray.xz), c = dot(airEye.xz, airEye.xz) - ${(BOWL * BOWL).toFixed(1)};
   float far = min(-getViewZ(depth), (sqrt(max(b * b - a * c, 0.)) - b) / a);
-  if (ray.y > 0.) far = min(far, max(${RIM.toFixed(1)} - airEye.y, 0.) / ray.y);
+  // Out through the top of the bowl: the two limits melt into one another, or their edge would be a line across the sky.
+  if (ray.y > 0.) { float up = max(${RIM.toFixed(1)} - airEye.y, 0.) / ray.y; far = min(far, pow(pow(max(far, .1) * .01, -4.) + pow(max(up, .1) * .01, -4.), -.25) * 100.); }
   vec3 path = ray * max(far, 0.);
   float len = max(length(path), 1e-3), through = exp(-airThick * len);
   vec3 way = path / len, glow = airSky;
