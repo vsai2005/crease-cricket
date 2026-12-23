@@ -35,6 +35,7 @@ import { ROPE_LEAP, oacMemory, oacVelocity, type OacMemory,
 import { FIELD_POSITIONS, type FieldPreset } from './fieldPositions';
 import { BACKING_UP, backUp, creaseZ, inGround, makeRunners, restZ, stepRunner, timeToGround, type Runner } from './running';
 import { decideLbw, padContact, padsFor, type LbwDecision } from './lbw';
+import { atTheStumps, checkSeconds, closeLbw, computerAsks, DECISION_SECONDS, judgeLbw, OFFER_SECONDS, partnerSays, REFER, THINKS, track, umpireLbw, type Appeal, type Review } from './review';
 import { applyDelivery, createInnings, type BatterLine, type DeliveryEvent, type Dismissal, type InningsState } from './rules';
 import { isMatchState, type MatchState } from './matchState';
 
@@ -85,7 +86,9 @@ export type GameEventType =
   /** Batting verdict for the player (detail: BatVerdict, value: timing error in s when known). Emitted once per ball. */
   | 'verdict'
   /** Law 19.5: a catch at the rope parried back into the field (it can still be caught). */
-  | 'parry';
+  | 'parry'
+  /** The third umpire is asked (detail: batting, fielding or umpire), or has answered (detail: the verdict, value 1 for out). */
+  | 'review' | 'decision';
 export interface GameEvent { t: number; type: GameEventType; fielder?: number; end?: 'striker' | 'bowler'; x?: number; y?: number; z?: number; detail?: string; value?: number }
 
 export interface FielderView {
@@ -164,6 +167,11 @@ export type GameSnapshot = {
   calls?: string[];
   contact?: ContactDetail | null;
   lbw?: LbwDecision | null;
+  /** A decision that is being looked at again (review.ts); with it the ball's path up to the pad or the bat. */
+  review?: Review | null;
+  track?: Point[];
+  /** Reviews left to the batting and the fielding side; not there when the match is played without them. */
+  reviewsLeft?: { batting: number; fielding: number };
   runsThisBall?: number;
   extras?: InningsState['extras'];
   strikerId?: number;
@@ -230,6 +238,8 @@ export type CricketOptions = {
   timingScale?: number;
   overs?: number;
   wickets?: number;
+  /** Decision reviews (review.ts): how many each side may lose. Without it the umpire is always right and nobody asks. */
+  reviews?: number;
   bowler?: string;
   /** Who bowls each over (ids in bowling.ts, see bowlingAttack). Without it `bowler` bowls every over. */
   attack?: readonly string[];
@@ -376,6 +386,13 @@ interface World {
   pitchPrediction: Point | null;
   lbw: LbwDecision | null;
   dismissal: { kind: Dismissal; runner: 0 | 1; end: 'striker' | 'bowler'; reason: string } | null;
+  appeal: Appeal | null;
+  review: Review | null;
+  /** The computer has made up its mind to ask. */
+  asks: boolean;
+  /** Nothing (more) to look at: the ball can be scored. */
+  reviewed: boolean;
+  track: Point[];
   boundary: 0 | 4 | 6;
   shortRuns?: number;
   interrupted?: boolean;
@@ -445,6 +462,7 @@ function cloneWorld(w: World): World {
     hitOrigin: { ...w.hitOrigin },
     throwInfo: w.throwInfo ? { ...w.throwInfo } : null,
     dismissal: w.dismissal ? { ...w.dismissal } : null,
+    track: [...w.track],
     verdict: w.verdict ? { ...w.verdict } : null,
   };
 }
@@ -468,6 +486,8 @@ export class CricketGame {
   static attemptLog: { catching: boolean; throw: boolean; p: number; ok: boolean; dive: boolean; stretch: number; speed: number; height: number; role: string; position: string }[] & { batContacts?: BatCcdDisagreement[] } | null = null;
   private readonly autoHit: boolean;
   private readonly aiBatter: AiBatterLevel | null;
+  private readonly reviews: number;
+  private reviewsLeft = { batting: 0, fielding: 0 };
   /** The AI batter's decision for the current delivery (decided at release). */
   private aiPlan: AiDecision | null = null;
   /** Player bowling: the next delivery's requested length / line / variation (used once). */
@@ -572,6 +592,8 @@ export class CricketGame {
     this.swingAssist = options.swingAssist === true;
     this.autoHit = options.autoHit === true && options.swingAssist === true;
     this.aiBatter = options.aiBatter && AI_BATTERS[options.aiBatter] ? options.aiBatter : null;
+    this.reviews = Math.max(0, Math.trunc(options.reviews ?? 0));
+    this.reviewsLeft = { batting: this.reviews, fielding: this.reviews };
     this.timingScale = Number.isFinite(options.timingScale) ? Math.max(0.5, Math.min(2.5, options.timingScale!)) : 1;
     this.autoRun = options.autoRun !== false;
     this.wind = { x: options.wind?.x ?? 0, y: 0, z: options.wind?.z ?? 0 };
@@ -651,7 +673,7 @@ export class CricketGame {
       // match dropped nearly every catch and the next held them all.
       rng: ((this.seed ^ 0x5f3759df) + Math.imul(this.deliveryCount, 0x9e3779b9)) | 0,
       batTouched: false, bodyTouched: false, fielderTouched: false, bouncesAtBat: 0, possessed: false, contactT: -1, passedT: -1, releasedT: -1,
-      wide: false, noBall: false, calls: [], pitchPoint: null, pitchPrediction: null, lbw: null, dismissal: null, boundary: 0,
+      wide: false, noBall: false, calls: [], pitchPoint: null, pitchPrediction: null, lbw: null, dismissal: null, appeal: null, review: null, asks: false, reviewed: false, track: [], boundary: 0,
       runsCompleted: 0, runActive: false, runDecisionT: 0, runCheckT: 0, crossedAtBoundary: false, throwRuns: null, runsDeclined: false, throwInfo: null, runReturned: false,
       broken: { striker: false, bowler: false }, wicketImpacts: {}, deadT: -1, deadReason: '', primary: -1, primaryT: Infinity, secondary: -1,
       nextPlanT: 0, heldSinceT: -1, events: [], strikerBody: { x: -0.65 * this.hand, z: 9.5 },
@@ -922,7 +944,7 @@ export class CricketGame {
 
   private manualCanRun(): boolean {
     const w = this.world;
-    return this.phase === 'flight' && w.batTouched && !w.boundary && !w.dismissal;
+    return this.phase === 'flight' && w.batTouched && !w.boundary && !w.dismissal && !(this.reviews && w.stage === 'dead');
   }
 
   callManualRun(call: 'run' | 'stop'): boolean {
@@ -1070,6 +1092,7 @@ export class CricketGame {
     this.delivery = null;
     this.innings = this.newInnings();
     this.giveBall();
+    this.reviewsLeft = { batting: this.reviews, fielding: this.reviews };
     this.battingConfidence.reset();
     this.history = [];
     this.memory = [];
@@ -1086,6 +1109,7 @@ export class CricketGame {
     return {
       innings: this.innings, history: [...this.history], memory: [...this.memory], rng: live ? this.rngBefore : this.deliveryRng.state,
       confidence: this.battingConfidence.entries(), paceStep: this.paceStep, field: this.fieldChoice,
+      ...(this.reviews ? { reviews: [this.reviewsLeft.batting, this.reviewsLeft.fielding] as [number, number] } : {}),
     };
   }
 
@@ -1102,6 +1126,7 @@ export class CricketGame {
     this.battingConfidence.reset(saved.confidence);
     this.paceStep = saved.paceStep;
     this.fieldChoice = saved.field;
+    if (this.reviews && saved.reviews) this.reviewsLeft = { batting: Math.min(this.reviews, saved.reviews[0]), fielding: Math.min(this.reviews, saved.reviews[1]) };
     this.giveBall();
     this.world = this.freshWorld();
     return true;
@@ -1111,9 +1136,10 @@ export class CricketGame {
     const w=this.world;
     if(w.interrupted && this.resultClock<1.35)return 'DeadBall';
     if(w.stage==='runup' && this.deliveryCount===1 && time<Math.min(1.3,this.releaseT))return 'NewBall';
+    if(w.review&&!w.reviewed)return w.review.by==='umpire'&&w.review.stage==='check'&&w.review.clock<1.6?'TV':w.review.stage==='done'&&w.review.verdict==='overturned'&&w.review.clock<1.25?'Cancel':undefined;
     if(w.stage!=='result')return;
     if(w.revoked)return this.resultClock<1.3?'TV':this.resultClock<2.55?'Cancel':undefined;
-    if((w.dismissal?.kind==='run-out'||w.dismissal?.kind==='stumped') && this.resultClock<1.3)return 'TV';
+    if(!this.reviews && (w.dismissal?.kind==='run-out'||w.dismissal?.kind==='stumped') && this.resultClock<1.3)return 'TV';
     if(w.shortRuns && !w.boundary && this.resultClock<1.25)return 'ShortRun';
     if(w.deadReason==='timeout' && this.resultClock<1.3)return 'DeadBall';
   }
@@ -1189,6 +1215,9 @@ export class CricketGame {
       calls: [...w.calls],
       contact: w.contact ? { ...w.contact } : null,
       lbw: w.lbw,
+      review: w.review && runningPhase !== 'ready' ? { ...w.review } : null,
+      ...(w.review && runningPhase !== 'ready' ? { track: w.track } : {}),
+      ...(this.reviews ? { reviewsLeft: { ...this.reviewsLeft } } : {}),
       runsThisBall: w.runsCompleted,
       extras: { ...this.innings.extras },
       strikerId,
@@ -1237,6 +1266,7 @@ export class CricketGame {
     w.tick += 1;
     const time = w.tick * STEP;
     if (this.phase === 'result') { this.stepJolt(time); this.stepResult(); return; }
+    if (w.review && !w.reviewed) { this.stepReview(); return; }
     if ((w.stage === 'runup' && time > this.releaseT - 0.1) || w.stage === 'delivery' || (w.stage === 'in-play' && !w.batTouched && time - w.passedT < this.historyWin)) this.checkpoint();
     this.stepAcross();
     if (w.stage === 'runup') {
@@ -1249,6 +1279,7 @@ export class CricketGame {
     }
     { const o = w.ball.orientation, p = w.prevOrientation; p.x = o.x; p.y = o.y; p.z = o.z; p.w = o.w; }
     this.stepBall(time);
+    if (this.reviews && !w.bodyTouched && !w.batTouched && w.held < 0 && w.stage !== 'dead' && w.tick % 3 === 0) w.track.push(copyPoint({ x: 0, y: 0, z: 0 }, w.ball.position));
     this.stepJolt(time);
     // Unstruck verdict once no late (latency-compensated) contact can still arrive: batSample accepts contact until
     // passedT + LIVE_GRACE + 0.05.
@@ -1598,7 +1629,15 @@ export class CricketGame {
       const vn = (v.x * nx + v.z * nz) / nl;
       if (vn < 0) { v.x -= 1.25 * vn * nx / nl; v.z -= 1.25 * vn * nz / nl; }
       v.x *= 0.35; v.z *= 0.35; v.y = Math.abs(v.y) * 0.2;
-      if (w.lbw.out) this.setDismissal('lbw', 0, 'striker', w.lbw.reason, time);
+      if (this.reviews && !w.noBall && !w.wide && !this.innings.freeHitNext) {
+        // The umpire says what he thinks he saw. What really happened is kept for a review.
+        const at = atTheStumps(atImpact, this.scratch), out = umpireLbw(w.lbw, at, strokeAttempted, () => this.rand());
+        w.track.push({ ...impact });
+        w.appeal = { kind: 'lbw', onField: out, bat: w.batTouched, tracking: track(w.lbw, at), strokeAttempted, margin: 0, runner: 0, end: 'striker', reason: 'Out: LBW', t: time, close: out || closeLbw(w.lbw, at, strokeAttempted) };
+        if (out) this.setDismissal('lbw', 0, 'striker', 'Out: LBW', time);
+        else this.event({ type: 'not-out', detail: 'Not out' });
+      }
+      else if (w.lbw.out) this.setDismissal('lbw', 0, 'striker', w.lbw.reason, time);
       else this.event({ type: 'not-out', detail: w.lbw.reason });
       return;
     }
@@ -2158,9 +2197,19 @@ export class CricketGame {
         if (catching && w.batTouched) {
           this.event({ type: 'catch', fielder: f.id, x: at.x, y: at.y, z: at.z });
           // A catch is a dismissal only when the ball has not touched the ground since the bat and the delivery allows it.
-          this.setDismissal('caught', 0, 'striker', `Caught by ${f.position}`, time);
+          const behind = this.reviews > 0 && f.role === 'keeper' && w.contactQuality === 'edge' && !w.noBall && !this.innings.freeHitNext;
+          // A thin edge is a small sound: now and then the umpire does not hear it.
+          const heard = !behind || this.rand() > .16;
+          if (behind) w.appeal = { kind: 'caught', onField: heard, bat: true, tracking: null, strokeAttempted: true, margin: 0, runner: 0, end: 'striker', reason: `Caught by ${f.position}`, t: w.contactT, close: true };
+          if (heard) this.setDismissal('caught', 0, 'striker', `Caught by ${f.position}`, time);
+          else this.event({ type: 'not-out', detail: 'Not out' });
         } else {
           this.event({ type: 'collect', fielder: f.id, x: at.x, y: at.y, z: at.z });
+          // Beaten, taken by the keeper, everybody up: once in a while the umpire hears an edge that was not there.
+          if (this.reviews && this.batControl === 'classic' && f.role === 'keeper' && w.stroke?.quality === 'miss' && !w.batTouched && !w.bodyTouched && !w.noBall && !w.wide && !this.innings.freeHitNext && w.ball.bounces <= 1 && at.y > .3 && this.rand() < .05) {
+            w.appeal = { kind: 'caught', onField: true, bat: false, tracking: null, strokeAttempted: true, margin: 0, runner: 0, end: 'striker', reason: `Caught by ${f.position}`, t: w.passedT, close: true };
+            this.setDismissal('caught', 0, 'striker', `Caught by ${f.position}`, time);
+          }
         }
       } else {
         // Dropped / misfielded: the ball deflects off the hands and stays live.
@@ -2356,11 +2405,12 @@ export class CricketGame {
       const at = this.runnerForEnd(end);
       if (at === null) continue;
       const r = w.runners[at];
-      if (inGround(r, end)) continue;
+      if (inGround(r, end) && !this.justHome(r, end)) continue;
       this.jolt?.removeBail(end);
       w.broken[end] = true;
       this.event({ type: 'wicket-broken', end, fielder: f.id, detail: 'by hand' });
-      this.runOutOrStumping(end, at, f, time);
+      if (inGround(r, end)) this.refer('run-out', end, at, 'Not out', time);
+      else this.runOutOrStumping(end, at, f, time);
       return;
     }
   }
@@ -2375,16 +2425,37 @@ export class CricketGame {
     return Math.abs(a.z - stumpsZ) <= Math.abs(b.z - stumpsZ) ? 0 : 1;
   }
 
+  /** How far inside (above 0) or short of his ground a batter is (m). */
+  private marginAt(r: Runner, end: 'striker' | 'bowler'): number { return end === 'striker' ? r.ground - creaseZ(end) : creaseZ(end) - r.ground; }
+
+  /** He made his ground a moment ago and is still slowing down: the wicket is broken all the same, and the umpires ask. */
+  private justHome(r: Runner, end: 'striker' | 'bowler'): boolean {
+    return this.reviews > 0 && !this.world.runActive && Math.abs(r.v) > .8 && this.marginAt(r, end) < REFER.home + (r.diving ? .3 : 0);
+  }
+
+  /** Too close to call: the umpire draws the television in the air. The ball is dead until the answer comes. */
+  private refer(kind: 'run-out' | 'stumped', end: 'striker' | 'bowler', runner: 0 | 1, reason: string, time: number): void {
+    const w = this.world;
+    if (w.appeal?.onField === null || w.dismissal) return;
+    w.appeal = { kind, onField: null, bat: w.batTouched, tracking: null, strokeAttempted: w.strokeAttempted, margin: this.marginAt(w.runners[runner], end), runner, end, reason, t: time, close: true };
+    w.stage = 'dead'; w.deadReason = kind; w.deadT = time;
+    this.event({ type: 'dead', detail: 'referred' });
+  }
+
   private runOutOrStumping(end: 'striker' | 'bowler', runner: 0 | 1, f: Fielder, time: number): void {
     const w = this.world;
     const r = w.runners[runner];
     const notRunning = !w.runActive && r.state !== 'running' && r.state !== 'returning' && r.state !== 'turning';
+    const close = this.reviews > 0 && this.marginAt(r, end) > -REFER.short && !(this.batControl === 'live' && !w.batTouched);
     // Stumping (Law 25/39): keeper, striker out of ground at the striker's end, not attempting a run, legal ball or wide.
     if (end === 'striker' && runner === 0 && f.role === 'keeper' && notRunning && !w.noBall && !w.batTouched) {
-      this.setDismissal('stumped', 0, 'striker', 'Stumped', time);
+      if (close && !this.innings.freeHitNext) this.refer('stumped', end, 0, 'Stumped', time);
+      else this.setDismissal('stumped', 0, 'striker', 'Stumped', time);
       return;
     }
-    this.setDismissal('run-out', runner, end, `Run out at the ${end === 'striker' ? "striker's" : "bowler's"} end`, time);
+    const reason = `Run out at the ${end === 'striker' ? "striker's" : "bowler's"} end`;
+    if (close) this.refer('run-out', end, runner, reason, time);
+    else this.setDismissal('run-out', runner, end, reason, time);
   }
 
   private wicketBroken(end: 'striker' | 'bowler', how: 'bowled' | 'ball' | 'unfielded', time: number): void {
@@ -2396,6 +2467,7 @@ export class CricketGame {
     // Direct hit after a fielder touched it: run-out if the batter is out of ground.
     const at = this.runnerForEnd(end);
     if (at !== null && !inGround(w.runners[at], end)) this.runOutOrStumping(end, at, w.fielders[w.throwInfo?.thrower ?? 0], time);
+    else if (at !== null && this.justHome(w.runners[at], end)) this.refer('run-out', end, at, 'Not out', time);
   }
 
   private setDismissal(kind: Dismissal, runner: 0 | 1, end: 'striker' | 'bowler', reason: string, time: number): void {
@@ -2676,6 +2748,7 @@ export class CricketGame {
   private finishDelivery(): void {
     const w = this.world;
     if (this.phase === 'result') return;
+    if (this.reviews && !w.reviewed) { w.review ??= this.openReview(); if (w.review) return; w.reviewed = true; }
     if (!w.verdict && !w.batTouched && w.releasedT >= 0) this.decideMiss(w.tick * STEP);
     const d = this.delivery;
     const dismissal = w.dismissal;
@@ -2729,6 +2802,77 @@ export class CricketGame {
     for (const f of w.fielders) this.sendToSpot(f);
   }
 
+  // ------------------------------------------------------------------------------------------------------------
+  // Reviews (review.ts)
+  // ------------------------------------------------------------------------------------------------------------
+
+  /** The ball is dead: is there anything to look at again, and does anybody ask? */
+  private openReview(): Review | null {
+    const w = this.world, a = w.appeal, left = { ...this.reviewsLeft };
+    if (!a || !a.close) return null;
+    if (a.onField === null) {
+      this.event({ type: 'review', detail: 'umpire' });
+      return { appeal: a, by: 'umpire', stage: 'check', clock: 0, limit: checkSeconds(a), out: a.margin < 0, verdict: 'stands', advice: 'not sure', left };
+    }
+    if (w.dismissal && (!a.onField || w.dismissal.kind !== a.kind)) return null; // out in another way
+    const by = a.onField ? 'batting' : 'fielding';
+    if (left[by] <= 0) return null;
+    const impact = w.lbw?.impact, answer = a.kind === 'lbw'
+      ? judgeLbw(a.tracking!, a.bat, a.onField, a.strokeAttempted, (impact?.x ?? 0) * this.hand > 0 ? 'off' : 'leg')
+      : { out: a.bat, verdict: a.bat === a.onField ? 'stands' as const : 'overturned' as const };
+    const wins = answer.verdict === 'overturned', call = answer.verdict === "umpire's call", player = (by === 'fielding') === !!this.aiBatter;
+    const { config, wickets, legalBalls } = this.innings, balls = config.overs * config.ballsPerOver - legalBalls;
+    // The last pair, or the last two overs with a review to spend.
+    const last = config.wickets - wickets <= 2 || balls <= Math.min(12, config.ballsPerOver);
+    w.asks = !player && computerAsks(wins, call, left[by], last, this.rand());
+    if (!player && !w.asks) return null;
+    if (w.asks) this.event({ type: 'review', detail: by });
+    return { appeal: a, by, stage: 'offer', clock: 0, limit: player ? OFFER_SECONDS : THINKS, ...answer, advice: partnerSays(wins, call, this.rand()), left };
+  }
+
+  /** The player's answer to the offer of a review: ask for it, or accept the decision. */
+  askReview(take: boolean): boolean {
+    const w = this.world, r = w.review;
+    if (!r || r.stage !== 'offer' || w.asks || w.reviewed || this.phase === 'paused') return false;
+    if (take) { this.event({ type: 'review', detail: r.by }); this.startCheck(r); } else r.clock = r.limit;
+    return true;
+  }
+
+  /** Go straight to the answer. */
+  skipReview(): boolean {
+    const r = this.world.review;
+    if (!r || r.stage !== 'check' || this.phase === 'paused') return false;
+    r.clock = r.limit;
+    return true;
+  }
+
+  private startCheck(r: Review): void { r.stage = 'check'; r.clock = 0; r.limit = checkSeconds(r.appeal); }
+
+  private stepReview(): void {
+    const w = this.world, r = w.review!, a = r.appeal;
+    r.clock += STEP;
+    if (r.clock < r.limit) return;
+    if (r.stage === 'offer') {
+      if (w.asks) { this.startCheck(r); return; }
+      w.reviewed = true; w.review = null; // the decision is accepted
+    } else if (r.stage === 'check') {
+      r.stage = 'done'; r.clock = 0; r.limit = DECISION_SECONDS;
+      if (r.by !== 'umpire' && r.verdict === 'stands') this.reviewsLeft[r.by]--;
+      r.left = { ...this.reviewsLeft };
+      this.event({ type: 'decision', detail: r.verdict, value: r.out ? 1 : 0 });
+      if (r.out && !w.dismissal) {
+        // Given out after all: nothing that happened afterwards counts.
+        if (a.kind === 'lbw' || a.kind === 'caught') { w.boundary = 0; w.runsCompleted = 0; w.shortRuns = 0; w.crossedAtBoundary = false; w.throwRuns = null; }
+        this.setDismissal(a.kind, a.runner, a.end, a.reason, w.tick * STEP);
+      } else if (!r.out && w.dismissal) {
+        w.runners[w.dismissal.runner].state = 'stopped';
+        w.dismissal = null; w.deadReason = 'review';
+      }
+      return;
+    } else w.reviewed = true;
+    this.finishDelivery();
+  }
+
   /** Reducer convention: the run-out batter is the one at `brokenEnd` after rotating by completed runs. */
   private brokenEndForReducer(runner: 0 | 1): 'striker-end' | 'bowler-end' {
     const w = this.world;
@@ -2774,7 +2918,7 @@ export class CricketGame {
       if (r.target === 'bowler' && r.dir === 0 && r.x !== laneX) { const d = laneX - r.x; r.x += Math.sign(d) * Math.min(Math.abs(d), 2.0 * STEP); }
     }
     const home = w.fielders.every(f => { const spot = this.waitingSpot(f); return Math.hypot(f.x - spot.x, f.z - spot.z) < 1.5; });
-    const review=w.revoked||w.dismissal?.kind==='run-out'||w.dismissal?.kind==='stumped';
+    const review=w.revoked||!this.reviews&&(w.dismissal?.kind==='run-out'||w.dismissal?.kind==='stumped');
     const hold=review?2.65:w.shortRuns||w.deadReason==='timeout'?1.35:RESULT_DELAY;
     if (this.resultClock >= hold && (home || this.resultClock >= RESULT_MAX)) {
       // Anyone still on the way (e.g. a close catcher moving to the deep after a field change) keeps walking during
@@ -2797,3 +2941,4 @@ export async function createCricketGame(options: CricketOptions = {}): Promise<C
 }
 
 export { estimateFace, closestOnBat, batAt };
+export { REVIEWS, stepAt, stepsOf, checkSeconds, type Appeal, type Review, type ReviewKind, type Step, type Tracking } from './review';

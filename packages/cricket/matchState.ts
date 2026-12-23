@@ -13,6 +13,8 @@ export interface MatchState {
   confidence: [batter: number, level: number][];
   paceStep: number;
   field: 'attack' | 'defend' | null;
+  /** Reviews left to the batting and the fielding side, in a match that has them. */
+  reviews?: [batting: number, fielding: number];
 }
 
 type Fields = Record<string, unknown>;
@@ -52,6 +54,7 @@ export function isMatchState(value: unknown, config: MatchConfig): value is Matc
   if (!fields(extras) || !['wides', 'noBalls', 'byes', 'legByes'].every(k => count(extras[k]))) return false;
   if (!fields(bowler) || !['balls', 'runs', 'wickets'].every(k => count(bowler[k])) || typeof i.freeHitNext !== 'boolean') return false;
 
+  if (value.reviews !== undefined && !(Array.isArray(value.reviews) && value.reviews.length === 2 && value.reviews.every(n => count(n, 9)))) return false;
   return Number.isInteger(value.rng) && count(value.paceStep, 2) && (value.field === null || value.field === 'attack' || value.field === 'defend')
     && confidence.every((c: unknown) => Array.isArray(c) && count(c[0], batters.length - 1) && typeof c[1] === 'number' && c[1] >= 0 && c[1] <= 1);
 }
