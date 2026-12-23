@@ -351,6 +351,11 @@ class PhysicsDiagnostics {
 /** What stands round the field, and what is only drawn into it: neither lights nor hides a player. */
 const ROUND_THE_GROUND = /^(stadium_batch|PhoneShell|CrowdPeople|Crowd|LateSky|Ribbon|FloodlightGlow|BigScreen|BoardGlow|PhoneTorches|StandSigns|ReviewScene|Sky)/;
 
+/** A man who dived and has the ball: this long after he gathered it he is on his feet and begins to throw (s). */
+const RISES = .27;
+/** Taking a catch in to the chest (s). */
+const DRAWS_IN = .62;
+
 /** See Stadium.setTelevision. */
 export interface Television {
   shot:Picture;
@@ -615,6 +620,21 @@ export class Stadium {
   }
   /** A recorded upper body over whatever the legs do. `only`: just these bones of it. */
   private layer(actor:Actor,name:RecordedName,seconds:number,weight:number,only?:RegExp){const clip=this.moves.get(name);if(clip&&weight>0)layerPose(actor.rig,clip,seconds,weight,only);}
+  /** Who has just caught it: when, and where he had his hands (as he sees it). The match lets him run on at once; he draws the ball in to his chest first. */
+  private readonly caught=new Map<Actor,{t:number;at:number;point:THREE.Vector3}>();
+  private keepCatch(actor:Actor,a:FielderView,s:GameSnapshot,speed:number,stride:number,keeper:boolean):boolean{
+    const e=s.phase==='result'?s.events?.filter(x=>x.type==='catch'&&x.fielder===a.id).at(-1):undefined;
+    if(!e){if(s.phase!=='result')this.caught.delete(actor);return false;}
+    let held=this.caught.get(actor);
+    if(!held||held.t!==e.t){actor.root.updateMatrixWorld(true);this.caught.set(actor,held={t:e.t,at:this.idleClock,point:actor.root.worldToLocal(new THREE.Vector3(e.x??a.x,e.y??1.2,e.z??a.z))});}
+    const since=this.idleClock-held.at;
+    if(since>DRAWS_IN)return false;
+    const clip=keeper?'Keep_Take':'Field_Catch';
+    if(speed<=RUN_FROM)return this.poseFielderClipAt(actor,clip,.16+since,false,false,held.point);
+    if(!this.poseFielderRunAt(actor,stride,speed))return false;
+    actor.root.updateMatrixWorld(true);receive(actor.rig,.16+since,held.point,keeper);actor.poseSource=clip;
+    return true;
+  }
   /** At ease, each man in his own time: arms hanging, the weight on one leg, now and then hands on the hips. */
   private poseStanding(actor:Actor,i:number):boolean{
     if(!this.poseFielderClipAt(actor,i%4===2?'Stand_Hips':'Stand_Easy',this.idleClock+i*1.73,true))return this.poseFielderClipAt(actor,'UAL_Idle',this.idleClock+i*.91,true);
@@ -668,7 +688,7 @@ export class Stadium {
       party.start(fs,(out==='caught'?last('catch'):out==='run-out'?last('throw')??last('collect'):undefined)??bowler,this.hand==='left'?-1:1,id=>{
         const f=fs.find(x=>x.id===id),actor=f&&this.actorFor(f,s),fell=actor&&this.dived.get(actor);
         return fell==null||!actor?0:Math.max(0,this.fieldClipDuration(actor,f!.role==='keeper'?this.keeperDiveClip:'Field_Dive',1)-(this.idleClock-fell));
-      });
+      },out==='caught'?DRAWS_IN-.08:undefined);
     }else if(!this.partyWanted&&party.active)party.end();
     party.step(this.lastDt,fs);
   }
@@ -2730,11 +2750,14 @@ export class Stadium {
     if(a.state==='dive')this.dived.set(actor,this.idleClock-stateTime);
     else if(a.state==='recover'||s.stage==='runup'||s.stage==='delivery')this.dived.delete(actor);
     const fell=this.dived.get(actor);
-    if(fell!==undefined&&(a.state==='return'||s.phase==='result')){
-      const clip:FieldClipName=isKeeper?this.keeperDiveClip:'Field_Dive',lying=this.idleClock-fell;
+    // With the ball in his hand he gets up too, faster, and only then takes his arm back.
+    const risen=a.hasBall&&(a.state==='collect'||a.state==='prepare-throw'&&stateTime<RISES);
+    if(fell!==undefined&&(a.state==='return'||s.phase==='result'||risen)){
+      const clip:FieldClipName=isKeeper?this.keeperDiveClip:'Field_Dive',lying=this.idleClock-fell+(a.state==='prepare-throw'?stateTime:0);
       if(lying<this.fieldClipDuration(actor,clip,1)-.02&&this.poseFielderClipAt(actor,clip,lying))return;
       this.dived.delete(actor);
     }
+    if(this.keepCatch(actor,a,s,Math.hypot(a.vx,a.vz),stride,isKeeper))return;
     if(this.party.has(a.id)){this.poseParty(actor,a,stride,i);return;}
     // As the ball is bowled only the keeper hops and the close catchers get down. The rest of the field waits still, watching.
     const nearBat=isKeeper||Math.hypot(a.x,a.z-WICKET_Z)<14;

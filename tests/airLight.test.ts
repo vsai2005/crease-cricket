@@ -46,7 +46,7 @@ it('stands in for the fog on Performance, day and night, and leaves the pictures
       airInFog(night);
       const { fog_fragment: paint, fog_vertex: place, fog_pars_vertex, fog_pars_fragment } = THREE.ShaderChunk;
       expect(paint).toContain('if (fogNear < 1000.)'); expect(paint).not.toMatch(/NaN|undefined|Infinity/);
-      expect(paint.includes('1.3025')).toBe(!night); // brighter towards the sun, by day only
+      expect(paint.includes('1.09 -')).toBe(!night); // brighter towards the sun, by day only
       expect(place).toContain('vFogWay = mvPosition.xyz * mat3(viewMatrix)');
       for (const part of [fog_pars_vertex, fog_pars_fragment]) expect(part).toContain('varying vec3 vFogWay');
     }

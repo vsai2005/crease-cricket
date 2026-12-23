@@ -33,8 +33,9 @@ export class WicketParty {
   private readonly men = new Map<number, Man>();
   private readonly shown = new Map<number, FielderView>();
 
-  /** `star`: who took the wicket. `lying`: seconds a man still needs to get up from a dive. */
-  start(fielders: readonly FielderView[], star: number, side: 1 | -1, lying: (id: number) => number = () => 0): void {
+  /** `star`: who took the wicket. `lying`: seconds a man still needs to get up from a dive. `holds`: how long
+   * he stands with it before he runs. */
+  start(fielders: readonly FielderView[], star: number, side: 1 | -1, lying: (id: number) => number = () => 0, holds = .12): void {
     this.men.clear(); this.shown.clear(); this.clock = 0;
     const hero = fielders.find(f => f.id === star), bowler = fielders.find(f => f.role === 'bowler'), keeper = fielders.find(f => f.role === 'keeper');
     if (!hero || !bowler) { this.active = false; this.centre = null; return; }
@@ -55,7 +56,7 @@ export class WicketParty {
     const share = Math.min(gap, 1.02), mean = ring.reduce((s, m, i) => s + m.a - i * share, 0) / Math.max(1, ring.length);
     const place = (id: number, f: FielderView, mood: Mood, wait: number, slot: { x: number; z: number }) =>
       this.men.set(id, { x: f.x, z: f.z, vx: 0, vz: 0, facing: f.facing, mood, wait: wait + lying(id), slot, there: 0 });
-    place(hero.id, hero, 'star', .12, c);
+    place(hero.id, hero, 'star', holds, c);
     ring.forEach((m, i) => { const a = mean + i * share; place(m.f.id, m.f, 'mate', .22 + .05 * (i * 5 % 4), { x: c.x + Math.sin(a) * 1.02, z: c.z + Math.cos(a) * 1.02 }); });
   }
 

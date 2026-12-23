@@ -43,8 +43,9 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
     vec2 from = (airEye.xz - airSlope * airEye.y) * ${(1 / ROOF_SPAN).toFixed(6)} + .5, along = (path.xz - airSlope * path.y) * ${(1 / ROOF_SPAN).toFixed(6)};
     float soft = log2(max(1., length(along) * ${(256 / SAMPLES).toFixed(1)})), lit = 0.;
     for (int i = 0; i < ${SAMPLES}; i++) lit += textureLod(airShade, from + along * ((float(i) + .5) * ${(1 / SAMPLES).toFixed(4)}), soft).r;
-    // Dust throws light forward: the haze is brightest towards the sun.
-    glow += airSunlight * lit * ${(1 / SAMPLES).toFixed(4)} * .6975 / pow(1.3025 - 1.1 * dot(way, airSun), 1.5);
+    // Dust throws light forward: the haze is brightest towards the sun, about three times as bright as to the side. (It was ten times,
+    // and the stands under the sun went as pale as if they were out of focus.)
+    glow += airSunlight * lit * ${(1 / SAMPLES).toFixed(4)} * .91 / pow(1.09 - .6 * dot(way, airSun), 1.5);
   }
   vec3 color = inputColor.rgb * through + glow * (1. - through);
   if (airDay < .5) for (int i = 0; i < ${LAMPS}; i++) {
@@ -100,8 +101,8 @@ export function airInFog(night: boolean): void {
   if (fogNear < 1000.) {
     float airSquare = dot(vFogWay, vFogWay), airPart = inversesqrt(airSquare + 1e-4), airShare = max(airSquare * airPart - 10., 0.) * ${air.thickness.toFixed(5)};
     airShare -= airShare * airShare * .5;
-    ${night ? `const vec3 airGlow = ${v(sky)};` : `float airAhead = inversesqrt(1.3025 - 1.1 * airPart * dot(vFogWay, ${v(toSun)}));
-    vec3 airGlow = ${v(sky)} + ${v(sun.clone().multiplyScalar(.6975))} * (airAhead * airAhead * airAhead);`}
+    ${night ? `const vec3 airGlow = ${v(sky)};` : `float airAhead = inversesqrt(1.09 - .6 * airPart * dot(vFogWay, ${v(toSun)}));
+    vec3 airGlow = ${v(sky)} + ${v(sun.clone().multiplyScalar(.91))} * (airAhead * airAhead * airAhead);`}
     // The colour is ready for the screen here; light adds up before that (a square root is close enough).
     gl_FragColor.rgb = sqrt(mix(gl_FragColor.rgb * gl_FragColor.rgb, airGlow, airShare));
   }

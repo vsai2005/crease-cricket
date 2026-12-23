@@ -31,6 +31,10 @@ describe('the celebration after a wicket', () => {
     expect(p.mood(deep.id)).toBe('star'); expect(p.has(bowler.id)).toBe(true);
     expect(Math.hypot(p.centre!.x - deep.x, p.centre!.z - deep.z)).toBeLessThanOrEqual(9.01);
   });
+  it('lets the man who caught it draw the ball in before he runs', () => {
+    const fs = field(), deep = fs.filter(f => f.role === 'fielder')[4], run = (holds?: number) => { const p = new WicketParty(); p.start(fs, deep.id, 1, undefined, holds); for (let t = 0; t < .5; t += DT) p.step(DT, fs); const v = p.view(deep); return Math.hypot(v.x - deep.x, v.z - deep.z); };
+    expect(run(.54)).toBeLessThan(.01); expect(run()).toBeGreaterThan(.4);
+  });
   it('has its own camera, and gives the picture back', () => {
     const g = new CricketGame({ seed: 5, difficulty: 'club' }), d = new CameraDirector(), s = { ...g.getSnapshot(), phase: 'result' as const, stage: 'result' as const };
     const view = { lobby: false, hand: 'right' as const, aspect: 2, replay: false };
