@@ -82,7 +82,9 @@ export class Coats {
     if (!coat) {
       const uniforms: Record<string, { value: unknown }> = {
         opClothNormal: { value: folds }, opClothShade: { value: creases }, opBadge: { value: bones * 4 },
-        opSky: { value: new THREE.Color(this.night ? '#8b9cc4' : '#c2cddd') }, opGround: { value: new THREE.Color(this.night ? '#4a5836' : '#7c7d52') },
+        // As the photograph of the ground has it (groundLight.ts, measured in the middle of the pitch): by day the turf and the pitch throw up
+        // more light than the sky sends down on a man in the shade, by night nearly all of it.
+        opSky: { value: this.night ? new THREE.Color(.26, .33, .55) : new THREE.Color(.66, .76, .98) }, opGround: { value: this.night ? new THREE.Color(.62, .57, .39) : new THREE.Color(.86, .73, .44) },
         kitDyes: { value: this.dyes }, kitMarks: { value: marks ?? none() },
       };
       SAMPLERS.forEach(([, name], i) => { uniforms[name] = { value: maps[i] }; });

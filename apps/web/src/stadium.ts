@@ -47,6 +47,7 @@ import { ClothMotion } from './render/clothMotion';
 import { FUZZ_REACH, HairFuzz } from './render/hairFuzz';
 import { NearGrass } from './render/nearGrass';
 import { FarBlur } from './render/farBlur';
+import { airInFog } from './render/airLight';
 import { GROUND_LIGHT, GroundLight, STANDS_LIGHT } from './render/groundLight';
 import { addFloodlightGlow, BigScreen, ContactShadows, LAMPS } from './stadiumDressing';
 import { AIR, AMBIENT, DIRECTIONAL_LIGHT, FLOODLIGHT_EMISSIVE, gradedNeutral, NO_SHADOW_PROPS, shadowFrame, SKY_BACKGROUND, STANDS_AT_NIGHT, SUN_POSITION, skyPeakAzimuth, skyYawToKey, STADIUM_FOG, TONE_EXPOSURE, toneCurve, stadiumMSAA } from './stadiumLighting';
@@ -766,6 +767,7 @@ export class Stadium {
     host.appendChild(this.renderer.domElement);
     this.renderer.domElement.addEventListener('webglcontextlost', () => { if (!this.disposed) this.onContextLost?.(); });
     const fogRange = STADIUM_FOG[this.night ? 'night' : 'day'];
+    airInFog(this.night);
     this.scene.fog = this.fog = new THREE.Fog(this.night ? '#788ca9' : '#c9cdd0', fogRange.near, fogRange.far);
     this.scene.background = this.fog.color.clone();
     this.camera.position.set(2.4, 3.3, 15.5);
@@ -1856,7 +1858,7 @@ export class Stadium {
     this.ballWasHeld=heldNow;this.ballDrawn.copy(this.ball.position);
     this.aimPlayers(s, dt);
     this.moveCloth(s.time, dt);
-    this.hairFuzz?.show(!this.lightPath&&!this.cameraActive&&!!this.bowler?.root.visible&&this.bowler.root.position.distanceTo(this.camera.position)<FUZZ_REACH);
+    this.hairFuzz?.show(!this.cameraActive&&!!this.bowler?.root.visible&&this.bowler.root.position.distanceTo(this.camera.position)<FUZZ_REACH*(this.lightPath?.7:1));
     this.diag?.update(s);
     if(this.debug){this.camera.position.set(...this.debug.pos);this.camera.lookAt(...this.debug.look);this.updateShadowCamera('inspect');this.updateContactShadows();this.renderer.shadowMap.needsUpdate=true;this.ballVisibility.draw(this.scene,this.camera,this.ball.position,this.ballVisibilityMode,false,false);return;}
     this.updateShadowCamera(this.director.state);

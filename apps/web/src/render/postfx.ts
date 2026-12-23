@@ -174,7 +174,7 @@ export class WebGLPostChain implements PostChain {
     this.lut = gradeLut();
     const lut = new LUT3DEffect(this.lut, { blendFunction: BlendFunction.NORMAL });
     const smaa = new SMAAEffect({ preset: ultra ? SMAAPreset.HIGH : SMAAPreset.MEDIUM });
-    const grade = new EffectPass(camera, ...(this.air ? [new AirEffect(this.air)] : []), bloom, tone, lut, new BallAidEffect(this.aid)), last = new EffectPass(camera, smaa);
+    const grade = new EffectPass(camera, ...(this.air ? [new AirEffect(this.air, camera as THREE.PerspectiveCamera)] : []), bloom, tone, lut, new BallAidEffect(this.aid)), last = new EffectPass(camera, smaa);
     composer.addPass(grade);
     composer.addPass(last);
     const blur = bloom.mipmapBlurPass as unknown as { downsamplingMaterial: THREE.Material; upsamplingMaterial: THREE.Material };

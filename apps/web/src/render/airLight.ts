@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Effect, EffectAttribute } from 'postprocessing';
+import { AIR, SUN_POSITION } from '../stadiumLighting';
 import { ROOF_SPAN, type RoofShade } from './roofShade';
 
 /**
@@ -56,8 +57,8 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
 }`;
 
 export class AirEffect extends Effect {
-  private eye?: THREE.PerspectiveCamera;
-  constructor(air: Air) {
+  /** `eye`: the camera of the picture. The library does not hand it to an effect by itself: the glow stood still on the screen. */
+  constructor(air: Air, private readonly eye: THREE.PerspectiveCamera) {
     super('AirEffect', fragment, {
       attributes: EffectAttribute.DEPTH,
       uniforms: new Map<string, THREE.Uniform>([
@@ -69,10 +70,8 @@ export class AirEffect extends Effect {
       ]),
     });
   }
-  override set mainCamera(camera: THREE.Camera) { this.eye = camera as THREE.PerspectiveCamera; }
   override update() {
     const camera = this.eye;
-    if (!camera) return;
     (this.uniforms.get('airEye')!.value as THREE.Vector3).setFromMatrixPosition(camera.matrixWorld);
     raysOf(camera, this.uniforms.get('airRays')!.value as THREE.Matrix3);
   }
@@ -82,4 +81,29 @@ export class AirEffect extends Effect {
 export function raysOf(camera: THREE.PerspectiveCamera, out: THREE.Matrix3): THREE.Matrix3 {
   const e = camera.matrixWorld.elements, p = camera.projectionMatrix.elements, x = 1 / p[0], y = 1 / p[5], ox = p[8] / p[0], oy = p[9] / p[5];
   return out.set(e[0] * x, e[4] * y, e[0] * ox + e[4] * oy - e[8], e[1] * x, e[5] * y, e[1] * ox + e[5] * oy - e[9], e[2] * x, e[6] * y, e[2] * ox + e[6] * oy - e[10]);
+}
+
+/**
+ * The same air where there is no pass over the finished picture (Performance): in place of three's fog, inside every material. The
+ * shadow of the stadium is left out: half the air is taken as lit. On the other settings the fog begins beyond any distance and this
+ * does nothing.
+ */
+export function airInFog(night: boolean): void {
+  const air = AIR[night ? 'night' : 'day'], v = (c: { x: number; y: number; z: number } | THREE.Color) => { const a = c instanceof THREE.Color ? c.toArray() : [c.x, c.y, c.z]; return `vec3(${a.map(n => n.toFixed(4)).join(', ')})`; };
+  const sky = new THREE.Color(air.sky).multiplyScalar(air.shade), sun = new THREE.Color(air.sunlight).multiplyScalar(air.sun * .5), toSun = new THREE.Vector3().fromArray(SUN_POSITION[night ? 'night' : 'day']).normalize();
+  if (night) sky.add(new THREE.Color(air.lamplight).multiplyScalar(air.lamps / 13000)); // four lamps some 110 m away
+  THREE.ShaderChunk.fog_pars_vertex = '#ifdef USE_FOG\n varying vec3 vFogWay;\n#endif';
+  THREE.ShaderChunk.fog_vertex = '#ifdef USE_FOG\n vFogWay = mvPosition.xyz * mat3(viewMatrix);\n#endif';
+  THREE.ShaderChunk.fog_pars_fragment = '#ifdef USE_FOG\n uniform vec3 fogColor; varying vec3 vFogWay; uniform float fogNear; uniform float fogFar;\n#endif';
+  // It runs for every pixel of the picture: one root each for the length and the glow, and 1 - exp(-x) as x - x * x / 2 (x stays under .2).
+  THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
+  if (fogNear < 1000.) {
+    float airSquare = dot(vFogWay, vFogWay), airPart = inversesqrt(airSquare + 1e-4), airShare = max(airSquare * airPart - 10., 0.) * ${air.thickness.toFixed(5)};
+    airShare -= airShare * airShare * .5;
+    ${night ? `const vec3 airGlow = ${v(sky)};` : `float airAhead = inversesqrt(1.3025 - 1.1 * airPart * dot(vFogWay, ${v(toSun)}));
+    vec3 airGlow = ${v(sky)} + ${v(sun.clone().multiplyScalar(.6975))} * (airAhead * airAhead * airAhead);`}
+    // The colour is ready for the screen here; light adds up before that (a square root is close enough).
+    gl_FragColor.rgb = sqrt(mix(gl_FragColor.rgb * gl_FragColor.rgb, airGlow, airShare));
+  }
+#endif`;
 }
