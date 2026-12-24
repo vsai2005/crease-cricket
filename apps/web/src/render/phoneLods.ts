@@ -187,7 +187,7 @@ export function phoneGround(scene: THREE.Scene, light?: ShellLight) {
   const screen=(batches.find(m=>m.material.name==='Stadium_SightScreen')?.material.color??new THREE.Color('#e9e7df')).clone();
   if(real){
     lit=new THREE.MeshBasicMaterial({side:THREE.DoubleSide,name:'PhoneShell'});
-    const sun=new THREE.Color(light!.night?'#dce7ff':'#fff0d6').multiplyScalar(light!.sun),sky=new THREE.Color(light!.night?'#8fa4cc':'#d3dbe6').multiplyScalar(light!.sky);
+    const sun=new THREE.Color(light!.night?'#f1efe8':'#fff0d6').multiplyScalar(light!.sun),sky=new THREE.Color(light!.night?'#a3a8b2':'#d3dbe6').multiplyScalar(light!.sky);
     const uniforms={shellLight:{value:lightMap},shellBoards:{value:boards},shellSun:{value:sun},shellSky:{value:sky},shellScreen:{value:screen},...(light!.lamps??{roofGlow:{value:membraneGlow(light!.night)},roofWave:{value:new THREE.Vector3()}}),roomPower:{value:ROOM_POWER[light!.night?'night':'day']}};
     if(light!.night)lit.defines={NIGHT_ROOF:''};
     lit.onBeforeCompile=shader=>bakedLight(shader,uniforms);

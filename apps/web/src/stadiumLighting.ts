@@ -61,7 +61,8 @@ export const SUN_POSITION = { day: [30, 33, 15], night: [30, 48, 15] } as const;
 export const DIRECTIONAL_LIGHT = {
   // Sun and sky in about the ratio of a clear afternoon (it was close to equal, which flattened faces and cloth). The fill
   // follows the camera (stadium.ts) and only lifts the faces that look away from the sun.
-  day: { key: 4.5, fill: 0.75 },
+  // 24 December: beside pictures of television and of the big games ours was still lit from everywhere, and nothing had a dark side.
+  day: { key: 5.0, fill: 0.26 },
   // The playing area under floodlights is the brightest thing in the ground, and even all over: television asks for 1,000
   // lux and more on the players from every side (Free TV Australia OP-31). The stands stay much darker.
   night: { key: 3.1, fill: 2.9 },
@@ -72,7 +73,7 @@ export const AMBIENT = {
   // Graphics V2: the old exponential fog lifted every shadow toward light grey; without it, sky fill must keep whites
   // white in shade (the batting and broadcast cameras often look toward the sun).
   // Premium graphics: the sun no longer faces the batting camera, so the sky fill can drop to a natural level.
-  day: { environment: 0.66, hemisphere: 0.16 },
+  day: { environment: 0.52, hemisphere: 0.10 },
   night: { environment: 0.5, hemisphere: 0.62 },
 } as const;
 

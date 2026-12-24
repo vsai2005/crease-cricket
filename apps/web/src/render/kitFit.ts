@@ -56,9 +56,11 @@ const taken=new WeakSet<object>();
 const SPINE_Z=-.024;
 /**
  * The figures were modelled as wide and as deep at the waist as at the chest (36 by 28 cm), which made a barrel of every
- * player. This takes the body in between the hips and the ribs, 13 % across and 19 % through. Shirt, waistband and
+ * player. This takes the body in between the hips and the ribs, 5 % across and 13 % through. (It was 13 and 19 %: the waist of a doll.
+ * In pictures of the big games a match shirt hangs straight, 34 cm across at the belt.) Shirt, waistband and
  * trousers follow one rule of height, so no seam opens; arms, head and legs stay as they are.
  */
+export const TAKEN_IN={across:.05,through:.13} as const;
 export function takeIn(root:Object3D) {
   let moved=0;
   root.traverse(mesh=>{
@@ -70,11 +72,11 @@ export function takeIn(root:Object3D) {
       const x=p.getX(i),y=p.getY(i),z=p.getZ(i),body=1-step(.22,.30,Math.abs(x));
       if(y<.9||y>1.38||body===0)continue;
       const up=step(.9,1.08,y),down=1-step(1.16,1.38,y),take=up*down*body,rate=(slope(.9,1.08,y)*down-up*slope(1.16,1.38,y))*body;
-      const wide=1-.13*take,deep=1-.19*take;
+      const {across,through}=TAKEN_IN,wide=1-across*take,deep=1-through*take;
       p.setX(i,x*wide);p.setZ(i,SPINE_Z+(z-SPINE_Z)*deep);
       moved++;
       if(!n)continue;
-      const nx=n.getX(i)/wide,nz=n.getZ(i)/deep,ny=n.getY(i)+x*.13*rate*nx+(z-SPINE_Z)*.19*rate*nz,l=Math.hypot(nx,ny,nz)||1;
+      const nx=n.getX(i)/wide,nz=n.getZ(i)/deep,ny=n.getY(i)+x*across*rate*nx+(z-SPINE_Z)*through*rate*nz,l=Math.hypot(nx,ny,nz)||1;
       n.setXYZ(i,nx/l,ny/l,nz/l);
     }
     p.needsUpdate=true;if(n)n.needsUpdate=true;
@@ -122,6 +124,99 @@ export function refit(root:Object3D) {
   return moved;
 }
 const refitted=new WeakSet<object>();
+
+/** A trouser leg by height: its inner and outer line as the figures come (after the fittings above), and as it is cut; metres from the middle. */
+const LEG:readonly (readonly [y:number,inner:number,outer:number,cutInner:number,cutOuter:number])[]=[
+  [.08,.055,.191,.053,.196],[.12,.052,.192,.052,.196],[.17,.054,.194,.051,.197],[.22,.049,.199,.049,.199],[.27,.047,.204,.047,.200],[.32,.047,.206,.045,.201],
+  [.37,.046,.207,.043,.201],[.42,.051,.205,.041,.201],[.47,.060,.201,.039,.200],[.52,.049,.192,.035,.199],[.57,.032,.190,.029,.198],[.62,.026,.182,.022,.197],
+  [.67,.014,.199,.013,.196],[.72,.003,.204,.003,.195],[.77,0,.200,0,.193],[.82,0,.188,0,.188]];
+/** The hem: how much lower it hangs behind and in front, and how far it comes forward over the laces (m). */
+const HEM={back:.054,front:.022,over:.085} as const;
+/** The middle of the shin from front to back. */
+const SHIN_Z=-.087;
+const straightened=new WeakSet<object>();
+/**
+ * The third fitting: the trousers. They were bowed (20 cm wide at the thigh, 14 at the knee, 16 at the shin) and ended at the ankle,
+ * over a boot that showed whole: the legs of a toy. Match trousers fall in one straight, wide line, touch the heel behind and break over
+ * the laces in front. Under pads the front stays where the pad needs it. After `refit`, on the same figures.
+ */
+export function straightLegs(root:Object3D) {
+  let moved=0,padded=false;
+  root.traverse(o=>{if(o instanceof SkinnedMesh&&(Array.isArray(o.material)?o.material:[o.material]).some(m=>/_Pads$/.test(m.name)))padded=true;});
+  root.traverse(mesh=>{
+    if(!(mesh instanceof SkinnedMesh))return;
+    const p=mesh.geometry.attributes.position,n=mesh.geometry.attributes.normal,groups=mesh.geometry.groups,index=mesh.geometry.index,materials=Array.isArray(mesh.material)?mesh.material:[mesh.material];
+    if(straightened.has(p))return;
+    straightened.add(p);
+    const done=new Uint8Array(p.count);
+    for(const g of groups.length?groups:[{start:0,count:index?.count??p.count,materialIndex:0}]){
+      if(!/_Trousers$/.test(materials[g.materialIndex??0]?.name??''))continue;
+      for(let k=g.start;k<g.start+g.count&&k<(index?.count??p.count);k++){
+        const i=index?index.getX(k):k;
+        if(done[i])continue;
+        done[i]=1;
+        const x=p.getX(i),y=p.getY(i),z=p.getZ(i),side=x<0?-1:1;
+        if(y>=LEG[LEG.length-1][0])continue;
+        let r=1;while(r<LEG.length-1&&LEG[r][0]<y)r++;
+        const a=LEG[r-1],b=LEG[r],t=Math.min(1,Math.max(0,(y-a[0])/(b[0]-a[0]))),at=(c:1|2|3|4)=>a[c]+(b[c]-a[c])*t;
+        const inner=at(1),wide=(at(4)-at(3))/(at(2)-inner);
+        p.setX(i,side*(at(3)+(Math.abs(x)-inner)*wide));
+        const front=step(.012,.070,z-SHIN_Z),low=1-step(.07,.30,y),over=padded?0:HEM.over*front*(1-step(.075,.27,y));
+        p.setY(i,y-low*(HEM.back+(HEM.front-HEM.back)*front));p.setZ(i,z+over);
+        moved++;
+        if(!n)continue;
+        const lean=padded?0:HEM.over*front*slope(.075,.27,y),nx=n.getX(i)/wide,nz=n.getZ(i),ny=n.getY(i)+lean*nz,l=Math.hypot(nx,ny,nz)||1;
+        n.setXYZ(i,nx/l,ny/l,nz/l);
+      }
+    }
+    if(moved){p.needsUpdate=true;if(n)n.needsUpdate=true;}
+  });
+  return moved;
+}
+
+/** How much longer the neck is than it was modelled (faces.ts paints by the place on the head and takes it off again), and how much
+ * lower the tops of the shoulders lie (m). */
+export const NECK_LIFT=.016;
+const SHOULDER_DROP=.022;
+const carried=new WeakSet<object>();
+/**
+ * How a man carries his head. The figures were modelled with their arms straight out; with the arms down the shoulders stood level with
+ * the chin and the neck was gone, like a doll's. In pictures the chin is some seven centimetres above the shoulders: the head goes up on a
+ * longer neck, and shirt and collar slope down from the neck to the arm. After `refit`, on the same figures.
+ */
+export function carriage(root:Object3D) {
+  let moved=0;
+  root.traverse(mesh=>{
+    if(!(mesh instanceof SkinnedMesh))return;
+    const p=mesh.geometry.attributes.position,n=mesh.geometry.attributes.normal,groups=mesh.geometry.groups,index=mesh.geometry.index,materials=Array.isArray(mesh.material)?mesh.material:[mesh.material];
+    if(carried.has(p))return;
+    carried.add(p);
+    const done=new Uint8Array(p.count);
+    for(const g of groups.length?groups:[{start:0,count:index?.count??p.count,materialIndex:0}]){
+      const name=materials[g.materialIndex??0]?.name??'',cloth=/_(KitWhite|TeamKit|Shirt|Collar)$/.test(name);
+      if(!cloth&&!/_(Skin|Hair|Helmet|HelmetGrille|Cap|Hat)$|high-poly|eyebrow|eyelash/.test(name))continue;
+      for(let k=g.start;k<g.start+g.count&&k<(index?.count??p.count);k++){
+        const i=index?index.getX(k):k;
+        if(done[i])continue;
+        done[i]=1;
+        const x=p.getX(i),y=p.getY(i),ax=Math.abs(x);
+        if(!cloth){
+          if(ax<.25&&y>1.45){p.setY(i,y+NECK_LIFT*step(1.45,1.512,y));moved++;}
+          continue;
+        }
+        const high=step(1.40,1.475,y);
+        if(!high)continue;
+        const from=step(.060,.165,ax),on=1-.65*step(.24,.42,ax);
+        p.setY(i,y-SHOULDER_DROP*high*from*on);moved++;
+        if(!n)continue;
+        const falls=SHOULDER_DROP*high*(slope(.060,.165,ax)*on-from*.65*slope(.24,.42,ax)),nx=n.getX(i)+(x<0?-1:1)*falls*n.getY(i),l=Math.hypot(nx,n.getY(i),n.getZ(i))||1;
+        n.setXYZ(i,nx/l,n.getY(i)/l,n.getZ(i)/l);
+      }
+    }
+    p.needsUpdate=true;if(n)n.needsUpdate=true;
+  });
+  return moved;
+}
 
 /** The collar above the top of the shirt keeps this share of its height. */
 const COLLAR_SEAM=1.522,COLLAR_KEEP=.72;

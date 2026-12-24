@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { BOARDS } from '../apps/web/src/render/boards';
-import { boardBays, boardGlow, boardLight, phoneTorches, RoofLights, tension, TORCHES } from '../apps/web/src/render/nightShow';
+import { wallLight } from '../apps/web/src/render/boards';
+import { boardBays, boardGlow, phoneTorches, RoofLights, tension, TORCHES } from '../apps/web/src/render/nightShow';
 import { crowdOfPeople } from '../apps/web/src/render/crowdPeople';
 import { fabricRoof } from '../apps/web/src/render/standDetail';
 
@@ -64,14 +64,14 @@ describe('the light of the boundary boards', () => {
     expect(bays).toHaveLength(40);
     for (const bay of bays) { const i = Math.round((((bay.a.turn + Math.PI * 2) % (Math.PI * 2)) / (Math.PI * 2)) * 40) % 40; expect(bay.id).toBe((7 * i) % 16); }
   });
-  it('is the colour of the board, on the ground in front of it only', () => {
-    const red = boardLight(BOARDS.findIndex(b => b[1] === '#cf1424'));
-    expect(red.r).toBeGreaterThan(2 * red.b);
-    const glow = boardGlow(new THREE.Mesh(ring())), p = glow.geometry.attributes.position;
+  it('is the colour of what the wall shows, on the ground in front of it only, and changes with it', () => {
+    const at = (glow: ReturnType<typeof boardGlow>, bay: number) => { const k = Math.round((bay + .5) / 40 * 512) * 4, c = (glow.material.uniforms.round.value as THREE.DataTexture).image.data as Uint16Array; return [0, 1, 2].map(n => THREE.DataUtils.fromHalfFloat(c[k + n])); };
+    const glow = boardGlow(new THREE.Mesh(ring()), 1), p = glow.geometry.attributes.position;
     for (let i = 0; i < p.count; i++) { expect(p.getY(i)).toBeLessThan(.05); expect(Math.hypot(p.getX(i), p.getZ(i))).toBeLessThan(68.01); }
-    const { round } = glow.material.uniforms, colours = (round.value as THREE.DataTexture).image.data as Uint16Array;
-    // The first bay holds board 0, the second board 7.
-    for (const [bay, id] of [[0, 0], [1, 7]]) { const k = Math.round((bay + .5) / 40 * 512) * 4, light = boardLight(id); [light.r, light.g, light.b].forEach((v, c) => expect(THREE.DataUtils.fromHalfFloat(colours[k + c])).toBeCloseTo(v, 2)); }
+    // Even bays hold the name, odd ones what goes with it.
+    for (const [bay, odd] of [[0, false], [1, true]] as const) { const light = wallLight(1, odd); at(glow, bay).forEach((v, c) => expect(v).toBeCloseTo([light.r, light.g, light.b][c], 2)); }
+    const version = (glow.material.uniforms.round.value as THREE.DataTexture).version; glow.show('SIX');
+    expect(at(glow, 0)[0]).toBeGreaterThan(3 * at(glow, 0)[2]); expect((glow.material.uniforms.round.value as THREE.DataTexture).version).toBeGreaterThan(version);
   });
 });
 

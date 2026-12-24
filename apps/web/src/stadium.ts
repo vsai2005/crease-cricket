@@ -9,7 +9,7 @@ import { fieldDetail, receive } from './render/fieldPose';
 import { leaveWeight, strokePose } from './render/strokePose';
 import { deliveryPose, deliverySample } from './render/deliveryPose';
 import { approach, keeperSet, officialSet, trigger, turn } from './render/cricketPoses';
-import { fitUnderKit, refit, shapeKit, takeIn } from './render/kitFit';
+import { carriage, fitUnderKit, refit, shapeKit, straightLegs, takeIn } from './render/kitFit';
 import { finishBat } from './render/batFinish';
 import { fitGloves } from './render/gloves';
 import { flexKeeperPads } from './render/keeperPads';
@@ -69,7 +69,8 @@ import { crowdFlags } from './render/crowdFlags';
 import { CROWD_PICTURES, crowdOfPeople, SEAT_LIGHT } from './render/crowdPeople';
 import { applyCrowdVat, CrowdReaction, crowdInstanceAttributes, loadCrowdVat, vatIndexChannel } from './render/crowdVat';
 import { BallStreak } from './render/ballStreak';
-import { boardSheet } from './render/boards';
+import { LedWall } from './render/boards';
+import { printedStumps, printStumps } from './render/stumps';
 import { stillBones } from './render/stillBones';
 import { BounceDetector, BounceMark } from './render/bounceMark';
 import { Effects, fireworks, flames, pitchDust, splinters, turfFlecks, WicketLights } from './render/effects';
@@ -775,7 +776,8 @@ export class Stadium {
       if(request.remaining<=0)this.requestedSignal=undefined;
       return `Ump_${request.name}`;
     }
-    if(s.officialDecision)return `Ump_${s.officialDecision}`;
+    // The first ball of a match: the umpire had it up while the bowler was running in, with nothing in his hand. The bowler has it.
+    if(s.officialDecision&&s.officialDecision!=='NewBall')return `Ump_${s.officialDecision}`;
     // The finger for a decision that is being asked about, and the answer: out, or both hands across the waist.
     if(s.review){const {stage,appeal,out:given}=s.review;if(stage==='offer')return appeal.onField?'Ump_Out':null;if(stage==='done')return given?'Ump_Out':'Ump_DeadBall';return null;}
     if(s.phase==='result'||this.debug?.outcome!==undefined){
@@ -875,9 +877,9 @@ export class Stadium {
     this.scene.background = this.fog.color.clone();
     this.camera.position.set(2.4, 3.3, 15.5);
     this.camera.lookAt(0, 1.1, -4);
-    this.scene.add(new THREE.HemisphereLight(this.night ? '#c0d4ff' : '#d5e7ff', this.night ? '#777777' : '#8a8c6c' /* Graphics V2: green-brown ground bounce */, AMBIENT[this.night ? 'night' : 'day'].hemisphere));
+    this.scene.add(new THREE.HemisphereLight(this.night ? '#dfe3ea' : '#d5e7ff', this.night ? '#777777' : '#8a8c6c' /* Graphics V2: green-brown ground bounce */, AMBIENT[this.night ? 'night' : 'day'].hemisphere));
     const directional = DIRECTIONAL_LIGHT[this.night ? 'night' : 'day'];
-    const sun = this.sun = new THREE.DirectionalLight(this.night ? '#f1f5ff' : '#fff0d6', directional.key);
+    const sun = this.sun = new THREE.DirectionalLight(this.night ? '#fbfaf5' : '#fff0d6', directional.key);
     sun.position.fromArray(SUN_POSITION[this.night ? 'night' : 'day']); sun.castShadow = !this.night; // floodlit: four faint shadows on the turf instead (render/groundShadow.ts)
     sun.shadow.mapSize.set(1024, 1024); sun.shadow.normalBias = .015; sun.shadow.camera.layers.enable(SHADOW_LAYER);
     this.scene.add(sun);
@@ -886,7 +888,7 @@ export class Stadium {
     // High-end step 2: a broadcast camera fill. The day sun stands behind the bowler, so from the batting camera every
     // player faced us in shade and fully drawn whites read grey; the fill now follows the camera (placed each frame in
     // draw), lighting what the viewer sees, as an outside-broadcast fill does.
-    const fill = this.fill = new THREE.DirectionalLight(this.night ? '#eef3ff' : '#d9e4ff', directional.fill);
+    const fill = this.fill = new THREE.DirectionalLight(this.night ? '#f7f7f3' : '#d9e4ff', directional.fill);
     fill.position.set(30, 18, 20); this.scene.add(fill, fill.target);
     this.glowSprites = addFloodlightGlow(this.scene, this.night);
     // The mesh, seam and shadow retain their physical scale in every graphics mode.
@@ -1035,7 +1037,7 @@ export class Stadium {
       } else if (material.name === 'Stadium_OutfieldApron' && !rebuiltGround) {
         addSurfaceDetail(material, 'apron');
       } else if (material.name === 'Stadium_StandsNavy') {
-        material.color.set('#56616f'); paintedPanels(material);
+        material.color.set('#4d535c'); paintedPanels(material);
       } else if (material.name === 'Stadium_Concrete') {
         paintedSteps(material);
       } else if (material.name === 'Stadium_GlassBalustrade') {
@@ -1049,7 +1051,7 @@ export class Stadium {
       } else if (material.name === 'Stadium_AdBoardLED') {
         // Graphics V2 (plan part 8.6): boundary boards read mid-tone by day, not glowing panels behind the ends.
         material.emissiveIntensity = this.night ? .8 : .28;
-        const sheet = boardSheet();
+        const { sheet } = this.wall = new LedWall();
         for (const own of new Set([material.map, material.emissiveMap])) own?.dispose();
         material.map = sheet; if (material.emissiveMap) material.emissiveMap = sheet;
         material.roughness = .8;
@@ -1079,7 +1081,7 @@ export class Stadium {
     this.ribbon=new Ribbon(this.scene.children.filter((o):o is THREE.Mesh=>o instanceof THREE.Mesh&&/^Stadium_Trim(Gold|Orange)$/.test((o.material as THREE.Material).name)),this.night);
     this.scene.add(this.ribbon.mesh);
     const leds=this.night&&this.scene.children.find((o):o is THREE.Mesh=>o instanceof THREE.Mesh&&(o.material as THREE.Material).name==='Stadium_AdBoardLED');
-    if(leds)this.scene.add(boardGlow(leds));
+    if(leds){const glow=boardGlow(leds,this.wall?.on);this.scene.add(glow);if(this.wall)this.wall.changed=()=>glow.show(this.wall!.on);}
     // By slot % 3. Standard players: the outfield LOD carries a UBC beard; a clone without it gives two faces in the field.
     const outfield=[0,1,2].map(()=>({...fielderLod,scene:clone(fielderLod.scene) as THREE.Group}));
     const fit=squad&&batterGltf.scene.getObjectByName('BatterTailoring')?(outfit:Outfit)=>tailor(batterGltf.scene,squad.scene,outfit):undefined;
@@ -1096,7 +1098,7 @@ export class Stadium {
     fitUnderKit(fielderGltf.scene);
     const fieldSide=[fielderGltf,...outfield];
     [batterGltf,bowlerGltf,...fieldSide].forEach(g=>shapeKit(g.scene));
-    [batterGltf,bowlerGltf,...fieldSide].forEach(g=>{mergeSkinned(g.scene);takeIn(g.scene);refit(g.scene);stripUnitScaleTracks(g.animations);}); // players step 2: scale tracks off (proportions in Actor)
+    [batterGltf,bowlerGltf,...fieldSide].forEach(g=>{mergeSkinned(g.scene);takeIn(g.scene);refit(g.scene);straightLegs(g.scene);carriage(g.scene);stripUnitScaleTracks(g.animations);}); // players step 2: scale tracks off (proportions in Actor)
     const padCentres=slimPads(batterGltf.scene); // players fix: slimmer pads (bind pose)
     for(const g of [batterGltf,fielderGltf])g.scene.traverse(o=>{
       if(!(o instanceof THREE.SkinnedMesh)||!Array.isArray(o.material))return;
@@ -1220,8 +1222,9 @@ export class Stadium {
       }
     }
 {const hb=this.ball.clone();hb.name='HandBall';hb.castShadow=true;this.handBall=hb;const hand=this.bowler.rig.b('hand_r');const ws=new THREE.Vector3();hand.getWorldScale(ws);this.handBallScale=1/Math.max(ws.x,1e-4);hb.scale.setScalar(this.handBallScale);
-      // Ball held in the fingers (at the middle-finger knuckle), not at the wrist bone.
-      this.bowler.root.updateMatrixWorld(true);const knuckle=this.bowler.rig.b('middle_01_r').getWorldPosition(new THREE.Vector3());hb.position.copy(hand.worldToLocal(knuckle));hand.add(hb);}
+      // Ball held in the fingers: on the palm's side of the middle knuckle and a little ahead of it. (In the knuckle itself it lay on the back of the hand.)
+      this.bowler.root.updateMatrixWorld(true);const knuckle=this.bowler.rig.b('middle_01_r').getWorldPosition(new THREE.Vector3()),ahead=knuckle.clone().sub(hand.getWorldPosition(new THREE.Vector3())).normalize();
+      hb.position.copy(hand.worldToLocal(knuckle.addScaledVector(this.bowler.rig.palmNormal('r').normalize(),BALL_RADIUS+.010).addScaledVector(ahead,.026)));hand.add(hb);}
     this.scene.add(this.bowler.root);
     // Fit the bowler (size, hand offset) to the engine's release point; refitted when a delivery reports its release.
     this.calibrateBowler(2.1);
@@ -1233,7 +1236,7 @@ export class Stadium {
     try{
       const ug=await loader.loadAsync(assetUrl('/assets/umpire.glb'));
       dressUmpire?.(ug.scene);
-      shapeKit(ug.scene);mergeSkinned(ug.scene);takeIn(ug.scene);refit(ug.scene); // Graphics V3: one skinned mesh per umpire (was 8 parts: suit, hair, eyes, hat...)
+      shapeKit(ug.scene);mergeSkinned(ug.scene);takeIn(ug.scene);refit(ug.scene);straightLegs(ug.scene);carriage(ug.scene); // Graphics V3: one skinned mesh per umpire (was 8 parts: suit, hair, eyes, hat...)
       upgradeCharacterMaterials(ug.scene,this.characterMaterials);
       if (this.quality !== 'low') for (const m of this.characterMaterials.values()) {
         if (!(m instanceof THREE.MeshPhysicalMaterial)) continue;
@@ -1249,7 +1252,7 @@ export class Stadium {
         :[];
       for(let i=0;i<2;i++){
         const u=spawn(ug);
-        u.root.traverse(o=>{if(o instanceof THREE.Mesh){if(i===1)o.castShadow=false;(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{const mm=m as THREE.MeshStandardMaterial;if(mm.name==='Umpire_Trousers')mm.color.set('#2b2f38');else if(mm.name==='Umpire_Shirt')mm.color.set('#cfe1f5');});}});
+        u.root.traverse(o=>{if(o instanceof THREE.Mesh){if(i===1)o.castShadow=false;(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{const mm=m as THREE.MeshStandardMaterial;if(mm.name==='Umpire_Trousers')mm.color.set('#1f232b');else if(mm.name==='Umpire_Shirt')mm.color.set('#cfe1f5');});}});
         if(i===0){
           this.coat=new UmpireCoat();
           this.scene.add(this.coat.mesh);
@@ -1291,6 +1294,7 @@ export class Stadium {
       this.scene.add(f.root);
       this.fielders.push(f);
     }
+    equipment.scene.traverse(o=>{if(o instanceof THREE.Mesh&&/^Equipment_(Stump|Bail)Wood$/.test((o.material as THREE.Material).name))printStumps(o.material as THREE.MeshStandardMaterial,/Bail/.test((o.material as THREE.Material).name));});
     for(const [end,z] of [['bowler',-WICKET_Z],['striker',WICKET_Z]] as const) {
       const e=equipment.scene.clone();['Bat','Helmet','Pads','Ball'].forEach(n=>e.getObjectByName(n)?.removeFromParent());e.position.z=z;this.scene.add(e);
       const stumps=e.getObjectByName('Stumps'), bails=e.getObjectByName('Bails');
@@ -1322,7 +1326,7 @@ export class Stadium {
     this.lods = await installMatchLods(this.scene, this.shadowActors.map(a => a.root), ()=>this.quality==='low',()=>this.lightPath,()=>this.phoneDisplay,
       {roof:this.roof,paint:root=>[...this.kitPaint].find(([a])=>a.root===root)?.[1],night:this.night,
         toSun:this.sun.position.clone().sub(this.sun.target.position),people:()=>!!this.people?.visible,look:view=>{if(!this.lightPath)this.roundMeshes.look(view);if(this.people?.visible)this.lookAtPeople?.(view);},
-        shell:{toSun:this.sun.position.clone().sub(this.sun.target.position),night:this.night,sun:this.night?.62:1.45,sky:this.night?.5:1.02,lamps:this.roofLights?.uniforms}});
+        shell:{toSun:this.sun.position.clone().sub(this.sun.target.position),night:this.night,sun:this.night?.62:1.05,sky:this.night?.5:.70,lamps:this.roofLights?.uniforms}});
     this.disposeLods = this.lods?.dispose;
     for (const actor of this.shadowActors) stillBones(actor.root); // everything they carry is in their hands by now
     if (this.disposed) { this.disposeLods?.(); return; }
@@ -1603,6 +1607,7 @@ export class Stadium {
   private readonly hideSide={value:new THREE.Color('#24365c')};
   setKit(kind:KitKind,fielding:TeamSide='away'){
     this.backdropVersion++;
+    printedStumps.value=kind==='coloured'?1:0;
     const leather=this.ball.material as THREE.MeshStandardMaterial;
     // Graphics V2: deep cherry red ball (darker than the pitch in brightness); the aid follows the ball colour.
     // A white ball is played against black screens, a red one against white.
@@ -1620,7 +1625,7 @@ export class Stadium {
     if(this.coat)this.coat.mesh.visible=kind==='whites'; // over the pale shirt of a red-ball match
   }
   private tierCrowd=true;
-  private bigScreen?:BigScreen;private ribbon?:Ribbon;
+  private bigScreen?:BigScreen;private ribbon?:Ribbon;private wall?:LedWall;
   setBallVisibility(mode: BallVisibilityMode) {
     if (mode === this.ballVisibilityMode) return;
     const needsResize = mode === 'natural' || this.ballVisibilityMode === 'natural';
@@ -1928,7 +1933,7 @@ export class Stadium {
     }
     this.elapsed+=wallMs/1000;this.frame++;if(this.elapsed>=1){this.fps=Math.round(this.frame/this.elapsed);this.elapsed=0;this.frame=0;}
     const inHand=!this.debug&&(s.phase==='ready'||s.stage==='runup');
-    if(this.handBall)this.handBall.visible=(inHand&&s.officialDecision!=='NewBall')||(!!this.debug&&this.debug.outcome===undefined);
+    if(this.handBall)this.handBall.visible=inHand||(!!this.debug&&this.debug.outcome===undefined);
     this.ball.visible=!inHand&&!lobby;
     // Physics plan step 6: draw the render-interpolated ball (between fixed ticks, rotations slerped).
     {const bp=s.ballRender??s.ball,bq=s.ballOrientationRender??s.ballOrientation;this.ball.position.set(bp.x,bp.y,bp.z);if(this.playsClip(s))drawBall(s.stroke,s.launchVelocity,this.hand==='left'?-1:1,s.time,s.ball,this.ball.position);
@@ -1941,6 +1946,7 @@ export class Stadium {
     this.updatePitchRing(s);
     if(!this.replaying)this.bigScreen?.update(s);
     this.ribbon?.show(this.bigScreen?.last??'',this.idleClock);
+    this.wall?.step(this.lastDt,this.bigScreen?.last??'',s.stage!=='delivery'&&s.stage!=='in-play'&&s.stage!=='runup');
     // At the end of the match the roof goes through all its colours.
     this.roofLights?.update(s.phase==='complete'?(['SIX','FOUR','OUT'] as const)[Math.floor(this.idleClock/1.8)%3]:this.bigScreen?.last??'',dt);
     this.torches?.update(lobby?.25:Math.max(tension(s),this.crowdReaction.level*.6),dt,this.renderer.domElement.height);

@@ -15,7 +15,10 @@ const _v3 = new THREE.Vector3();
 const _m = new THREE.Matrix4();
 
 export type Side = 'l' | 'r';
+/** The thumb bends about its bone's z axis (one way on the left hand, the other way on the right), the fingers about x (the same way on
+ * both). All of them turned about z before: a closing hand fanned its fingers out sideways. */
 export const CURL_AXIS = new THREE.Vector3(0, 0, 1);
+export const FINGER_AXIS = new THREE.Vector3(1, 0, 0);
 
 type BoneInfo = { bone: THREE.Bone; restLocalQ: THREE.Quaternion; restLocalP: THREE.Vector3; restRootQ: THREE.Quaternion };
 
@@ -105,15 +108,15 @@ export class HumanRig {
   }
 
   /** Close one hand: amount 0 = rest (flat), 1 = wrapped around a handle. */
-  grip(side: Side, amount: number, axis = CURL_AXIS) {
+  grip(side: Side, amount: number) {
     const a = amount, sg = side === 'l' ? 1 : -1;
     for (const f of ['index', 'middle', 'ring', 'pinky']) {
-      this.curl(`${f}_01_${side}`, axis, sg * a * 1.2);
-      this.curl(`${f}_02_${side}`, axis, sg * a * 1.5);
-      this.curl(`${f}_03_${side}`, axis, sg * a * 1.1);
+      this.curl(`${f}_01_${side}`, FINGER_AXIS, a * 1.2);
+      this.curl(`${f}_02_${side}`, FINGER_AXIS, a * 1.5);
+      this.curl(`${f}_03_${side}`, FINGER_AXIS, a * 1.1);
     }
-    this.curl(`thumb_02_${side}`, axis, sg * a * 0.6);
-    this.curl(`thumb_03_${side}`, axis, sg * a * 0.5);
+    this.curl(`thumb_02_${side}`, CURL_AXIS, sg * a * 0.6);
+    this.curl(`thumb_03_${side}`, CURL_AXIS, sg * a * 0.5);
   }
 
   batGrip(side: Side, top: boolean, defend: boolean) {
@@ -152,8 +155,8 @@ export class HumanRig {
   relax(side: Side) {
     const sign = side === 'l' ? 1 : -1;
     this.grip(side, .38);
-    this.curl(`index_01_${side}`, CURL_AXIS, sign * .24); // each finger a little more than the one before
-    this.curl(`pinky_01_${side}`, CURL_AXIS, sign * .5);
+    this.curl(`index_01_${side}`, FINGER_AXIS, .30); // each finger a little more than the one before
+    this.curl(`pinky_01_${side}`, FINGER_AXIS, .62);
     // The skeleton was built with the thumb spread: here it lies along the forefinger, a little into the palm.
     let thumb = this.restThumbs.get(side);
     if (!thumb) {

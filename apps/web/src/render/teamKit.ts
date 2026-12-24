@@ -13,7 +13,7 @@ export type TeamSide = 'home' | 'away';
 export interface TeamColours { main: string; side: string; trim: string; legs: string; pads: string; ink: string }
 /** A side wears one colour from the collar to the boots, as teams do: shirt and trousers from one bolt, dark panels, thin piping. */
 export const TEAM_COLOURS: Record<TeamSide, TeamColours> = {
-  home: { main: '#203d82', side: '#0f1c46', trim: '#e8902f', legs: '#1b3169', pads: '#13225a', ink: '#f3f5fa' },
+  home: { main: '#1b3566', side: '#0b142d', trim: '#e0913a', legs: '#121f42', pads: '#0e1732', ink: '#f3f5fa' },
   away: { main: '#a11220', side: '#141829', trim: '#d9a53c', legs: '#1b2036', pads: '#171a2b', ink: '#f3f5fa' },
 };
 const TEAMS: Record<TeamSide, Team> = { home: HOME, away: AWAY };
@@ -106,6 +106,16 @@ export class KitPaint {
 const KIT_PATTERN = /* glsl */`
 uniform sampler2D kitMarks;
 float kitBand(float d, float w) { float a = fwidth(d) + 1e-4; return 1. - smoothstep(w - a, w + a, abs(d)); }
+/** The strip with the buttons, from the collar down the chest: dark, a stitched edge, two buttons. (Between the points of the collar a tongue of
+ * the shirt's own colour hung out.) */
+vec3 kitPlacket(vec3 c, vec3 p) {
+  float ax = abs(p.x), low = p.y - 1.335; if (p.z < .02 || low < -.01 || ax > .06) return c;
+  float wide = .0135 + .42 * max(0., p.y - 1.405), fine = fwidth(ax) + fwidth(p.y) + 1e-4, off = max(ax - wide, -low);
+  c = mix(c, kitSide, 1. - smoothstep(-fine, fine, off));
+  c *= 1. - .30 * (1. - smoothstep(.0007, .0007 + fine, abs(off + .0022))) * step(p.y, 1.43);
+  float button = min(length(vec2(ax, p.y - 1.358)), length(vec2(ax, p.y - 1.396)));
+  return mix(c, vec3(.50, .51, .53), .8 * (1. - smoothstep(.0036, .0036 + fine, button)));
+}
 vec3 kitCloth(vec3 p, vec3 n, int part) {
   if (kitOn < .5) return vec3(1.);
   float ax = abs(p.x), front = p.z + .025;
@@ -117,6 +127,7 @@ vec3 kitCloth(vec3 p, vec3 n, int part) {
     if (fold > .999) return kitSide;
     float lap = 1. - smoothstep(0., .006, off); // its shadow on the shirt
     vec3 under = p.y + 1.25 * ax - 1.625 > 0. ? kitSide : kitMain * mix(.70, 1.04, smoothstep(1.0, 1.38, p.y));
+    under = kitPlacket(under, p);
     return mix(under * (1. - .45 * lap), kitSide, fold);
   }
   if (part == 1) {
@@ -140,7 +151,14 @@ vec3 kitCloth(vec3 p, vec3 n, int part) {
   c = mix(c, kitSide, smoothstep(-ra, ra, raglan) );
   c = mix(c, kitTrim, kitBand(raglan, .0017));
   c = mix(c, kitTrim, max(kitBand(ax - .398, .0032), kitBand(ax - .410, .0032)));
-  return c;
+  return kitPlacket(c, p);
+}
+/** White boots with the side's colours on them: the printed stripes, the cup round the heel, the edge of the sole. */
+vec3 kitBoots(vec3 dye, vec3 p) {
+  if (kitOn < .5) return dye;
+  vec3 c = mix(kitMain * 1.15, dye, smoothstep(.04, .22, dot(dye, vec3(.3, .59, .11))));
+  float sole = 1. - smoothstep(.016, .021, p.y), heel = smoothstep(-.112, -.126, p.z) * (1. - smoothstep(.070, .078, p.y));
+  return mix(c, kitTrim, max(sole, .92 * heel));
 }
 /** One of the names in the atlas (x, y, cells wide) over a field of the cloth; at: 0..1 inside the field. */
 float kitStamp(vec2 at, vec3 cell) {
@@ -179,15 +197,15 @@ void kitDress(vec4 badge) {
 `;
 export const kitDyes = () => [...[TEAM_COLOURS.home, TEAM_COLOURS.away].flatMap(c => [c.main, c.side, c.trim, c.legs, c.ink]), WHITES_INK].map(c => new THREE.Color(c));
 
-const PART = { shirt: 0, trousers: 1, collar: 2 } as const;
+const PART = { shirt: 0, trousers: 1, collar: 2, boots: 3 } as const;
 export type KitPart = keyof typeof PART;
 export function kitPart(name: string): KitPart | null {
-  return /KitWhite|TeamKit/.test(name) ? 'shirt' : /Trousers/.test(name) ? 'trousers' : /_Collar$/.test(name) ? 'collar' : null;
+  return /KitWhite|TeamKit/.test(name) ? 'shirt' : /Trousers/.test(name) ? 'trousers' : /_Collar$/.test(name) ? 'collar' : /_Shoes$/.test(name) ? 'boots' : null;
 }
 
 /** Paint a cloth material (full-detail players: their fabric maps are near white). */
 export function paintKit(material: THREE.MeshStandardMaterial, paint: KitPaint, part: KitPart, bones = 0) {
-  const id = PART[part], loose = bones > 0 && part !== 'collar';
+  const id = PART[part], loose = bones > 0 && id < 2;
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, paint.uniforms);
     if (loose) {
@@ -203,7 +221,7 @@ export function paintKit(material: THREE.MeshStandardMaterial, paint: KitPaint, 
       .replace('#include <common>', `#include <common>\nvarying vec3 kitP, kitN;${loose ? ' varying float kitBend;' : ''}\n` + KIT_GLSL + (loose ? FOLDS_GLSL : ''))
       .replace('#include <normal_fragment_maps>', loose ? `#include <normal_fragment_maps>
         normal = foldedCloth(normal, -vViewPosition, kitP, kitN, ${id}, kitBend, faceDirection); diffuseColor.rgb *= foldLight;` : '#include <normal_fragment_maps>')
-      .replace('#include <color_fragment>', `#include <color_fragment>
+      .replace(id === 3 ? '#include <map_fragment>' : '#include <color_fragment>', id === 3 ? '#include <map_fragment>\ndiffuseColor.rgb = kitBoots(diffuseColor.rgb, kitP);' : `#include <color_fragment>
         diffuseColor.rgb *= kitCloth(kitP, kitN, ${id});${id < 2 ? `
         diffuseColor.rgb = mix(diffuseColor.rgb, kitInk * .86, .95 * kitMark(kitP, kitN, ${id}));` : ''}`);
   };

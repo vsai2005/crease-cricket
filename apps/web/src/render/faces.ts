@@ -3,6 +3,8 @@
  * in the bind pose of the one body all players share, in metres: stubble along the jaw, colour in the cheeks, ears and lips,
  * shade in the eye sockets, pale palms, creases over the finger joints and finger nails.
  */
+import { NECK_LIFT } from './kitFit';
+
 /** Finger ends in the bind pose, the hand lying flat along +x with its back up (y): tip x, z, and how the finger leans in z. */
 export const NAILS: readonly (readonly [x: number, z: number, lean: number])[] = [
   [.9005, -.0083, -.013], [.9080, -.0344, -.023], [.8995, -.0590, .003], [.8760, -.0842, -.033], [.8172, .0342, .48],
@@ -17,6 +19,7 @@ const vec3 faceNails[5] = vec3[5](${NAILS.map(n => `vec3(${n.map(glsl).join(', '
 /** dye: the skin as its picture has it; tint: this player's skin colour; p, n: place and normal in the bind pose;
     grain: how many hairs of the beard fall in a pixel (taken outside any branch, it needs derivatives). */
 vec3 faceTone(vec3 dye, vec3 tint, vec3 p, vec3 n, float stubble, float grain) {
+  p.y -= ${glsl(NECK_LIFT)} * smoothstep(1.455, ${glsl(1.512 + NECK_LIFT)}, p.y) * step(abs(p.x), .25); // the head as it was modelled, before kitFit.ts gave it a longer neck
   vec3 sp = vec3(abs(p.x), p.yz);
   faceBeard = faceFlush = faceNail = faceOil = faceEar = 0.;
   dye.gb = max(dye.gb, dye.r * vec2(.27, .15)); // the picture has pure red in the ear holes, which sparkled

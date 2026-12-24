@@ -25,7 +25,7 @@ export type Part = keyof typeof PARTS;
 /** What a material is drawn as. Lashes, straps and other slivers are left out (null). */
 export function partOf(name: string): Part | null {
   const kit = kitPart(name);
-  if (kit) return kit === 'shirt' ? 'cloth' : kit === 'trousers' ? 'legs' : 'collar';
+  if (kit) return kit === 'shirt' ? 'cloth' : kit === 'trousers' ? 'legs' : kit === 'boots' ? 'shoes' : 'collar';
   if (/Umpire_Shirt/.test(name)) return 'cloth';
   if (/_Skin$/.test(name)) return 'skin';
   if (/_Shoes$/.test(name)) return 'shoes';
@@ -82,8 +82,9 @@ export class Coats {
       const uniforms: Record<string, { value: unknown }> = {
         opClothNormal: { value: folds }, opClothShade: { value: creases }, opBadge: { value: bones * 4 },
         // As the photograph of the ground has it (groundLight.ts, measured in the middle of the pitch): by day the turf and the pitch throw up
-        // more light than the sky sends down on a man in the shade, by night nearly all of it.
-        opSky: { value: this.night ? new THREE.Color(.26, .33, .55) : new THREE.Color(.66, .76, .98) }, opGround: { value: this.night ? new THREE.Color(.62, .57, .39) : new THREE.Color(.86, .73, .44) },
+        // more light than the sky sends down on a man in the shade, by night nearly all of it. The lamps are white and cameras are set to them: with
+        // the blue of the night sky in it every navy shirt came out cobalt.
+        opSky: { value: this.night ? new THREE.Color(.36, .375, .42) : new THREE.Color(.66, .76, .98) }, opGround: { value: this.night ? new THREE.Color(.62, .57, .39) : new THREE.Color(.86, .73, .44) },
         kitDyes: { value: this.dyes }, kitMarks: { value: marks ?? none() },
       };
       SAMPLERS.forEach(([, name], i) => { uniforms[name] = { value: maps[i] }; });
@@ -124,7 +125,7 @@ function coatMaterial(uniforms: Record<string, { value: unknown }>, near: boolea
         int part = int(vPaint.a + .5);
         vec2 wx = dFdx(vWear), wy = dFdy(vWear); // one set of gradients: the look-ups below sit in branches
         vec3 dye = vPaint.rgb;
-        float shade = 1., glint = 1.;
+        float shade = 1., glint = 1.;${near ? ' vec3 opSmooth = vec3(0.);' : ''}
         ${near ? 'float hairs = length(fwidth(vBind)) * 740.; vec3 hideFacing = normalize(vBindN);' : ''}
         kitDress(vBadge);
         if (part < 2) {
@@ -139,7 +140,7 @@ function coatMaterial(uniforms: Record<string, { value: unknown }>, near: boolea
           if (!gl_FrontFacing) dye *= .2; // inside an ear
           ${near ? 'dye = faceTone(dye, vPaint.rgb, vBind, vBindN, vStubble, hairs); glint = 1. - .5 * faceBeard + 2.5 * faceNail + .7 * faceOil; opSkinned = 1.;' : ''}
         }
-        else if (part == 4) dye *= textureGrad(opShoes, vWear, wx, wy).rgb;
+        else if (part == 4) dye = kitBoots(dye * textureGrad(opShoes, vWear, wx, wy).rgb, vBind);
         else if (part == 5) {
           vec4 strand = textureGrad(opHair, vWear, wx, wy);
           if (strand.a < .38) discard;
@@ -164,7 +165,10 @@ function coatMaterial(uniforms: Record<string, { value: unknown }>, near: boolea
           float size = max(dot(T, T), dot(B, B));
           vec3 fold = textureGrad(opClothNormal, vWear, wx, wy).xyz * 2. - 1.;
           if (size > 0.) { float k = faceDirection / sqrt(size); normal = normalize(T * k * fold.x + B * k * fold.y + normal * fold.z); }
-          normal = foldedCloth(normal, -vViewPosition, vBind, vBindN, part, vBend, faceDirection); diffuseColor.rgb *= foldLight;
+          opSmooth = normal;
+          normal = foldedCloth(normal, -vViewPosition, vBind, vBindN, part, vBend, faceDirection);
+          // An umpire's plain dark cloth shows every fold as a stripe of light, like silk: half of them is plenty.
+          if (vBadge.w < .5) normal = normalize(mix(opSmooth, normal, .45)); else diffuseColor.rgb *= foldLight;
         } else if (part == 10) normal = hideNormal(normal, -vViewPosition, vBind, faceDirection);` : '#include <normal_fragment_maps>')
       .replace('#include <lights_lambert_pars_fragment>', near ? `#include <lights_lambert_pars_fragment>
         ${BLEED_GLSL}
@@ -178,10 +182,10 @@ function coatMaterial(uniforms: Record<string, { value: unknown }>, near: boolea
       .replace('#include <lights_fragment_begin>', `#include <lights_fragment_begin>
         vec3 upward = normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz);
         float open = .5 + .5 * dot(normal, upward);
-        irradiance += mix(opGround, opSky, open) * ${night ? '2.5' : '2.35'} * shade;`)
+        irradiance += mix(opGround, opSky, open) * ${night ? '2.5' : '1.75'} * shade;`)
       .replace('#include <opaque_fragment>', `
         // Skin lets a little warm light through; everything catches the sky along its edge.
-        float edge = 1. - saturate(dot(normal, normalize(vViewPosition)));
+        float edge = 1. - saturate(dot(${near ? 'part < 2 ? opSmooth : normal' : 'normal'}, normalize(vViewPosition))); // cloth: of the body under its folds, or a crease at the knee lights up like tinsel
         // Every surface mirrors about 4 % of the sky or the grass. The tone curve takes that much off the dark end, so without it
         // navy cloth lost its grey and came out royal blue.
         outgoingLight += mix(opGround, opSky, open) * ${night ? '.026' : '.034'} * shade;

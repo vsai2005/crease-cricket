@@ -1,5 +1,22 @@
 # Resume context
 
+## The look of the big games · 24 December 2026 · feature/premium-graphics
+
+Tags `checkpoint-6.0` on. The owner asked for the level of Cricket 26 and Dream Cricket: "this looks like children game". Judge every round beside
+their published screenshots, by numbers where possible (mean colour, spread, brightness), on the phone setting first. What made the difference:
+
+- **Colours, measured** (6.0, 6.1): kits in one dark dye with invented sponsors (`render/teamKit.ts`), a pale even pitch (185, 170, 133 on the
+  screen), used strips beside it (`surfaceDetail.ts`), stands half as bright as before and dark towards the back of each tier
+  (`render/crowdPeople.ts`), white floodlights instead of blue ones, a strong sun with little fill. Screen furniture in dark navy and brass.
+- **Tailoring** (6.1, `render/kitFit.ts`, done once at load): `takeIn` only 5 % at the waist, `straightLegs` (trousers fall straight and break over
+  the boot), `carriage` (longer neck, sloping shoulders; `faces.ts` takes `NECK_LIFT` off again because faces are painted by place).
+- **Hands** (6.1): fingers bend about x, only thumbs about z (`rig.ts`). Every closed hand used to fan out sideways.
+- **Standing** (6.1): feet 27 cm apart, forearms hanging (`close=`, `hang=` in `tools/retarget_bvh.mjs`).
+- **Match ground** (6.1): an LED wall that shows one sponsor at a time and FOUR, SIX, WICKET (`render/boards.ts`), printed stumps
+  (`render/stumps.ts`, wood with a red ball).
+
+When the front page's look changes, run `node tools/lobby_poster.mjs` (dev server on) and put the new size and fingerprint in `assets/manifest.json`.
+
 ## People, not toys · 24 December 2026 · feature/premium-graphics
 
 Tags `checkpoint-5.7` to `checkpoint-5.17`, one subject each. The owner asked: players look like toys, the batter who is out raises his

@@ -78,11 +78,12 @@ export function crowdFlags(seats: Float32Array, light: Uint8Array | null, clock:
         vec3 a = flagColours[from], b = flagColours[from + 1], c = flagColours[from + 2];
         vec2 at = (vFlag - .5) * vec2(${(WIDE / HIGH).toFixed(3)}, 1.);
         float line = fwidth(at.y) + .004, ball = length(at);
-        // Three plain designs: a ball with its seam, broad stripes, a slanting band.
+        // Three plain designs: a ball with its seam, a white band between two thin lines, a slanting band. All mostly in the side's own dark colour:
+        // broad orange stripes looked like tape round a building site.
         vec3 dye = a;
         if (vLook.y < .5) { dye = mix(b, a, smoothstep(.27, .27 + line, ball)); dye = mix(dye, c, (1. - smoothstep(.018, .018 + line, abs(at.x + .5 * at.y * at.y - .02))) * step(ball, .27)); }
-        else if (vLook.y < 1.5) dye = mix(a, b, smoothstep(.17 - line, .17, abs(at.y)));
-        else dye = mix(a, b, 1. - smoothstep(.15, .15 + line, abs(at.x * .55 - at.y)));
+        else if (vLook.y < 1.5) { float band = abs(at.y); dye = mix(c * .92, a, smoothstep(.10 - line, .10, band)); dye = mix(dye, b, (1. - smoothstep(.016, .016 + line, abs(band - .13)))); }
+        else dye = mix(a, b, 1. - smoothstep(.075, .075 + line, abs(at.x * .55 - at.y)));
         diffuseColor.rgb = vCloth > .5 ? dye : vec3(.30, .29, .27);`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
         reflectedLight.directDiffuse *= ${night ? '.45' : 'vLook.z'}; reflectedLight.directSpecular *= ${night ? '.45' : 'vLook.z'};

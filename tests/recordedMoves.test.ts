@@ -42,6 +42,16 @@ describe('movement recorded from people', () => {
     layerPose(rig, wings, .6, 1, /^Head$/); expect(rig.b('upperarm_l').quaternion.angleTo(was)).toBeCloseTo(all / 2, 2);
     expect(rig.b('thigh_l').quaternion.angleTo(leg)).toBeLessThan(1e-3);
   });
+  it('closes a hand towards its palm, not sideways', () => {
+    for (const side of ['l', 'r'] as const) {
+      const rig = characterRig('fielder'); rig.root.updateMatrixWorld(true);
+      const tip = (f: string) => rig.b(`${f}_03_${side}`).getWorldPosition(new THREE.Vector3()), palm = rig.palmNormal(side).normalize(), across = tip('index').sub(tip('pinky')).normalize();
+      for (const f of ['index', 'middle', 'ring', 'pinky']) {
+        rig.grip(side, 0); rig.root.updateMatrixWorld(true); const open = tip(f); rig.grip(side, .5); rig.root.updateMatrixWorld(true); const way = tip(f).sub(open);
+        expect(way.dot(palm), f + side).toBeGreaterThan(.03); expect(Math.abs(way.dot(across)), f + side).toBeLessThan(.015);
+      }
+    }
+  });
   it('closes a resting hand: the thumb lies by the forefinger', () => {
     const rig = characterRig('fielder'), gap = () => { rig.root.updateMatrixWorld(true); return at(rig, 'thumb_03_l').distanceTo(at(rig, 'index_02_l')); }, open = gap();
     rig.relax('l'); expect(gap()).toBeLessThan(open * .8);

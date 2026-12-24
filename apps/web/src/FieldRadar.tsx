@@ -25,8 +25,8 @@ function background(size: number): HTMLCanvasElement {
   g.translate(r, r);
   g.save();
   g.beginPath(); g.arc(0, 0, k, 0, TAU); g.clip();
-  g.fillStyle = '#17702cf2'; g.fillRect(-r, -r, size, size);
-  g.fillStyle = '#1f8537f2';
+  g.fillStyle = '#0f3620ee'; g.fillRect(-r, -r, size, size);
+  g.fillStyle = '#144428ee';
   const band = k / 5;
   for (let i = -5; i < 5; i += 2) g.fillRect(-r, i * band, size, band);
   const shade = g.createRadialGradient(0, -k * 0.3, k * 0.2, 0, 0, k);
@@ -42,7 +42,7 @@ function background(size: number): HTMLCanvasElement {
   g.closePath(); g.stroke();
   const off = toRadar(0, STUMPS_Z).y * k;
   g.setLineDash([]);
-  g.fillStyle = '#dcc08a'; g.beginPath(); g.roundRect(-size * 0.017, -off * 1.12, size * 0.034, off * 2.24, size * 0.008); g.fill();
+  g.fillStyle = '#b79a6c'; g.beginPath(); g.roundRect(-size * 0.017, -off * 1.12, size * 0.034, off * 2.24, size * 0.008); g.fill();
   g.strokeStyle = '#f6f8ff73'; g.lineWidth = Math.max(1, size / 130); g.beginPath(); g.arc(0, 0, k, 0, TAU); g.stroke();
   return c;
 }
@@ -78,7 +78,7 @@ export function FieldRadar({ radar }: { radar: RefObject<Radar | null> }) {
           g.fillStyle = covered ? '#ff8a4c70' : '#f6f8ff47'; g.fill(); g.restore();
         }
         for (const f of s.fielders ?? []) dot(toRadar(f.x, f.z), (f.role === 'fielder' ? 3 : 2.7) * unit, f.hasBall ? '#ffe45c' : '#ffffff', k);
-        for (const b of s.runners ?? []) dot(toRadar(b.x, b.z), 2.9 * unit, '#ffc91f', k);
+        for (const b of s.runners ?? []) dot(toRadar(b.x, b.z), 2.9 * unit, '#e9b54a', k);
         if (ballId !== s.history.length) { ballId = s.history.length; trail.length = 0; }
         if (live || s.stage === 'delivery') {
           const p = toRadar(s.ball.x, s.ball.z), d = Math.hypot(p.x, p.y), b = d > 1.04 ? { x: p.x / d * 1.04, y: p.y / d * 1.04 } : p;

@@ -7,7 +7,8 @@
 // Usage: node tools/retarget_bvh.mjs <rig .glb> <out.json> <file.bvh>:<from>-<to>:<Name>[:upper][:loop][:cycle[=frame]][:level][:hang] ...
 // frames are at 120 a second; level: he looks straight ahead on the whole (in some recordings the head hangs because of how the markers sat);
 // cycle: one whole stride, which closes on itself; it begins at `frame` (the left foot coming down) and he goes straight ahead
-// hang: the hands hang from the arms, thumbs ahead, palms to the thighs
+// hang: the hands hang from the arms, thumbs ahead, palms to the thighs; hang=<0..1>: so much of the way the forearms hang straight down too
+// close=<metres>: how far apart his ankles are on the whole (people in a laboratory stand with their feet wide)
 import fs from 'node:fs';
 import * as THREE from 'three';
 
@@ -57,7 +58,7 @@ const frame = (fingers, palm) => { const x = fingers.clone().normalize(), z = pa
 
 const [rigFile, outFile, ...specs] = process.argv.slice(2), rig = readRig(rigFile), clips = [], report = {};
 for (const spec of specs) {
-  const [file, range, name, ...how] = spec.split(':'), [from, to] = range.split('-').map(Number), src = readBvh(file), upper = how.includes('upper'), loop = how.includes('loop'), level = how.includes('level'), hang = how.includes('hang'), cycle = how.find(h => h.startsWith('cycle')), first = Number(cycle?.split('=')[1] ?? from);
+  const [file, range, name, ...how] = spec.split(':'), [from, to] = range.split('-').map(Number), src = readBvh(file), upper = how.includes('upper'), loop = how.includes('loop'), level = how.includes('level'), hang = how.some(h => h.startsWith('hang')), plumb = Number(how.find(h => h.startsWith('hang='))?.slice(5) ?? 0), close_ = Number(how.find(h => h.startsWith('close='))?.slice(6) ?? 0), cycle = how.find(h => h.startsWith('cycle')), first = Number(cycle?.split('=')[1] ?? from);
   const bones = Object.keys(MAP).filter(b => rig.byName.has(b) && src.byName.has(MAP[b]) && !(upper ? HANDS : DOUBTFUL).test(b)), lay = {};
   for (const [bone, next] of Object.entries(NEXT)) {
     const way = (p, a, b) => p[b].clone().sub(p[a]).normalize();
@@ -73,6 +74,10 @@ for (const spec of specs) {
   const g = n => rig.place[rig.byName.get(n)], size = (g('calf_l').distanceTo(g('thigh_l')) + g('foot_l').distanceTo(g('calf_l'))) / leg;
   // The soles, as far below the ankle and the ball of the foot as in the rest pose: the lowest of them stands on the ground.
   const chain = i => { const list = []; for (; i >= 0; i = rig.parent[i]) list.unshift(i); return list; }, soles = ['foot_l', 'ball_l', 'foot_r', 'ball_r'].map(n => ({ list: chain(rig.byName.get(n)), rest: rig.place[rig.byName.get(n)].y }));
+  // Both legs swing in from the hips by the same angle all the time, so feet that stood still go on standing still.
+  let inwards = 0;
+  if (close_) { let apart = 0, n = 0; for (let f = from; f <= to; f += 4, n++) { const at = src.pose(f).at, across = at[src.byName.get('LeftFoot')].clone().sub(at[src.byName.get('RightFoot')]).applyQuaternion(straight); apart += across.x * size; } apart /= n; inwards = Math.asin((apart - close_) / 2 / (leg * size)); console.log(name, 'ankles', apart.toFixed(2), 'm apart, legs in by', (inwards * 180 / Math.PI).toFixed(1), 'degrees'); }
+  const swing = side => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), side === 'l' ? -inwards : inwards);
   const sunk = [], off = []; // off: how high the lower foot was in the recording: a runner is in the air twice a stride
   if (hang) for (const side of ['l', 'r']) tracks.set(`hand_${side}`, []);
   if (!upper) for (const side of ['l', 'r']) tracks.set(`clavicle_${side}`, []);
@@ -80,10 +85,11 @@ for (const spec of specs) {
     const { turn, at } = src.pose(Math.min(src.count - 1, Math.round(from + (to - from) * k / (frames - 1)))), done = new Map();
     const world = i => { if (done.has(i)) return done.get(i);
       const n = rig.nodes[i].name, above = rig.parent[i] < 0 ? new THREE.Quaternion() : world(rig.parent[i]);
-      const q = !upper && n.startsWith('clavicle') ? new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), n.endsWith('l') ? -DROP : DROP).multiply(above).multiply(rig.local[i].q) : tracks.has(n) ? (n === 'Head' ? nod : n === 'neck_01' ? half : new THREE.Quaternion()).clone().multiply(straight).multiply(turn[src.byName.get(MAP[n])]).multiply(lay[n] ?? new THREE.Quaternion()).multiply(rig.turn[i]) : above.clone().multiply(rig.local[i].q);
+      const q = !upper && n.startsWith('clavicle') ? new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), n.endsWith('l') ? -DROP : DROP).multiply(above).multiply(rig.local[i].q) : tracks.has(n) ? (n === 'Head' ? nod : n === 'neck_01' ? half : /^(thigh|calf)/.test(n) ? swing(n.at(-1)) : new THREE.Quaternion()).clone().multiply(straight).multiply(turn[src.byName.get(MAP[n])]).multiply(lay[n] ?? new THREE.Quaternion()).multiply(rig.turn[i]) : above.clone().multiply(rig.local[i].q);
       done.set(i, q); return q; };
     if (hang) for (const side of ['l', 'r']) {
       const fore = rig.byName.get(`lowerarm_${side}`), hand = rig.byName.get(`hand_${side}`), was = world(fore).clone(), along = rig.local[hand].p.clone().applyQuaternion(was).normalize(), inward = side === 'l' ? -1 : 1;
+      if (plumb) { const down = along.clone().lerp(new THREE.Vector3(-inward * .05, -1, .10), plumb).normalize(); was.premultiply(new THREE.Quaternion().setFromUnitVectors(along, down)); along.copy(down); }
       const want = frame(along.clone().add(new THREE.Vector3(inward * .1, 0, .12)), new THREE.Vector3(inward, 0, -.3)).multiply(frame(...palmOf(side)).invert()).multiply(rig.turn[hand]);
       // The forearm takes half of the roll, the wrist the other half.
       const turned = want.clone().multiply(was.clone().multiply(rig.local[hand].q).invert()), roll = 2 * Math.atan2(along.dot(new THREE.Vector3(turned.x, turned.y, turned.z)), turned.w);

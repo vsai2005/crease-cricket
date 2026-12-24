@@ -4,8 +4,8 @@
  * - Proportions (measured in the rest pose with tools/proportions.mjs): the MakeHuman players stood ~8.4 heads tall
  *   (1.77-1.84 m, head 0.21-0.22 m); a 5 % larger head makes that 8, as athletes are. (It was 16 %: 7.2 heads, and under a helmet
  *   every player looked like a toy.) Forearms just above the wrist measured
- *   7.3-9 cm across (an adult male's is ~6 cm): the forearm is slimmed radially to 85 % and the hand counter-scaled,
- *   so the hand keeps its size. Applied to bone scale at load; constant unit-scale animation tracks are dropped so the
+ *   7.3-9 cm across (an adult male's is ~6 cm): the forearm is slimmed radially and the hand counter-scaled,
+ *   so the hand keeps its size. (By a twentieth: it was a fifth, on figures since replaced, and left a fast bowler with a boy's arms.) Applied to bone scale at load; constant unit-scale animation tracks are dropped so the
  *   mixer does not reset it (lossless: those tracks only ever held 1).
  * - Kit: whites, or coloured (the same fabric texture tinted with team colours: the kit textures are GPU-compressed,
  *   so a recoloured copy cannot be drawn at runtime).
@@ -14,7 +14,7 @@ import * as THREE from 'three';
 import { TEAM_COLOURS, type TeamSide } from './teamKit';
 
 export const HEAD_SCALE = 1.05;
-export const FOREARM_SLIM = 0.8;
+export const FOREARM_SLIM = 0.95;
 
 /** Remove animation scale tracks whose every value is 1 (they would overwrite the proportion scales each frame). */
 export function stripUnitScaleTracks(clips: THREE.AnimationClip[]): number {

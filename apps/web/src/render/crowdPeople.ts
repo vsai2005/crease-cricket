@@ -132,10 +132,11 @@ export function crowdOfPeople(map: THREE.Texture, seats: Float32Array, light: Ui
         // Heads and shoulders catch the light; what is below them is behind the row in front. (Lit from head to foot a crowd is confetti.)
         diffuseColor.rgb *= mix(.16, 1.08, smoothstep(.12, .66, vTall));`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
-        reflectedLight.directDiffuse *= ${night ? '.4' : 'vGlow.x'};
-        // Under a roof most of the light comes up from the bright field in front: the shaded stands were as dark as at night.
-        reflectedLight.indirectDiffuse *= ${night ? '.5 + .8 * vGlow.y' : '.85 + .95 * vGlow.y'};
-        reflectedLight.indirectDiffuse += diffuseColor.rgb * ${night ? 'vec3(.045, .046, .032)' : 'vec3(.25, .26, .17)'} * (1. - .5 * smoothstep(4., 32., vHigh));${night ? `
+        reflectedLight.directDiffuse *= ${night ? '.4' : '.62 * vGlow.x'};
+        // Under a roof most of the light comes up from the bright field in front. The further back a row, the less of it: every tier goes
+        // dark towards its back. (Beside the big games our stands were twice as bright as theirs, and flat.)
+        reflectedLight.indirectDiffuse *= ${night ? '.32 + 1.25 * vGlow.y' : '.26 + 1.25 * vGlow.y'};
+        reflectedLight.indirectDiffuse += diffuseColor.rgb * ${night ? 'vec3(.046, .045, .040)' : 'vec3(.17, .175, .13)'} * (.45 + 1.1 * vGlow.y) * (1. - .4 * smoothstep(4., 32., vHigh));${night ? `
         reflectedLight.indirectDiffuse += diffuseColor.rgb * roofGlow * mix(smoothstep(17., 31., vHigh), 1., .4 * roofWave.z); // the lamps in the roof, on the top tier most` : ''}`)
       .replace('#include <opaque_fragment>', night ? 'if (vFan > 1.5) outgoingLight = vec3(2.2, 2.3, 2.5);\n#include <opaque_fragment>' : '#include <opaque_fragment>');
   };

@@ -57,7 +57,7 @@ function ShotControl({ input, id, layout, confidence }: { input: BattingInput; i
   // Loft carries the batter's confidence as a ring (the confidence bar over the batter was removed): brass once lofted
   // shots are safe (LOFT_CONFIDENCE), grey below.
   const ring = id === 'loft' && confidence !== undefined
-    ? { '--confidence': `${Math.round(confidence * 100)}%`, '--confidence-colour': confidence >= LOFT_CONFIDENCE ? '#ffc91f' : '#8f9bd0' } : {};
+    ? { '--confidence': `${Math.round(confidence * 100)}%`, '--confidence-colour': confidence >= LOFT_CONFIDENCE ? '#e9b54a' : '#8f9bd0' } : {};
   return <button type="button" className={`bat-control${id === 'loft' && confidence !== undefined ? ' with-confidence' : ''}`} data-control={id}
     style={{ ...placementStyle(layout, id, input.style), ...ring } as CSSProperties}
     aria-label={label + (id === 'loft' && confidence !== undefined ? `, batter confidence ${Math.round(confidence * 100)}%` : '')} aria-pressed={loft}

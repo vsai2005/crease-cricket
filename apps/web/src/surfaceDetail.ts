@@ -78,6 +78,11 @@ export const SQUARE_GLSL = `
     // lighter than the outfield, so it reads as finer-mown grass, not a patch.
     float turfLum = dot(diffuseColor.rgb, vec3(.2126, .7152, .0722));
     vec3 squareGrass = vec3(.205, .30, .085) / .2643 * turfLum * 1.1 * mix(.965, 1.035, strip) * mix(.99, 1.01, sqNoise);
+    // Every strip of the square has its own season behind it: some are green, some played on and gone to straw, bare at the creases.
+    float stripId = floor((turf.x + 1.525) / 3.05), stripAcross = abs(fract((turf.x + 1.525) / 3.05) - .5) * 3.05;
+    float played = fract(sin(stripId * 12.9898 + 4.1) * 43758.5453); played = stripId == 0. ? 0. : played > .62 ? .62 : played > .30 ? .34 : .08;
+    played *= (1. - smoothstep(1.0, 1.5, stripAcross)) * (1. - smoothstep(9.9, 11.3, abs(turf.y))) * (.75 + .5 * smoothstep(1.6, .3, abs(abs(turf.y) - 8.9)));
+    squareGrass = mix(squareGrass, vec3(1.42, 1.16, .60) * turfLum * 1.16, played);
     diffuseColor.rgb = mix(diffuseColor.rgb, squareGrass, squareMask);
     // Plan part 4.3: mowed blades lean along the pitch in alternate 2.8 m passes; a pass leaning away from the viewer
     // looks lighter, toward the viewer darker, so turning the camera round swaps the stripes. Outside the square.
@@ -299,7 +304,7 @@ const PITCH_SCAN_GLSL = `
           // Where the strip runs out into grass: a ragged line some 25 cm wide. (It followed the picture's own colours before,
           // whose compressed blocks showed as saw teeth.)
           float green = smoothstep(1.46, 1.74, abs(turf.x) + .22 * (sd_fbm(turf * vec2(6., 2.3)) - .5) + .12 * (sd_n(turf * 17.) - .5));
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.155, .242, .061), green);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.155, .203, .060), green); // the turf as it is dyed (stadium.ts)
           vec3 fibre = 2. * texture2D(turfScan, turf / vec2(1.15, 2.3)).rgb;
           vec3 fine = 2. * texture2D(turfScan, mat2(.6, .8, -.8, .6) * turf / .62).rgb;
           float straw = dot(fibre * .6 + fine * .4, vec3(.3, .59, .11));
@@ -309,6 +314,9 @@ const PITCH_SCAN_GLSL = `
           soil *= 1. - .34 * (1. - smoothstep(.0, .028, vein)) * smoothstep(.45, .7, sd_fbm(turf * .7 + 2.));
           // Dry and pale, as a rolled strip looks on television, with a greener tinge where the grass was left a little longer.
           soil = mix(soil, dot(soil, vec3(.3, .6, .1)) * vec3(1.14, 1., .77), .45) * mix(vec3(1.13), vec3(1.0, 1.06, .92), .5 * smoothstep(.5, .75, sd_fbm(turf * vec2(1.4, .5) + 11.)));
+          // Measured beside pictures of the big games (185, 170, 133 on the screen, and even all over): pale straw, hardly orange, a little
+          // greyer where it is bare.
+          soil *= mix(vec3(.76, .84, .86), vec3(.90, .98, .99), smoothstep(.30, .72, sd_fbm(turf * vec2(2.1, .55) + 4.))) * (.94 + .12 * sd_n(turf * 60.));
           ${scanGlsl(WEAR)}
           diffuseColor.rgb = mix(soil, diffuseColor.rgb, green);
         }`;
@@ -352,7 +360,7 @@ export function addPitchWear(material: THREE.MeshStandardMaterial, marks: readon
         vec3 pwC = diffuseColor.rgb;
         pwC = mix(pwC, pwC * vec3(1.12, 1.08, 1.02) + vec3(.03), pwCrease * .6);       // dusty, paler bare soil
         pwC = mix(pwC, ${scan
-          ? 'pwC * vec3(.90, .85, .78) * (.66 + .46 * pwGrain + .26 * sd_n(pwWorld.xz * 95.)), pwFoot * .62); // rough: crumbled, part dust and part hole'
+          ? 'pwC * vec3(.98, .95, .91) * (.62 + .44 * pwGrain + .30 * sd_n(pwWorld.xz * 95.)), pwFoot * .52); // crumbled, part dust and part hole: rougher, hardly darker'
           : 'pwC * vec3(.66, .6, .54) * (.85 + .3 * pwGrain), pwFoot * .75); // dug-out footmark'}
         pwC = mix(pwC, pwC * 1.12, pwRim * .35);                                       // spoil thrown up at the rim
         diffuseColor.rgb = mix(diffuseColor.rgb, pwC, pwStrength);

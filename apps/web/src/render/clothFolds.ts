@@ -88,7 +88,7 @@ export function foldStill(material: THREE.Material, part: 0 | 1) {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 foldP, foldN;\n' + FOLDS_GLSL)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        normal = foldedCloth(normal, -vViewPosition, foldP, foldN, ${part}, .15, faceDirection); diffuseColor.rgb *= foldLight;`);
+        normal = normalize(mix(normal, foldedCloth(normal, -vViewPosition, foldP, foldN, ${part}, .15, faceDirection), .5)); // plain dark cloth: at full depth it looked like silk`);
   };
   material.customProgramCacheKey = () => (own ? own.call(material) : String(before)) + '-folds' + part;
   material.needsUpdate = true;

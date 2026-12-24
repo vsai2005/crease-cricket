@@ -1,13 +1,13 @@
 /* One material for everything the thumbs touch: near-black blue glass with a hairline edge, yellow signs and white names.
-   The main button and what is switched on are royal blue with a yellow edge. No blur behind the glass: it would cost a
+   The main button and what is switched on are a lighter blue-grey with a gold edge: nothing on the glass is a pure colour. No blur behind the glass: it would cost a
    phone part of every frame. */
 .manual-batting, .bat-layout-editor {
   --bat-panel: #060a20d6;
   --bat-rim: #ffffff3d;
   --bat-ink: #f6f8ff;
-  --bat-brass: #ffc91f;
+  --bat-brass: #e9b54a;
   --bat-green: #3ddc84;
-  --bat-yellow: #ffc91f;
+  --bat-yellow: #e9b54a;
   --bat-red: #d0303f;
   --bat-side: max(16px, env(safe-area-inset-right));
   --bat-left: max(16px, env(safe-area-inset-left));
@@ -57,7 +57,7 @@ main.manual-batting { min-height: 0; }
 .bat-control.with-confidence {
   background:
     linear-gradient(180deg, #0c1238f2, #060a20f2) padding-box,
-    conic-gradient(var(--confidence-colour) var(--confidence), #2a356e 0) border-box;
+    conic-gradient(var(--confidence-colour) var(--confidence), #2c3557 0) border-box;
   border: 2px solid transparent;
 }
 .bat-control kbd {
@@ -81,19 +81,19 @@ main.manual-batting { min-height: 0; }
   outline: 2px solid var(--gold);
   outline-offset: 3px;
 }
-.bat-control:not(.bat-joystick):active { transform: scale(.95); background-color: #ffc91f66; border-color: var(--bat-brass); }
+.bat-control:not(.bat-joystick):active { transform: scale(.95); background-color: #e9b54a66; border-color: var(--bat-brass); }
 .bat-control[aria-pressed="true"] {
   background:
-    linear-gradient(180deg, #2a4ee8f2, #1430a8f2) padding-box,
+    linear-gradient(180deg, #34487ff5, #18234ff5) padding-box,
     linear-gradient(var(--bat-brass), var(--bat-brass)) border-box;
   color: #ffffff;
 }
 .bat-control[aria-pressed="true"] small { color: var(--bat-brass); }
-/* The main button: royal blue with a yellow edge, set apart by its size and a second, inner ring. */
+/* The main button: a gold edge, set apart by its size and a second, inner ring. */
 .bat-control[data-control="front"], .bat-control[data-control="run"] {
   border: 1.5px solid var(--bat-brass);
-  background: radial-gradient(circle at 50% 28%, #2344d6db, #0b1660e0 78%);
-  box-shadow: 0 0 0 1px #02051a73, inset 0 0 0 4px #060b34b3, inset 0 0 0 5px #ffc91f3d, 0 8px 20px #02041466;
+  background: radial-gradient(circle at 50% 28%, #2c3a5fea, #0b1129f0 78%);
+  box-shadow: 0 0 0 1px #02051a73, inset 0 0 0 4px #060b34b3, inset 0 0 0 5px #e9b54a3d, 0 8px 20px #02041466;
 }
 .bat-control[data-control="front"] .bat-icon, .bat-control[data-control="run"] .bat-icon { color: var(--bat-brass); }
 .bat-control[data-control="stop"] .bat-icon { color: #ff8d98; }
@@ -110,7 +110,7 @@ main.manual-batting { min-height: 0; }
 .bat-move > svg:last-child { border-radius: 8px 28px 28px 8px; }
 .bat-move > span { align-self: center; display: grid; justify-items: center; gap: 4px; pointer-events: none; }
 .bat-move:not(.bat-joystick):active { transform: none; background: linear-gradient(180deg, #0e1542b8, #070b24cc); border-color: #ffffff80; }
-.bat-move[data-way="-1"] > svg:first-child, .bat-move[data-way="1"] > svg:last-child { background: #ffc91f; stroke: #0a1038; }
+.bat-move[data-way="-1"] > svg:first-child, .bat-move[data-way="1"] > svg:last-child { background: #e9b54a; stroke: #0a1038; }
 [data-step="-1"] .bat-move:not([data-way]) > svg:first-child, [data-step="1"] .bat-move:not([data-way]) > svg:last-child { background: #3ddc8459; stroke: #fff; }
 /* Easy: Hit under the thumb, the rest in an arc round it. */
 [data-style="easy"] .bat-control[data-control="front"] { right: var(--bat-side); bottom: var(--bat-bottom); font-size: 23px; letter-spacing: 2px; }
@@ -121,7 +121,7 @@ main.manual-batting { min-height: 0; }
 .bat-control[data-control="run"] { right: var(--bat-side); bottom: var(--bat-bottom); font-size: 23px; letter-spacing: 2px; }
 .bat-control[data-control="stop"] { right: calc(var(--bat-side) + 128px); bottom: var(--bat-bottom); }
 /* The ball is on its way: the main button's edge brightens. */
-[data-live] .bat-control[data-control="front"] { border-color: #ffeeb0; background: radial-gradient(circle at 50% 28%, #3560ffe0, #1632b0e6 80%); }
+[data-live] .bat-control[data-control="front"] { border-color: #f3d38a; background: radial-gradient(circle at 50% 28%, #46578aee, #141c3cf2 80%); box-shadow: 0 0 0 1px #02051a73, inset 0 0 0 4px #060b34b3, inset 0 0 0 5px #e9b54acc, 0 0 0 4px #e9b54a47; }
 /* Now: the ring has closed on the ball. */
 [data-hit-now] .bat-control[data-control="front"] { border-color: #3ddc84; box-shadow: 0 0 0 1px #02051a73, inset 0 0 0 4px #060b34b3, 0 0 0 4px #3ddc8480; transition: none; }
 .bat-control-layer > .run-risk {
@@ -150,7 +150,7 @@ main.manual-batting { min-height: 0; }
   border: 1px solid #ffffff59;
   border-radius: 50%;
   transform: translate(-50%, -50%);
-  background: radial-gradient(circle at 50% 62%, #20295c, #0f1538 52%, #2c3874 66%, #151c4a 100%);
+  background: radial-gradient(circle at 50% 62%, #26304f, #10162e 52%, #333f63 66%, #171e39 100%);
   box-shadow: 0 5px 12px #02041480, inset 0 1px 0 #ffffff40;
 }
 .bat-joystick .bat-joystick-caption {
@@ -245,7 +245,7 @@ main.manual-batting { min-height: 0; }
   padding: 7px 11px;
   border: 1px solid #b9c2e675;
   border-radius: 5px;
-  background: #16206a;
+  background: #18213f;
   color: #f4f8ff;
   font-size: 12px;
 }

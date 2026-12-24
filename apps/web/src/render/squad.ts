@@ -1,4 +1,5 @@
 import { skinFinish, solidHair } from './characterMaterials';
+import { NECK_LIFT } from './kitFit';
 import * as THREE from 'three';
 
 // Stable by fielding slot, independent of the seeded delivery simulation.
@@ -44,7 +45,7 @@ export function personaliseFielder(root: THREE.Object3D, slot: number, detailed=
           shader.uniforms.growth = { value: hairLength };
           shader.vertexShader = 'uniform float growth;\n' + shader.vertexShader.replace(
             '#include <begin_vertex>', `#include <begin_vertex>
-            float nape = (1.-smoothstep(-.07,.01,position.z))*(1.-smoothstep(1.59,1.66,position.y));
+            float nape = (1.-smoothstep(-.07,.01,position.z))*(1.-smoothstep(1.59,1.66,position.y-${NECK_LIFT}));
             float edge = .004*sin(position.x*186.+position.z*85.);
             transformed.y -= (.038*growth+edge)*nape;
             transformed.z -= .013*growth*nape;
@@ -104,18 +105,18 @@ export function fieldingTrim(root: THREE.Object3D, slot: number, cache: Map<THRE
           cap.side = THREE.DoubleSide;
           cap.onBeforeCompile = shader => {
             shader.vertexShader = 'varying float hatHeight;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-              hatHeight = position.y;
-              if (position.z > .14) transformed = vec3(0.,1.69,0.);
-              else if (position.y < 1.67) {
+              hatHeight = position.y - ${NECK_LIFT};
+              if (position.z > .14) transformed = vec3(0.,1.69+${NECK_LIFT},0.);
+              else if (hatHeight < 1.67) {
                 transformed.x *= 1.76;
                 transformed.z = .015+(position.z-.015)*1.47;
                 transformed.y -= .009;
-              } else if (position.y < 1.70) {
+              } else if (hatHeight < 1.70) {
                 transformed.xz *= 1.1;
                 transformed.y -= .014;
               } else {
                 transformed.xz *= 1.09;
-                transformed.y -= .012*smoothstep(1.72,1.76,position.y);
+                transformed.y -= .012*smoothstep(1.72,1.76,hatHeight);
               }`);
             shader.fragmentShader = 'varying float hatHeight;\n' + shader.fragmentShader.replace(
               '#include <color_fragment>', `#include <color_fragment>

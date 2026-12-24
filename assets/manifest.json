@@ -1863,8 +1863,8 @@
     "path": "public/assets/textures/lobby_poster.webp",
     "modifications": "Picture of the game's own lobby view, 1600 x 750, shown while the 3D files load. No real person or logo. Built by tools/lobby_poster.mjs.",
     "status": "Every setting.",
-    "bytes": 129030,
-    "sha256": "0c262e2f256ec87a8a61698b2bba8c8ebc89ead18cf6d90a5a0719d564cdbb98"
+    "bytes": 115082,
+    "sha256": "3ac228f00e16d69f0405ab438da3abe7590e1f93d6bdb7c13ace1560c8a04413"
   },
   {
     "license": "CC0 1.0",
@@ -1963,8 +1963,8 @@
     "modifications": "Eleven short parts of recordings put on the game skeleton at 24 frames a second by tools/retarget_bvh.mjs (all parts and options in tools/match_moves.sh). BVH conversion by Bruce Hahne (cgspeed.com). Funding of the recordings: NSF EIA-0196217.",
     "status": "Every setting. Walking and running of everybody, fielders at rest, batters going off, celebrations.",
     "path": "public/assets/anim/match_moves.json",
-    "bytes": 410284,
-    "sha256": "b3f502bbc5727cef72088652c8c5c69f176aa20c26a580e521a26834bf39574b",
+    "bytes": 410523,
+    "sha256": "4263046d59b6ce20c30977ba0ac7632fe47034ab759aaf4721c3ea238931a828",
     "acquired": "2026-12-24",
     "source_assets": [
       {

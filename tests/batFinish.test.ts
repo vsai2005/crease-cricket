@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { BoxGeometry, MeshStandardMaterial, ShaderChunk } from 'three';
 import { finishBat } from '../apps/web/src/render/batFinish';
 
-const context = () => new Proxy({ createRadialGradient: () => ({ addColorStop: () => undefined }) } as Record<string, unknown>, {
+const context = () => new Proxy({ createRadialGradient: () => ({ addColorStop: () => undefined }), createLinearGradient: () => ({ addColorStop: () => undefined }) } as Record<string, unknown>, {
   get: (target, key) => target[key as string] ?? (() => undefined),
   set: () => true,
 });

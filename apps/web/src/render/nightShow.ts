@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BOARDS } from './boards';
+import { type OnWall, wallLight } from './boards';
 import { ribbonFaces, type RibbonWord } from './ribbon';
 import { membraneGlow } from './standDetail';
 
@@ -39,12 +39,6 @@ const BLADES = [.5, .8, .24] as const, DEW = .5;
 /** Steps round the ground in which the colours of the boards are kept: about 0.85 m each. */
 const ROUND = 512;
 
-/** The board of every bay: its colour as light, from the plain ground and a share of the lettering. */
-export function boardLight(id: number): THREE.Color {
-  const [, ground, ink] = BOARDS[id];
-  return new THREE.Color(ground).lerp(new THREE.Color(ink), .16);
-}
-
 /** The bays of the ring of boards, in order round the ground, each with its board (render/boards.ts: two to a row of the sheet, eight rows). */
 export function boardBays(g: THREE.BufferGeometry) {
   const count = (g.userData.once as number | undefined) ?? g.index?.count ?? g.attributes.position.count, { position, uv } = g.attributes;
@@ -64,12 +58,16 @@ export function boardBays(g: THREE.BufferGeometry) {
  * The light of the boards on the ground before them, as one band round the ground: what the grass scatters, which fades within a few
  * metres, and what its wet blades mirror, a streak of the board's colour that runs towards whoever looks.
  */
-export function boardGlow(boards: THREE.Mesh): THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> {
+export function boardGlow(boards: THREE.Mesh, on: OnWall = 0): THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> & { show(on: OnWall): void } {
   const bays = boardBays(boards.geometry), colours = new Uint16Array(ROUND * 4), whole = Math.PI * 2;
-  for (const { a, b, id } of bays) {
-    const light = boardLight(id), from = Math.round(a.turn / whole * ROUND), to = Math.round(b.turn / whole * ROUND);
-    for (let k = from; k < to; k++) [light.r, light.g, light.b, 1].forEach((v, c) => { colours[((k % ROUND + ROUND) % ROUND) * 4 + c] = THREE.DataUtils.toHalfFloat(v); });
-  }
+  const show = (what: OnWall) => {
+    const lights = [wallLight(what), wallLight(what, true)];
+    for (const { a, b, id } of bays) {
+      const light = lights[id % 2], from = Math.round(a.turn / whole * ROUND), to = Math.round(b.turn / whole * ROUND);
+      for (let k = from; k < to; k++) [light.r, light.g, light.b, 1].forEach((v, c) => { colours[((k % ROUND + ROUND) % ROUND) * 4 + c] = THREE.DataUtils.toHalfFloat(v); });
+    }
+  };
+  show(on);
   const round = new THREE.DataTexture(colours, ROUND, 1, THREE.RGBAFormat, THREE.HalfFloatType);
   round.minFilter = round.magFilter = THREE.LinearFilter; round.wrapS = THREE.RepeatWrapping; round.needsUpdate = true;
   const at: number[] = [], edge: number[] = [], index: number[] = [];
@@ -105,7 +103,7 @@ export function boardGlow(boards: THREE.Mesh): THREE.Mesh<THREE.BufferGeometry, 
   material.addEventListener('dispose', () => round.dispose());
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = 'BoardGlow'; mesh.frustumCulled = mesh.matrixAutoUpdate = false; mesh.renderOrder = 1;
-  return mesh;
+  return Object.assign(mesh, { show: (what: OnWall) => { show(what); round.needsUpdate = true; } });
 }
 
 /** Phones held up with their lamps on, swaying together. A few are always out; when it matters the stands are full of them. */
