@@ -26,7 +26,8 @@ export function skinFinish(m: THREE.MeshPhysicalMaterial, stubble: number) {
     shader.fragmentShader = 'varying vec3 skinPos, skinOut; uniform float beardDensity;\n' + FACE_GLSL + PORES_GLSL + shader.fragmentShader.replace(
       '#include <color_fragment>', `#include <color_fragment>
       diffuseColor.rgb = faceTone(diffuseColor.rgb, diffuse, skinPos, normalize(skinOut), beardDensity, length(fwidth(skinPos)) * 740.);
-      if (!gl_FrontFacing) diffuseColor.rgb *= .2; // inside an ear`)
+      if (!gl_FrontFacing) diffuseColor.rgb *= .42; // inside an ear`)
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor *= 1. - .9 * faceInner; material.specularF90 *= 1. - .9 * faceInner; // no sky between the lips')
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = clamp(roughnessFactor + .14 * faceBeard - .065 * faceFlush - .25 * faceNail - .10 * faceOil, .30, .92);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>

@@ -194,14 +194,16 @@ export function carriage(root:Object3D) {
     const done=new Uint8Array(p.count);
     for(const g of groups.length?groups:[{start:0,count:index?.count??p.count,materialIndex:0}]){
       const name=materials[g.materialIndex??0]?.name??'',cloth=/_(KitWhite|TeamKit|Shirt|Collar)$/.test(name);
-      if(!cloth&&!/_(Skin|Hair|Helmet|HelmetGrille|Cap|Hat)$|high-poly|eyebrow|eyelash/.test(name))continue;
+      // The helmet is one stiff thing: shell, grille, and the screws, ear pads and chin strap (which share the straps of the pads).
+      const stiff=/_(Helmet|HelmetGrille|PadStraps)$/.test(name);
+      if(!cloth&&!stiff&&!/_(Skin|Hair|Cap|Hat)$|high-poly|eyebrow|eyelash/.test(name))continue;
       for(let k=g.start;k<g.start+g.count&&k<(index?.count??p.count);k++){
         const i=index?index.getX(k):k;
         if(done[i])continue;
         done[i]=1;
         const x=p.getX(i),y=p.getY(i),ax=Math.abs(x),high=step(1.40,1.475,y);
         // Skin of the neck and the head goes up; the skin of the shoulders goes down with the shirt that lies on it.
-        const head=cloth?0:ax>=.25?0:1-step(.070,.095,ax)*(1-step(1.505,1.535,y));
+        const head=cloth?0:ax>=.25?0:stiff?1:1-step(.070,.095,ax)*(1-step(1.505,1.535,y));
         if(!high||(!cloth&&ax>=.25))continue;
         const from=step(.060,.165,ax),on=1-.65*step(.24,.42,ax);
         p.setY(i,y-SHOULDER_DROP*high*from*on*(1-head)+NECK_LIFT*step(1.45,1.512,y)*head);moved++;

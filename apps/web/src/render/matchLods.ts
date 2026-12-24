@@ -28,8 +28,8 @@ function reduce(g: THREE.BufferGeometry, fraction: number, materials?: THREE.Mat
     if ((face ? /eyelashes|_Trim/ : /eyebrow|eyelashes|high-poly|PadStraps|_Trim/).test(name)) continue;
     const src = new Uint32Array(index.array.subarray(group.start, group.start + group.count));
     // A face and its hands keep their shape close up: a third of their triangles left flat patches and let the teeth through the lips.
-    const [out] = face && (/eyebrow|high-poly/.test(name) || (/_(Skin|Hair)$/.test(name) && src.length < 3 * 2800)) ? [src] : MeshoptSimplifier.simplify(src, points, 3, 3*Math.ceil(src.length*(face && /_Skin$/.test(name) ? Math.max(fraction, .45) : fraction)/3),
-      materials ? .014 : .065, ['Sparse','Permissive']);
+    const [out] = face && (/eyebrow|high-poly|_Helmet/.test(name) || (/_(Skin|Hair)$/.test(name) && src.length < 3 * 2800)) ? [src] : MeshoptSimplifier.simplify(src, points, 3, 3*Math.ceil(src.length*(face && /_(Skin|Pads|Cap|Hat)$/.test(name) ? Math.max(fraction, /Pads/.test(name) ? .45 : .65) : fraction)/3),
+      materials ? .014 : .065, face && /_Skin$/.test(name) ? ['Sparse'] : ['Sparse','Permissive']); // skin is not opened along the edges of its picture: it left a hole in every neck
     const last = lod.groups.at(-1);
     if (materials && last?.materialIndex === group.materialIndex) last!.count += out.length;
     else if (materials) lod.addGroup(indices.length, out.length, group.materialIndex);

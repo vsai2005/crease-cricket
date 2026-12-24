@@ -145,7 +145,7 @@ vec3 clothMove(vec3 p, vec3 n, int part, int first) {
   int place;
   if (part == 1) { place = p.x > 0. ? ${LEG} : ${LEG + 1}; loose = 1. - smoothstep(.55, .92, p.y); along = p.y; around = p.z + p.x; }
   else if (ax > .2) { place = p.x > 0. ? ${SLEEVE} : ${SLEEVE + 1}; loose = smoothstep(.2, .38, ax); along = ax; around = p.y - p.z; }
-  else { place = ${SHIRT}; loose = smoothstep(1.06, 1.15, p.y) * (1. - smoothstep(1.22, 1.42, p.y)) * (1. - smoothstep(.16, .2, ax)); along = p.y; around = p.x - p.z; }
+  else { place = ${SHIRT}; loose = (1. - smoothstep(1.20, 1.42, p.y)) * (1. - smoothstep(.16, .2, ax) * step(1.1, p.y)) * mix(1.25, .9, smoothstep(.9, 1.1, p.y)); along = p.y; around = p.x - p.z; }
   vec4 pulse = clothPixel(first + ${PLACES}); // the beat of the ripples; knee at +x, the other knee, hips
   clothTilt = n; clothBend = part == 1 && p.y < .74 ? (p.x > 0. ? pulse.y : pulse.z) : pulse.w;
   if (loose <= 0.) return vec3(0.);

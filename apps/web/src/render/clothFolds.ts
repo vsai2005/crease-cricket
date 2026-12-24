@@ -59,8 +59,9 @@ vec3 foldedCloth(vec3 normal, vec3 seen, vec3 p, vec3 n, int part, float bend, f
   } else {
     times = 2.; // two pictures round the chest
     at = vec2(atan(p.x, p.z + .02) * TURN * times, p.y * 2.); side = 1.;
-    float belt = 1. - smoothstep(1.03, 1.17, p.y), arm = smoothstep(.09, .19, ax) * smoothstep(1.16, 1.34, p.y);
-    squeezed = .10 + (.72 + .5 * bend) * belt; twisted = .34 + .50 * arm + .25 * bend;
+    // It hangs over the trousers: folds across it only where he bends, long ones down it below the ribs.
+    float low = 1. - smoothstep(1.03, 1.19, p.y), arm = smoothstep(.09, .19, ax) * smoothstep(1.16, 1.34, p.y);
+    squeezed = .10 + (.14 + .85 * bend) * low; twisted = .34 + .50 * arm + .30 * low + .25 * bend;
   }
   vec2 dx = dFdx(at), dy = dFdy(at);
   dx.x -= times * floor(dx.x / times + .5); dy.x -= times * floor(dy.x / times + .5); // across the line where the turns begin again

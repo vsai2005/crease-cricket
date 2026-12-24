@@ -8,6 +8,7 @@ export function fitGloves(root: THREE.Object3D, phone = false) {
     if (!(mesh instanceof THREE.SkinnedMesh) || !/^(Batter|Fielder)_(Gloves|PadStraps|Skin)$/.test(mesh.material.name)) return;
     if (mesh.userData.crease !== 'modelled') slim(mesh, centres); // the full-detail batter's padding is authored at its final size
     if (mesh.material.name === 'Batter_Gloves') { softCuffs(mesh); if (phone) dropPiping(mesh.geometry); }
+    if (mesh.material.name === 'Fielder_Gloves') trimLining(mesh.geometry);
     if (mesh.material.name === 'Batter_Skin') tuckWrists(mesh);
   });
 }
@@ -74,6 +75,14 @@ export function dropPiping(geometry: THREE.BufferGeometry) {
   const kept: number[] = [];
   for (let i = 0; i < index.count; i += 3) { const p = find(id[index.getX(i)]), wrist = Math.min(Math.abs(lo[p]), Math.abs(hi[p])) > .5; if (!wrist || hi[p] - lo[p] > .009) kept.push(index.getX(i), index.getX(i + 1), index.getX(i + 2)); }
   if (kept.length && kept.length < index.count) geometry.setIndex(kept);
+}
+
+/** The black lining of a keeper's gauntlet is only seen at its mouth. Further in, where the cuff is narrow, it came through in a ragged band. */
+export function trimLining(geometry: THREE.BufferGeometry, mouth = .64): number {
+  const { position, color } = geometry.attributes, index = geometry.index; if (!index || !color) return 0;
+  const black = (i: number) => color.getX(i) > .02 && color.getZ(i) < .06 && Math.abs(color.getX(i) - color.getZ(i)) < .02, kept: number[] = [];
+  for (let i = 0; i < index.count; i += 3) { const t = [index.getX(i), index.getX(i + 1), index.getX(i + 2)]; if (!t.every(black) || t.every(v => Math.abs(position.getX(v)) < mouth)) kept.push(...t); }
+  const gone = (index.count - kept.length) / 3; if (gone) geometry.setIndex(kept); return gone;
 }
 
 /** Inside the cuff the wrist is a little slimmer, so that it does not come through when it bends. */

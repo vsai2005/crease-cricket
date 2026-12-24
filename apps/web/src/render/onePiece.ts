@@ -18,8 +18,11 @@ import { HIDE_GLSL } from './padding';
 import { shadeBody } from './bodyShade';
 import { CLOTH_GLSL, CLOTH_PIXEL, LOOK_PIXEL } from './clothMotion';
 import { kitDyes, kitPart, SHARED_KIT_GLSL, type KitPaint } from './teamKit';
+import { CAP_GLSL } from './caps';
+import { HELMET_GLSL } from './helmet';
+import { FABRIC, WEAVE } from './untuck';
 
-export const PARTS = { cloth: 0, legs: 1, collar: 2, skin: 3, shoes: 4, hair: 5, eyes: 6, brows: 7, plain: 8, felt: 9, hide: 10 } as const;
+export const PARTS = { cloth: 0, legs: 1, collar: 2, skin: 3, shoes: 4, hair: 5, eyes: 6, brows: 7, plain: 8, felt: 9, hide: 10, shell: 11 } as const;
 export type Part = keyof typeof PARTS;
 
 /** What a material is drawn as. Lashes, straps and other slivers are left out (null). */
@@ -35,6 +38,7 @@ export function partOf(name: string): Part | null {
   if (/eyelash/.test(name)) return null;
   if (/_(Cap|Hat)$/.test(name)) return 'felt';
   if (/_(Pads|PadStraps|Gloves)$/.test(name)) return 'hide';
+  if (/_Helmet$/.test(name)) return 'shell';
   return 'plain';
 }
 
@@ -120,25 +124,30 @@ function coatMaterial(uniforms: Record<string, { value: unknown }>, near: boolea
         ${near ? 'float opSkinned = 0.;' : ''}
         uniform sampler2D opCloth, opSkin, opShoes, opHair, opEyes, opBrows, opClothNormal, opClothShade;
         uniform vec3 opSky, opGround;
-        ${SHARED_KIT_GLSL}${near ? 'varying float vBend;\n' + FACE_GLSL + EYE_GLSL + FOLDS_GLSL + HIDE_GLSL : ''}`)
+        ${SHARED_KIT_GLSL}${HELMET_GLSL}${CAP_GLSL}${near ? 'varying float vBend;\n' + FACE_GLSL + EYE_GLSL + FOLDS_GLSL + HIDE_GLSL : ''}`)
       .replace('#include <color_fragment>', `
         int part = int(vPaint.a + .5);
         vec2 wx = dFdx(vWear), wy = dFdy(vWear); // one set of gradients: the look-ups below sit in branches
         vec3 dye = vPaint.rgb;
-        float shade = 1., glint = 1.;${near ? ' vec3 opSmooth = vec3(0.);' : ''}
+        // keen: how much of the sky and the sun its edges catch.
+        float shade = 1., glint = 1., keen = 1.;${near ? ' vec3 opSmooth = vec3(0.);' : ''}
         ${near ? 'float hairs = length(fwidth(vBind)) * 740.; vec3 hideFacing = normalize(vBindN);' : ''}
-        kitDress(vBadge);
+        kitDress(vBadge); kitSteps(vBind);
         if (part < 2) {
-          dye *= textureGrad(opCloth, vWear, wx, wy).rgb;
-          ${near ? 'shade = textureGrad(opClothShade, vWear, wx, wy).r;' : ''}
+          float woven = part == 0 ? smoothstep(${FABRIC[0].toFixed(3)}, ${FABRIC[1].toFixed(3)}, vBind.y) : 1.; // the hanging part of a shirt has no picture
+          vec3 weave = textureGrad(opCloth, vWear, wx, wy).rgb;
+          if (part == 0) weave = kitWeave(weave);
+          dye *= mix(${WEAVE}, weave, woven);
+          ${near ? 'shade = mix(1., textureGrad(opClothShade, vWear, wx, wy).r, woven);' : ''}
           dye *= kitCloth(vBind, vBindN, part);
-          if (vBadge.w > .5) dye = mix(dye, kitInk * .86, .95 * kitMark(vBind, vBindN, part));
+          if (!gl_FrontFacing) { dye *= .30; shade *= .6; } // the inside of a sleeve or a hem
+          else if (vBadge.w > .5) { dye = mix(dye, kitInk * .86, .95 * kitMark(vBind, vBindN, part)); vec4 crest = kitBreast(vBind, vBindN, part); dye = mix(dye, crest.rgb, crest.a); }
         } else if (part == 2) {
-          dye *= kitCloth(vBind, vBindN, 2);
+          kitEdge = vWear; dye *= kitCloth(vBind, vBindN, 2);
         } else if (part == 3) {
           dye *= textureGrad(opSkin, vWear, wx, wy).rgb;
-          if (!gl_FrontFacing) dye *= .2; // inside an ear
-          ${near ? 'dye = faceTone(dye, vPaint.rgb, vBind, vBindN, vStubble, hairs); glint = 1. - .5 * faceBeard + 2.5 * faceNail + .7 * faceOil; opSkinned = 1.;' : ''}
+          if (!gl_FrontFacing) dye *= .42; // inside an ear
+          ${near ? 'dye = faceTone(dye, vPaint.rgb, vBind, vBindN, vStubble, hairs); glint = (1. - .5 * faceBeard + 2.5 * faceNail + .7 * faceOil) * faceGrain; keen = 1. - .92 * faceInner; opSkinned = 1.;' : ''}
         }
         else if (part == 4) dye = kitBoots(dye * textureGrad(opShoes, vWear, wx, wy).rgb, vBind);
         else if (part == 5) {
@@ -152,8 +161,10 @@ function coatMaterial(uniforms: Record<string, { value: unknown }>, near: boolea
           vec4 brow = textureGrad(opBrows, vWear, wx, wy);
           if (brow.a < .16) discard;
           // Hairs over skin: the card itself stays solid, and its thin edge takes the colour of the forehead (vPaint is the skin's).
-          dye = mix(dye * textureLod(opSkin, vec2(${FOREHEAD_UV}), 3.).rgb * .72, brow.rgb * vec3(.052, .031, .022), smoothstep(.12, .5, brow.a) * .95);
+          dye = mix(dye * textureLod(opSkin, vec2(${FOREHEAD_UV}), 3.).rgb * .72, brow.rgb * vec3(.052, .031, .022), smoothstep(.15, .62, brow.a) * .86);
         }
+        if (part == 9) dye = capLook(dye, vBind, vWear, ${near ? 'hairs * .00095' : '.004'});
+        if (part == 11) { dye *= helmetLook(vBind, vWear, ${near ? 'hairs * .00095' : '.004'}); glint = shellShine; }
         ${near ? 'if (part == 10) { hideLook(vBind, hideFacing, hairs * .00095); dye = mix(dye, kitMain * .9, hideBand * step(1.5, vBadge.w)) * hideDye; }' : ''}
         diffuseColor.rgb = dye;`)
       .replace('#include <normal_fragment_maps>', near ? `#include <normal_fragment_maps>
@@ -163,13 +174,14 @@ function coatMaterial(uniforms: Record<string, { value: unknown }>, near: boolea
           vec3 a = cross(py, normal), b = cross(normal, px);
           vec3 T = a * wx.x + b * wy.x, B = a * wx.y + b * wy.y;
           float size = max(dot(T, T), dot(B, B));
-          vec3 fold = textureGrad(opClothNormal, vWear, wx, wy).xyz * 2. - 1.;
+          vec3 fold = mix(vec3(0., 0., 1.), textureGrad(opClothNormal, vWear, wx, wy).xyz * 2. - 1., part == 0 ? smoothstep(${FABRIC[0].toFixed(3)}, ${FABRIC[1].toFixed(3)}, vBind.y) : 1.);
           if (size > 0.) { float k = faceDirection / sqrt(size); normal = normalize(T * k * fold.x + B * k * fold.y + normal * fold.z); }
           opSmooth = normal;
           normal = foldedCloth(normal, -vViewPosition, vBind, vBindN, part, vBend, faceDirection);
           // An umpire's plain dark cloth shows every fold as a stripe of light, like silk: half of them is plenty.
           if (vBadge.w < .5) normal = normalize(mix(opSmooth, normal, .45)); else diffuseColor.rgb *= foldLight;
-        } else if (part == 10) normal = hideNormal(normal, -vViewPosition, vBind, faceDirection);` : '#include <normal_fragment_maps>')
+        } else if (part == 10) normal = hideNormal(normal, -vViewPosition, vBind, faceDirection);
+        else if (part == 11) { hideSlope = shellSlope; normal = hideNormal(normal, -vViewPosition, vBind, faceDirection); }` : '#include <normal_fragment_maps>')
       .replace('#include <lights_lambert_pars_fragment>', near ? `#include <lights_lambert_pars_fragment>
         ${BLEED_GLSL}
         void RE_Direct_Coat(const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in LambertMaterial material, inout ReflectedLight reflectedLight) {
@@ -185,10 +197,12 @@ function coatMaterial(uniforms: Record<string, { value: unknown }>, near: boolea
         irradiance += mix(opGround, opSky, open) * ${night ? '2.5' : '1.75'} * shade;`)
       .replace('#include <opaque_fragment>', `
         // Skin lets a little warm light through; everything catches the sky along its edge.
-        float edge = 1. - saturate(dot(${near ? 'part < 2 ? opSmooth : normal' : 'normal'}, normalize(vViewPosition))); // cloth: of the body under its folds, or a crease at the knee lights up like tinsel
+        float edge = (1. - saturate(dot(${near ? 'part < 2 ? opSmooth : normal' : 'normal'}, normalize(vViewPosition)))) * keen; // cloth: of the body under its folds, or a crease at the knee lights up like tinsel
         // Every surface mirrors about 4 % of the sky or the grass. The tone curve takes that much off the dark end, so without it
         // navy cloth lost its grey and came out royal blue.
-        outgoingLight += mix(opGround, opSky, open) * ${night ? '.026' : '.034'} * shade;
+        outgoingLight += mix(opGround, opSky, open) * ${night ? '.026' : '.034'} * shade * keen;
+        // Hair, black above all, shines with the sky, strand by strand.
+        if (part == 5) outgoingLight += mix(opGround * .5, opSky, open) * (.030 + .10 * edge * edge) * glint;
         // The sky in a wet eye: the small light that makes it alive.
         if (part == 6) outgoingLight += opSky * .85 * pow(saturate(dot(normal, normalize(normalize(vViewPosition) + .75 * upward))), 90.);
         outgoingLight += (part == 3 ? dye * vec3(.075, .022, .012) : vec3(0.)) + opSky * (.07 * edge * edge * edge * open) * (.35 + dye);
@@ -199,13 +213,18 @@ function coatMaterial(uniforms: Record<string, { value: unknown }>, near: boolea
           // bright line it draws round whoever stands between it and the camera.
           vec3 toEye = normalize(vViewPosition), toSun = directionalLights[0].direction, halfway = normalize(toEye + toSun);
           float facing = dot(normal, toSun), gleam = saturate(dot(normal, halfway));
-          vec3 gloss = part == 8 ? mix(vec3(26., .07, .05), vec3(60., .30, .05), smoothstep(.12, .38, dye.g)) : part == 4 ? vec3(40., .16, .04) : part == 3 ? vec3(15., .05, .04) : part == 5 ? vec3(13., .045, .035) : part == 6 ? vec3(60., .22, .03) : part == 10 ? vec3(18., .06, .045) : vec3(9., .014, .05);
+          vec3 gloss = part == 8 ? mix(vec3(26., .07, .05), vec3(60., .30, .05), smoothstep(.12, .38, dye.g)) : part == 4 ? vec3(40., .16, .04) : part == 3 ? vec3(21., .046 * keen, .036) : part == 5 ? vec3(13., .045, .035) : part == 6 ? vec3(60., .22, .03) : part == 10 ? vec3(18., .06, .045) : part == 11 ? vec3(120., .30, .06) : vec3(9., .014, .05);
           float sunlit = smoothstep(-.05, .25, facing);
           float line = edge * edge * edge * smoothstep(-.35, .45, facing);
           vec3 sun = directionalLights[0].color;
           #ifdef ROOF_SHADE
             sun *= roofShare;
           #endif
+          if (part == 11) {
+            // A lacquered shell: the sun in it small and bright with a wide glow, the sky over it and the grass below.
+            float over = smoothstep(-.15, .45, dot(reflect(-toEye, normal), upward));
+            outgoingLight += glint * (sun * .035 * pow(gleam, 11.) * sunlit + mix(opGround * .3, opSky, over) * (.022 + .30 * edge * edge * edge * edge) * shade);
+          }
           outgoingLight += sun * (gloss.y * glint * pow(gleam, gloss.x) * sunlit + gloss.z * line * (.4 + 1.6 * dye));
         }
         #endif

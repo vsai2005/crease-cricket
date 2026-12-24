@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { NECK_LIFT } from './kitFit';
 
 /**
  * Short hair with a soft outline. The modelled hair is a smooth shell, which shows as soon as somebody takes the field without a cap. Over
@@ -59,9 +60,11 @@ export class HairFuzz {
       shader.uniforms.hairMap = { value: shell.map };
       shader.vertexShader = 'attribute float layer; attribute vec3 rim;\nvarying vec3 tuftAt, tuftUp; varying float tuftOut;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         tuftAt = position; tuftUp = normal; tuftOut = layer;
-        transformed += normal * layer * ${HAIR_LENGTH} - vec3(0., .0016, 0.) * layer * layer;
+        // Clipped short at the sides and the nape, longest on top (render/barber.ts cuts the shell the same way).
+        float clip = mix(.16, 1., smoothstep(${(1.650 + NECK_LIFT).toFixed(3)}, ${(1.708 + NECK_LIFT).toFixed(3)}, position.y));
+        transformed += (normal * layer * ${HAIR_LENGTH} - vec3(0., .0016, 0.) * layer * layer) * clip;
         // At the hairline they lie flat and reach over the skin, or the hair would end at a line.
-        if (dot(rim, rim) > .1) transformed += rim * ${RIM_REACH} * layer - normal * layer * ${HAIR_LENGTH * .72};`);
+        if (dot(rim, rim) > .1) transformed += (rim * ${RIM_REACH} * layer - normal * layer * ${HAIR_LENGTH * .72}) * max(.34, clip);`);
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying vec3 tuftAt, tuftUp; varying float tuftOut;')
         .replace('#include <color_fragment>', `#include <color_fragment>
@@ -77,7 +80,9 @@ export class HairFuzz {
           // The first layer is whole: the dark of the roots, over the shell.
           if (tuftOut > .15 && (high > 1. || dot(off, off) > pow(mix(.50, .14, high), 2.))) discard;
           diffuseColor.rgb *= mix(.045, .19, high * high) * (.75 + .5 * r.y);`)
-        .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularF90 = .12; material.specularColor *= .5; // no pale rim on dark hair');
+        .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularF90 = .12; material.specularColor *= .5; // no pale rim on dark hair')
+        // The sky in the ends of the hair: black hair in the shade was a hole in the picture.
+        .replace('#include <opaque_fragment>', 'outgoingLight += irradiance * vec3(.030, .032, .037) * (.22 + high * high) * (.6 + .8 * r.y);\n#include <opaque_fragment>');
     };
     this.mesh = new THREE.SkinnedMesh(tuftGeometry(body.geometry, group), material);
     this.mesh.name = 'HairFuzz';

@@ -81,18 +81,25 @@ import { OUTFITS, SQUAD, tailor, type Outfit } from './render/squadKit';
 import { applyProportions, setKit, stripUnitScaleTracks, type KitKind } from './render/proportions';
 import { KitPaint, kitPart, marksTexture, paintKit, TEAM_COLOURS, type TeamSide } from './render/teamKit';
 import { AWAY, batterSlot, bowlerSlot, HOME } from '../../../packages/cricket/teams';
-import { slimPads, styleBattingPads } from './render/pads';
+import { slimPads, styleBattingPads, plainBuckles } from './render/pads';
 import { sewn, shadeHollows } from './render/padding';
 import { keepBatClear, segmentDistance, BLADE_START, BLADE_END, BLADE_HALF, SHIN_R, THIGH_R, type LegSegments } from './render/batClearance';
 import { layerPose, samplePose } from './render/samplePose';
 import { ACTION_STRIDE, cycleLength, poseRunning, poseWalking, RUN_FROM, type Strides, stridesBetween } from './render/gait';
 import { armStyle } from './render/armStyle';
+import { untuck } from './render/untuck';
+import { barber } from './render/barber';
+import { sewCollar } from './render/collar';
+import { lacquer, matchHelmet } from './render/helmet';
+import { offArm, shorten, tuckIn } from './render/sleeves';
+import { feltPaint, headgear } from './render/caps';
+import { mergeSkinned } from './render/mergeSkinned';
 import { poseWhip, whipBails, type Whip } from './render/whipBails';
 import { ACTION_OVER, bodyRuns, footHeld, legsRun, PoseMix, runOff, runOffSeconds, STEP_THROUGH } from './render/runOff';
 import { FootLock } from './render/footLock';
 import { HeadLookAt } from './render/lookAt';
 import { PoseBlend } from './render/poseBlend';
-import { addShadowProxy, setCharacterSheen, SHADOW_LAYER, skinFinish, upgradeCharacterMaterials } from './render/characterMaterials';
+import { setCharacterSheen, SHADOW_LAYER, skinFinish, upgradeCharacterMaterials } from './render/characterMaterials';
 
 const bowlClipTime = (time: number, release: number) => time <= release
   ? Math.max(0, time / release) * BOWL_CLIP_RELEASE : Math.min(1.6, BOWL_CLIP_RELEASE + time - release);
@@ -106,60 +113,6 @@ function sampleClip(rig: HumanRig, mixer: THREE.AnimationMixer, action: THREE.An
   action.time = loop && duration > 0 ? THREE.MathUtils.euclideanModulo(time, duration) : THREE.MathUtils.clamp(time, 0, duration);
   action.play().paused = true;
   mixer.update(0);
-}
-
-/**
- * glTF splits a character into one SkinnedMesh per primitive; Three updates the skeleton once per
- * SkinnedMesh per pass. Merge them into one mesh with material groups so each character costs one
- * skeleton update (measured: 57 skinned meshes cost ~11 ms of a 17 ms frame on Intel UHD).
- */
-function mergeSkinned(root: THREE.Object3D) {
-  const meshes: THREE.SkinnedMesh[] = [];
-  root.traverse(o => { if (o instanceof THREE.SkinnedMesh) meshes.push(o); });
-  if (meshes.length < 2) return;
-  const first = meshes[0];
-  const common = Object.keys(first.geometry.attributes).filter(k => meshes.every(m => m.geometry.attributes[k]));
-  // Untextured accessories (the umpire's hat and band) lack UVs. Preserve
-  // them on the body, eyes and clothing when merging the material groups.
-  const uv = meshes.find(m => m.geometry.attributes.uv)?.geometry.attributes.uv;
-  if (uv && !common.includes('uv')) common.push('uv');
-  // The full-detail batter's gear and skin carry vertex colours (paint and contact shade); its textured cloth has none.
-  const tint = meshes.find(m => m.geometry.attributes.color)?.geometry.attributes.color;
-  if (tint && !common.includes('color')) common.push('color');
-  const geoms = meshes.map(m => {
-    const g = m.geometry.clone();
-    if (tint) {
-      const own = g.attributes.color as THREE.BufferAttribute | undefined, white = new Uint8Array(g.attributes.position.count * 4).fill(255);
-      if (own) for (let i = 0; i < own.count; i++) { white[i * 4] = 255 * own.getX(i); white[i * 4 + 1] = 255 * own.getY(i); white[i * 4 + 2] = 255 * own.getZ(i); }
-      g.setAttribute('color', new THREE.BufferAttribute(white, 4, true));
-    }
-    if (uv && !g.attributes.uv) {
-      const zeros = new Float32Array(g.attributes.position.count * 2);
-      g.setAttribute('uv', uv instanceof THREE.InterleavedBufferAttribute
-        ? new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(zeros, 2), 2, 0)
-        : new THREE.BufferAttribute(zeros, 2));
-    }
-    for (const k of Object.keys(g.attributes)) if (!common.includes(k)) g.deleteAttribute(k);
-    return g;
-  });
-  const merged = mergeGeometries(geoms, true);
-  if (!merged) return;
-  // Neighbouring parts in one material (two pads, a face and its hands) are one draw.
-  const materials: THREE.Material[] = [], parts = merged.groups;
-  merged.clearGroups();
-  for (const [i, { start, count }] of parts.entries()) {
-    const material = meshes[i].material as THREE.Material, last = merged.groups.at(-1);
-    if (last && materials.at(-1) === material) last.count += count;
-    else { merged.addGroup(start, count, materials.length); materials.push(material); }
-  }
-  const mesh = new THREE.SkinnedMesh(merged, materials);
-  mesh.name = 'CharacterMerged';
-  first.parent!.add(mesh);
-  mesh.bind(first.skeleton, first.bindMatrix);
-  mesh.position.copy(first.position); mesh.quaternion.copy(first.quaternion); mesh.scale.copy(first.scale);
-  meshes.forEach(m => m.removeFromParent());
-  geoms.forEach(g => g.dispose());
-  addShadowProxy(mesh); // Graphics V3 step 6: one shadow draw per character, not one per material group
 }
 
 /** The bat's own axis, along the handle. */
@@ -1102,6 +1055,9 @@ export class Stadium {
     if(leds){const glow=boardGlow(leds,this.wall?.on);this.scene.add(glow);if(this.wall)this.wall.changed=()=>glow.show(this.wall!.on);}
     // By slot % 3. Standard players: the outfield LOD carries a UBC beard; a clone without it gives two faces in the field.
     const outfield=[0,1,2].map(()=>({...fielderLod,scene:clone(fielderLod.scene) as THREE.Group}));
+    untuck(batterGltf.scene); // everybody else is dressed out of his wardrobe
+    shorten(batterGltf.scene);matchHelmet(batterGltf.scene);plainBuckles(batterGltf.scene);
+    if(squad){barber(squad.scene);headgear(squad.scene);}
     const fit=squad&&batterGltf.scene.getObjectByName('BatterTailoring')?(outfit:Outfit)=>tailor(batterGltf.scene,squad.scene,outfit):undefined;
     const dressUmpire=fit?.(OUTFITS.umpire);
     if(fit){
@@ -1116,7 +1072,7 @@ export class Stadium {
     fitUnderKit(fielderGltf.scene);
     const fieldSide=[fielderGltf,...outfield];
     [batterGltf,bowlerGltf,...fieldSide].forEach(g=>shapeKit(g.scene));
-    [batterGltf,bowlerGltf,...fieldSide].forEach(g=>{mergeSkinned(g.scene);takeIn(g.scene);refit(g.scene);straightLegs(g.scene);carriage(g.scene);stripUnitScaleTracks(g.animations);}); // players step 2: scale tracks off (proportions in Actor)
+    [batterGltf,bowlerGltf,...fieldSide].forEach(g=>{mergeSkinned(g.scene);takeIn(g.scene);refit(g.scene);straightLegs(g.scene);carriage(g.scene);sewCollar(g.scene);offArm(g.scene);stripUnitScaleTracks(g.animations);}); // players step 2: scale tracks off (proportions in Actor)
     const padCentres=slimPads(batterGltf.scene); // players fix: slimmer pads (bind pose)
     for(const g of [batterGltf,fielderGltf])g.scene.traverse(o=>{
       if(!(o instanceof THREE.SkinnedMesh)||!Array.isArray(o.material))return;
@@ -1254,7 +1210,7 @@ export class Stadium {
     try{
       const ug=await loader.loadAsync(assetUrl('/assets/umpire.glb'));
       dressUmpire?.(ug.scene);
-      shapeKit(ug.scene);mergeSkinned(ug.scene);takeIn(ug.scene);refit(ug.scene);straightLegs(ug.scene);carriage(ug.scene); // Graphics V3: one skinned mesh per umpire (was 8 parts: suit, hair, eyes, hat...)
+      shapeKit(ug.scene);mergeSkinned(ug.scene);takeIn(ug.scene);refit(ug.scene);straightLegs(ug.scene);carriage(ug.scene);offArm(ug.scene);tuckIn(ug.scene); // Graphics V3: one skinned mesh per umpire (was 8 parts: suit, hair, eyes, hat...)
       upgradeCharacterMaterials(ug.scene,this.characterMaterials);
       if (this.quality !== 'low') for (const m of this.characterMaterials.values()) {
         if (!(m instanceof THREE.MeshPhysicalMaterial)) continue;
@@ -1594,10 +1550,10 @@ export class Stadium {
       if(!actor||!(mesh instanceof THREE.Mesh)||!Array.isArray(mesh.material)||!mesh.material.some(m=>/_Collar$/.test(m.name)))return;
       const paint=new KitPaint(this.kitMarks??=marksTexture(),i<2?i:0),own=new Map<THREE.Material,THREE.Material>();
       mesh.material=mesh.material.map((m:THREE.Material)=>{
-        const part=kitPart(m.name);
-        if(!part||!(m instanceof THREE.MeshStandardMaterial))return m;
+        const part=kitPart(m.name),helmet=/_Helmet$/.test(m.name),felt=/_(Cap|Hat)$/.test(m.name);
+        if((!part&&!helmet&&!felt)||!(m instanceof THREE.MeshStandardMaterial))return m;
         let copy=own.get(m);
-        if(!copy){copy=m.clone();copy.userData.painted=true;paintKit(copy as THREE.MeshStandardMaterial,paint,part,mesh instanceof THREE.SkinnedMesh?mesh.skeleton.bones.length:0);own.set(m,copy);this.characterMaterials.set(copy,copy);}
+        if(!copy){copy=m.clone();copy.userData.painted=true;if(part)paintKit(copy as THREE.MeshStandardMaterial,paint,part,mesh instanceof THREE.SkinnedMesh?mesh.skeleton.bones.length:0);else if(helmet)lacquer(copy as THREE.MeshStandardMaterial,paint);else feltPaint(copy as THREE.MeshStandardMaterial,paint);own.set(m,copy);this.characterMaterials.set(copy,copy);}
         return copy;
       });
       this.kitPaint.set(actor,paint);

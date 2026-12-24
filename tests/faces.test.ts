@@ -27,10 +27,10 @@ describe('faces and hands', () => {
     expect(compile(coats.get(kit, undefined, 70, false), 'lambert').fragmentShader).not.toContain('faceTone(');
   });
 
-  it('draws caps as cloth and pads as leather, not as lacquered helmets', () => {
+  it('draws caps as cloth, pads as leather and only the shell of a helmet as lacquer', () => {
     expect(partOf('Fielder_Cap')).toBe('felt'); expect(partOf('Umpire_Hat')).toBe('felt');
     expect(partOf('Batter_Pads')).toBe('hide'); expect(partOf('Fielder_Gloves')).toBe('hide');
-    expect(partOf('Batter_Helmet')).toBe('plain'); expect(partOf('Batter_HelmetGrille')).toBe('plain');
+    expect(partOf('Batter_Helmet')).toBe('shell'); expect(partOf('Batter_HelmetGrille')).toBe('plain');
   });
 
   it('sends each player his own stubble', () => {

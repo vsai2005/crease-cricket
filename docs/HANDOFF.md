@@ -30,6 +30,13 @@ their published screenshots, by numbers where possible (mean colour, spread, bri
   - *Contact*: for a higher ball the body comes up (`riseWith`, `STANDS` in `meetBall.ts`), not only the arms.
   - *The bowler* steps through and runs it off (`render/runOff.ts`). *Run-outs and stumpings*: hands to the bails (`render/whipBails.ts`).
     *Catches*: `comesDown`, `under`, `runsFacing` in `render/fieldAim.ts`. *LBW*: `render/padUp.ts`. After "bowled" the ball goes on (`runOn`, packages/cricket).
+- **Kit and heads of real players** (6.4): what still said "toy" was clothing. Everything is done to the wardrobe while loading (`stadium.ts` loadModels), in
+  this order: `untuck` (the shirt hangs over the trousers, `HEM`), `shorten` (sleeves end above the elbow, `SLEEVE`), `matchHelmet` (round dome, neck guard,
+  grille arms), `plainBuckles`, `barber` (short back and sides), `headgear` (parts of cap and hat), then the tailor and the fittings, then `sewCollar`
+  and `offArm` (sleeves stand off the arm). Printed things are painted by place, never by picture: `kitCrest` in `teamKit.ts`, `HELMET_GLSL`, `CAP_GLSL`.
+  The fabric's picture has the markings of whites; dyed kit leaves them out (`kitWeave`). The colours of a face sit where `FACE` in `faces.ts` says, read from
+  the modelled heads: they used to be 12 mm too high. Parts of the helmet that share the pad straps' material rise with the neck (`carriage`).
+  `tests/kitTailoring.test.ts` dresses the real files and measures all this. Pictures: `tools/film/men.mjs` (anyone, any side, any light).
 - **An evening match** (6.3): `?tod=dusk`, the third time of day (`matchTime.ts`, `SUNSET` in `stadiumLighting.ts`, sky from `tools/dusk_sky.mjs`).
 
 When the front page's look changes, run `node tools/lobby_poster.mjs` (dev server on) and put the new size and fingerprint in `assets/manifest.json`.

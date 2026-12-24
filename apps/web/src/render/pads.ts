@@ -23,6 +23,18 @@ function padVertexSets(mesh: THREE.SkinnedMesh): Set<number>[] {
   });
 }
 
+/** The buckles on the straps were sky blue, like a toy's: dark plastic, as on match pads. */
+export function plainBuckles(root: THREE.Object3D): number {
+  let done = 0;
+  root.traverse(o => {
+    if (!(o instanceof THREE.SkinnedMesh) || Array.isArray(o.material) || !/_PadStraps$/.test(o.material.name)) return;
+    const { position: p, color: c } = o.geometry.attributes; if (!c) return;
+    for (let i = 0; i < c.count; i++) if (p.getY(i) < .8 && c.getZ(i) > .12 && c.getZ(i) > 3 * c.getX(i)) { const k = c.getZ(i) / .52; c.setXYZ(i, .050 * k, .056 * k, .072 * k); done++; }
+    c.needsUpdate = true;
+  });
+  return done;
+}
+
 /** Slim the pads of every merged character mesh under `root`; returns the pads' bind-pose centre lines (x, z). */
 export function slimPads(root: THREE.Object3D): { x: number; z: number }[] {
   const centres: { x: number; z: number }[] = [];
