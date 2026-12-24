@@ -127,4 +127,17 @@ describe('camera director: follows the ball after the hit', () => {
       expect(head.x).toBeGreaterThan(.3); expect(head.x).toBeLessThan(.75); expect(head.y).toBeGreaterThan(.1); expect(head.y).toBeLessThan(.75); expect(v.position.y).toBeLessThan(1.3);
     }
   });
+  it('stays behind the batter when he lets the ball go through to the keeper', () => {
+    let balls = 0;
+    for (const difficulty of ['practice', 'club'] as const) for (let seed = 1; seed < 9; seed++) {
+      const g = new CricketGame({ seed, difficulty, batControl: 'classic', manualBatting: { inputOffsetMs: 0 } }), d = new CameraDirector(); g.start(); let taken = false;
+      for (let i = 0; i < 1500; i++) {
+        g.update(1 / 60); const s = g.getSnapshot(), v = d.update(s, 1 / 60, opts); if (s.events?.some(e => ['pad', 'dismissal', 'wicket-broken', 'bat', 'throw'].includes(e.type)) || (s.lastResult?.runs ?? 0) > 0 && s.phase === 'result') break;
+        if (s.ballHeld !== undefined && s.ballHeld >= 0 && s.fielders![s.ballHeld].role === 'keeper') { taken = true; expect(d.state, `${difficulty} ${seed}`).not.toBe('fielding'); expect(v.position.z - v.look.z, `${difficulty} ${seed}`).toBeGreaterThan(8); }
+        if (s.phase === 'result') break;
+      }
+      if (taken) balls++;
+    }
+    expect(balls).toBeGreaterThan(5);
+  });
 });

@@ -161,8 +161,10 @@ export class CameraDirector {
     if (s.stage === 'delivery') { this.set('delivery'); return; }
     const running = (s.runners ?? []).some(r => r.state === 'running' || r.state === 'turning');
     const held = (s.ballHeld ?? -1) >= 0;
-    // Nothing hit, nobody running, the keeper has it: no other picture is needed.
-    if (held && !running && !s.launchVelocity && (s.fielders ?? []).find(f => f.id === s.ballHeld)?.role === 'keeper') { this.set('ball-follow'); return; }
+    // Nothing hit, no run, the keeper has it: no other picture is needed. The non-striker always "runs" then, back into his ground: only
+    // the striker tells whether they are taking a bye. (The close camera turned round and looked down at the keeper after every ball he left.)
+    const off = (s.runners ?? []).some(r => r.striker && (r.state === 'running' || r.state === 'turning'));
+    if (held && !off && !s.launchVelocity && (s.fielders ?? []).find(f => f.id === s.ballHeld)?.role === 'keeper') { this.set('ball-follow'); return; }
     // Held at the stumps with the batters still running: the side-on view of the crease. In the field: stay with the thrower.
     if (held && running) {
       const f = (s.fielders ?? []).find(f => f.id === s.ballHeld);
