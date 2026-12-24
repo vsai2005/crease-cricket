@@ -2,17 +2,24 @@
 // Ultra must stay under ~300 draw calls (whole frame: shadow pass, scene, post passes). Frame time (rAF median over 3 s)
 // and the dynamic render scale are logged per tier as annotations; they depend on the machine's GPU, so they are
 // recorded, not asserted. Run: npx playwright test tests/e2e/graphics-budget.spec.ts (dev server, see playwright.config).
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 const VIEW = { pos: [0, 7.5, -34], look: [0, 0.8, 9] };
 const MAX_CALLS = 300;
+
+/** What the graphics chip refused to draw. It says so in a whisper: the picture only lacks something (the players had no shadows). */
+const refusals = (page: Page) => {
+  const said: string[] = [];
+  page.on('console', m => { if (/GL_INVALID|INVALID_OPERATION|INVALID_VALUE/.test(m.text())) said.push(m.text().slice(0, 200)); });
+  return async () => [...said, ...await page.evaluate(() => { const e = (window as any).__arena.renderer.getContext().getError(); return e ? ['gl error ' + e] : []; })];
+};
 
 test.use({ viewport: { width: 1280, height: 720 }, launchOptions: { args: ['--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'] } });
 
 for (const gfx of ['performance', 'balanced', 'ultra'] as const) {
   test(`graphics budget: ${gfx}`, async ({ page }, testInfo) => {
     test.setTimeout(240_000);
-    const errors: string[] = [];
+    const errors: string[] = [], refused = refusals(page);
     page.on('pageerror', e => errors.push(String(e)));
     await page.goto(`/?seed=2026&gfx=${gfx}`);
     await page.waitForFunction(() => (window as any).__arena?.umpires?.length, null, { timeout: 180_000 });
@@ -47,6 +54,7 @@ for (const gfx of ['performance', 'balanced', 'ultra'] as const) {
       return a.renderer.info.programs.filter((p: any) => !gl.getProgramParameter(p.program, gl.LINK_STATUS)).map((p: any) => `${p.type} ${p.name}`);
     });
     expect(broken).toEqual([]);
+    expect(await refused()).toEqual([]);
     expect(errors).toEqual([]);
     expect(sample.calls).toBeGreaterThan(50);
     expect(sample.calls).toBeLessThan(MAX_CALLS);
@@ -56,7 +64,7 @@ for (const gfx of ['performance', 'balanced', 'ultra'] as const) {
 for (const gfx of ['performance', 'balanced'] as const) {
   test(`a night match: every shader works, the roof answers to a six (${gfx})`, async ({ page }) => {
     test.setTimeout(240_000);
-    const errors: string[] = [];
+    const errors: string[] = [], refused = refusals(page);
     page.on('pageerror', e => errors.push(String(e)));
     await page.goto(`/?seed=2026&gfx=${gfx}&tod=night`);
     await page.waitForFunction(() => (window as any).__arena?.umpires?.length, null, { timeout: 180_000 });
@@ -70,6 +78,7 @@ for (const gfx of ['performance', 'balanced'] as const) {
         made: ['BoardGlow', 'PhoneTorches', 'Ribbon'].filter(n => a.scene.getObjectByName(n)?.visible), turned: gold.g > 4 * red.g };
     });
     expect(night).toEqual({ broken: [], made: ['BoardGlow', 'PhoneTorches', 'Ribbon'], turned: true });
+    expect(await refused()).toEqual([]);
     expect(errors).toEqual([]);
   });
 }

@@ -129,7 +129,12 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
     const far = cache.get(near) ?? reduce(near, .28, mesh.material);
     cache.set(near, far);
     const proxy = mesh.getObjectByName('ShadowProxy');
-    if (proxy instanceof THREE.Mesh) proxy.geometry.setIndex(far.index);
+    if (proxy instanceof THREE.Mesh) {
+      // The shadow is the outline of the body as it is now: a collar sewn on after the two were made has corners the shadow did not know,
+      // and the graphics chip refused to draw it at all.
+      for (const name of ['position', 'skinIndex', 'skinWeight']) proxy.geometry.setAttribute(name, near.attributes[name]);
+      proxy.geometry.setIndex(far.index);
+    }
     const longShot = distant.get(near) ?? reduce(far,.54,mesh.material);
     distant.set(near,longShot);
     const materials = mesh.material, noSun = proxy instanceof THREE.Mesh && !proxy.castShadow;
