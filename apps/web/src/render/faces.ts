@@ -51,8 +51,23 @@ vec3 faceTone(vec3 dye, vec3 tint, vec3 p, vec3 n, float stubble, float grain) {
   float jaw = smoothstep(1.515, 1.544, sp.y) * (1. - smoothstep(1.552, 1.576, sp.y - .036 * cheek));
   float lip = 1. - smoothstep(.002, .009, abs(sp.y - 1.566));
   float moustache = (1. - smoothstep(.019, .031, sp.x)) * (1. - smoothstep(.002, .007, abs(sp.y - 1.578)));
-  faceBeard = stubble * max(jaw, moustache) * smoothstep(.016, .064, sp.z) * (1. - lip * (1. - smoothstep(.014, .026, sp.x)));
+  faceBeard = (stubble > 1. ? 1. : stubble) * max(jaw, moustache) * smoothstep(.016, .064, sp.z) * (1. - lip * (1. - smoothstep(.014, .026, sp.x)));
+  // Up to 1 it is stubble. From 1 to 2 it grows into a trimmed beard: nearly black, with an edge along the cheek, thinner under the lip.
+  float grown = clamp(stubble - 1., 0., 1.); faceBeard = min(faceBeard, 1.);
   dye *= mix(vec3(1.), vec3(.54, .59, .63), faceBeard * (1. + (speck - .5) * resolved));
+  if (grown > 0.) {
+    // Thick on the chin and along the bone of the jaw, over the lip and down beside the mouth; it thins out up the cheek, and its edge is rough.
+    float rough = .5 * sin(p.x * 830. + 2. * sin(p.y * 510.)) * sin(p.y * 640. + 1.7 * sin(p.z * 420.)) + .25 * sin(p.z * 910. + p.y * 700.);
+    float top = 1.545 + .052 * smoothstep(.028, .070, sp.x) + .006 * rough, jawed = 1. - smoothstep(top - .010, top + .007, sp.y);
+    float corner = smoothstep(.016, .024, sp.x) * (1. - smoothstep(.030, .040, sp.x)) * (1. - smoothstep(1.574, 1.584, sp.y));
+    float upper = (1. - smoothstep(.026, .036, sp.x)) * (1. - smoothstep(.0045, .0085, abs(sp.y - 1.5775 + .09 * max(0., sp.x - .012)) + .0012 * rough));
+    float front_ = smoothstep(.004, .040, sp.z), under_ = smoothstep(1.505, 1.528, sp.y);
+    float full = max(max(jawed, .9 * corner), upper) * front_ * under_ * (1. - lip * (1. - smoothstep(.013, .022, sp.x))) * grown;
+    full *= 1. - .45 * (1. - smoothstep(.0, .010, abs(sp.y - 1.5535))) * (1. - smoothstep(.006, .014, sp.x)); // bare under the lower lip
+    vec3 hairs = vec3(.020, .0145, .012) * (.55 + 1.1 * mix(.5, speck, resolved)) + .05 * dye;
+    faceBeard = max(faceBeard, full);
+    dye = mix(dye, hairs, full * mix(.90, .70 + .30 * dot_, resolved) * (.80 + .20 * (1. - smoothstep(top - .03, top, sp.y))));
+  }
   faceFlush = smoothstep(.73, .84, sp.x) + cheek * smoothstep(.055, .088, sp.z) * (1. - smoothstep(.008, .031, abs(sp.y - 1.6)));
   dye *= mix(vec3(1.), vec3(1.06, .93, .89), faceFlush);
   float ear = smoothstep(.064, .079, sp.x) * (1. - smoothstep(.022, .046, abs(sp.z - .01))) * smoothstep(1.55, 1.58, sp.y) * (1. - smoothstep(1.62, 1.65, sp.y));

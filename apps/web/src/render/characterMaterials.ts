@@ -20,7 +20,7 @@ export function skinFinish(m: THREE.MeshPhysicalMaterial, stubble: number) {
   m.side = THREE.DoubleSide; // the ear holes were open: the grass showed through the head
   m.customProgramCacheKey = () => 'player-skin';
   m.onBeforeCompile = shader => {
-    shader.uniforms.beardDensity = { value: THREE.MathUtils.clamp(stubble, 0, 1) };
+    shader.uniforms.beardDensity = { value: THREE.MathUtils.clamp(stubble, 0, 2) };
     shader.vertexShader = 'varying vec3 skinPos, skinOut;\n' + shader.vertexShader.replace(
       '#include <begin_vertex>', '#include <begin_vertex>\nskinPos = position; skinOut = normal;');
     shader.fragmentShader = 'varying vec3 skinPos, skinOut; uniform float beardDensity;\n' + FACE_GLSL + PORES_GLSL + shader.fragmentShader.replace(

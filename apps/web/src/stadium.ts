@@ -356,6 +356,9 @@ const RISES = .27;
 /** Taking a catch in to the chest (s). */
 const DRAWS_IN = .62;
 
+/** Over the photographed grass: a cricket ground in play is olive and a little dry. The scan alone is the green of a garden lawn. */
+const TURF_DYE = new THREE.Color().setRGB(1.0, .84, .98);
+
 /** See Stadium.setTelevision. */
 export interface Television {
   shot:Picture;
@@ -1014,7 +1017,7 @@ export class Stadium {
           material.normalMap.repeat.setScalar(153 / 2);
           material.normalMap.offset.setScalar(-153 / 4);
           material.normalMap.needsUpdate = true;
-          this.turf = material;
+          this.turf = material; material.color.copy(TURF_DYE);
           if (turfScan) {
             turfScan.wrapS = turfScan.wrapT = THREE.RepeatWrapping;
             this.groundMaps.push(this.turfScan = turfScan);
@@ -1114,7 +1117,7 @@ export class Stadium {
       // Shirt, trousers and pads in distinct whites (they read as one body suit at the same cream): cream shirt, a
       // slightly darker trouser, bright synthetic pads with a little sheen.
       const detailed = !outfield.includes(g) && this.quality !== 'low';
-      if (mm.name.endsWith('_Skin')) mm.userData.stubble ??= g === bowlerGltf ? .86 : g === fielderGltf ? .56 : .18;
+      if (mm.name.endsWith('_Skin')) mm.userData.stubble = g === batterGltf ? 1.85 : mm.userData.stubble ?? (g === bowlerGltf ? 1.7 : 1.6);
       if (/KitWhite|Trousers|TeamKit/.test(mm.name)) {
         const trousers = mm.name.includes('Trousers');
         const modelled = mm.userData.crease === 'modelled'; // full-detail players: their cream, folds and seams are authored

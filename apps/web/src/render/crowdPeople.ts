@@ -94,11 +94,11 @@ export function crowdOfPeople(map: THREE.Texture, seats: Float32Array, light: Ui
         uniform float crowdTime, crowdReaction;
         varying vec2 vGlow;
         varying vec3 vTint;
-        varying float vFan, vHigh;`)
+        varying float vFan, vHigh, vTall;`)
       .replace('#include <uv_vertex>', `#include <uv_vertex>
-        vGlow = glow; vTint = tint; vHigh = place.y; vFan = fract(look.z * 7.13);
-        // Supporters of a side sit together: blocks that are mostly blue, then mostly orange, with others among them.
-        if (vFan < .56) vFan = fract(look.z * 3.77) < .5 + .46 * sin(atan(place.z, place.x) * 5. + 1.1) ? .2 : .45;
+        vGlow = glow; vTint = tint; vHigh = place.y; vTall = uv.y; vFan = fract(look.z * 7.13);
+        // Seven in ten wear a side's colours, and its supporters sit together: whole blocks of blue, then of red.
+        if (vFan < .72) vFan = fract(look.z * 3.77) < .5 + .49 * sin(atan(place.z, place.x) * 5. + 1.1) ? .2 : .6;
         float excited = crowdReaction * (.35 + .9 * look.w) - .1 * (1. - look.w);
         float up = step(.5, excited);
         // Between balls somebody here and there is on their feet for a few seconds.
@@ -119,18 +119,18 @@ export function crowdOfPeople(map: THREE.Texture, seats: Float32Array, light: Ui
         vec2 flat_ = vec2(position.x + sway, position.y + hop) * place.w;
         vec3 transformed = place.xyz + vec3(facing.y * flat_.x, flat_.y, -facing.x * flat_.x);`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vGlow;\nvarying vec3 vTint;\nvarying float vFan, vHigh;' + (night ? '\nuniform vec3 roofGlow, roofWave;' : ''))
+      .replace('#include <common>', '#include <common>\nvarying vec2 vGlow;\nvarying vec3 vTint;\nvarying float vFan, vHigh, vTall;' + (night ? '\nuniform vec3 roofGlow, roofWave;' : ''))
       .replace('#include <map_fragment>', `#include <map_fragment>
-        float white = smoothstep(.42, .62, min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b)));
-        // Everyday clothes: the pictures' greens and purples are stronger than cloth, and from across a ground a crowd is
-        // mostly dark. Faces, hands and warm colours keep more of theirs.
-        float cloth = dot(diffuseColor.rgb, vec3(.3, .59, .11)), warmth = smoothstep(1.1, 1.7, diffuseColor.r / max(diffuseColor.b, .01));
-        diffuseColor.rgb = mix(vec3(cloth) * vec3(1.05, 1., .94), diffuseColor.rgb, mix(.4, .85, warmth)) * ${night ? '.62' : '.96'};
-        // The strong greens, blues and purples of the pictures are shirts: those are team shirts too.
-        white = max(white, .9 * smoothstep(.015, .06, max(diffuseColor.g, diffuseColor.b) - diffuseColor.r));
-        // Supporters: most shirts are in the colours of one side or the other (render/teamKit.ts).
-        vec3 colours = vFan < .33 ? vec3(.05, .17, .68) : vFan < .56 ? vec3(.88, .22, .02) : vFan < .64 ? vec3(.90, .62, .05) : vFan < .71 ? vec3(.34, .34, .36) : vFan < .75 ? vec3(.56, .04, .06) : vec3(.82, .82, .80);
-        diffuseColor.rgb = vTint * mix(diffuseColor.rgb, colours * clamp(cloth * 2.4 + .1, .25, 1.15), white);`)
+        float cloth = dot(diffuseColor.rgb, vec3(.3, .59, .11));
+        // Skin is warm and neither dark nor pale; hair is nearly black. The rest of a picture is clothes.
+        float skin = smoothstep(1.28, 1.6, diffuseColor.r / max(diffuseColor.b, .004)) * smoothstep(1.03, 1.16, diffuseColor.r / max(diffuseColor.g, .004)) * smoothstep(.025, .07, cloth);
+        float wears = (1. - skin) * smoothstep(.006, .022, cloth);
+        // Supporters wear their side's shirt whole (render/teamKit.ts), its folds as dark or light as the picture has them. Of the others
+        // most are in dark everyday clothes, a few in white.
+        vec3 colours = vFan < .4 ? vec3(.024, .048, .150) : vFan < .72 ? vec3(.175, .020, .028) : vFan < .75 ? vec3(.25, .16, .035) : vFan < .92 ? vec3(.045, .047, .056) : vec3(.23, .225, .21);
+        diffuseColor.rgb = vTint * mix(diffuseColor.rgb * mix(${night ? '.62' : '.96'}, .9, skin), colours * clamp(.16 + 1.9 * sqrt(cloth), .2, 1.7) * ${night ? '.9' : '1.'}, .92 * wears);
+        // Heads and shoulders catch the light; what is below them is behind the row in front. (Lit from head to foot a crowd is confetti.)
+        diffuseColor.rgb *= mix(.16, 1.08, smoothstep(.12, .66, vTall));`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
         reflectedLight.directDiffuse *= ${night ? '.4' : 'vGlow.x'};
         // Under a roof most of the light comes up from the bright field in front: the shaded stands were as dark as at night.

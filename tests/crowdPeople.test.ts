@@ -52,7 +52,7 @@ describe('crowd of pictures', () => {
     material.onBeforeCompile(shader as never, undefined as never);
     expect(shader.uniforms.crowdReaction).toBe(clock.crowdReaction);
     for (const text of ['attribute vec4 place', 'vMapUv = vec2((cell.x', 'vec3 objectNormal = normalize', 'vec3 transformed = place.xyz']) expect(shader.vertexShader).toContain(text);
-    for (const text of ['varying vec2 vGlow', 'diffuseColor.rgb = vTint * mix(diffuseColor.rgb, colours', 'directDiffuse *= vGlow.x']) expect(shader.fragmentShader).toContain(text);
+    for (const text of ['varying vec2 vGlow', 'diffuseColor.rgb = vTint * mix(', 'directDiffuse *= vGlow.x']) expect(shader.fragmentShader).toContain(text);
     material.onBeforeCompile(Object.assign(shader, { vertexShader, fragmentShader }) as never, undefined as never);
     const night = crowdOfPeople(new THREE.Texture(), seats, null, true).mesh.material as THREE.MeshStandardMaterial;
     expect(night.customProgramCacheKey()).not.toBe(material.customProgramCacheKey());

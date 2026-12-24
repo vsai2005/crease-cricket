@@ -12,6 +12,9 @@ const squad = [
   [.74, .69, .64, .97, .96],
 ];
 
+/** Up to 1: from clean-shaven to a three-day beard. From 1 to 2: a beard (render/faces.ts). Most men in a side today wear one. */
+const BEARDS = [1.8, .6, 1.7, 2, .8, 1.6, .5, 1.9, 1.8] as const;
+
 // Width, stature, sleeve end in bind metres, hair length, sun hat.
 const fits = [
   [1.09,.96,.37,1,true], [.94,1.065,.76,0,false], [1.03,1.02,.54,.6,false],
@@ -52,7 +55,7 @@ export function personaliseFielder(root: THREE.Object3D, slot: number, detailed=
       if (!(m instanceof THREE.MeshPhysicalMaterial) || m.name !== 'Fielder_Skin') return m;
       const skin = m.clone();
       skin.color.multiply(new THREE.Color(r,g,b));
-      skin.userData.stubble = .12 + .19*(slot%5);
+      skin.userData.stubble = BEARDS[slot];
       if(detailed)skinFinish(skin, skin.userData.stubble);
       return skin;
     });

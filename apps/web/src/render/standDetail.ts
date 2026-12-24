@@ -83,7 +83,7 @@ vec3 standSteps(vec3 at, vec3 paint, vec3 dx, vec3 dy) {
   // Under about two pixels a step the edges run together: half their strength over the whole riser.
   edge = mix(edge, .15 * upright, smoothstep(tier.y * .25, tier.y * .6, fine));
   vec3 stair = paint * mix(1.22, mix(.5, .86, smoothstep(0., tier.y * .7, up)), upright);
-  return mix(paint, mix(stair, vec3(.66, .47, .07), edge), aisle);
+  return mix(paint, mix(stair, vec3(.40, .35, .22), .8 * edge), aisle);
 }
 vec3 standPanels(vec3 at, vec3 paint, float upright) {
   float round = standTurn(at) * 160., fine = length(vec2(dFdx(at.x), dFdy(at.x))) + length(vec2(dFdx(at.z), dFdy(at.z)));

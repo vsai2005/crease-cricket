@@ -11,35 +11,44 @@ import { AWAY, HOME, type Team } from '../../../../packages/cricket/teams';
 
 export type TeamSide = 'home' | 'away';
 export interface TeamColours { main: string; side: string; trim: string; legs: string; pads: string; ink: string }
+/** A side wears one colour from the collar to the boots, as teams do: shirt and trousers from one bolt, dark panels, thin piping. */
 export const TEAM_COLOURS: Record<TeamSide, TeamColours> = {
-  home: { main: '#1b4fc6', side: '#12308c', trim: '#f2ab20', legs: '#141f4a', pads: '#2a56bd', ink: '#ffc42e' },
-  away: { main: '#f8590c', side: '#b81408', trim: '#ffd23a', legs: '#20242f', pads: '#1c1e28', ink: '#ffffff' },
+  home: { main: '#203d82', side: '#0f1c46', trim: '#e8902f', legs: '#1b3169', pads: '#13225a', ink: '#f3f5fa' },
+  away: { main: '#a11220', side: '#141829', trim: '#d9a53c', legs: '#1b2036', pads: '#171a2b', ink: '#f3f5fa' },
 };
 const TEAMS: Record<TeamSide, Team> = { home: HOME, away: AWAY };
 
-const CELLS = 5, PER_TEAM = 11; // the atlas is 5 x 5 names and numbers, home first
+/** The atlas is 6 x 6: names and numbers (home first), and under them the invented names a kit carries. */
+const CELLS = 6, PER_TEAM = 11;
+/** Where those names lie: column, row, how many cells wide (all are one cell high). */
+export const MARKS = { chest: [0, 4, 3], maker: [3, 4, 3], sleeve: [0, 5, 3], thigh: [3, 5, 3] } as const;
 
 const WHITES_INK = '#1c2a4e'; // the number on whites
 
-/** Names and numbers of both sides, white on nothing: only the alpha is read. */
+/** Names, numbers and sponsors of both sides, white on nothing: only the alpha is read. */
 export function marksTexture(cell = 192): THREE.Texture {
   const size = CELLS * cell, canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const c = canvas.getContext('2d');
   if (c) {
-    c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'alphabetic';
+    c.fillStyle = c.strokeStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'alphabetic';
     [...HOME.players, ...AWAY.players].forEach((p, i) => {
       const x = (i % CELLS + .5) * cell, y = Math.floor(i / CELLS) * cell;
-      c.font = `700 ${Math.round(cell * .2)}px "Arial Narrow", "Roboto Condensed", Arial, sans-serif`;
-      c.fillText(p.name, x, y + cell * .24, cell * .92);
-      c.font = `900 ${Math.round(cell * .74)}px "Arial Narrow", "Roboto Condensed", Arial, sans-serif`;
-      c.fillText(String(p.number), x, y + cell * .9, cell * .8);
+      c.font = `700 ${Math.round(cell * .19)}px "Barlow Condensed", "Arial Narrow", "Roboto Condensed", Arial, sans-serif`;
+      c.fillText(p.name, x, y + cell * .2, cell * .92);
+      c.font = `800 ${Math.round(cell * .86)}px "Barlow Condensed", "Arial Narrow", "Roboto Condensed", Arial, sans-serif`;
+      c.fillText(String(p.number), x, y + cell * .9, cell * .86);
     });
-  }
-  if (c) {
-    // The three places left over hold the name on the chest.
-    c.font = `800 ${Math.round(cell * .8)}px "Barlow Condensed", "Arial Narrow", Arial, sans-serif`;
-    c.fillText('CREASE', 3.5 * cell, 4.78 * cell, 2.86 * cell);
+    const at = ([col, row, wide]: readonly [number, number, number]) => ({ x: (col + wide / 2) * cell, y: row * cell, w: wide * cell });
+    const chest = at(MARKS.chest), maker = at(MARKS.maker), sleeve = at(MARKS.sleeve), thigh = at(MARKS.thigh), font = (w: number, s: number, style = '') => { c.font = `${style} ${w} ${Math.round(cell * s)}px "Barlow Condensed", "Arial Narrow", Arial, sans-serif`; };
+    font(800, .92, 'italic'); c.fillText('CREASE', chest.x, chest.y + cell * .82, chest.w * .95);
+    // A maker's mark: three rising bars and its name.
+    for (let k = 0; k < 3; k++) { c.beginPath(); const x = maker.x - maker.w * .44 + k * cell * .24, h = cell * (.34 + .2 * k); c.moveTo(x, maker.y + cell * .85); c.lineTo(x + cell * .13, maker.y + cell * .85); c.lineTo(x + cell * .13 + h * .42, maker.y + cell * .85 - h); c.lineTo(x + h * .42, maker.y + cell * .85 - h); c.fill(); }
+    font(700, .66); c.fillText('KESTRO', maker.x + maker.w * .16, maker.y + cell * .82, maker.w * .62);
+    // Sleeve: a plate with the letters cut out of it.
+    c.beginPath(); c.roundRect(sleeve.x - sleeve.w * .47, sleeve.y + cell * .08, sleeve.w * .94, cell * .84, cell * .14); c.fill();
+    c.globalCompositeOperation = 'destination-out'; font(800, .66); c.fillText('HORIZON', sleeve.x, sleeve.y + cell * .74, sleeve.w * .82); c.globalCompositeOperation = 'source-over';
+    font(700, .74, 'italic'); c.fillText('PLAYFAIR', thigh.x, thigh.y + cell * .76, thigh.w * .92);
   }
   const texture = new THREE.CanvasTexture(canvas);
   texture.anisotropy = 4;
@@ -100,41 +109,54 @@ float kitBand(float d, float w) { float a = fwidth(d) + 1e-4; return 1. - smooth
 vec3 kitCloth(vec3 p, vec3 n, int part) {
   if (kitOn < .5) return vec3(1.);
   float ax = abs(p.x), front = p.z + .025;
-  if (part == 2) return p.y < 1.14 ? kitLegs : kitSide * 1.5;
-  if (part == 1) {
-    // Trousers: a stripe down the outer seam. The leg was modelled leaning back, so its middle lies further back below the knee.
-    float stripe = kitBand(p.z + mix(.086, .012, smoothstep(.36, .70, p.y)), .013) * step(.11, ax) * step(p.y, 1.02);
-    return mix(kitLegs, kitTrim, stripe);
+  if (part == 2) {
+    if (p.y < 1.14) return kitLegs * .82; // the waistband
+    // A small collar, longer at its two points. The mesh reaches further out, half under the shirt: there it is dyed as the shirt is.
+    float ahead = smoothstep(.0, .035, p.z), off = mix(length(vec2(p.x, p.z + .023)) - .081, max(ax - .052 - .10 * max(0., 1.50 - p.y), 1.474 - p.y), ahead), fine = fwidth(off) + 1e-4;
+    float fold = 1. - smoothstep(-fine, fine, off);
+    if (fold > .999) return kitSide;
+    float lap = 1. - smoothstep(0., .006, off); // its shadow on the shirt
+    vec3 under = p.y + 1.25 * ax - 1.625 > 0. ? kitSide : kitMain * mix(.70, 1.04, smoothstep(1.0, 1.38, p.y));
+    return mix(under * (1. - .45 * lap), kitSide, fold);
   }
-  // Shirt: darker towards the hem, with slashes rising out of it.
-  vec3 c = kitMain * mix(.66, 1.06, smoothstep(1.0, 1.36, p.y));
-  float lean = (p.y + .62 * p.x * sign(front)) * 23., edge = fwidth(lean) + .02;
-  float saw = abs(fract(lean) - .5) * 2.;
-  float width = .16 + .62 * smoothstep(1.30, 1.02, p.y);
-  float slash = smoothstep(1. - width - edge, 1. - width + edge, saw) * smoothstep(1.34, 1.20, p.y) * (1. - smoothstep(.35, 1.2, edge));
-  c = mix(c, kitSide, .62 * slash);
-  // Side panels under the arms, edged with the trim colour.
+  if (part == 1) {
+    // Trousers: a narrow dark panel down the outer seam with a line of piping. The leg was modelled leaning back, so its middle lies
+    // further back below the knee.
+    float seam = p.z + mix(.086, .012, smoothstep(.36, .70, p.y)), outer = step(.11, ax) * step(p.y, 1.02);
+    vec3 c = mix(kitLegs, kitSide, .75 * kitBand(seam, .024) * outer);
+    return mix(c, kitTrim, kitBand(abs(seam) - .024, .0022) * outer);
+  }
+  // Shirt: deeper towards the hem, with a print in its own colour: wide chevrons, one tone apart, that fade out over the chest.
+  vec3 c = kitMain * mix(.70, 1.04, smoothstep(1.0, 1.38, p.y));
+  float chevron = (p.y - .55 * ax) * 13., ce = fwidth(chevron) + .06, tooth = abs(fract(chevron) - .5) * 2.;
+  c *= 1. + .13 * (smoothstep(.5 - ce, .5 + ce, tooth) - .5) * smoothstep(1.38, 1.10, p.y) * (1. - smoothstep(.3, .9, ce));
+  // A curved panel under each arm, widest at the hem, and a hair of piping along it.
   float torso = 1. - smoothstep(1.33, 1.37, p.y + max(0., ax - .2));
-  float reach = .030 + .10 * max(0., 1.30 - p.y);
-  c = mix(c, kitTrim, kitBand(abs(front) - reach, .004) * torso * step(.55, abs(n.x)));
-  c = mix(c, kitSide, (1. - smoothstep(reach - .003, reach, abs(front))) * torso * step(.35, abs(n.x)));
-  // Contrast sleeves from the neck to under the arm, piped, with a cuff.
+  float reach = .034 + .16 * max(0., 1.26 - p.y) * max(0., 1.26 - p.y) + .05 * max(0., 1.30 - p.y);
+  c = mix(c, kitSide, (1. - smoothstep(reach - .002, reach + .001, abs(front))) * torso * step(.3, abs(n.x)));
+  c = mix(c, kitTrim, kitBand(abs(front) - reach, .0016) * torso * step(.42, abs(n.x)));
+  // Sleeves from the neck to under the arm in the dark colour; two stripes round the cuff.
   float raglan = p.y + 1.25 * ax - 1.625, ra = fwidth(raglan) + .001;
-  float sleeve = smoothstep(-ra, ra, raglan);
-  c = mix(c, kitSide, sleeve);
-  c = mix(c, kitTrim, kitBand(raglan, .0045));
-  c = mix(c, kitTrim, smoothstep(.412, .414, ax));
+  c = mix(c, kitSide, smoothstep(-ra, ra, raglan) );
+  c = mix(c, kitTrim, kitBand(raglan, .0017));
+  c = mix(c, kitTrim, max(kitBand(ax - .398, .0032), kitBand(ax - .410, .0032)));
   return c;
 }
-/** Name and number across the shoulder blades, and the ground's name on the chest (0..1). */
-float kitMark(vec3 p, vec3 n) {
-  vec2 at = vec2(.145 - p.x * kitFlip, p.y - 1.135) / .29;
-  vec2 cell = clamp(at, 0., 1.);
-  bool chest = n.z > .2 && p.z > .02;
-  vec2 on = vec2(.5 + p.x * kitFlip / .27, (p.y - 1.222) / .09), sign_ = clamp(on, 0., 1.);
-  float ink = texture2D(kitMarks, chest ? vec2(.4 + .6 * sign_.x, .2 * sign_.y) : kitCell.xy + cell * kitCell.z).a;
-  if (chest) return ink * step(abs(on.x - .5), .499) * step(abs(on.y - .5), .499);
-  return ink * step(n.z, -.15) * step(p.z, -.06) * step(abs(at.x - .5), .499) * step(abs(at.y - .5), .499);
+/** One of the names in the atlas (x, y, cells wide) over a field of the cloth; at: 0..1 inside the field. */
+float kitStamp(vec2 at, vec3 cell) {
+  vec2 in_ = clamp(at, 0., 1.);
+  float ink = texture2D(kitMarks, (cell.xy + in_ * vec2(cell.z, 1.)) * ${(1 / CELLS).toFixed(5)}).a;
+  return ink * step(abs(at.x - .5), .499) * step(abs(at.y - .5), .499);
+}
+/** What is printed here (0..1): name and number across the shoulder blades, the sponsors on chest, sleeves and thigh. */
+float kitMark(vec3 p, vec3 n, int part) {
+  float side = p.x < 0. ? -1. : 1., ax = abs(p.x);
+  if (part == 1) return p.y > .70 && n.z > .25 && p.x * kitFlip > 0. ? kitStamp(vec2(.5 + (p.x * kitFlip - .108) / .105, (p.y - .775) / .035), vec3(${MARKS.thigh[0]}., ${CELLS - 1 - MARKS.thigh[1]}., ${MARKS.thigh[2]}.)) : 0.;
+  if (part != 0) return 0.;
+  if (ax > .235) return n.y > .25 ? kitStamp(vec2(.5 - side * kitFlip * (p.z + .055) / .096, (.352 - ax) / .032), vec3(${MARKS.sleeve[0]}., ${CELLS - 1 - MARKS.sleeve[1]}., ${MARKS.sleeve[2]}.)) : 0.; // seen with the arm hanging
+  if (n.z > .2 && p.z > .02) return max(kitStamp(vec2(.5 + p.x * kitFlip / .262, (p.y - 1.205) / .0873), vec3(${MARKS.chest[0]}., ${CELLS - 1 - MARKS.chest[1]}., ${MARKS.chest[2]}.)), kitStamp(vec2(.5 + (p.x * kitFlip + .082) / .072, (p.y - 1.332) / .024), vec3(${MARKS.maker[0]}., ${CELLS - 1 - MARKS.maker[1]}., ${MARKS.maker[2]}.)));
+  vec2 at = vec2(.155 - p.x * kitFlip, p.y - 1.125) / .31, in_ = clamp(at, 0., 1.);
+  return texture2D(kitMarks, kitCell.xy + in_ * kitCell.z).a * step(n.z, -.15) * step(p.z, -.06) * step(abs(at.x - .5), .499) * step(abs(at.y - .5), .499);
 }
 `;
 
@@ -182,8 +204,8 @@ export function paintKit(material: THREE.MeshStandardMaterial, paint: KitPaint, 
       .replace('#include <normal_fragment_maps>', loose ? `#include <normal_fragment_maps>
         normal = foldedCloth(normal, -vViewPosition, kitP, kitN, ${id}, kitBend, faceDirection); diffuseColor.rgb *= foldLight;` : '#include <normal_fragment_maps>')
       .replace('#include <color_fragment>', `#include <color_fragment>
-        diffuseColor.rgb *= kitCloth(kitP, kitN, ${id});${id === 0 ? `
-        diffuseColor.rgb = mix(diffuseColor.rgb, kitInk * .86, .95 * kitMark(kitP, kitN));` : ''}`);
+        diffuseColor.rgb *= kitCloth(kitP, kitN, ${id});${id < 2 ? `
+        diffuseColor.rgb = mix(diffuseColor.rgb, kitInk * .86, .95 * kitMark(kitP, kitN, ${id}));` : ''}`);
   };
   material.customProgramCacheKey = () => 'team-kit-' + part + (loose ? '-loose' : '');
   material.needsUpdate = true;

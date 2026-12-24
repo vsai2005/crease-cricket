@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { badge, Coats } from '../apps/web/src/render/onePiece';
-import { KitPaint, marksCell } from '../apps/web/src/render/teamKit';
+import { KitPaint, marksCell, TEAM_COLOURS } from '../apps/web/src/render/teamKit';
 
 const cloth = (name: string, map: THREE.Texture) => Object.assign(new THREE.MeshStandardMaterial({ map }), { name });
 
@@ -35,4 +35,11 @@ describe('players drawn with one material', () => {
     badge(skeleton, undefined);
     expect(read()).toEqual([0, 0, 1, 0]); // an umpire
   });
+});
+
+it('a side wears one cloth: shirt, trousers and pads of a side belong together, and the two sides are told apart at a glance', () => {
+  const hsl = (c: string) => new THREE.Color(c).getHSL({ h: 0, s: 0, l: 0 }), { home, away } = TEAM_COLOURS;
+  for (const c of [home, away]) { expect(hsl(c.legs).l).toBeLessThan(hsl(c.main).l + .02); expect(hsl(c.pads).l).toBeLessThan(.3); expect(hsl(c.main).l).toBeLessThan(.4); } // deep, not candy
+  expect(Math.abs(hsl(home.main).h - hsl(home.legs).h)).toBeLessThan(.04);
+  const apart = Math.abs(hsl(home.main).h - hsl(away.main).h); expect(Math.min(apart, 1 - apart)).toBeGreaterThan(.25);
 });

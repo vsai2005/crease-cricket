@@ -131,7 +131,7 @@ function coatMaterial(uniforms: Record<string, { value: unknown }>, near: boolea
           dye *= textureGrad(opCloth, vWear, wx, wy).rgb;
           ${near ? 'shade = textureGrad(opClothShade, vWear, wx, wy).r;' : ''}
           dye *= kitCloth(vBind, vBindN, part);
-          if (part == 0 && vBadge.w > .5) dye = mix(dye, kitInk * .86, .95 * kitMark(vBind, vBindN));
+          if (vBadge.w > .5) dye = mix(dye, kitInk * .86, .95 * kitMark(vBind, vBindN, part));
         } else if (part == 2) {
           dye *= kitCloth(vBind, vBindN, 2);
         } else if (part == 3) {

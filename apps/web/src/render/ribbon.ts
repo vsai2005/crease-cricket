@@ -12,7 +12,7 @@ const TURNS = 15; // times the picture goes round the ground: about 37 m each, s
 const FACE = .22; // how far it stands in front of the trim it covers
 
 const LOOK: Record<RibbonWord, { words: string[]; ground: string; ink: string; mark: string }> = {
-  '': { words: ['CREASE', 'HORIZON OVAL', 'CREASE', 'CRICKET LIVE'], ground: '#d0111f', ink: '#ffffff', mark: '#ffd21f' },
+  '': { words: ['CREASE', 'HORIZON OVAL', 'CREASE', 'CRICKET LIVE'], ground: '#0c1636', ink: '#e9edf6', mark: '#e2ab3a' },
   FOUR: { words: ['FOUR', 'FOUR', 'FOUR', 'FOUR', 'FOUR', 'FOUR'], ground: '#1238dc', ink: '#ffffff', mark: '#ffd21f' },
   SIX: { words: ['SIX', 'SIX', 'SIX', 'SIX', 'SIX', 'SIX'], ground: '#ffc414', ink: '#0a1038', mark: '#d0111f' },
   OUT: { words: ['WICKET', 'WICKET', 'WICKET', 'WICKET', 'WICKET'], ground: '#0e1116', ink: '#ff5a4a', mark: '#ffffff' },
