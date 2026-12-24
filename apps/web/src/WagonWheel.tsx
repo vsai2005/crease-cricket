@@ -20,7 +20,7 @@ export function inningsStats(history: readonly DeliveryResult[]) {
     fours: history.filter(h => h.outcome === 'four').length, sixes: history.filter(h => h.outcome === 'six').length,
   };
 }
-const colour = (l: WagonLine) => (l.wicket ? '#ff6b5b' : l.runs >= 6 ? '#ff9a3c' : l.runs >= 4 ? '#ffd640' : l.runs > 0 ? '#e9eef6' : '#7d8799');
+const colour = (l: WagonLine) => (l.wicket ? '#ff6b5b' : l.runs >= 6 ? '#e0913a' : l.runs >= 4 ? '#f0c860' : l.runs > 0 ? '#e9eef6' : '#7d8799');
 
 export function WagonWheel({ history }: { history: readonly DeliveryResult[] }) {
   const lines = wagonLines(history), st = inningsStats(history);

@@ -18,19 +18,22 @@ vec3 membrane(vec3 at, vec3 glow) {
   float rib = smoothstep(.16 + across, .16, out_ * ${(Math.PI / 96).toFixed(4)} - bay) / (1. + 2.5 * across);
   float seam = smoothstep(.05 + across, .05, abs(fract(out_ / 3.4) - .5) * 3.4) / (1. + 9. * across);
   float sag = 1. - .16 * smoothstep(.2, 1., bay / (out_ * ${(Math.PI / 96).toFixed(4)})); // each bay is a shallow cushion
+  // What carries it: a girder at every fourth rib, and two beams that run right round.
+  float girder = smoothstep(.27 + across, .27, (.5 - abs(fract(round / 4. + .5) - .5)) * out_ * ${(Math.PI / 12).toFixed(4)}) / (1. + 1.2 * across);
+  float beam = smoothstep(.22 + across, .22, min(abs(out_ - 83.), abs(out_ - 93.))) / (1. + 1.2 * across);
   float inner = smoothstep(104., 74., out_); // the open edge catches more light than the back of the stand
   #ifdef NIGHT_ROOF
     // Lamps at the foot of every rib wash the cloth in the ground's colour, brightest beside them.
     float depth = clamp((out_ - 80.) / 21., 0., 1.), beside = bay / (out_ * ${(Math.PI / 96).toFixed(4)});
     float wash = mix(.16, 1.9, depth * depth) * mix(.55, 1.25, beside * beside);
     wash *= 1. + roofWave.y * sin(atan(at.z * .92, at.x) * 5. - roofWave.x) + .35 * roofWave.z; // nightShow.ts
-    vec3 lit = (glow + vec3(.05, .03, .02) * wash * wash) * wash * (1. - .8 * rib) * (1. - .45 * seam);
+    vec3 lit = (glow + vec3(.05, .03, .02) * wash * wash) * wash * (1. - .8 * rib) * (1. - .45 * seam) * (1. - .8 * max(girder, .85 * beam));
     return lit;
   #else
-    return glow * sag * mix(.5, 1.12, inner) * (1. - .62 * rib) * (1. - .2 * seam);
+    return glow * sag * mix(.42, 1.12, inner) * (1. - .62 * rib) * (1. - .2 * seam) * (1. - .78 * max(girder, .85 * beam));
   #endif
 }`;
-export const membraneGlow = (night: boolean) => night ? new THREE.Color(.36, .028, .035) : new THREE.Color(.46, .5, .545);
+export const membraneGlow = (night: boolean) => night ? new THREE.Color(.36, .028, .035) : new THREE.Color(.40, .435, .475);
 
 /** Behind the glass at the back of a tier and in the pavilion: rooms, a floor every four metres, with their lights on, between dark pillars. `turn` runs round the ground. */
 export const ROOMS_GLSL = /* glsl */`

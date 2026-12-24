@@ -199,15 +199,13 @@ export function carriage(root:Object3D) {
         const i=index?index.getX(k):k;
         if(done[i])continue;
         done[i]=1;
-        const x=p.getX(i),y=p.getY(i),ax=Math.abs(x);
-        if(!cloth){
-          if(ax<.25&&y>1.45){p.setY(i,y+NECK_LIFT*step(1.45,1.512,y));moved++;}
-          continue;
-        }
-        const high=step(1.40,1.475,y);
-        if(!high)continue;
+        const x=p.getX(i),y=p.getY(i),ax=Math.abs(x),high=step(1.40,1.475,y);
+        // Skin of the neck and the head goes up; the skin of the shoulders goes down with the shirt that lies on it.
+        const head=cloth?0:ax>=.25?0:1-step(.070,.095,ax)*(1-step(1.505,1.535,y));
+        if(!high||(!cloth&&ax>=.25))continue;
         const from=step(.060,.165,ax),on=1-.65*step(.24,.42,ax);
-        p.setY(i,y-SHOULDER_DROP*high*from*on);moved++;
+        p.setY(i,y-SHOULDER_DROP*high*from*on*(1-head)+NECK_LIFT*step(1.45,1.512,y)*head);moved++;
+        if(!cloth)continue;
         if(!n)continue;
         const falls=SHOULDER_DROP*high*(slope(.060,.165,ax)*on-from*.65*slope(.24,.42,ax)),nx=n.getX(i)+(x<0?-1:1)*falls*n.getY(i),l=Math.hypot(nx,n.getY(i),n.getZ(i))||1;
         n.setXYZ(i,nx/l,n.getY(i)/l,n.getZ(i)/l);

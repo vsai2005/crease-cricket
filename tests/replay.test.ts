@@ -32,6 +32,10 @@ describe('replay', () => {
     expect(slowest).toBeGreaterThan(.2); expect(slowest).toBeLessThan(.4);
     expect(step).toBeLessThan(.2); // nobody runs faster than 12 m/s
   });
+  it('says how long it is until the live picture comes back, for the sweep that covers the cut', () => {
+    const p = new ReplayPlayer(); expect(p.left).toBe(0); p.start(clip, null); const all = p.left; expect(all).toBeGreaterThan(5);
+    p.step(1); expect(p.left).toBeCloseTo(all - 1, 5); while (p.step(1 / 60)) expect(p.left).toBeGreaterThan(0); expect(p.left).toBe(0);
+  });
   it('takes the ball to the bat, not past the corner', () => {
     const i = clip.findIndex(f => f.snap.events?.some(e => e.type === 'bat')), a = clip[i - 1], b = clip[i], e = b.snap.events!.find(v => v.type === 'bat')!;
     let near = Infinity;

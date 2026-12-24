@@ -80,9 +80,9 @@ export const SQUARE_GLSL = `
     vec3 squareGrass = vec3(.205, .30, .085) / .2643 * turfLum * 1.1 * mix(.965, 1.035, strip) * mix(.99, 1.01, sqNoise);
     // Every strip of the square has its own season behind it: some are green, some played on and gone to straw, bare at the creases.
     float stripId = floor((turf.x + 1.525) / 3.05), stripAcross = abs(fract((turf.x + 1.525) / 3.05) - .5) * 3.05;
-    float played = fract(sin(stripId * 12.9898 + 4.1) * 43758.5453); played = stripId == 0. ? 0. : played > .62 ? .62 : played > .30 ? .34 : .08;
+    float played = fract(sin(stripId * 12.9898 + 4.1) * 43758.5453); played = stripId == 0. ? 0. : played > .62 ? .44 : played > .30 ? .22 : .06;
     played *= (1. - smoothstep(1.0, 1.5, stripAcross)) * (1. - smoothstep(9.9, 11.3, abs(turf.y))) * (.75 + .5 * smoothstep(1.6, .3, abs(abs(turf.y) - 8.9)));
-    squareGrass = mix(squareGrass, vec3(1.42, 1.16, .60) * turfLum * 1.16, played);
+    squareGrass = mix(squareGrass, vec3(1.40, 1.20, .68) * turfLum * 1.24, played);
     diffuseColor.rgb = mix(diffuseColor.rgb, squareGrass, squareMask);
     // Plan part 4.3: mowed blades lean along the pitch in alternate 2.8 m passes; a pass leaning away from the viewer
     // looks lighter, toward the viewer darker, so turning the camera round swaps the stripes. Outside the square.
@@ -305,9 +305,13 @@ const PITCH_SCAN_GLSL = `
           // whose compressed blocks showed as saw teeth.)
           float green = smoothstep(1.46, 1.74, abs(turf.x) + .22 * (sd_fbm(turf * vec2(6., 2.3)) - .5) + .12 * (sd_n(turf * 17.) - .5));
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.155, .203, .060), green); // the turf as it is dyed (stadium.ts)
-          vec3 fibre = 2. * texture2D(turfScan, turf / vec2(1.15, 2.3)).rgb;
-          vec3 fine = 2. * texture2D(turfScan, mat2(.6, .8, -.8, .6) * turf / .62).rgb;
-          float straw = dot(fibre * .6 + fine * .4, vec3(.3, .59, .11));
+          #ifdef PITCH_PICTURE
+            float straw = 1.; pitchGreen = green; // the fibres are laid over the picture (render/phonePitch.ts)
+          #else
+            vec3 fibre = 2. * texture2D(turfScan, turf / vec2(1.15, 2.3)).rgb;
+            vec3 fine = 2. * texture2D(turfScan, mat2(.6, .8, -.8, .6) * turf / .62).rgb;
+            float straw = dot(fibre * .6 + fine * .4, vec3(.3, .59, .11));
+          #endif
           vec3 soil = max(diffuseColor.rgb, diffuseColor.ggb * vec3(1.18, 1., 1.)) * vec3(1.06, 1.02, .9) * mix(1., straw, .62);
           vec2 warp = turf * 2.3 + .55 * vec2(sd_n(turf * 5.), sd_n(turf * 5. + 9.));
           float vein = abs(sd_n(warp) - .5) + .5 * abs(sd_n(warp * 2.1 + 3.) - .5);
@@ -329,7 +333,8 @@ const PITCH_SCAN_GLSL = `
  *   rougher, grainy patches with a raised rim, so a visible footmark is where the ball grips.
  * Drawn in the pitch's own shader (no decal meshes, no extra draw calls).
  */
-export function addPitchWear(material: THREE.MeshStandardMaterial, marks: readonly { x: number; z: number; r: number; depth: number }[], creaseZ: number, strength = 1, scan?: THREE.Texture): void {
+export function addPitchWear(material: THREE.MeshStandardMaterial | THREE.MeshBasicMaterial, marks: readonly { x: number; z: number; r: number; depth: number }[], creaseZ: number, strength = 1, scan?: THREE.Texture, picture = false): void {
+  if (scan) material.userData.pitchScan = scan;
   const n = Math.max(1, marks.length);
   const packed = Array.from({ length: n }, (_, i) => marks[i] ? new THREE.Vector4(marks[i].x, marks[i].z, marks[i].r, marks[i].depth) : new THREE.Vector4(0, 0, 0, 0));
   material.onBeforeCompile = shader => {
@@ -340,7 +345,7 @@ export function addPitchWear(material: THREE.MeshStandardMaterial, marks: readon
       .replace('#include <common>', '#include <common>\nvarying vec3 pwWorld;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\npwWorld=(modelMatrix*vec4(transformed,1.)).xyz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 pwWorld;uniform vec4 pwMarks[${n}];uniform float pwStrength;${scan ? 'uniform sampler2D turfScan;' : ''}${NOISE_READ}`)
+      .replace('#include <common>', `#include <common>\n${picture ? '#define PITCH_PICTURE\nfloat pitchGreen = 0.;\n' : ''}varying vec3 pwWorld;uniform vec4 pwMarks[${n}];uniform float pwStrength;${scan ? 'uniform sampler2D turfScan;' : ''}${NOISE_READ}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
         float pwFoot = 0., pwRim = 0.;
         for (int i = 0; i < ${n}; i++) {

@@ -55,7 +55,7 @@
 .with-radar .over-history > div > span.current { border-color: var(--brass); color: var(--brass); }
 .with-radar .over-history > div > span.done { background: #ffffff; border-color: #ffffff; color: #0c1238; }
 .with-radar .over-history > div > span.done.four { background: var(--brass); border-color: var(--brass); }
-.with-radar .over-history > div > span.done.six { background: #0b1660; border-color: var(--brass); color: var(--brass); box-shadow: inset 0 0 0 1.5px var(--brass); }
+.with-radar .over-history > div > span.done.six { background: #101833; border-color: var(--brass); color: var(--brass); box-shadow: inset 0 0 0 1.5px var(--brass); }
 .with-radar .over-history > div > span.done.out { background: #d91e36; border-color: #d91e36; color: #fff; }
 
 .with-radar .interaction-bar {
@@ -162,7 +162,7 @@
 .bowl-row { display: flex; align-items: center; gap: 5px; pointer-events: auto; }
 .bowl-row .tiny { margin-right: 4px; text-shadow: 0 1px 2px #03061a; color: #fff; }
 .bowl-row button { min-height: 44px; padding: 0 13px; border: 1px solid var(--edge); border-radius: 99px; background: var(--glass); color: var(--ink); font-size: 13px; font-weight: 600; white-space: nowrap; }
-.bowl-row button.on { border-color: var(--brass); background: #1f3fd0; color: #ffffff; }
+.bowl-row button.on { border-color: var(--brass); background: #31529f; color: #ffffff; }
 .bowl-type { flex-wrap: wrap; justify-content: flex-end; max-width: 330px; }
 .bowl-last { margin: 0; font-size: 13px; text-shadow: 0 1px 3px #03061a; }
 .bowl-go {
@@ -177,7 +177,7 @@
   gap: 4px;
   border: 1.5px solid var(--brass);
   border-radius: 50%;
-  background: radial-gradient(circle at 50% 28%, #2344d6db, #0b1660e0 78%);
+  background: radial-gradient(circle at 50% 28%, #2b4a8fdb, #101833e6 78%);
   box-shadow: 0 0 0 1px #02051a73, inset 0 0 0 4px #060b34b3, inset 0 0 0 5px #e9b54a3d, 0 8px 20px #02041466;
   color: var(--ink);
   font: 600 23px/1 'Barlow Condensed', Inter, sans-serif;
@@ -321,7 +321,7 @@
 /* Decision review (ReviewPanel.tsx) */
 .review-card, .review-board, .review-answer { position: absolute; z-index: 8; font-family: 'Barlow Condensed', sans-serif; color: #fff; }
 .review-card { left: 50%; bottom: max(26px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(460px, 74vw); background: #0a1038f2; border: 1px solid #ffffff2e; box-shadow: 0 14px 44px #0009; animation: rv-up .28s ease-out; }
-.review-card header { display: flex; align-items: center; gap: 12px; background: #131c56; }
+.review-card header { display: flex; align-items: center; gap: 12px; background: #151d3a; }
 .review-card header b { padding: 10px 16px; font: 800 24px/1 'Barlow Condensed', sans-serif; letter-spacing: 1px; }
 .review-card header b.out { background: #d91e36; } .review-card header b.in { background: #0b8f4d; }
 .review-card header span { flex: 1; font-size: 18px; letter-spacing: 1px; } .review-card header i { padding: 0 16px; font: 800 26px/1 'Barlow Condensed', sans-serif; color: #e9b54a; }
@@ -330,14 +330,14 @@
 .review-card button { min-height: 52px; border: 0; background: #ffffff1c; color: #fff; font: 700 20px/1 'Barlow Condensed', sans-serif; letter-spacing: 1px; cursor: pointer; touch-action: manipulation; }
 .review-card button.ask { background: #e9b54a; color: #0a1038; } .review-card button small { font-size: 13px; opacity: .8; margin-left: 6px; }
 .review-card em { position: absolute; left: 0; bottom: 0; height: 4px; background: #e9b54a; transition: width .12s linear; }
-.review-card.thinking { display: flex; align-items: stretch; } .review-card.thinking > b { display: grid; place-items: center; padding: 10px 18px; font-size: 22px; background: #131c56; }
+.review-card.thinking { display: flex; align-items: stretch; } .review-card.thinking > b { display: grid; place-items: center; padding: 10px 18px; font-size: 22px; background: #151d3a; }
 .review-card.thinking > span { display: grid; gap: 2px; padding: 10px 16px; } .review-card.thinking strong { font-size: 19px; } .review-card.thinking small { font-size: 13px; color: #c9d5e6; }
 .review-board { left: max(18px, env(safe-area-inset-left)); top: 50%; transform: translateY(-50%); width: min(262px, 34vw); background: #0a1038e8; border: 1px solid #ffffff26; animation: rv-in .3s ease-out; }
-.review-board header { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: linear-gradient(90deg, #24408c, #14265c); font-size: 15px; letter-spacing: 1px; }
+.review-board header { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: linear-gradient(90deg, #2b4a8f, #14265c); font-size: 15px; letter-spacing: 1px; }
 .review-board footer { position: static; display: block; padding: 7px 12px; font-size: 13px; letter-spacing: 1px; color: #c9d5e6; border-top: 1px solid #ffffff1f; }
 .rv-row { display: grid; gap: 1px; padding: 6px 12px; border-top: 1px solid #ffffff14; opacity: .5; } .rv-row.now, .rv-row.done { opacity: 1; } .rv-row.now { background: #ffffff14; }
 .rv-row span { font-size: 12px; letter-spacing: 1.4px; color: #b7c5dc; } .rv-row b { min-height: 21px; font: 700 20px/1.05 'Barlow Condensed', sans-serif; letter-spacing: .6px; }
-.rv-row.red { background: #d91e36; } .rv-row.green { background: #0b8f4d; } .rv-row.amber { background: #ffb020; color: #0a1038; } .rv-row.red span, .rv-row.green span { color: #ffffffd9; } .rv-row.amber span { color: #0a1038cc; }
+.rv-row.red { background: #d91e36; } .rv-row.green { background: #0b8f4d; } .rv-row.amber { background: #e9a53c; color: #0a1038; } .rv-row.red span, .rv-row.green span { color: #ffffffd9; } .rv-row.amber span { color: #0a1038cc; }
 .rv-wave { position: absolute; z-index: 8; left: 50%; bottom: 30px; transform: translateX(-38%); width: min(440px, 52vw); height: auto; background: #050a24e0; border: 1px solid #ffffff26; }
 .review-skip { position: absolute; z-index: 9; right: max(22px, env(safe-area-inset-right)); bottom: 26px; min-width: 88px; min-height: 48px; background: #070b24d9; border: 1px solid #ffffff3a; color: #fff; font: 600 15px/1 Barlow, system-ui, sans-serif; cursor: pointer; }
 .review-answer { left: 50%; bottom: 13%; transform: translateX(-50%); display: grid; justify-items: center; min-width: 300px; animation: rv-pop .34s cubic-bezier(.2, 1.4, .4, 1); }
@@ -349,9 +349,18 @@
 
 /* Whose picture this is: the batter who goes and the one who comes */
 .walk-card { position: absolute; z-index: 8; left: max(26px, env(safe-area-inset-left)); bottom: 34px; display: flex; align-items: stretch; min-width: 280px; font-family: 'Barlow Condensed', sans-serif; color: #fff; background: #0a1038ee; animation: rv-walk .35s ease-out; }
-.walk-card > b { display: grid; place-items: center; min-width: 58px; padding: 0 14px; font: 800 30px/1 'Barlow Condensed', sans-serif; background: #24408c; } .walk-card.gone > b { background: #d91e36; }
+.walk-card > b { display: grid; place-items: center; min-width: 58px; padding: 0 14px; font: 800 30px/1 'Barlow Condensed', sans-serif; background: #2b4a8f; } .walk-card.gone > b { background: #d91e36; }
 .walk-card span { display: grid; align-content: center; gap: 3px; flex: 1; padding: 10px 18px; } .walk-card strong { font: 700 24px/1 'Barlow Condensed', sans-serif; letter-spacing: .6px; text-transform: uppercase; } .walk-card small { font-size: 15px; color: #c9d5e6; }
 .walk-card i { display: grid; place-items: center; padding: 0 18px; font: 800 30px/1 'Barlow Condensed', sans-serif; color: #e9b54a; background: #ffffff12; } .walk-card i small { font-size: 14px; }
+/* The first picture of a match: who plays, where and for how long. Gone before the bowler runs in. */
+.match-card { position: absolute; z-index: 8; left: 50%; bottom: 12%; display: flex; align-items: stretch; font-family: 'Barlow Condensed', sans-serif; color: #f6f8ff; background: #0a1029ee; border-bottom: 3px solid #e9b54a; pointer-events: none; white-space: nowrap; animation: mc-in .5s .1s cubic-bezier(.2, .8, .3, 1) both, mc-out .35s 2.2s ease-in forwards; }
+.match-card > b { display: grid; place-items: center; min-width: 74px; padding: 0 14px; font: italic 800 30px/1 'Barlow Condensed', sans-serif; letter-spacing: 1px; background: linear-gradient(180deg, #31529f, #182b63); } .match-card > b.them { background: linear-gradient(180deg, #b3202f, #640d18); }
+.match-card span { display: grid; gap: 5px; padding: 12px 26px 11px; text-align: center; } .match-card strong { font: italic 800 28px/1 'Barlow Condensed', sans-serif; letter-spacing: .8px; } .match-card em { margin: 0 6px; font-size: 18px; color: #e9b54a; } .match-card small { font: 600 14px/1 'Barlow Condensed', sans-serif; letter-spacing: 2.4px; text-transform: uppercase; color: #c9d3ea; }
+@keyframes mc-in { from { opacity: 0; transform: translate(-50%, 26px); } to { opacity: 1; transform: translate(-50%, 0); } } @keyframes mc-out { to { opacity: 0; transform: translate(-50%, 14px); } }
+/* A phone on its side: between the stick and the buttons. Upright: over them. */
+@media (max-width: 1000px) { .match-card { left: 45.4%; } .match-card > b { min-width: 58px; padding: 0 10px; font-size: 24px; } .match-card strong { font-size: 23px; } .match-card span { padding: 10px 16px 9px; } .match-card small { font-size: 12px; letter-spacing: 1.6px; } }
+@media (max-width: 620px) { .match-card { left: 50%; top: 40%; bottom: auto; } .match-card > b { min-width: 46px; font-size: 19px; } .match-card strong { font-size: 18px; } .match-card small { font-size: 10px; letter-spacing: 1px; } }
+@media (prefers-reduced-motion: reduce) { .match-card { animation: mc-out .01s 2.4s forwards; transform: translateX(-50%); } }
 @keyframes rv-walk { from { opacity: 0; transform: translateX(-30px); } }
 @media (prefers-reduced-motion: reduce) { .walk-card { animation: none; } }
 /* While the television director has the picture: no map, no list of balls, and the commentary over the picture, not under a board. */
@@ -362,3 +371,16 @@
 /* Between two balls the picture goes round the ground: nothing to press until it is back behind the batter. */
 .with-radar .bat-control-layer { transition: opacity .25s; }
 [data-cutaway] .bat-control-layer, .with-radar:has(#game-state[data-phase="result"]) .bat-control-layer { opacity: 0; pointer-events: none; }
+
+/* The sweep into and out of a replay: a dark blue sheet with the name, between two brass edges. Covers everything from .24 to .37 s. */
+.tv-wipe { position: absolute; inset: 0; z-index: 9; overflow: hidden; pointer-events: none; visibility: hidden; }
+.tv-wipe.go { animation: tv-wipe-on .62s linear both; }
+.tv-wipe i { position: absolute; top: -4%; bottom: -4%; left: -25%; width: 150%; transform: translateX(-125%) skewX(-16deg); background: linear-gradient(90deg, #e9b54a 0 .35%, #0a1029 .35% .9%, #e9b54a .9% 2.3%, #0a1029 2.3%, #17244c 48%, #101a3a 56%, #0a1029 97.7%, #e9b54a 97.7% 99.1%, #0a1029 99.1% 99.65%, #e9b54a 99.65%); }
+.tv-wipe.go i { animation: tv-wipe-pass .6s cubic-bezier(.55, .06, .4, .97) both; }
+.tv-wipe b { position: absolute; inset: 0; display: grid; grid-auto-flow: column; place-content: center; font: italic 800 clamp(38px, 12vh, 92px)/1 'Barlow Condensed', 'Arial Narrow', sans-serif; letter-spacing: 2px; color: #f6f8ff; opacity: 0; }
+.tv-wipe b em { color: #e9b54a; }
+.tv-wipe.go b { animation: tv-wipe-name .6s ease-out both; }
+@keyframes tv-wipe-on { from, to { visibility: visible; } }
+@keyframes tv-wipe-pass { from { transform: translateX(-125%) skewX(-16deg); } 40%, 60% { transform: translateX(0) skewX(-16deg); } to { transform: translateX(125%) skewX(-16deg); } }
+@keyframes tv-wipe-name { from, 26% { opacity: 0; transform: translateX(-26px); } 40%, 60% { opacity: 1; transform: none; } 74%, to { opacity: 0; transform: translateX(40px); } }
+@media (prefers-reduced-motion: reduce) { .tv-wipe { display: none; } }

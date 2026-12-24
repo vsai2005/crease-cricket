@@ -47,7 +47,7 @@ function EdgeWave({ review }: { review: () => Review | null | undefined }) {
       const { step, k } = stepAt(r.appeal, r.clock), shown = step === 'edge' ? Math.min(1, k * 1.12) : 1, w = el.width, h = el.height;
       c.clearRect(0, 0, w, h);
       c.strokeStyle = 'rgba(120,190,255,.16)'; c.lineWidth = 1; c.beginPath(); for (let i = 1; i < 8; i++) { c.moveTo(i * w / 8, 0); c.lineTo(i * w / 8, h); } c.moveTo(0, h / 2); c.lineTo(w, h / 2); c.stroke();
-      c.strokeStyle = '#ffd23f'; c.lineWidth = 2.4; c.beginPath();
+      c.strokeStyle = '#f0c860'; c.lineWidth = 2.4; c.beginPath();
       for (let i = 0; i <= w * shown; i++) { const y = h / 2 - wave(i / w, r.appeal.bat, r.appeal.kind === 'lbw') * h * .46; if (i) c.lineTo(i, y); else c.moveTo(i, y); } c.stroke();
       if (shown < 1) { c.strokeStyle = '#ffffffcc'; c.lineWidth = 2; c.beginPath(); c.moveTo(w * shown, 0); c.lineTo(w * shown, h); c.stroke(); }
     };

@@ -61,9 +61,11 @@ vec3 faceTone(vec3 dye, vec3 tint, vec3 p, vec3 n, float stubble, float grain) {
   if (grown > 0.) {
     // Thick on the chin and along the bone of the jaw, over the lip and down beside the mouth; it thins out up the cheek, and its edge is rough.
     float rough = .5 * sin(p.x * 830. + 2. * sin(p.y * 510.)) * sin(p.y * 640. + 1.7 * sin(p.z * 420.)) + .25 * sin(p.z * 910. + p.y * 700.);
-    float top = 1.545 + .052 * smoothstep(.028, .070, sp.x) + .006 * rough, jawed = 1. - smoothstep(top - .010, top + .007, sp.y);
+    float top = 1.545 + .038 * smoothstep(.022, .034, sp.x) + .014 * smoothstep(.034, .070, sp.x) + .005 * rough, // up at the corner of the mouth to meet the moustache, then along the cheek
+          jawed = 1. - smoothstep(top - .010, top + .007, sp.y);
     float corner = smoothstep(.016, .024, sp.x) * (1. - smoothstep(.030, .040, sp.x)) * (1. - smoothstep(1.574, 1.584, sp.y));
-    float upper = (1. - smoothstep(.026, .036, sp.x)) * (1. - smoothstep(.0045, .0085, abs(sp.y - 1.5775 + .09 * max(0., sp.x - .012)) + .0012 * rough));
+    // Between nose and lip, thinner and falling towards the corners of the mouth. (As one straight band over the lip it was a muzzle.)
+    float upper = (1. - smoothstep(.024, .035, sp.x)) * (1. - smoothstep(.0032, mix(.0070, .0048, smoothstep(.004, .028, sp.x)), abs(sp.y - 1.5780 + .17 * max(0., sp.x - .010)) + .0012 * rough));
     float front_ = smoothstep(.004, .040, sp.z), under_ = smoothstep(1.505, 1.528, sp.y);
     float full = max(max(jawed, .9 * corner), upper) * front_ * under_ * (1. - lip * (1. - smoothstep(.013, .022, sp.x))) * grown;
     full *= 1. - .45 * (1. - smoothstep(.0, .010, abs(sp.y - 1.5535))) * (1. - smoothstep(.006, .014, sp.x)); // bare under the lower lip
@@ -77,7 +79,7 @@ vec3 faceTone(vec3 dye, vec3 tint, vec3 p, vec3 n, float stubble, float grain) {
   dye *= mix(vec3(1.), vec3(1.12, .79, .71), ear);
   faceEar = ear;
   float mouth = lip * (1. - smoothstep(.015, .031, sp.x)) * smoothstep(.075, .09, sp.z);
-  dye *= mix(vec3(1.), vec3(.92, .66, .68), mouth);
+  dye *= mix(vec3(1.), vec3(.79, .55, .57), mouth); // darker than the skin round them: paler ones looked made up
   // With fewer triangles the closed lips let slivers of the teeth through: whatever is pale there takes the colour of the lips.
   float around = (1. - smoothstep(.010, .017, abs(sp.y - 1.565))) * (1. - smoothstep(.028, .038, sp.x)) * smoothstep(.05, .065, sp.z);
   float pale = 1. - smoothstep(.30, .45, (dye.r - dye.b) / max(dye.r, .001));

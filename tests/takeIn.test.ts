@@ -99,6 +99,8 @@ describe('how a man carries his head', () => {
   it('lifts the whole head on a longer neck and leaves the hands where they are', () => {
     const { root, p } = figure('Fielder_Skin', [[0, 1.44, 0], [0, 1.52, .09], [.03, 1.63, .08], [.8, 1.46, 0]]); carriage(root);
     expect(p.getY(0)).toBeCloseTo(1.44, 5); expect(p.getY(1)).toBeCloseTo(1.52 + NECK_LIFT, 5); expect(p.getY(2)).toBeCloseTo(1.63 + NECK_LIFT, 5); expect(p.getY(3)).toBeCloseTo(1.46, 5);
+    // The bare shoulder under a shirt goes down with the shirt: it came through beside the collar.
+    const bare = figure('Batter_Skin', [[.13, 1.485, -.03]]), shirt = figure('Batter_KitWhite', [[.13, 1.487, -.03]]); carriage(bare.root); carriage(shirt.root); expect(bare.p.getY(0)).toBeLessThan(shirt.p.getY(0));
     expect(carriage(root)).toBe(0); expect(FACE_GLSL).toContain(`p.y -= ${NECK_LIFT.toFixed(4)}`); // the face is painted by its place on the head
   });
   it('lets the shoulders slope away from the neck', () => {

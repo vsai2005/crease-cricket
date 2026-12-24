@@ -56,6 +56,7 @@ import { SEAT_BATCH } from './render/phoneLods';
 import { RoundMeshes } from './render/ring';
 import { againUnderRoof, drawRoofShade, underRoof, type RoofShade } from './render/roofShade';
 import { Ribbon } from './render/ribbon';
+import { ropeCushions } from './render/ropeCushion';
 import { fabricRoof, glassFront, litRooms, paintedPanels, paintedSteps, slattedScreen } from './render/standDetail';
 import { standSigns } from './render/standSigns';
 import type { Shot as Picture } from './render/scenes';
@@ -968,7 +969,7 @@ export class Stadium {
     const [stadium, turfScan, squad, batterGltf, bowlerGltf, fielderGltf, fielderLod, equipment] = await Promise.all([this.slim?get(PHONE_STADIUM).catch(e=>{console.warn('light stadium unavailable, using the full one',e);this.slim=false;return get('/assets/stadium.glb');}):get('/assets/stadium.glb'),scan,squadFile,batter,get('/assets/bowler.glb'),get('/assets/fielder.glb'),get('/assets/fielder_lod.glb'),get('/assets/equipment.glb')]);
     stadium.scene.updateMatrixWorld(true);
     const batches=new Map<string,{material:THREE.Material,geometries:THREE.BufferGeometry[],canopy:boolean}>();
-    stadium.scene.traverse(o=>{if(o instanceof THREE.Mesh&&!Array.isArray(o.material)){
+    stadium.scene.traverse(o=>{if(o instanceof THREE.Mesh&&!Array.isArray(o.material)&&o.material.name!=='Stadium_BoundaryRope'/* it lies inside the cushions (render/ropeCushion.ts) */){
       const canopy=o.name.includes('Canopy'),key=o.material.uuid+canopy;
       let group=batches.get(key);if(!group){group={material:o.material,geometries:[],canopy};batches.set(key,group);}
       group.geometries.push(floatGeometry(o.geometry).applyMatrix4(o.matrixWorld));
@@ -1080,6 +1081,7 @@ export class Stadium {
     this.bigScreen=new BigScreen(this.scene);this.scene.add(standSigns(this.night));
     this.ribbon=new Ribbon(this.scene.children.filter((o):o is THREE.Mesh=>o instanceof THREE.Mesh&&/^Stadium_Trim(Gold|Orange)$/.test((o.material as THREE.Material).name)),this.night);
     this.scene.add(this.ribbon.mesh);
+    const cushions=ropeCushions();underRoof(cushions.material,this.roof);this.scene.add(cushions);
     const leds=this.night&&this.scene.children.find((o):o is THREE.Mesh=>o instanceof THREE.Mesh&&(o.material as THREE.Material).name==='Stadium_AdBoardLED');
     if(leds){const glow=boardGlow(leds,this.wall?.on);this.scene.add(glow);if(this.wall)this.wall.changed=()=>glow.show(this.wall!.on);}
     // By slot % 3. Standard players: the outfield LOD carries a UBC beard; a clone without it gives two faces in the field.

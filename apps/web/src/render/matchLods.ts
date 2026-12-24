@@ -1,10 +1,11 @@
 import { phoneBats, phoneGround, phonePlayer, phoneTurf, phoneWickets, type ShellLight } from './phoneLods';
 import { lateSky } from './lateSky';
+import { phonePitch } from './phonePitch';
 import * as THREE from 'three';
 import { floodlitShadowMaterial, fourTimes, groundShadow, groundShadowMaterial } from './groundShadow';
 import { badge, Coats, onePiece, onePieceable, type OnePiece } from './onePiece';
 import type { KitPaint } from './teamKit';
-import type { RoofShade } from './roofShade';
+import { underRoof, type RoofShade } from './roofShade';
 import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
 
 // Keep the original vertex buffers (including skinning and crowd VAT addresses).
@@ -181,7 +182,7 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
   const held=scene.getObjectByName('HandBall'), leather=held instanceof THREE.Mesh?held as THREE.Mesh<THREE.BufferGeometry>:undefined;
   const ownLeather=leather?.geometry, plainLeather=ownLeather&&lighter(ownLeather,.16);
   let bats:ReturnType<typeof phoneBats>, smallThings=false;
-  let turf:ReturnType<typeof phoneTurf>, sky:ReturnType<typeof lateSky>|undefined, backdrop:THREE.Scene['background']=null;
+  let turf:ReturnType<typeof phoneTurf>, pitch:ReturnType<typeof phonePitch>, sky:ReturnType<typeof lateSky>|undefined, backdrop:THREE.Scene['background']=null;
   scene.onBeforeRender = (renderer, _scene, camera) => {
     const packed=lightTier(),small=phoneDisplay(); // packed: the Performance setting's way of drawing, on any device
     if(packed&&!ground)ground=phoneGround(scene,options.shell);
@@ -189,10 +190,12 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
     if(packed!==smallThings){
       smallThings=packed;
       if(leather){leather.geometry=packed?plainLeather!:ownLeather!;for(const seam of leather.children)seam.visible=!packed;}
-      if(packed){bats??=phoneBats(scene,g=>lighter(g,.1));turf??=phoneTurf(scene,options.shell);}
+      if(packed){bats??=phoneBats(scene,g=>lighter(g,.1));turf??=phoneTurf(scene,options.shell);if(!pitch&&(pitch=phonePitch(scene,options.shell)))underRoof(pitch.material,options.roof);}
       bats?.show(packed);
       turf?.show(packed);
+      pitch?.show(packed);
     }
+    if(packed&&renderer)pitch?.draw(renderer as unknown as THREE.WebGLRenderer);
     wickets?.draw(small||packed);
     ground?.show(packed,options.people?.());
     seen.setFromProjectionMatrix(seenVP.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
@@ -289,7 +292,7 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
     for(const g of outlines.values())g.dispose();
     if(leather&&ownLeather){leather.geometry=ownLeather;for(const seam of leather.children)seam.visible=true;}
     plainLeather?.dispose();
-    bats?.show(false);bats?.dispose();turf?.dispose();sky?.dispose();
+    bats?.show(false);bats?.dispose();turf?.dispose();pitch?.dispose();sky?.dispose();
     for (const [near,far] of cache) { near.dispose(); far.dispose(); }
     for (const lod of distant.values()) lod.dispose();
     if (crowdLods) {

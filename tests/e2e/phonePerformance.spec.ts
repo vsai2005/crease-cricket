@@ -23,8 +23,8 @@ test('landscape touch controls, rendering budget and memory under 4x CPU throttl
     });
     console.log('[phone]', JSON.stringify({ stage, ...heap, ...stats }));
     // Deliberate change: up to 2 pixels per CSS pixel (PHONE_DENSITY; it was 1, which a phone shows as blocks), and never
-    // more, although this screen has 3. In play it starts at three quarters of that.
-    const density = stage === 'lobby' || stage === 'setup' ? 2 : 1.5;
+    // more, although this screen has 3. In play it starts at 85 % of that.
+    const density = stage === 'lobby' || stage === 'setup' ? 2 : 1.7;
     expect(stats.width).toBeLessThanOrEqual(844 * density);
     expect(stats.height).toBeLessThanOrEqual(390 * density);
     expect(stats.overflow).toBeLessThanOrEqual(0);

@@ -4,9 +4,10 @@ export function pixelRatio(dpr: number, scale: number) {
   return Math.min(dpr, 2) * scale;
 }
 
-/** Phones on Performance: up to this many pixels per CSS pixel, starting at PHONE_START_SCALE of it (1.5). */
+/** Phones on Performance: up to this many pixels per CSS pixel, starting at PHONE_START_SCALE of it (1.7; it was 1.5 until the pitch and
+ * the crowd cost the graphics chip a fifth less, which now goes into sharpness). */
 export const PHONE_DENSITY = 2;
-export const PHONE_START_SCALE = .75;
+export const PHONE_START_SCALE = .85;
 
 type AutoTier = 'balanced' | 'low';
 type History = { matches: number; tier?: AutoTier };

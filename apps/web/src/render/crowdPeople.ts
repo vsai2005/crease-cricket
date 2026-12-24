@@ -13,6 +13,8 @@ export const SEAT_LIGHT = '/assets/stadium_seats_light.bin';
 
 export const PEOPLE = 32;
 const COLUMNS = 8, ROWS = 8, WIDE = 1, HIGH = 1.75, LOW = -.4; // as premium_people.py
+/** How much of a picture's height somebody who sits fills; the rest of the picture is empty and need not be drawn. */
+export const SEATED = .775;
 
 export type CrowdClock = { crowdTime: { value: number }; crowdReaction: { value: number } };
 
@@ -83,7 +85,8 @@ export function crowdOfPeople(map: THREE.Texture, seats: Float32Array, light: Ui
   const arcs: (THREE.InstancedBufferGeometry | undefined)[] = [starting(0)];
   map.wrapS = map.wrapT = THREE.ClampToEdgeWrapping;
   const clock: CrowdClock = { crowdTime: { value: 0 }, crowdReaction: { value: 0 } };
-  const material = new THREE.MeshStandardMaterial({ name: 'CrowdPeople', map, roughness: 1, alphaTest: .42, alphaToCoverage: true });
+  // Matt cloth on flat pictures: nothing of a full material's shine would show, and it was the dearest thing in the picture.
+  const material = new THREE.MeshLambertMaterial({ name: 'CrowdPeople', map, alphaTest: .42, alphaToCoverage: true });
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, clock, night ? lamps ?? { roofGlow: { value: membraneGlow(true) }, roofWave: { value: new THREE.Vector3() } } : {});
     shader.vertexShader = shader.vertexShader
@@ -96,7 +99,7 @@ export function crowdOfPeople(map: THREE.Texture, seats: Float32Array, light: Ui
         varying vec3 vTint;
         varying float vFan, vHigh, vTall;`)
       .replace('#include <uv_vertex>', `#include <uv_vertex>
-        vGlow = glow; vTint = tint; vHigh = place.y; vTall = uv.y; vFan = fract(look.z * 7.13);
+        vGlow = glow; vTint = tint; vHigh = place.y; vFan = fract(look.z * 7.13);
         // Seven in ten wear a side's colours, and its supporters sit together: whole blocks of blue, then of red.
         if (vFan < .72) vFan = fract(look.z * 3.77) < .5 + .49 * sin(atan(place.z, place.x) * 5. + 1.1) ? .2 : .6;
         float excited = crowdReaction * (.35 + .9 * look.w) - .1 * (1. - look.w);
@@ -105,18 +108,20 @@ export function crowdOfPeople(map: THREE.Texture, seats: Float32Array, light: Ui
         up = max(up, step(.988, fract(sin(dot(vec2(look.z * 3.1 + place.z, floor(crowdTime * .28 + look.z)), vec2(41.3, 289.1))) * 23758.5453)));${night ? `
         // Phones and cameras flash in the dark stands, many more when something happens.
         if (fract(sin(dot(vec2(look.z * 9.7 + place.x, floor(crowdTime * 7.)), vec2(12.9898, 78.233))) * 43758.5453) > .99985 - .0016 * crowdReaction) vFan = 2.;` : ''}
+        float tall = uv.y * mix(${SEATED.toFixed(2)}, 1., up); vTall = tall;
         // Mirrored half the time. Half a texel stays clear at each edge of a picture.
         vec2 cell = vec2(mod(look.x, ${COLUMNS}.), floor(look.x / ${COLUMNS}.) + up * ${ROWS / 2}.);
-        vec2 inside = vec2(look.y > 0. ? uv.x : 1. - uv.x, uv.y) * .992 + .004;
+        vec2 inside = vec2(look.y > 0. ? uv.x : 1. - uv.x, tall) * .992 + .004;
         vMapUv = vec2((cell.x + inside.x) / ${COLUMNS}., (cell.y + 1. - inside.y) / ${ROWS}.);`)
       // Every stand faces the middle of the ground; that, and not the turning picture, decides how the sun falls on it.
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = normalize(vec3(-normalize(place.xz), .95).xzy);')
       .replace('#include <begin_vertex>', `
         vec2 facing = normalize(cameraPosition.xz - place.xz);
         float t = crowdTime + look.z;
-        float sway = .018 * sin(t * .9) * position.y + up * .05 * sin(t * 5.3) * position.y;
+        float over = ${LOW.toFixed(2)} + ${HIGH.toFixed(2)} * tall; // the seat
+        float sway = .018 * sin(t * .9) * over + up * .05 * sin(t * 5.3) * over;
         float hop = up * (.16 + .14 * abs(sin(t * (5. + 2. * look.w))));
-        vec2 flat_ = vec2(position.x + sway, position.y + hop) * place.w;
+        vec2 flat_ = vec2(position.x + sway, over + hop) * place.w;
         vec3 transformed = place.xyz + vec3(facing.y * flat_.x, flat_.y, -facing.x * flat_.x);`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vGlow;\nvarying vec3 vTint;\nvarying float vFan, vHigh, vTall;' + (night ? '\nuniform vec3 roofGlow, roofWave;' : ''))

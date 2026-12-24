@@ -15,6 +15,12 @@ their published screenshots, by numbers where possible (mean colour, spread, bri
 - **Match ground** (6.1): an LED wall that shows one sponsor at a time and FOUR, SIX, WICKET (`render/boards.ts`), printed stumps
   (`render/stumps.ts`, wood with a red ball).
 
+- **Speed** (6.2): phone setting 11.9 → 9.4 ms a picture on the owner's laptop (graphics chip only). The pitch is painted once into a picture by its own
+  shader (`render/phonePitch.ts`, 1.7 → 0.5 ms); the crowd has a matt material and no empty quads over people who sit (2.5 → 1.5 ms). Phones start at
+  1.7 pixels per CSS pixel instead of 1.5 for it.
+- **Television** (6.2): sponsor cushions along the rope (`render/ropeCushion.ts`; the file's rope is left out), a sweep into and out of replays
+  (`.tv-wipe`, `WIPE_COVERS` in main.tsx: the cut falls while it covers the screen), a title card at the start of a match, girders under the roof.
+
 When the front page's look changes, run `node tools/lobby_poster.mjs` (dev server on) and put the new size and fingerprint in `assets/manifest.json`.
 
 ## People, not toys · 24 December 2026 · feature/premium-graphics

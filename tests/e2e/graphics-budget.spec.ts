@@ -82,15 +82,15 @@ test.describe('phone display pass', () => {
     const sizes = await page.evaluate(async () => {
       const a = (window as any).__arena;
       await a.ready;
-      a.setDynamicScale(.75);
+      a.setDynamicScale(.85);
       return ['natural', 'enhanced', 'high', 'natural'].map(mode => {
         a.setBallVisibility(mode);
         const { width, height } = a.renderer.domElement;
         return [a.renderer.getPixelRatio(), width, height];
       });
     });
-    // Deliberate change: phones draw up to 2 pixels per CSS pixel and start at three quarters of that (render/graphics.ts
-    // PHONE_DENSITY, PHONE_START_SCALE). It was one pixel, which a phone shows as blocks.
-    expect(sizes).toEqual(Array(4).fill([1.5, 1266, 585]));
+    // Deliberate change: phones draw up to 2 pixels per CSS pixel and start at 85 % of that (render/graphics.ts
+    // PHONE_DENSITY, PHONE_START_SCALE). It was one pixel, which a phone shows as blocks, then one and a half.
+    expect(sizes).toEqual(Array(4).fill([1.7, 1434, 663]));
   });
 });

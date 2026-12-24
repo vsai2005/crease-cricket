@@ -119,6 +119,8 @@ export class ReplayPlayer {
     return true;
   }
   stop() { this.active = false; this.clip = []; }
+  /** Seconds until the live picture comes back (it runs at its own speed by then). */
+  get left() { return this.active ? this.clip[this.clip.length - 1].t - this.t : 0; }
   /** Advance by real seconds; returns the frame to draw or null when finished. */
   step(dt: number): ReplayFrame | null {
     if (!this.active) return null;

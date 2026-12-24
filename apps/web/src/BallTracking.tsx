@@ -63,7 +63,7 @@ export function BallTracking({ lbw }: { lbw: LbwDecision | null | undefined }) {
         {p.pitch && <line x1={sx(p.pitch.x)} y1={p.pitch.y} x2={sx(p.impact.x)} y2={p.impact.y} stroke="#ff5a4a" strokeWidth=".1" />}
         <polyline points={pts} fill="none" stroke="#5ab0ff" strokeWidth=".1" strokeDasharray=".25 .15" />
         {p.pitch && <circle cx={sx(p.pitch.x)} cy={p.pitch.y} r=".18" fill="#ff5a4a" />}
-        <circle cx={sx(p.impact.x)} cy={p.impact.y} r=".18" fill="#ffd640" />
+        <circle cx={sx(p.impact.x)} cy={p.impact.y} r=".18" fill="#f0c860" />
       </svg>
       <div className="bt-rows">
         {row('PITCHING', rows.pitching, rows.against.pitching)}
