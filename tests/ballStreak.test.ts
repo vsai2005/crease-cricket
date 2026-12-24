@@ -12,6 +12,11 @@ describe('ball trail (Graphics V2, plan part 2)', () => {
     expect(streakFor(STREAK_SPEED_MIN + 6).opacity).toBe(1);
   });
 
+  it('is only a hint in a close-up', () => {
+    const shown = (strength?: number) => { const s = new BallStreak(.036), p = new THREE.Vector3(0, 1, -10); for (let i = 0; i < 8; i++) { s.update(p, 1 / 30, true, camera, 1, strength); p.z += 1.3; } return s.mesh.material.uniforms.opacity.value as number; };
+    expect(shown()).toBe(1); expect(shown(.3)).toBeCloseTo(.3, 5);
+  });
+
   it('follows the ball, fades to zero at the tail, never longer than the cap, and ignores a cut', () => {
     const s = new BallStreak(0.036), p = new THREE.Vector3(0, 1, -10);
     for (let i = 0; i < 12; i++) { s.update(p, 1 / 30, true, camera, 2); p.z += 1.3; } // 39 m/s at 30 fps

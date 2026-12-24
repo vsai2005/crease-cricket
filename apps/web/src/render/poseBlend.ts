@@ -4,6 +4,7 @@ import type { HumanRig } from '../rig';
 // Keep catches inside the approach interval and give recovery a longer settle.
 export function blendSeconds(source:string, fallback=.16, from='') {
   if(/^(Field_Catch|Keep_Take|Keep_Stump)$/.test(source))return .065;
+  if(source==='At_Stumps')return .04; // its hands start where they took the ball
   if(source==='Field_Pickup')return .12;
   if(/Dive|Field_Throw|Field_Run|^Bowl/.test(source))return .105;
   // Setting off, giving up and settling back over the bat after a run are whole-body changes of hold.

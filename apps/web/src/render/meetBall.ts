@@ -22,6 +22,9 @@ const LATER: Record<Clip, number> = { straight: .35, cover: .35, loft: .35, swee
 const MIDDLE: Record<Clip, readonly [off: number, up: number, ahead: number]> = {
   straight: [.16, .30, .44], cover: [.34, .38, .23], loft: [.14, .42, .26], sweep: [.38, .20, .86], defend: [.18, .34, .35], backdefend: [.32, .66, .04], cut: [.48, .88, .46], pull: [.27, 1.10, .72],
 };
+/** Where a batter takes guard: just outside leg stump, his front foot by the popping crease (m from the middle of the stumps, and down the pitch).
+ * The match keeps him 20 cm wider and 25 cm deeper, which in the picture was beside the stumps instead of before them. */
+export const GUARD = { aside: .45, z: 9.25 } as const;
 export const CONTACT = .42;
 const FOLLOW = .46, HOLD: Record<Clip, number> = { straight: 1.05, cover: 1.05, loft: 1.2, sweep: 1, defend: .7, backdefend: .7, cut: 1, pull: 1.05 };
 /** The middle of the bat lies about this far to the off side of him in a stroke he has not chosen yet. */

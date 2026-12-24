@@ -70,7 +70,7 @@ export function badge(skeleton: THREE.Skeleton, paint: KitPaint | undefined, stu
 export class Coats {
   private readonly made = new Map<string, THREE.MeshLambertMaterial>();
   private readonly dyes = kitDyes();
-  constructor(private readonly night: boolean, private readonly roof?: RoofShade) {}
+  constructor(private readonly night: boolean, private readonly roof?: RoofShade, private readonly dusk = false) {}
   /** `near` adds the cloth's normal map and creases. */
   get(materials: THREE.Material[], marks: THREE.Texture | undefined, bones: number, near: boolean): THREE.MeshLambertMaterial {
     const pick = (part: Part) => materials.find(m => partOf(m.name) === part) as THREE.MeshStandardMaterial | undefined;
@@ -84,7 +84,7 @@ export class Coats {
         // As the photograph of the ground has it (groundLight.ts, measured in the middle of the pitch): by day the turf and the pitch throw up
         // more light than the sky sends down on a man in the shade, by night nearly all of it. The lamps are white and cameras are set to them: with
         // the blue of the night sky in it every navy shirt came out cobalt.
-        opSky: { value: this.night ? new THREE.Color(.36, .375, .42) : new THREE.Color(.66, .76, .98) }, opGround: { value: this.night ? new THREE.Color(.62, .57, .39) : new THREE.Color(.86, .73, .44) },
+        opSky: { value: this.dusk ? new THREE.Color(.58, .47, .53) : this.night ? new THREE.Color(.36, .375, .42) : new THREE.Color(.66, .76, .98) }, opGround: { value: this.night ? new THREE.Color(.62, .57, .39) : new THREE.Color(.86, .73, .44) },
         kitDyes: { value: this.dyes }, kitMarks: { value: marks ?? none() },
       };
       SAMPLERS.forEach(([, name], i) => { uniforms[name] = { value: maps[i] }; });
@@ -194,11 +194,12 @@ function coatMaterial(uniforms: Record<string, { value: unknown }>, near: boolea
         outgoingLight += (part == 3 ? dye * vec3(.075, .022, .012) : vec3(0.)) + opSky * (.07 * edge * edge * edge * open) * (.35 + dye);
         #if NUM_DIR_LIGHTS > 0
         {
-          // The sun's own shine: hard and bright on helmets, pads and boots, a soft sheen on skin and cloth. Then the thin
+          // The sun's own shine: hard and bright on steel, pads and boots, a soft sheen on skin, cloth and the matt shell of a helmet (a hard one
+          // there was a white smudge). Then the thin
           // bright line it draws round whoever stands between it and the camera.
           vec3 toEye = normalize(vViewPosition), toSun = directionalLights[0].direction, halfway = normalize(toEye + toSun);
           float facing = dot(normal, toSun), gleam = saturate(dot(normal, halfway));
-          vec3 gloss = part == 8 ? vec3(60., .30, .05) : part == 4 ? vec3(40., .16, .04) : part == 3 ? vec3(15., .05, .04) : part == 5 ? vec3(13., .045, .035) : part == 6 ? vec3(60., .22, .03) : part == 10 ? vec3(18., .06, .045) : vec3(9., .014, .05);
+          vec3 gloss = part == 8 ? mix(vec3(26., .07, .05), vec3(60., .30, .05), smoothstep(.12, .38, dye.g)) : part == 4 ? vec3(40., .16, .04) : part == 3 ? vec3(15., .05, .04) : part == 5 ? vec3(13., .045, .035) : part == 6 ? vec3(60., .22, .03) : part == 10 ? vec3(18., .06, .045) : vec3(9., .014, .05);
           float sunlit = smoothstep(-.05, .25, facing);
           float line = edge * edge * edge * smoothstep(-.35, .45, facing);
           vec3 sun = directionalLights[0].color;

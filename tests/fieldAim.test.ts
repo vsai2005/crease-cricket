@@ -2,7 +2,7 @@ import { PerspectiveCamera, Vector3 } from 'three';
 import { expect, it } from 'vitest';
 import { CricketGame, STEP } from '../packages/cricket';
 import { WICKET_Z } from '../packages/cricket/config';
-import { ballArrival, batterFacing, bearing, below, throwInFlight, throwTarget, towards, type GroundPoint } from '../apps/web/src/render/fieldAim';
+import { ballArrival, batterFacing, bearing, below, comesDown, runsFacing, throwInFlight, throwTarget, towards, TWIST, under, type GroundPoint } from '../apps/web/src/render/fieldAim';
 
 const gap = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 
@@ -84,4 +84,32 @@ it('tells what lies under the picture of a camera', () => {
   expect(below(new Vector3(-.1, .7, 10.8), camera)).toBe(false); // a keeper up to the stumps
   expect(below(new Vector3(-.1, .7, 18), camera)).toBe(true); // standing back
   expect(below(new Vector3(-.1, .7, 21), camera)).toBe(true); // behind the camera
+});
+
+it('knows where a ball in the air comes down, and whose it is', () => {
+  // Hit up at 14 m/s and away at 12: down at 1.7 m after about 2.8 s, some 30 m on.
+  const down = comesDown({ x: 0, y: 2.2, z: 0 }, { x: 12, y: 14, z: 0 })!;
+  expect(down.t).toBeGreaterThan(2.7); expect(down.t).toBeLessThan(3); expect(down.x).toBeGreaterThan(26); expect(down.x).toBeLessThan(35); expect(down.y).toBe(1.7);
+  expect(comesDown({ x: 0, y: .3, z: 0 }, { x: 20, y: 2, z: 0 })).toBeNull(); // along the ground
+  expect(comesDown({ x: 0, y: 1.4, z: 0 }, { x: 2, y: -12, z: 0 })!.t).toBeLessThan(.02); // into his hands now
+  const man = { x: down.x - 8, z: 0, targetX: down.x, targetZ: .5, state: 'intercept' as const };
+  expect(under(man, down)).toBe(true); expect(under({ ...man, state: 'ready' }, down)).toBe(false); expect(under({ ...man, targetX: down.x + 12 }, down)).toBe(false);
+});
+
+it('runs forwards for a ball in the air, turned towards it no further than his shoulders go', () => {
+  const run = { vx: 0, vz: 6 };
+  expect(runsFacing(run, .3)).toBeCloseTo(.3, 9); expect(runsFacing(run, 2.6)).toBeCloseTo(TWIST, 9); expect(runsFacing(run, -2.6)).toBeCloseTo(-TWIST, 9);
+});
+
+it('leaves the slips where they are while a ball nobody touched goes through to the keeper', () => {
+  let left = 0;
+  for (let seed = 1; seed <= 30; seed++) {
+    const game = new CricketGame({ seed, difficulty: 'pro' }); game.start();
+    const slips = () => game.getSnapshot().fielders!.filter(f => /slip|gully/i.test(f.position)); let from: { id: number; x: number; z: number }[] | null = null, taken = false, touched = false;
+    for (let i = 0; i < 900 && !taken; i++) { game.update(STEP); const s = game.getSnapshot(); if (s.events?.some(e => e.type === 'bounce') && !from) from = slips().map(f => ({ id: f.id, x: f.x, z: f.z })); touched ||= !!s.events?.some(e => e.type === 'bat' || e.type === 'pad' || e.type === 'wicket-broken'); taken = !!s.events?.some(e => e.type === 'collect'); if (s.phase === 'result') break; }
+    if (!taken || touched || !from?.length) continue;
+    const keeper = game.getSnapshot().fielders!.find(f => f.role === 'keeper')!; if (!keeper.hasBall) continue;
+    left++; for (const f of slips()) { const w = from.find(q => q.id === f.id)!; expect(Math.hypot(f.x - w.x, f.z - w.z), `${f.position} seed ${seed}`).toBeLessThan(.8); }
+  }
+  expect(left).toBeGreaterThan(3);
 });

@@ -96,8 +96,8 @@ export class BallStreak {
   }
 
   /** Call once per frame with the ball's drawn position, the camera and the ball's render scale.
-   *  `visible`: the ball is in flight and shown. */
-  update(position: THREE.Vector3, dt: number, visible: boolean, camera?: THREE.Camera, scale = 1) {
+   *  `visible`: the ball is in flight and shown. `strength`: less of it in close-ups, where the ball is big and a trail looks painted on. */
+  update(position: THREE.Vector3, dt: number, visible: boolean, camera?: THREE.Camera, scale = 1, strength = 1) {
     if (this.hasLast && dt > 1e-4) this.velocity.subVectors(position, this.last).divideScalar(dt);
     const jumped = this.velocity.lengthSq() > 70 * 70; // a teleport (new delivery, replay cut) is not motion
     this.last.copy(position); this.hasLast = true;
@@ -111,7 +111,7 @@ export class BallStreak {
     }
     this.mesh.visible = visible && opacity > 0 && this.count > 1 && !!camera;
     if (!this.mesh.visible || !camera) return;
-    this.mesh.material.uniforms.opacity.value = opacity;
+    this.mesh.material.uniforms.opacity.value = opacity * strength;
     // Walk back from the ball, stopping at TRAIL_MAX_LENGTH; unused points collapse onto the tail at alpha 0.
     let used = 1;
     this.reach[0] = 0;

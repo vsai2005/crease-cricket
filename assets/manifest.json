@@ -1352,6 +1352,33 @@
     "status": "Built on Colab for Environment A. Browser and live camera review pending."
   },
   {
+    "asset_id": "stadium-sky-dusk",
+    "path": "public/assets/env/stadium_dusk.hdr",
+    "category": "environment",
+    "format": "HDR",
+    "width": 1024,
+    "height": 512,
+    "author": "Poly Haven",
+    "license": "CC0 1.0",
+    "source_url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/belfast_sunset_puresky_1k.hdr",
+    "source_assets": [
+      {
+        "author": "Poly Haven",
+        "license": "CC0 1.0",
+        "license_url": "https://polyhaven.com/license",
+        "asset_url": "https://polyhaven.com/a/belfast_sunset_puresky",
+        "filename": "belfast_sunset_puresky_1k.hdr",
+        "source_url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/belfast_sunset_puresky_1k.hdr",
+        "bytes": 1190247,
+        "sha256": "cec532d8dd382bcdca98d7010fa951a782f3295f98e8bd72ee453be8d0a64e98"
+      }
+    ],
+    "modifications": "Horizon raised by 13 degrees so that the glow stands over the roof, sun held down, colours graded, quiet lower half (tools/dusk_sky.mjs)",
+    "bytes": 681910,
+    "sha256": "e3a9e09b12c0aed9b7b6e2f4a533971651cb313c6e3edfaf1757b25f5fd48442",
+    "status": "Loaded only for an evening match."
+  },
+  {
     "asset_id": "crowd",
     "category": "character",
     "author": "CREASE project, MakeHuman Community and Quaternius",
@@ -1863,8 +1890,8 @@
     "path": "public/assets/textures/lobby_poster.webp",
     "modifications": "Picture of the game's own lobby view, 1600 x 750, shown while the 3D files load. No real person or logo. Built by tools/lobby_poster.mjs.",
     "status": "Every setting.",
-    "bytes": 119346,
-    "sha256": "c2257ae9de199d6eff79cef36f35e8fae2c30af3e847fd7ef8a91d832fdd725c"
+    "bytes": 121528,
+    "sha256": "139ab57a7b9c757b6051ae1e8f050469ae2368fdc1e286b64de4f2592e3b9f54"
   },
   {
     "license": "CC0 1.0",

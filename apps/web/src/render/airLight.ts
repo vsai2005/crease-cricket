@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Effect, EffectAttribute } from 'postprocessing';
 import { AIR, SUN_POSITION } from '../stadiumLighting';
+import type { MatchTime } from '../matchTime';
 import { ROOF_SPAN, type RoofShade } from './roofShade';
 
 /**
@@ -89,9 +90,9 @@ export function raysOf(camera: THREE.PerspectiveCamera, out: THREE.Matrix3): THR
  * shadow of the stadium is left out: half the air is taken as lit. On the other settings the fog begins beyond any distance and this
  * does nothing.
  */
-export function airInFog(night: boolean): void {
-  const air = AIR[night ? 'night' : 'day'], v = (c: { x: number; y: number; z: number } | THREE.Color) => { const a = c instanceof THREE.Color ? c.toArray() : [c.x, c.y, c.z]; return `vec3(${a.map(n => n.toFixed(4)).join(', ')})`; };
-  const sky = new THREE.Color(air.sky).multiplyScalar(air.shade), sun = new THREE.Color(air.sunlight).multiplyScalar(air.sun * .5), toSun = new THREE.Vector3().fromArray(SUN_POSITION[night ? 'night' : 'day']).normalize();
+export function airInFog(time: MatchTime): void {
+  const night = time !== 'day', air = AIR[time], v = (c: { x: number; y: number; z: number } | THREE.Color) => { const a = c instanceof THREE.Color ? c.toArray() : [c.x, c.y, c.z]; return `vec3(${a.map(n => n.toFixed(4)).join(', ')})`; };
+  const sky = new THREE.Color(air.sky).multiplyScalar(air.shade), sun = new THREE.Color(air.sunlight).multiplyScalar(air.sun * .5), toSun = new THREE.Vector3().fromArray(SUN_POSITION[time]).normalize();
   if (night) sky.add(new THREE.Color(air.lamplight).multiplyScalar(air.lamps / 13000)); // four lamps some 110 m away
   THREE.ShaderChunk.fog_pars_vertex = '#ifdef USE_FOG\n varying vec3 vFogWay;\n#endif';
   THREE.ShaderChunk.fog_vertex = '#ifdef USE_FOG\n vFogWay = mvPosition.xyz * mat3(viewMatrix);\n#endif';

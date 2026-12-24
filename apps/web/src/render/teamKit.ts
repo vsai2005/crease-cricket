@@ -172,7 +172,7 @@ float kitMark(vec3 p, vec3 n, int part) {
   if (part == 1) return p.y > .70 && n.z > .25 && p.x * kitFlip > 0. ? kitStamp(vec2(.5 + (p.x * kitFlip - .108) / .105, (p.y - .775) / .035), vec3(${MARKS.thigh[0]}., ${CELLS - 1 - MARKS.thigh[1]}., ${MARKS.thigh[2]}.)) : 0.;
   if (part != 0) return 0.;
   if (ax > .235) return n.y > .25 ? kitStamp(vec2(.5 - side * kitFlip * (p.z + .055) / .096, (.352 - ax) / .032), vec3(${MARKS.sleeve[0]}., ${CELLS - 1 - MARKS.sleeve[1]}., ${MARKS.sleeve[2]}.)) : 0.; // seen with the arm hanging
-  if (n.z > .2 && p.z > .02) return max(kitStamp(vec2(.5 + p.x * kitFlip / .262, (p.y - 1.205) / .0873), vec3(${MARKS.chest[0]}., ${CELLS - 1 - MARKS.chest[1]}., ${MARKS.chest[2]}.)), kitStamp(vec2(.5 + (p.x * kitFlip + .082) / .072, (p.y - 1.332) / .024), vec3(${MARKS.maker[0]}., ${CELLS - 1 - MARKS.maker[1]}., ${MARKS.maker[2]}.)));
+  if (n.z > .2 && p.z > .02) return max(kitStamp(vec2(.5 + p.x * kitFlip / .262, (p.y - 1.205) / .0873), vec3(${MARKS.chest[0]}., ${CELLS - 1 - MARKS.chest[1]}., ${MARKS.chest[2]}.)), kitStamp(vec2(.5 + (p.x + .082) * kitFlip / .072, (p.y - 1.332) / .024), vec3(${MARKS.maker[0]}., ${CELLS - 1 - MARKS.maker[1]}., ${MARKS.maker[2]}.)));
   vec2 at = vec2(.155 - p.x * kitFlip, p.y - 1.125) / .31, in_ = clamp(at, 0., 1.);
   return texture2D(kitMarks, kitCell.xy + in_ * kitCell.z).a * step(n.z, -.15) * step(p.z, -.06) * step(abs(at.x - .5), .499) * step(abs(at.y - .5), .499);
 }

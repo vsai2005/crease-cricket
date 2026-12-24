@@ -57,7 +57,7 @@ vec3 CustomToneMapping( vec3 color ) {
 /** Where the key light stands, from the pitch. Premium graphics: it was behind the bowler, so the batting camera saw every
  * player from the shaded side. Real pitches run roughly north to south with the sun to one side. Here it is over the off
  * side, a little behind the batting camera. */
-export const SUN_POSITION = { day: [30, 33, 15], night: [30, 48, 15] } as const;
+export const SUN_POSITION = { day: [30, 33, 15], dusk: [30, 48, 15], night: [30, 48, 15] } as const;
 export const DIRECTIONAL_LIGHT = {
   // Sun and sky in about the ratio of a clear afternoon (it was close to equal, which flattened faces and cloth). The fill
   // follows the camera (stadium.ts) and only lifts the faces that look away from the sun.
@@ -66,7 +66,13 @@ export const DIRECTIONAL_LIGHT = {
   // The playing area under floodlights is the brightest thing in the ground, and even all over: television asks for 1,000
   // lux and more on the players from every side (Free TV Australia OP-31). The stands stay much darker.
   night: { key: 3.1, fill: 2.9 },
+  // The lamps have just come on, and the sky still gives a third of the light: long shadows are gone, colours are at their warmest.
+  dusk: { key: 2.35, fill: 2.05 },
 } as const;
+
+/** By day, in close-ups and on the front page, the camera's soft light becomes a photographer's reflector: so many times as strong, so far beside
+ * the camera and above it (m). */
+export const PORTRAIT = { more: 4.2, aside: 2.4, up: 1.3 } as const;
 
 /** The HDRI provides ambient colour, with a broad hemisphere fill for shaded seating and players. */
 export const AMBIENT = {
@@ -75,27 +81,32 @@ export const AMBIENT = {
   // Premium graphics: the sun no longer faces the batting camera, so the sky fill can drop to a natural level.
   day: { environment: 0.52, hemisphere: 0.10 },
   night: { environment: 0.5, hemisphere: 0.62 },
+  dusk: { environment: 1.05, hemisphere: 0.46 },
 } as const;
 
 /** Graphics V3 step 9: sky backdrop brightness (scene.backgroundIntensity). Night is a dark sky under floodlights;
  * the environment lighting keeps AMBIENT's intensity. */
-export const SKY_BACKGROUND = { day: 0.9, night: 0.2 } as const;
+export const SKY_BACKGROUND = { day: 0.9, dusk: 0.8, night: 0.2 } as const;
+/** Where the brightest part of the evening sky stands, seen from the middle (x, z): behind the bowler, a little to the side, over the roof in front of
+ * the batter. By day and by night the sky is turned to the key light. */
+export const SUNSET = [-0.45, -1] as const;
 /** How much of the floodlight falls on the stands. */
 export const STANDS_AT_NIGHT = 0.26;
 /** Haze between the camera and the far stands: about 7 % at the seats behind the bowler, 15 % at the back of the ground, and
  * none on the field in front of the rope. Without any, the far side was as black and sharp as the batter's helmet and the
  * ground had no depth. (An early version put 11-24 % grey on the outfield: too much.) */
-export const STADIUM_FOG = { day: { near: 72, far: 620 }, night: { near: 80, far: 900 } } as const;
+export const STADIUM_FOG = { day: { near: 72, far: 620 }, dusk: { near: 76, far: 760 }, night: { near: 80, far: 900 } } as const;
 
 /** The air on Balanced and Ultra, where it is lit by the sun or the floodlights (render/airLight.ts) and the plain haze above is
  * left out: about a tenth of the light is lost on the way across the ground. */
 export const AIR = {
   day: { thickness: .0007, sunlight: '#ffe9cb', sun: .8, sky: '#a9c0e2', shade: .42, lamplight: '#ffffff', lamps: 0 },
+  dusk: { thickness: .0010, sunlight: '#000000', sun: 0, sky: '#b58a94', shade: .20, lamplight: '#ffe6d2', lamps: 460 },
   night: { thickness: .0011, sunlight: '#000000', sun: 0, sky: '#6f8cc4', shade: .10, lamplight: '#dfe8ff', lamps: 760 },
 } as const;
 
 /** Keep bloom concentrated at the floodlight lenses. */
-export const FLOODLIGHT_EMISSIVE = { day: 0.12, night: 7 } as const;
+export const FLOODLIGHT_EMISSIVE = { day: 0.12, dusk: 7, night: 7 } as const;
 
 /**
  * Azimuth (radians, three.js equirect convention: atan2(z, x)) of the brightest texel above the horizon of an RGBA

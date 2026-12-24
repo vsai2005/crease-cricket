@@ -121,7 +121,7 @@ const NOT_PRECACHED = /^(?:models\/pose_landmarker_(?:full|heavy)\.task|assets\/
 // Downloaded only when used, then kept for offline play: the graphics settings' own files (a phone never needs the
 // computer's stadium of 15 MB), and camera tracking. A manual
 // match should not compete with unused pose models or three WASM variants.
-const OPTIONAL_ASSET = /^(?:assets\/(?:(?:batter|squad)_premium\.glb|stadium(?:_phone|_seats)?\.glb|textures\/(?:turf_scan|crowd_people)\.ktx2|stadium_seats_light\.bin|(?:mediapipe|pose\.worker|free)-[^/]+\.js)|models\/pose_landmarker_lite\.task|wasm\/vision_wasm_[^/]+\.(?:js|wasm))$/;
+const OPTIONAL_ASSET = /^(?:assets\/(?:(?:batter|squad)_premium\.glb|stadium(?:_phone|_seats)?\.glb|textures\/(?:turf_scan|crowd_people)\.ktx2|env\/stadium_dusk\.hdr|stadium_seats_light\.bin|(?:mediapipe|pose\.worker|free)-[^/]+\.js)|models\/pose_landmarker_lite\.task|wasm\/vision_wasm_[^/]+\.(?:js|wasm))$/;
 
 // Sources of packed maps and models of the asset viewer: in public/ for the tools, of no use to players.
 const NOT_SHIPPED = /^(?:textures\/stadium_[a-z_]+\.png|quaternius_base\.glb|athlete\.glb)$/;

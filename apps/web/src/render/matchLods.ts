@@ -90,7 +90,7 @@ function visibleSeats(crowd: THREE.InstancedMesh) {
 export interface LodOptions {
   /** The player's own shirt, if it has one. */
   paint?: (root: THREE.Object3D) => KitPaint | undefined;
-  night?: boolean;
+  night?: boolean; dusk?: boolean;
   /** Towards the sun, for shadows pressed onto the turf when there is no shadow map. */
   toSun?: THREE.Vector3;
   /** Light of the one-piece stand shell. */
@@ -115,7 +115,7 @@ export async function installMatchLods(scene: THREE.Scene, roots: THREE.Object3D
   const outlines = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
   const onGrass = (g: THREE.BufferGeometry) => { let o = outlines.get(g); if (!o) { o = reduce(g, .34); if (options.night) o = fourTimes(o); outlines.set(g, o); } return o; };
   type Whole = { close: OnePiece; distant: OnePiece };
-  const coats = new Coats(!!options.night, options.roof);
+  const coats = new Coats(!!options.night, options.roof, !!options.dusk);
   const players = roots.flatMap(root => {
     const mesh = root.getObjectByName('CharacterMerged');
     if (!(mesh instanceof THREE.SkinnedMesh) || !Array.isArray(mesh.material) || !mesh.geometry.index) return [];

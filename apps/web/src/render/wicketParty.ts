@@ -6,6 +6,7 @@
  * How players do it: https://www.espncricinfo.com/story/then-and-now-613112
  */
 import type { FielderView } from '../../../../packages/cricket';
+import { insideRope } from '../../../../packages/cricket/config';
 import { cycleLength } from './gait';
 
 /** How long the picture stays with them before the replay, and before the bowler walks back. */
@@ -55,7 +56,7 @@ export class WicketParty {
     const ring = near.map(m => ({ ...m, a: Math.atan2(m.f.x - c.x, m.f.z - c.z) })).sort((p, q) => p.a - q.a), gap = 2 * Math.PI / Math.max(1, ring.length);
     const share = Math.min(gap, 1.02), mean = ring.reduce((s, m, i) => s + m.a - i * share, 0) / Math.max(1, ring.length);
     const place = (id: number, f: FielderView, mood: Mood, wait: number, slot: { x: number; z: number }) =>
-      this.men.set(id, { x: f.x, z: f.z, vx: 0, vz: 0, facing: f.facing, mood, wait: wait + lying(id), slot, there: 0 });
+      this.men.set(id, { x: f.x, z: f.z, vx: f.vx, vz: f.vz, facing: f.facing, mood, wait: wait + lying(id), slot, there: 0 });
     place(hero.id, hero, 'star', holds, c);
     ring.forEach((m, i) => { const a = mean + i * share; place(m.f.id, m.f, 'mate', .22 + .05 * (i * 5 % 4), { x: c.x + Math.sin(a) * 1.02, z: c.z + Math.cos(a) * 1.02 }); });
   }
@@ -84,6 +85,8 @@ export class WicketParty {
       const ax = (d > 1e-4 ? dx / d * want : 0) - m.vx, az = (d > 1e-4 ? dz / d * want : 0) - m.vz, a = Math.hypot(ax, az), k = a > step ? step / a : 1;
       m.vx += ax * k; m.vz += az * k;
       m.x += m.vx * dt; m.z += m.vz * dt;
+      // Whoever took it at full speed runs on a few steps, but not over the rope: that would have been six.
+      if (waiting) insideRope(m, .9);
       if (this.active && !waiting && d < .3) m.there += dt;
       const c = this.centre!;
       m.facing = d > .5 && !waiting ? Math.atan2(m.vx, m.vz)

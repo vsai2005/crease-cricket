@@ -115,7 +115,7 @@ function bakedLight(shader:{uniforms:Record<string,{value:unknown}>;vertexShader
       }`);
 }
 
-export interface ShellLight { toSun:THREE.Vector3; sun:number; sky:number; night:boolean; /** The lamps in the roof (nightShow.ts). */ lamps?:RoofLamps }
+export interface ShellLight { toSun:THREE.Vector3; sun:number; sky:number; night:boolean; /** The lights are on under an evening sky. */ dusk?:boolean; /** The lamps in the roof (nightShow.ts). */ lamps?:RoofLamps }
 
 /** Single seats that arrived after the stadium (a phone set to better graphics). */
 export const SEAT_BATCH = 'stadium_batch_seats';
@@ -187,7 +187,7 @@ export function phoneGround(scene: THREE.Scene, light?: ShellLight) {
   const screen=(batches.find(m=>m.material.name==='Stadium_SightScreen')?.material.color??new THREE.Color('#e9e7df')).clone();
   if(real){
     lit=new THREE.MeshBasicMaterial({side:THREE.DoubleSide,name:'PhoneShell'});
-    const sun=new THREE.Color(light!.night?'#f1efe8':'#fff0d6').multiplyScalar(light!.sun),sky=new THREE.Color(light!.night?'#a3a8b2':'#d3dbe6').multiplyScalar(light!.sky);
+    const sun=new THREE.Color(light!.night?'#f1efe8':'#fff0d6').multiplyScalar(light!.sun),sky=new THREE.Color(light!.dusk?'#b9a2b0':light!.night?'#a3a8b2':'#d3dbe6').multiplyScalar(light!.sky);
     const uniforms={shellLight:{value:lightMap},shellBoards:{value:boards},shellSun:{value:sun},shellSky:{value:sky},shellScreen:{value:screen},...(light!.lamps??{roofGlow:{value:membraneGlow(light!.night)},roofWave:{value:new THREE.Vector3()}}),roomPower:{value:ROOM_POWER[light!.night?'night':'day']}};
     if(light!.night)lit.defines={NIGHT_ROOF:''};
     lit.onBeforeCompile=shader=>bakedLight(shader,uniforms);

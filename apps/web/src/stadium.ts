@@ -1,5 +1,5 @@
 import { UmpireCoat } from './render/umpireCoat';
-import { matchTime } from './matchTime';
+import { matchTime, type MatchTime } from './matchTime';
 import { UmpireWalk, WicketParty } from './render/wicketParty';
 import { BatterStride } from './render/batterStride';
 import { SideStep } from './render/sideStep';
@@ -14,7 +14,7 @@ import { finishBat } from './render/batFinish';
 import { fitGloves } from './render/gloves';
 import { flexKeeperPads } from './render/keeperPads';
 import { installMatchLods } from './render/matchLods';
-import { AIM_HEIGHT, ballArrival, batterFacing, bearing, keepsBall, below, throwInFlight, throwTarget, towards, WATCH_ANGLE, type GroundPoint } from './render/fieldAim';
+import { AIM_HEIGHT, ballArrival, batterFacing, bearing, comesDown, keepsBall, below, runsFacing, SIDEWAYS, throwInFlight, throwTarget, towards, under, WATCH_ANGLE, type GroundPoint } from './render/fieldAim';
 import { turnBody } from '../../../packages/cricket/fielding';
 import { makeRunners } from '../../../packages/cricket/running';
 import * as THREE from 'three';
@@ -34,7 +34,7 @@ import { BAIL_X, BAIL_Y, STUMP_SPACING, type WicketEnd } from '../../../packages
 import { BOWL_CLIP_RELEASE, bowlerApproach, bowlingPlantTime, RELEASE_BEHIND_FOOT, type BowlerStyle } from '../../../packages/cricket/bowling';
 import { HumanRig } from './rig';
 import { BATTING_GRIP, batFrameFromTopHand, gripFrame } from './battingGrip';
-import { poseTrackingStep, poseBatter, poseBowler, poseFielder, poseCelebrate, poseBatArm, poseRun, poseCatch, poseFielderRun, poseFielderWalk, poseFielderSlide, poseLongBarrier, poseBowlerRunup, poseUmpire, poseThrow, poseBatterLive, poseBatterBody, seatBottomHand, type LiveBody } from './poses';
+import { poseTrackingStep, poseBatter, poseBowler, poseFielder, poseCelebrate, poseBatArm, poseRun, poseCatch, poseFielderRun, poseFielderWalk, poseFielderSlide, poseLongBarrier, poseBowlerRunup, poseUmpire, poseThrow, poseUnderBall, poseBatterLive, poseBatterBody, seatBottomHand, stanceRoll, type LiveBody } from './poses';
 import bowlingTiming from '../../../tools/cricket/bowling_timing.json';
 import { CameraBody } from './render/cameraBody';
 import type { WorldBody } from '../../../packages/body-tracking';
@@ -49,7 +49,7 @@ import { NearGrass } from './render/nearGrass';
 import { airInFog } from './render/airLight';
 import { GROUND_LIGHT, GroundLight, STANDS_LIGHT } from './render/groundLight';
 import { addFloodlightGlow, BigScreen, ContactShadows, LAMPS } from './stadiumDressing';
-import { AIR, AMBIENT, DIRECTIONAL_LIGHT, FLOODLIGHT_EMISSIVE, gradedNeutral, NO_SHADOW_PROPS, shadowFrame, SKY_BACKGROUND, STANDS_AT_NIGHT, SUN_POSITION, skyPeakAzimuth, skyYawToKey, STADIUM_FOG, TONE_EXPOSURE, toneCurve, stadiumMSAA } from './stadiumLighting';
+import { AIR, AMBIENT, DIRECTIONAL_LIGHT, FLOODLIGHT_EMISSIVE, gradedNeutral, NO_SHADOW_PROPS, PORTRAIT, shadowFrame, SKY_BACKGROUND, STANDS_AT_NIGHT, SUN_POSITION, SUNSET, skyPeakAzimuth, skyYawToKey, STADIUM_FOG, TONE_EXPOSURE, toneCurve, stadiumMSAA } from './stadiumLighting';
 import { FULL_BATTER, PHONE_DENSITY, PHONE_SEATS, PHONE_STADIUM, pixelRatio, TURF_SCAN } from './render/graphics';
 import { postTierFor } from './render/postfx';
 import { SEAT_BATCH } from './render/phoneLods';
@@ -62,7 +62,8 @@ import { standSigns } from './render/standSigns';
 import type { Shot as Picture } from './render/scenes';
 import { ReviewScene } from './render/reviewScene';
 import { BODY_REACH, bodySticks, shadeBody } from './render/bodyShade';
-import { across, drawBall, noReach, reachFor, strokeProgress, TILT, touch, watches } from './render/meetBall';
+import { across, drawBall, GUARD, noReach, reachFor, strokeProgress, TILT, touch, watches } from './render/meetBall';
+import { inLine, onPad, type OnPad, SHUFFLE, stopAtPad } from './render/padUp';
 import { boardGlow, phoneTorches, RoofLights, tension } from './render/nightShow';
 import { backgroundFielder, distantFieldDetail, SCALE_FLOOR } from './adaptive';
 import { BallVisibility, type BallVisibilityMode } from './ballVisibility';
@@ -86,6 +87,8 @@ import { sewn, shadeHollows } from './render/padding';
 import { keepBatClear, segmentDistance, BLADE_START, BLADE_END, BLADE_HALF, SHIN_R, THIGH_R, type LegSegments } from './render/batClearance';
 import { layerPose, samplePose } from './render/samplePose';
 import { ACTION_STRIDE, cycleLength, poseRunning, poseWalking, RUN_FROM, type Strides, stridesBetween } from './render/gait';
+import { poseWhip, whipBails, type Whip } from './render/whipBails';
+import { ACTION_OVER, bodyRuns, footHeld, legsRun, PoseMix, runOff, runOffSeconds, STEP_THROUGH } from './render/runOff';
 import { FootLock } from './render/footLock';
 import { HeadLookAt } from './render/lookAt';
 import { PoseBlend } from './render/poseBlend';
@@ -159,6 +162,8 @@ function mergeSkinned(root: THREE.Object3D) {
   addShadowProxy(mesh); // Graphics V3 step 6: one shadow draw per character, not one per material group
 }
 
+/** The bat's own axis, along the handle. */
+const HANDLE = new THREE.Vector3(0, 1, 0);
 /** How a batter holds the bat: ready to play, running, or walking off. */
 /** The ground's painted trim. The file's own orange and gold are as bright as a toy's; these are steel and weathered brass. */
 const STADIUM_TRIM: Record<string, string> = { Stadium_TrimOrange: '#4a505b', Stadium_TrimGold: '#867a5f', Stadium_BoundaryPad: '#2a3242', Stadium_SteelDark: '#4d565f' };
@@ -469,6 +474,17 @@ export class Stadium {
       { a: at(`calf_${s}`), b: at(`foot_${s}`), r: SHIN_R, name: `shin_${s}` },
     ]);
   }
+  /** A ball that hits, or is about to hit, his pads; where his front shin is as last drawn, seen from him; and the front of that pad (z), kept
+   * from the moment it is hit. */
+  private padded: OnPad | null = null;
+  private outAt?: { x: number; z: number };
+  private readonly frontPad = { off: 0, ahead: .3 };
+  private readonly padFace = { z: 0, t: -1 };
+  private notePad(height: number) {
+    // The figure is posed right-handed: his front leg is the left one, the off side to his right.
+    const shin = this.legSegments(this.batter!).find(l => l.name === 'shin_l')!, k = THREE.MathUtils.clamp((shin.a.y - height) / Math.max(.05, shin.a.y - shin.b.y), 0, 1);
+    this.frontPad.off = -(shin.a.x + (shin.b.x - shin.a.x) * k); this.frontPad.ahead = shin.a.z + (shin.b.z - shin.a.z) * k;
+  }
   /** Players step 3: distance (m) of the bottom hand's grip socket from its handle point after the CCD solve. */
   bottomGripError = 0;
   /** The arms take the bat to the ball: the top hand by the two bones of its arm, the bat with it, tilted to a ball that is lower or
@@ -523,7 +539,9 @@ export class Stadium {
     const palm = root.worldToLocal(rig.b('Socket_BatGrip_L').getWorldPosition(new THREE.Vector3()));
     const origin = palm.sub(modern ? gripFrame(batQuat, 'l', true).offset
       : new THREE.Vector3(0, BATTING_GRIP.physicsGripY, 0).applyQuaternion(batQuat));
-    seatBottomHand(rig, batQuat, origin, 'l', undefined, !inStance && shot === 'defend', null, modern);
+    const opened = modern ? stanceRoll(inStance ? 0 : progress) : 0;
+    if (opened) batQuat.multiply(this.aboutHandle.setFromAxisAngle(HANDLE, opened)); // round the handle, both hands with it
+    seatBottomHand(rig, batQuat, origin, 'l', undefined, !inStance && shot === 'defend', null, modern && !opened);
     // Players fix (Sai): never through the legs or pads. With the legs final (seatBottomHand may move the pelvis), turn
     // the bat about the top-hand grip until the blade is clear; the CCD pass below then re-pins the bottom hand on it.
     this.batClear = keepBatClear(origin, batQuat, this.legSegments(this.batter));
@@ -542,6 +560,7 @@ export class Stadium {
     }
     this.placeBat(this.batter, this.batPivot, batQuat, origin);
     this.carryBat(this.batter, this.batPivot, 'both', settled);
+    this.notePad(this.padded?.y ?? .4);
     this.mirrorClip=this.hand==='left';
     return true;
   }
@@ -692,7 +711,7 @@ export class Stadium {
       this.parties++;
       party.start(fs,(out==='caught'?last('catch'):out==='run-out'?last('throw')??last('collect'):undefined)??bowler,this.hand==='left'?-1:1,id=>{
         const f=fs.find(x=>x.id===id),actor=f&&this.actorFor(f,s),fell=actor&&this.dived.get(actor);
-        return fell==null||!actor?0:Math.max(0,this.fieldClipDuration(actor,f!.role==='keeper'?this.keeperDiveClip:'Field_Dive',1)-(this.idleClock-fell));
+        return !fell||!actor?0:Math.max(0,this.fieldClipDuration(actor,f!.role==='keeper'?this.keeperDiveClip:'Field_Dive',1)-(this.idleClock-fell.since));
       },out==='caught'?DRAWS_IN-.08:undefined);
     }else if(!this.partyWanted&&party.active)party.end();
     party.step(this.lastDt,fs);
@@ -812,12 +831,15 @@ export class Stadium {
   private lastEventCount = 0;
   private bowlerOffset = new THREE.Vector3();
   private plantOffset = new THREE.Vector3();
+  private readonly releaseHips = new THREE.Vector3();
   private releaseStyle: BowlerStyle = 'pace';
   private dressedAs?: string;
   private handBallScale = 1;
   /** Release fit (diagnostics): engine release height, the hand ball's height at the release frame, bowler scale. */
   releaseFit = { target: 0, hand: 0, scale: 1 };
   private renderKnobs: { aa: boolean; scale: number; shadow: boolean };
+  private readonly time: MatchTime;
+  /** The floodlights are on: at night, and in the evening. */
   private readonly night: boolean;
   private readonly fog: THREE.Fog;
   private readonly glowSprites: THREE.Sprite[];
@@ -857,7 +879,7 @@ export class Stadium {
   constructor(private host: HTMLElement, tier = 'balanced') {
     this.slim = tier === 'low';
     const rq = new URLSearchParams(location.search);
-    this.night = matchTime(location.search, typeof localStorage === 'undefined' ? undefined : localStorage) === 'night';
+    this.time = matchTime(location.search, typeof localStorage === 'undefined' ? undefined : localStorage); this.night = this.time !== 'day';
     this.renderKnobs = { aa: rq.get('aa') !== '0', scale: Math.min(1, Math.max(0.3, Number(rq.get('rscale') ?? 0.7) || 0.7)), shadow: rq.get('rshadow') !== '0' };
     this.renderer = new THREE.WebGLRenderer({ antialias: tier === 'low' && rq.get('aa') !== '0' /* cheap on phones, which draw in tiles; other settings smooth their own targets */, stencil: true, powerPreference: 'low-power' });
     this.ballVisibility = new BallVisibility(this.renderer);
@@ -871,17 +893,17 @@ export class Stadium {
     this.renderer.toneMappingExposure = TONE_EXPOSURE[tone];
     host.appendChild(this.renderer.domElement);
     this.renderer.domElement.addEventListener('webglcontextlost', () => { if (!this.disposed) this.onContextLost?.(); });
-    const fogRange = STADIUM_FOG[this.night ? 'night' : 'day'];
-    airInFog(this.night);
+    const fogRange = STADIUM_FOG[this.time], dusk = this.time === 'dusk';
+    airInFog(this.time);
     if (this.night) this.roofLights = new RoofLights();
-    this.scene.fog = this.fog = new THREE.Fog(this.night ? '#788ca9' : '#c9cdd0', fogRange.near, fogRange.far);
+    this.scene.fog = this.fog = new THREE.Fog(dusk ? '#8a7482' : this.night ? '#788ca9' : '#c9cdd0', fogRange.near, fogRange.far);
     this.scene.background = this.fog.color.clone();
     this.camera.position.set(2.4, 3.3, 15.5);
     this.camera.lookAt(0, 1.1, -4);
-    this.scene.add(new THREE.HemisphereLight(this.night ? '#dfe3ea' : '#d5e7ff', this.night ? '#777777' : '#8a8c6c' /* Graphics V2: green-brown ground bounce */, AMBIENT[this.night ? 'night' : 'day'].hemisphere));
-    const directional = DIRECTIONAL_LIGHT[this.night ? 'night' : 'day'];
+    this.scene.add(new THREE.HemisphereLight(dusk ? '#e4cfd8' : this.night ? '#dfe3ea' : '#d5e7ff', this.night ? '#777777' : '#8a8c6c' /* Graphics V2: green-brown ground bounce */, AMBIENT[this.time].hemisphere));
+    const directional = DIRECTIONAL_LIGHT[this.time];
     const sun = this.sun = new THREE.DirectionalLight(this.night ? '#fbfaf5' : '#fff0d6', directional.key);
-    sun.position.fromArray(SUN_POSITION[this.night ? 'night' : 'day']); sun.castShadow = !this.night; // floodlit: four faint shadows on the turf instead (render/groundShadow.ts)
+    sun.position.fromArray(SUN_POSITION[this.time]); sun.castShadow = !this.night; // floodlit: four faint shadows on the turf instead (render/groundShadow.ts)
     sun.shadow.mapSize.set(1024, 1024); sun.shadow.normalBias = .015; sun.shadow.camera.layers.enable(SHADOW_LAYER);
     this.scene.add(sun);
     this.ballVisibility.toLight.copy(sun.position).normalize();
@@ -996,7 +1018,7 @@ export class Stadium {
      wall.name='stadium_batch_wall';wall.matrixAutoUpdate=false;wall.frustumCulled=false;this.scene.add(wall);}
     if(!this.night)this.roof=drawRoofShade(this.renderer,this.scene.children.filter((o):o is THREE.Mesh=>o instanceof THREE.Mesh&&o.name.startsWith('stadium_batch')
       &&!/Grass|Pitch|Apron|Rope|AdBoard|BoundaryPad/.test((o.material as THREE.Material).name)),this.sun.position.clone().sub(this.sun.target.position));
-    const air=AIR[this.night?'night':'day'];
+    const air=AIR[this.time];
     this.ballVisibility.setAir({roof:this.roof,toSun:this.sun.position.clone().sub(this.sun.target.position),sunlight:new THREE.Color(air.sunlight).multiplyScalar(air.sun),sky:new THREE.Color(air.sky).multiplyScalar(air.shade),
       thickness:air.thickness,lamps:LAMPS.map(l=>new THREE.Vector3(...l)),lamplight:new THREE.Color(air.lamplight).multiplyScalar(air.lamps)});
     const rebuiltGround = [...materials].some(material => material instanceof THREE.MeshStandardMaterial
@@ -1048,7 +1070,7 @@ export class Stadium {
       } else if (/PavilionGlass|Vomitory/.test(material.name) && this.night) {
         litRooms(material, true);
       } else if (material.name === 'Stadium_FloodlightLamp') {
-        material.emissiveIntensity = FLOODLIGHT_EMISSIVE[this.night ? 'night' : 'day']; // Graphics V3 step 9: night panels bloom
+        material.emissiveIntensity = FLOODLIGHT_EMISSIVE[this.time]; // Graphics V3 step 9: night panels bloom
       } else if (material.name === 'Stadium_AdBoardLED') {
         // Graphics V2 (plan part 8.6): boundary boards read mid-tone by day, not glowing panels behind the ends.
         material.emissiveIntensity = this.night ? .8 : .28;
@@ -1326,9 +1348,9 @@ export class Stadium {
     this.roundStands();
     // Player LODs (and the phone path) are part of the match, so their materials are what precompile() sees.
     this.lods = await installMatchLods(this.scene, this.shadowActors.map(a => a.root), ()=>this.quality==='low',()=>this.lightPath,()=>this.phoneDisplay,
-      {roof:this.roof,paint:root=>[...this.kitPaint].find(([a])=>a.root===root)?.[1],night:this.night,
+      {roof:this.roof,paint:root=>[...this.kitPaint].find(([a])=>a.root===root)?.[1],night:this.night,dusk:this.time==='dusk',
         toSun:this.sun.position.clone().sub(this.sun.target.position),people:()=>!!this.people?.visible,look:view=>{if(!this.lightPath)this.roundMeshes.look(view);if(this.people?.visible)this.lookAtPeople?.(view);},
-        shell:{toSun:this.sun.position.clone().sub(this.sun.target.position),night:this.night,sun:this.night?.62:1.05,sky:this.night?.5:.70,lamps:this.roofLights?.uniforms}});
+        shell:{toSun:this.sun.position.clone().sub(this.sun.target.position),night:this.night,dusk:this.time==='dusk',sun:this.time==='dusk'?.50:this.night?.62:1.05,sky:this.time==='dusk'?1.15:this.night?.5:.70,lamps:this.roofLights?.uniforms}});
     this.disposeLods = this.lods?.dispose;
     for (const actor of this.shadowActors) stillBones(actor.root); // everything they carry is in their hands by now
     if (this.disposed) { this.disposeLods?.(); return; }
@@ -1482,7 +1504,7 @@ export class Stadium {
     const postTier = postTierFor(quality, this.budget || this.cameraActive);
     this.ballVisibility.setPostTier(postTier);
     // With the lit air the plain haze is left out; its shader stays the same.
-    const haze=STADIUM_FOG[this.night?'night':'day'];if(this.fog){this.fog.near=postTier==='off'?haze.near:5000;this.fog.far=postTier==='off'?haze.far:9000;}
+    const haze=STADIUM_FOG[this.time];if(this.fog){this.fog.near=postTier==='off'?haze.near:5000;this.fog.far=postTier==='off'?haze.far:9000;}
 
     this.renderer.shadowMap.enabled=quality!=='low'&&!(this.budget&&!this.renderKnobs.shadow);
     const ultra=quality==='ultra'&&!this.budget,size=ultra?2048:1024;
@@ -1692,13 +1714,13 @@ export class Stadium {
   private async addSky() {
     let hdr: THREE.DataTexture | undefined;
     try {
-      hdr = await new HDRLoader().loadAsync(assetUrl(`/assets/env/stadium_${this.night ? 'night' : 'day'}.hdr`));
+      hdr = await new HDRLoader().loadAsync(assetUrl(`/assets/env/stadium_${this.time}.hdr`));
     } catch {
       // The procedural sky also supports installations made before the HDR assets were built.
     }
     if (this.disposed) { hdr?.dispose(); return; }
     const pm = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environmentIntensity = AMBIENT[this.night ? 'night' : 'day'].environment;
+    this.scene.environmentIntensity = AMBIENT[this.time].environment;
     try {
       if (hdr) {
         hdr.mapping = THREE.EquirectangularReflectionMapping;
@@ -1709,15 +1731,15 @@ export class Stadium {
         // azimuth (the shadow-casting sun by day; the floodlight key at night); dark sky behind the floodlights at night.
         const peak = skyPeakAzimuth(hdr.image.data as ArrayLike<number>, hdr.image.width, hdr.image.height, hdr.image.data instanceof Uint16Array ? THREE.DataUtils.fromHalfFloat : undefined);
         if (peak !== null) {
-          const key = this.sun.position.clone().sub(this.sun.target.position), yaw = skyYawToKey(peak, Math.atan2(key.z, key.x));
+          const key = this.sun.position.clone().sub(this.sun.target.position), yaw = skyYawToKey(peak, this.time === 'dusk' ? Math.atan2(SUNSET[1], SUNSET[0]) : Math.atan2(key.z, key.x));
           this.scene.backgroundRotation.set(0, yaw, 0); this.scene.environmentRotation.set(0, yaw, 0);
         }
-        this.scene.backgroundIntensity = SKY_BACKGROUND[this.night ? 'night' : 'day'];
+        this.scene.backgroundIntensity = SKY_BACKGROUND[this.time];
         // RGBE rows run north to south. Average the +4° band used for the job's horizon normalization.
         const { data, width, height } = hdr.image;
         if (data instanceof Uint16Array) {
           const horizon = this.scene.fog!.color.setRGB(0, 0, 0);
-          const row = Math.floor(height * (0.5 - 4 / 180));
+          const row = Math.floor(height * (0.5 - (this.time === 'dusk' ? 19 : 4) / 180)); // the evening's horizon lies higher (tools/dusk_sky.mjs)
           for (let x = 0; x < width; x++) {
             const offset = 4 * (row * width + x);
             horizon.r += THREE.DataUtils.fromHalfFloat(data[offset]);
@@ -1740,7 +1762,7 @@ export class Stadium {
       side: THREE.BackSide, depthWrite: false,
       uniforms: {
         horizon: { value: this.scene.fog!.color },
-        zenith: { value: new THREE.Color(this.night ? '#223455' : '#477fc0') },
+        zenith: { value: new THREE.Color(this.time === 'dusk' ? '#5b6296' : this.night ? '#223455' : '#477fc0') },
       },
       vertexShader: `varying vec3 direction;
         void main(){
@@ -1792,19 +1814,40 @@ export class Stadium {
     this.releaseStyle = style;
     b.rig.b('foot_l').getWorldPosition(this.plantOffset);
     this.plantOffset.z = p.z + RELEASE_BEHIND_FOOT;
+    b.rig.b('pelvis').getWorldPosition(this.releaseHips);
     hb.scale.setScalar(this.handBallScale/scale);
     root.position.copy(pos);root.rotation.copy(rot);root.updateMatrixWorld(true);
   }
-  private lockBowlerDelivery(actor: Actor, t: number, style: BowlerStyle, releaseX: number, releaseZ: number) {
+  private lockBowlerDelivery(actor: Actor, t: number, style: BowlerStyle, releaseX: number, releaseZ: number, held?: number) {
     const front = bowlingPlantTime(style);
     const back = (style === 'pace' ? bowlingTiming.fastBfc : bowlingTiming.spinBfc) / bowlingTiming.fps;
     const [lead, rear] = actor.legs;
     rear.lock.update(this.lastDt, rear.groundAnkle * actor.root.scale.y, true, t >= back && t < front);
     // Keep the front ankle on the engine's crease-relative landing point through release.
-    const weight = THREE.MathUtils.smoothstep(t, front - 0.08, front)
+    const weight = held ?? THREE.MathUtils.smoothstep(t, front - 0.08, front)
       * (1 - THREE.MathUtils.smoothstep(t, BOWL_CLIP_RELEASE, BOWL_CLIP_RELEASE + 0.1));
     lead.lock.reset();
     lead.lock.pin(this.tmpA.set(releaseX, 0, releaseZ).add(this.plantOffset), weight);
+  }
+
+  /** How far the bowler is drawn from where the match has him. It sends him on his way as the ball leaves the hand; he has a step to finish first. */
+  private readonly lag={x:0,z:0,left:0};
+  private runMix?:PoseMix;
+  /**
+   * The match's bowler as he is drawn after the release: running it off (render/runOff.ts), and from the moment he is wanted for something
+   * making up what he is behind.
+   */
+  private bowlerDrawn(a:FielderView,s:GameSnapshot,style:BowlerStyle,relX:number,relZ:number):{view:FielderView;run?:ReturnType<typeof runOff>}{
+    const since=s.time-(s.releaseTime??RELEASE_TIME),stops=runOffSeconds(style==='pace'),lag=this.lag;
+    if((s.phase==='bowling'||s.phase==='flight')&&since>0&&since<stops&&(a.state==='follow-through'||a.state==='ready')&&!this.party.has(a.id)){
+      const run=runOff({x:relX+this.releaseHips.x,z:relZ+this.releaseHips.z},{x:a.targetX,z:a.targetZ},since,stops);
+      lag.x=run.x-a.x;lag.z=run.z-a.z;lag.left=this.idleClock;
+      return {run,view:{...a,x:run.x,z:run.z,vx:run.vx,vz:run.vz,facing:run.yaw}};
+    }
+    const u=(this.idleClock-lag.left)/.42;
+    if(u>=1||u<0)return {view:a};
+    const k=1-u*u*(3-2*u),fall=-6*u*(1-u)/.42;
+    return {view:{...a,x:a.x+lag.x*k,z:a.z+lag.z*k,vx:a.vx+lag.x*fall,vz:a.vz+lag.z*fall}};
   }
 
   setLiveBat(bat:{grip:{x:number;y:number;z:number};tip:{x:number;y:number;z:number}}|null){this.liveBat=bat;}
@@ -1939,9 +1982,21 @@ export class Stadium {
     this.ball.visible=!inHand&&!lobby;
     // Physics plan step 6: draw the render-interpolated ball (between fixed ticks, rotations slerped).
     {const bp=s.ballRender??s.ball,bq=s.ballOrientationRender??s.ballOrientation;this.ball.position.set(bp.x,bp.y,bp.z);if(this.playsClip(s))drawBall(s.stroke,s.launchVelocity,this.hand==='left'?-1:1,s.time,s.ball,this.ball.position);
+    {const pad=this.padded&&onPad(s);if(pad&&this.batter){if(!pad.hit||this.padFace.t!==pad.t){this.padFace.z=this.batter.root.position.z-this.frontPad.ahead-SHIN_R-BALL_RADIUS;this.padFace.t=pad.hit?pad.t:-1;}stopAtPad(pad,s.time,this.padFace.z,this.ball.position,s.stage==='dead'||s.stage==='result');}}
     if(bq)this.ball.quaternion.set(bq.x,bq.y,bq.z,bq.w);}
     this.idleClock+=dt;this.lastDt=dt;
-    if(this.fill){const c=this.camera;this.fill.position.copy(c.position).add(this.fillUp);c.getWorldDirection(this.fill.target.position).multiplyScalar(30).add(c.position);}
+    if(this.fill){
+      const c=this.camera,portrait=!this.night&&(lobby||this.director.closeUp>0),ahead=c.getWorldDirection(this.fill.target.position);
+      // A close-up has a reflector beside the camera, on the side the sun does not reach: with the sun behind him a face was a shadow.
+      if(portrait){
+        const away=-Math.sign(-ahead.z*this.sun.position.x+ahead.x*this.sun.position.z||1)*PORTRAIT.aside; // along the camera's right hand, (-z, x)
+        this.fill.position.set(c.position.x-ahead.z*away,c.position.y+PORTRAIT.up,c.position.z+ahead.x*away);
+      }
+      else this.fill.position.copy(c.position).add(this.fillUp);
+      this.fill.intensity=DIRECTIONAL_LIGHT[this.time].fill*(portrait?PORTRAIT.more:1);
+      if(!this.night)this.fill.color.set(portrait?'#fff0df':'#d9e4ff');
+      ahead.multiplyScalar(30).add(c.position);
+    }
     if(this.crowdVat){this.crowdVat.crowdTime.value=(this.crowdVat.crowdTime.value+dt)%3600;this.crowdVat.crowdReaction.value=this.crowdReaction.update(dt);}
     this.resultClock=s.phase==='result'?this.resultClock+dt:0;
     this.updateBails(s,dt);
@@ -1986,7 +2041,7 @@ export class Stadium {
     // the drawn hand through the throw wind-up). It stays in the hand as the fielder walks back after the ball.
     const heldNow=!this.debug&&(s.ballHeld??-1)>=0&&!!s.fielders?.[s.ballHeld!];
     if(heldNow){const holder=this.actorFor(s.fielders![s.ballHeld!],s);if(holder&&holder.root.visible){holder.root.updateMatrixWorld(true);holder.rig.b('middle_01_r').getWorldPosition(this.ball.position);
-      if(holder.poseSource==='Field_Catch'||holder.poseSource==='Keep_Take'){
+      if(holder.poseSource==='Field_Catch'||holder.poseSource==='Keep_Take'||holder.poseSource==='At_Stumps'){
         this.ball.position.lerp(holder.rig.b('middle_01_l').getWorldPosition(this.tmpA),.5);
       }
       this.releaseOffset.set(this.ball.position.x-s.ball.x,this.ball.position.y-s.ball.y,this.ball.position.z-s.ball.z);this.releaseOffsetK=1;this.releaseFresh=true;
@@ -2016,7 +2071,7 @@ export class Stadium {
     const showAid = this.ball.visible && (s.ballHeld ?? -1) < 0 && (s.stage === 'delivery' || s.stage === 'in-play');
     this.scaleBallForView(showAid);
     // Graphics V3 step 8: streak behind a fast ball (all tiers).
-    this.ballStreak.update(this.ball.position, dt, showAid, this.camera, Math.max(this.ball.scale.x, this.ballVisibility.drawnScale * .9));
+    this.ballStreak.update(this.ball.position, dt, showAid, this.camera, Math.max(this.ball.scale.x, this.ballVisibility.drawnScale * .9), this.director.closeUp > 0 ? .3 : 1);
     if(this.bounceDetector.step(this.ball.position.y,showAid&&!this.replaying)&&Math.abs(this.ball.position.z)<11)this.bounceMark.trigger(this.ball.position);
     this.bounceMark.update(dt);
     if(!lobby)this.showEvents(s);
@@ -2112,10 +2167,11 @@ export class Stadium {
     }
   }
 
-  private attachBat(actor:Actor,pivot:THREE.Group,batQuat:THREE.Quaternion,topSide:'l'|'r'){
+  private readonly aboutHandle=new THREE.Quaternion();
+  private attachBat(actor:Actor,pivot:THREE.Group,batQuat:THREE.Quaternion,topSide:'l'|'r',gripY:number=BATTING_GRIP.physicsGripY){
     const socket=actor.part(topSide==='l'?'Socket_BatGrip_L':'Socket_BatGrip');
     const q=actor.rig.toWorldQuat(batQuat);pivot.quaternion.copy(q);
-    if(socket){socket.getWorldPosition(pivot.position);pivot.position.sub(new THREE.Vector3(0,BATTING_GRIP.physicsGripY,0).applyQuaternion(q));}
+    if(socket){socket.getWorldPosition(pivot.position);pivot.position.sub(new THREE.Vector3(0,gripY,0).applyQuaternion(q));}
   }
 
   private placeBat(actor: Actor, pivot: THREE.Group, batQuat: THREE.Quaternion, origin: THREE.Vector3) {
@@ -2181,25 +2237,31 @@ export class Stadium {
   /** How far (m) each batter has been from his end since he last stood in it. */
   private readonly strayed=new Map<Actor,number>();
   private readonly reaching=new Map<Actor,number>();
+  /** How far each has let the toe of his bat down on the ground (0 to 1). */
+  private readonly resting=new Map<Actor,number>();
 
   /** A batter on his feet with the bat in one hand: running, walking or standing, as his place on the ground asks. */
   private poseMover(actor:Actor,pivot:THREE.Group,way:BatterStride,backwards=false,reach=0){
     // A left-handed striker is drawn as the mirror picture of a right-handed one, on his feet as in his stance.
     const mirrored=actor===this.batter&&this.hand==='left'&&!this.debug,hand=mirrored?'right':this.hand;
     const {rig}=actor,stand=this.moves.get('Stand_Easy')??this.moves.get('UAL_Idle'),runs=way.speed>RUN_FROM&&!backwards,walks=!runs&&way.stride>.05;
-    let bat:ReturnType<typeof poseRun>|undefined;
+    let bat:(ReturnType<typeof poseRun>&{gripY?:number})|undefined;
+    // Standing for a moment he lets the toe of the bat down; it comes up as he sets off.
+    const still=!runs&&!walks&&reach===0&&!(actor===this.batter&&this.tv?.raise),was=this.resting.get(actor),
+      rest=was===undefined||this.lastDt>.25?(still?1:0):was+THREE.MathUtils.clamp((still?1:0)-was,-this.lastDt*3.6,this.lastDt*2.2);
+    this.resting.set(actor,rest);
     if(stand&&!this.debug){
       if(!runs&&!walks)samplePose(rig,stand,this.idleClock+(pivot===this.batPivot?0:.9),true);
       if((!runs&&!walks)||(runs?this.runAt(actor,way.cycles,way.speed):this.walkAt(actor,backwards?1-way.cycles%1:way.cycles,way.speed))){
         const left=actor.root.worldToLocal(rig.b('foot_l').getWorldPosition(this.tmpA)).z,right=actor.root.worldToLocal(rig.b('foot_r').getWorldPosition(this.tmpB)).z;
         const beat=runs||walks?THREE.MathUtils.clamp((left-right)/.8,-1,1)*(hand==='left'?-1:1):0;
         if(reach>0){turn(rig,'pelvis',.30*reach);turn(rig,'thigh_l',-.30*reach);turn(rig,'thigh_r',-.30*reach);turn(rig,'spine_01',.46*reach);turn(rig,'spine_02',.36*reach);turn(rig,'neck_01',-.62*reach);}
-        bat=poseBatArm(rig,beat,way.pace,hand,reach,actor===this.batter?this.tv?.raise??0:0);
+        bat=poseBatArm(rig,beat,way.pace,hand,reach,actor===this.batter?this.tv?.raise??0:0,THREE.MathUtils.smoothstep(rest,0,1));
       }
     }
     bat??=poseRun(rig,way.t,hand,way);
     const settled=actor.blend.apply(runs?'bat-run':walks?'bat-walk':'bat-stand', this.lastDt, !!this.debug);
-    this.attachBat(actor,pivot,bat.batQuat,bat.topSide);
+    this.attachBat(actor,pivot,bat.batQuat,bat.topSide,bat.gripY);
     this.carryBat(actor,pivot,'one',settled);
     if(mirrored)this.mirrorClip=true;
   }
@@ -2272,14 +2334,14 @@ export class Stadium {
       if (!actor.root.visible) return;
       // Eyes on the stumps before and through the throw, not on the ball in his own hand. Also drawn on Low.
       const aim = this.throwAims.get(actor);
-      if (!aim && ((this.lightPath && i > 0) || this.distantActors.has(actor))) return;
+      if (!aim && actor !== this.catcher && ((this.lightPath && i > 0) || this.distantActors.has(actor))) return;
       actor.look.update(aim ? this.aimEye.set(aim.x, AIM_HEIGHT, aim.z)
         : live || s.stage==='dead' || s.phase==='result' || (s.phase==='ready' && actor.poseSource==='field-walk') ? this.ball.position : target, dt);
     });
     if(!this.lightPath)for (const umpire of this.umpires) umpire.look.update(target, dt);
     // The bowler sights the batter through the release, then hands gaze back to the follow-through pose.
     const bowlerAim=this.bowler&&this.throwAims.get(this.bowler);
-    this.bowler?.look.update(bowlerAim?this.aimEye.set(bowlerAim.x,AIM_HEIGHT,bowlerAim.z):s.stage==='in-play'?this.ball.position:beforeRelease && this.batter
+    this.bowler?.look.update(bowlerAim?this.aimEye.set(bowlerAim.x,AIM_HEIGHT,bowlerAim.z):s.stage==='in-play'||(s.stage==='delivery'&&s.time>(s.releaseTime??RELEASE_TIME)+.22)?this.ball.position:beforeRelease && this.batter
       ? this.batter.rig.b('Head').getWorldPosition(this.tmpB) : null, dt);
   }
 
@@ -2353,10 +2415,11 @@ export class Stadium {
       const wicketNow=this.debug?this.debug.outcome==='bowled'||this.debug.outcome==='caught':strikerOut&&progress<=0;
       const target=wicketNow?(this.debug?.blend??1):0;
       this.dismissBlend=this.debug?target:THREE.MathUtils.clamp(this.dismissBlend+Math.sign(target-this.dismissBlend)*Math.min(Math.abs(target-this.dismissBlend),(target>this.dismissBlend?2.2:3)*this.lastDt),0,1);
+      if(this.dismissBlend<=.001)this.outAt=undefined;
       if(this.dismissBlend>0.001){
         // Out. He straightens up, lets the bat hang and looks at the ground.
-        const down=this.dismissBlend*this.dismissBlend*(3-2*this.dismissBlend),side=this.hand==='left'?.65:-.65;
-        this.poseMover(this.batter,this.batPivot,this.placeBatter(this.batter,side+(s.manualBatting?.shift??0),9.5));this.batter.root.rotation.y=Math.PI;
+        const down=this.dismissBlend*this.dismissBlend*(3-2*this.dismissBlend),{x,z}=this.outAt??={x:this.batter.root.position.x,z:this.batter.root.position.z}; // where it happened
+        this.poseMover(this.batter,this.batPivot,this.placeBatter(this.batter,x,z));this.batter.root.rotation.y=Math.PI;
         turn(this.batter.rig,'neck_01',.30*down);turn(this.batter.rig,'Head',.26*down);turn(this.batter.rig,'spine_02',.08*down);
       }else if(runs){
         this.runClock=this.debug!.runT!;const {batQuat,topSide}=poseRun(this.batter.rig,this.runClock,this.hand);this.attachBat(this.batter,this.batPivot,batQuat,topSide);
@@ -2420,13 +2483,16 @@ export class Stadium {
       }else{
         const root=this.batter.root;
         const advance=this.debug?0:s.manualBatting?.advance??0;
-        const z=9.5-advance;
+        const z=GUARD.z-advance;
         if(this.wasLive){this.wasLive=false;this.liveLift=0;this.strides.delete(this.batter);}
-        const guard=this.hand==='left'?.65:-.65,shift=this.debug||resting&&!played?0:s.manualBatting?.shift??0,h=this.hand==='left'?-1:1;
+        const guard=this.hand==='left'?GUARD.aside:-GUARD.aside,shift=this.debug||resting&&!played?0:s.manualBatting?.shift??0,h=this.hand==='left'?-1:1;
         // To the line of the ball, and into it (render/meetBall.ts); the match keeps him at his guard.
         const line=this.debug||this.inLobby||resting&&!played?0:h*across(s.arrival,h,(guard+shift)*h,s.time),reach=this.playsClip(s)?reachFor(s.stroke!,h,{x:guard+shift+line,y:0,z},s.time,this.toBall):null;
         this.toBall.weight=reach?reach.weight:0;
-        const way=this.placeBatter(this.batter,guard+shift+line+(reach?h*reach.off:0),z-(reach?.on??0));root.rotation.y=Math.PI;
+        // A ball he will not get his bat to: his legs go into its line (render/padUp.ts).
+        let stands=guard+shift+line+(reach?h*reach.off:0);const pad=this.padded=this.debug||this.inLobby||s.phase==='ready'?null:onPad(s);
+        if(pad)stands+=THREE.MathUtils.clamp(pad.x-stands-h*this.frontPad.off,-SHUFFLE,SHUFFLE)*inLine(pad,s.time);
+        const way=this.placeBatter(this.batter,stands,z-(reach?.on??0));root.rotation.y=Math.PI;
         // On his way down the pitch, or back to his guard: on his feet, not gliding in his stance.
         // Between balls he stands up out of his stance; he takes guard again as the bowler starts to run in.
         // Advancing to the ball he stays side-on with both hands on the bat, and skips.
@@ -2440,7 +2506,7 @@ export class Stadium {
           this.batter.blend.apply('bat-procedural', this.lastDt, true);
           this.placeBat(this.batter,this.batPivot,batQuat,batOrigin);
         }
-        if(!this.debug){this.skip.apply(this.batter.legs,9.5-way.z,CHARGE_M,this.lastDt);if(progress<=0)this.side.apply(this.batter.legs,way.x-guard,this.lastDt);else this.side.reset();}
+        if(!this.debug){this.skip.apply(this.batter.legs,GUARD.z-way.z,CHARGE_M,this.lastDt);if(progress<=0)this.side.apply(this.batter.legs,way.x-guard,this.lastDt);else this.side.reset();}
         }
       }
       if (this.debug) for (const { lock } of this.batter.legs) lock.reset();
@@ -2476,13 +2542,14 @@ export class Stadium {
       // Before the first delivery there is no release point yet: use the nominal release geometry (bowling.ts).
       const relX=rel?rel.x-this.bowlerOffset.x:b.position.x,relZ=(rel?rel.z:BOWLER_CREASE_Z-.025-RELEASE_BEHIND_FOOT)-this.bowlerOffset.z;
       const markZ=relZ+(tl?bowlerApproach(tl,0).offset:0);
-      const runup=s.stage==='runup',inAction=runup||((s.stage==='delivery'||s.stage==='in-play')&&s.time<relT+0.7)||!bowlerAgent;
+      const runup=s.stage==='runup',drawn=bowlerAgent&&!runup&&!this.debug?this.bowlerDrawn(bowlerAgent,s,style,relX,relZ):undefined;
+      const inAction=runup||((s.stage==='delivery'||s.stage==='in-play')&&(s.time<=relT||!!drawn?.run&&s.time<relT+ACTION_OVER))||!bowlerAgent;
       if(this.debug){
         const clip=this.poseBowlerAt(this.debug.bowlT??bowlClipTime(s.time,RELEASE_TIME),this.debug.bowlStyle??style);
         actor.blend.apply(clip,this.lastDt,true);
         for (const { lock } of actor.legs) lock.reset();
       }
-      else if(bowlerAgent&&this.party.has(bowlerAgent.id)&&(this.party.active||s.phase==='result'))this.poseFielderActor(actor,bowlerAgent,s,0,true);
+      else if(bowlerAgent&&this.party.has(bowlerAgent.id)&&(this.party.active||s.phase==='result'))this.poseFielderActor(actor,drawn?.view??bowlerAgent,s,0,true);
       else if(s.phase==='complete'){
         // Walk to the official after the innings. Never reach across the pitch.
         const dx=-.45-b.position.x,dz=BOWLER_CREASE_Z-2.39-b.position.z;
@@ -2535,20 +2602,31 @@ export class Stadium {
           actor.blend.apply('RunUp',this.lastDt);
           actor.lockGroundedFeet(this.lastDt,true);
         }else{
-          // Follow-through: blend from the release spot to the engine's bowler agent so the hand-over to the fielding
-          // agent (after release + 0.7 s) is seamless instead of a jump.
-          const k=a.phase==='released'&&bowlerAgent?Math.min(1,(s.time-relT)/0.7):0,e=k*k*(3-2*k);
-          b.position.set(relX+((bowlerAgent?.x??relX)-relX)*e,0,relZ+a.offset+((bowlerAgent?.z??relZ)-relZ)*e);b.rotation.y=0;
-          const clipT=bowlClipTime(s.time-tl.runup,tl.action);
-          actor.blend.apply(this.poseBowlerAt(clipT,style,s.bowling?.pace==='medium'||s.bowling?.pace==='fast-medium'),this.lastDt);
-          this.lockBowlerDelivery(actor,clipT,style,relX,relZ);
+          const clipT=bowlClipTime(s.time-tl.runup,tl.action),since=s.time-relT,run=drawn?.run,gait=run&&this.gaits();
+          b.position.set(relX,0,relZ+a.offset);b.rotation.y=0;
+          const clip=this.poseBowlerAt(clipT,style,s.bowling?.pace==='medium'||s.bowling?.pace==='fast-medium');
+          if(run&&gait){
+            // The ball has gone: out of the action into the run, the legs first. His hips go their way; the feet stand where they come down.
+            const mix=this.runMix??=new PoseMix(actor.rig);
+            mix.keep();
+            this.runAt(actor,actor.cycles=run.cycles,Math.max(RUN_FROM+.01,run.speed));
+            mix.show(legsRun(since),bodyRuns(since));
+            b.rotation.y=run.yaw;
+          }
+          actor.blend.apply(clip,this.lastDt);
+          if(run){
+            const hips=actor.rig.b('pelvis').getWorldPosition(this.tmpA).sub(b.position),own=gait?1-THREE.MathUtils.smoothstep(since,STEP_THROUGH,ACTION_OVER):1;
+            b.position.set(run.x-hips.x*own,0,run.z-hips.z*own);
+          }
+          this.lockBowlerDelivery(actor,clipT,style,relX,relZ,run?footHeld(since):undefined);
         }
-      }else if(wicketCelebration&&s.phase==='result'){
+      }else if(bowlerAgent&&whipBails(bowlerAgent,s))this.poseFielderActor(actor,drawn?.view??bowlerAgent,s,0,true);
+      else if(wicketCelebration&&s.phase==='result'){
         poseCelebrate(actor.rig,this.idleClock);
         actor.blend.apply('bowl-celebrate',this.lastDt);
         actor.lockGroundedFeet(this.lastDt,true);
       }
-      else if(bowlerAgent){this.poseFielderActor(this.bowler,bowlerAgent,s,0,true);}
+      else if(bowlerAgent){if(drawn?.run)actor.cycles=drawn.run.cycles;this.poseFielderActor(this.bowler,drawn?.view??bowlerAgent,s,0,true);}
     }
     // Keeper + outfielders from the authoritative fielding state.
     const outfield=fielders.filter(x=>x.role==='fielder');
@@ -2656,7 +2734,7 @@ export class Stadium {
    * (it used to snap from 52 degrees to upright when the dive state ended). */
   private tilts=new Map<Actor,number>();
   /** When each player's last dive began (idle clock). */
-  private readonly dived=new Map<Actor,number>();
+  private readonly dived=new Map<Actor,{/** On this drawing's clock. */since:number;/** How long the dive had lasted (s) when it was last seen. */lay:number}>();
   private tiltActor(actor:Actor,target:number){
     const cur=this.tilts.get(actor)??0,rate=(Math.abs(target)>Math.abs(cur)?6.5:3.2)*this.lastDt;
     const next=cur+THREE.MathUtils.clamp(target-cur,-rate,rate);this.tilts.set(actor,next);actor.root.rotation.z=next;
@@ -2701,6 +2779,8 @@ export class Stadium {
       ||a.state==='follow-through'||a.state==='bowl'||a.state==='walk-in')return null;
     const away=Math.hypot(s.ball.x-a.x,s.ball.z-a.z);
     if(away<.6)return was??null;
+    // A ball in the air is run for with the body going the way he runs, and taken facing it.
+    if(a.role==='fielder'&&loose&&speed>SIDEWAYS&&(a.state==='intercept'||a.state==='chase')&&comesDown(s.ball,this.ballVel))return runsFacing(a,bearing(a,s.ball));
     const arrival=loose&&this.comingToHim(a,s)?ballArrival(a,s.ball,this.ballVel):null;
     // Somebody the ball is not going to stands still and follows it with his eyes, and with his body once it is well to one side.
     if(a.role==='fielder'&&!arrival&&a.state!=='intercept'&&a.state!=='chase'&&a.state!=='back-up'){
@@ -2718,9 +2798,23 @@ export class Stadium {
     if((!this.lightPath&&!this.distantActors.has(actor))||isBowler||i===0)actor.lockGroundedFeet(this.lastDt,actor.lockFeet);
   }
 
+  /** With the ball in his hands to the bails (render/whipBails.ts). */
+  private breakWicket(actor:Actor,a:FielderView,s:GameSnapshot,whip:Whip):boolean{
+    const {root}=actor,far=Math.hypot(a.x,a.z-whip.z),step=Math.max(0,far-1.15)*whip.reach/Math.max(far,.01);
+    root.position.x-=a.x*step;root.position.z-=(a.z-whip.z)*step;root.updateMatrixWorld(true);
+    const took=s.events?.filter(e=>e.type==='collect'&&e.fielder===a.id).at(-1),from=took?.x!==undefined?root.worldToLocal(new THREE.Vector3(took.x,took.y??1.1,took.z??a.z)):undefined;
+    if(!this.poseFielderClipAt(actor,a.role==='keeper'?'Keep_Take':'Field_Catch',.16+Math.min(whip.since,.24),false,false,from))return false;
+    root.updateMatrixWorld(true);poseWhip(actor.rig,root.worldToLocal(new THREE.Vector3(0,0,whip.z)),whip);
+    actor.poseSource='At_Stumps';
+    return true;
+  }
+
+  /** Who is under the ball in the air: his eyes are on it, also where the phone leaves the others' heads alone. */
+  private catcher?:Actor;
   private readonly bending=new Map<Actor,{at:number;k:number}>();
   private sampleFielderActor(actor:Actor,a:FielderView,s:GameSnapshot,i:number,isBowler:boolean){
     const root=actor.root;
+    if(this.catcher===actor)this.catcher=undefined;
     root.position.set(a.x,0,a.z);const stride=actor.travel(Math.hypot(a.vx,a.vz));
     const isKeeper=a.role==='keeper';
     // The simulation blends travel with the ball bearing. Preserve lateral keeper dives.
@@ -2731,7 +2825,7 @@ export class Stadium {
     const unseen=this.idleClock-(this.headingAt.get(actor)??-1);
     // Out of the picture for a while (Low does not pose him there): he is already turned when he comes back into it.
     const was=unseen>.25?undefined:this.heading.get(actor);
-    const aimed=this.fieldFacing(actor,a,s,was);
+    const whip=whipBails(a,s),aimed=whip?bearing(a,{x:0,z:whip.z}):this.fieldFacing(actor,a,s,was);
     const want=aimed??(keepFacingPitch?pitchFace:a.facing);
     // Low poses far fielders every 2nd or 4th frame: turn by the time since the last pose, not by one frame.
     const since=Math.max(unseen,this.lastDt);
@@ -2758,16 +2852,19 @@ export class Stadium {
     const stateTime=a.stateTime??0;
     // A wicket or a dead ball ends the simulation's dive at once. He still lands, slides and gets up before he does anything
     // else (the keeper was on his feet and jogging 0.1 s after a full-length catch).
-    if(a.state==='dive')this.dived.set(actor,this.idleClock-stateTime);
-    else if(a.state==='recover'||s.stage==='runup'||s.stage==='delivery')this.dived.delete(actor);
+    if(a.state==='dive')this.dived.set(actor,{since:this.idleClock-stateTime,lay:stateTime});
+    else if(s.stage==='runup'||s.stage==='delivery')this.dived.delete(actor);
     const fell=this.dived.get(actor);
     // With the ball in his hand he gets up too, faster, and only then takes his arm back.
     const risen=a.hasBall&&(a.state==='collect'||a.state==='prepare-throw'&&stateTime<RISES);
-    if(fell!==undefined&&(a.state==='return'||s.phase==='result'||risen)){
-      const clip:FieldClipName=isKeeper?this.keeperDiveClip:'Field_Dive',lying=this.idleClock-fell+(a.state==='prepare-throw'?stateTime:0);
+    // The same if it went past his hands or out of them: nobody is on his feet the moment he has missed it.
+    const missed=a.state==='recover';
+    if(fell&&(missed||a.state==='return'||s.phase==='result'||risen)){
+      const clip:FieldClipName=isKeeper?this.keeperDiveClip:'Field_Dive',lying=missed?fell.lay+stateTime:this.idleClock-fell.since+(a.state==='prepare-throw'?stateTime:0);
       if(lying<this.fieldClipDuration(actor,clip,1)-.02&&this.poseFielderClipAt(actor,clip,lying))return;
       this.dived.delete(actor);
     }
+    if(whip&&whip.reach>0&&this.breakWicket(actor,a,s,whip))return;
     if(this.keepCatch(actor,a,s,Math.hypot(a.vx,a.vz),stride,isKeeper))return;
     if(this.party.has(a.id)){this.poseParty(actor,a,stride,i);return;}
     // As the ball is bowled only the keeper hops and the close catchers get down. The rest of the field waits still, watching.
@@ -2799,7 +2896,8 @@ export class Stadium {
     }
     const speed=Math.hypot(a.vx,a.vz);
     const ballDist=Math.hypot(s.ball.x-a.x,s.ball.z-a.z);
-    const ballNear=ballDist<2.2;
+    // A ball the bat has not touched is the keeper's: the slips watch it go by.
+    const ballNear=ballDist<2.2&&(isKeeper||a.state==='intercept'||a.state==='chase'||a.state==='collect'||a.state==='catch'||a.state==='dive'||!!s.events?.some(e=>e.type==='bat'||e.type==='pad'||e.type==='throw'));
     const takePoint=()=>{
       const events=s.events??[];
       let point=s.ball;
@@ -2835,7 +2933,8 @@ export class Stadium {
       if(a.state==='dive'&&this.poseFielderClipAt(actor,this.keeperDiveClip,a.stateTime??0))return;
       if(a.state==='recover'&&a.action==='dived'&&this.poseFielderClipAt(actor,this.keeperDiveClip,0.45+(a.stateTime??0)))return;
       if((a.state==='catch'||a.state==='collect')&&this.poseFielderClipAt(actor,'Keep_Take',.16+stateTime,false,false,takePoint()))return;
-      if(s.phase==='result'&&(a.action==='caught'||(a.action==='collected'&&this.resultClock<0.6))&&speed<0.8&&this.poseFielderClipAt(actor,'Keep_Take',0.26+this.resultClock))return;
+      // Taken, he straightens up: half down with bent knees he waited there like a statue.
+      if(s.phase==='result'&&(a.action==='caught'||(a.action==='collected'&&this.resultClock<0.22))&&speed<0.8&&this.poseFielderClipAt(actor,'Keep_Take',0.26+this.resultClock))return;
       if(speed>RUN_FROM&&this.poseFielderRunAt(actor,stride,speed))return;
       if(speed>0.6&&a.state!=='keep'&&this.poseFielderWalkAt(actor,stride,speed))return;
       const ballIncoming=(s.stage==='delivery'||(s.stage==='in-play'&&s.ball.z<=a.z+0.5))&&!a.hasBall&&(s.ballHeld??-1)<0&&s.phase!=='result';
@@ -2855,6 +2954,8 @@ export class Stadium {
         }
       }
       if(s.stage!=='in-play')this.keeperRise=0;
+      // He gets down as the bowler comes to the crease. Until then he is on his feet like everybody else.
+      if(!this.inLobby&&!this.debug&&(s.stage==='runup'?s.time<(s.releaseTime??1)-1.5:s.stage!=='delivery'&&s.stage!=='in-play')&&this.poseStanding(actor,0))return;
       if(this.poseFielderClipAt(actor,'Keep_Crouch',this.calmClipTime(i),true,s.bowling?.style==='finger-spin'||s.bowling?.style==='wrist-spin'))return;
     }
     if(isKeeper&&s.phase==='result'&&out==='caught'&&a.hasBall===false&&a.action==='caught'){
@@ -2876,8 +2977,24 @@ export class Stadium {
       if(took.y>.55&&this.poseFielderClipAt(actor,'Field_Catch',.16+stateTime,false,false,took))return;
     }
     if(useClip&&a.state==='collect'&&this.poseFielderClipAt(actor,'Field_Pickup',0.28+(a.stateTime??0)*1.68))return;
+    // Under a high ball he waits with his hands before his face; they go out to it in the last quarter of a second. Running for it, he runs,
+    // and his hands come up out of the run.
+    const down=useClip&&!a.hasBall&&(s.ballHeld??-1)<0&&s.phase!=='result'?comesDown(s.ball,this.ballVel):null;
+    if(down&&(ballNear||under(a,down))){
+      const running=speed>2.2,ready=running?.5:.26;
+      this.catcher=actor;
+      if(running){if(!this.poseFielderRunAt(actor,stride,speed))poseFielderRun(actor.rig,stride/4.68);}
+      else{
+        actor.poseSource='field-under';actor.lockFeet=false;root.updateMatrixWorld(true);
+        if(speed>.4)poseTrackingStep(actor.rig,stride,(a.vx*Math.sin(head)+a.vz*Math.cos(head))/speed,(a.vx*Math.cos(head)-a.vz*Math.sin(head))/speed,true);
+        else poseUnderBall(actor.rig,this.idleClock+i);
+      }
+      // Where the ball will be to him when it is there: he is still on the move.
+      if(down.t<ready){root.updateMatrixWorld(true);receive(actor.rig,.14*(1-down.t/ready),root.worldToLocal(this.aimEye.set(down.x-a.vx*down.t,down.y,down.z-a.vz*down.t)).clone(),false);}
+      return;
+    }
     // He goes down for a ball along the ground while it is on its way, not in the last tenth of a second.
-    const meets=useClip&&!a.hasBall&&(s.ballHeld??-1)<0&&s.phase!=='result'&&s.ball.y<.9?ballArrival(a,s.ball,this.aimEye.copy(this.ballVel).sub(this.tmpB.set(a.vx,0,a.vz))):null;
+    const meets=useClip&&(ballNear||a.state!=='anticipate'&&a.state!=='ready')&&!a.hasBall&&(s.ballHeld??-1)<0&&s.phase!=='result'&&s.ball.y<.9?ballArrival(a,s.ball,this.aimEye.copy(this.ballVel).sub(this.tmpB.set(a.vx,0,a.vz))):null;
     const bend=meets&&meets.point.y<.55?1-meets.t/(speed>2.5?.24:.42):0;
     // Once he is on his way down he stays down: a last step sideways does not bring him up again.
     const low=this.bending.get(actor),stay=low&&this.idleClock-low.at<.2?low.k:0;

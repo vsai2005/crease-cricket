@@ -10,6 +10,8 @@ describe('day and night matches', () => {
     expect(matchTime('', store({ [MATCH_TIME_KEY]: 'night' }))).toBe('night');
     expect(matchTime('?tod=day', store({ [MATCH_TIME_KEY]: 'night' }))).toBe('day');
     expect(matchTime('?tod=night')).toBe('night');
+    expect(matchTime('', store({ [MATCH_TIME_KEY]: 'dusk' }))).toBe('dusk'); expect(matchTime('?tod=dusk')).toBe('dusk');
+    expect(matchTime('?tod=noon', store({ [MATCH_TIME_KEY]: 'sometime' }))).toBe('day');
     expect(matchTime('', { getItem: () => { throw new Error('blocked'); } })).toBe('day');
   });
   it('goes back into the match after the change, once, and only if there was one', () => {

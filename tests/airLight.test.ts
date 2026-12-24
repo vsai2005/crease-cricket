@@ -39,11 +39,11 @@ it('never hides the game: across the whole ground the air takes less than a sixt
   for (const { thickness } of Object.values(AIR)) expect(1 - Math.exp(-thickness * 150)).toBeLessThan(1 / 6);
 });
 
-it('stands in for the fog on Performance, day and night, and leaves the pictures of the other settings alone', () => {
+it('stands in for the fog on Performance, day, evening and night, and leaves the pictures of the other settings alone', () => {
   const before = { ...THREE.ShaderChunk };
   try {
-    for (const night of [false, true]) {
-      airInFog(night);
+    for (const time of ['day', 'dusk', 'night'] as const) {
+      airInFog(time); const night = time !== 'day';
       const { fog_fragment: paint, fog_vertex: place, fog_pars_vertex, fog_pars_fragment } = THREE.ShaderChunk;
       expect(paint).toContain('if (fogNear < 1000.)'); expect(paint).not.toMatch(/NaN|undefined|Infinity/);
       expect(paint.includes('1.09 -')).toBe(!night); // brighter towards the sun, by day only

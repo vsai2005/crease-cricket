@@ -335,18 +335,33 @@ export function poseRun(rig: HumanRig, t: number, hand: 'left' | 'right', gait =
   return { batQuat, topSide };
 }
 
+/** At rest (m; across from the middle on the side of the hand, up, ahead): his hand on the handle, the toe of the bat, the wrist from the hand. */
+export const REST = { hand: [.285, .885, .10], toe: [.375, .012, .245], wrist: [.03, -.075] } as const;
+/** From the middle of the handle down to the toe (render/batClearance.ts, BLADE_END). */
+const BAT_BELOW = .78;
 /** The arm that carries the bat, over a captured walk, run or stand. `beat` swings it with the opposite leg (-1 to 1). */
 /** `reach`: 0 running, 1 stretched out for the crease with the toe of the bat sliding over the ground a good metre ahead. */
-export function poseBatArm(rig: HumanRig, beat: number, pace: number, hand: 'left' | 'right', reach = 0, raise = 0): { batQuat: THREE.Quaternion; topSide: 'l' | 'r' } {
+/** `rest`: 1 when he just stands there: the toe of the bat is on the ground beside his foot and his hand lies high on the handle, as batters
+ * wait between balls. (He held it out in front of him, the toe in the air.) `gripY`: where on the handle that hand is. */
+export function poseBatArm(rig: HumanRig, beat: number, pace: number, hand: 'left' | 'right', reach = 0, raise = 0, rest = 0): { batQuat: THREE.Quaternion; topSide: 'l' | 'r'; gripY: number } {
   const h = hand === 'left' ? -1 : 1, topSide: 'l' | 'r' = h === 1 ? 'r' : 'l', sx = -h;
   if (raise > 0) { // the bat held up to the crowd
     applyArms(rig, [{ side: topSide, pos: V(sx * lerp(.29, .34, raise), lerp(.86, 2.02, raise), lerp(.16, .1, raise)), fingers: V(0, raise, 1 - raise) }], 0.5);
     rig.grip(topSide, .9);
-    return { batQuat: pitch(lerp(-16, -168, raise) * D2R).multiply(roll(h * 8 * D2R)), topSide };
+    return { batQuat: pitch(lerp(-16, -168, raise) * D2R).multiply(roll(h * 8 * D2R)), topSide, gripY: BATTING_GRIP.physicsGripY };
   }
-  applyArms(rig, [{ side: topSide, pos: V(lerp(sx * lerp(0.29, 0.25, pace), sx * .2, reach), lerp(lerp(0.86, 1.0, pace) + beat * 0.07 * pace, .40, reach), lerp(lerp(0.16, 0.27, pace) + beat * lerp(0.1, 0.2, pace), .56, reach)), fingers: V(0, -.6 * reach, 1) }], 0.5);
+  const carried = V(lerp(sx * lerp(0.29, 0.25, pace), sx * .2, reach), lerp(lerp(0.86, 1.0, pace) + beat * 0.07 * pace, .40, reach), lerp(lerp(0.16, 0.27, pace) + beat * lerp(0.1, 0.2, pace), .56, reach));
+  const batQuat = pitch(lerp(lerp(-16, -38, pace) - beat * 10 * pace, -35, reach) * D2R).multiply(roll(h * 8 * D2R));
+  let gripY = BATTING_GRIP.physicsGripY;
+  if (rest > 0) {
+    const hold = V(sx * REST.hand[0], REST.hand[1], REST.hand[2]), blade = V(sx * REST.toe[0], REST.toe[1], REST.toe[2]).sub(hold);
+    batQuat.slerp(batQuatFromBlade(blade), rest); gripY = lerp(gripY, blade.length() - BAT_BELOW, rest);
+    // The hand is told by its wrist, which lies above and behind the handle it holds.
+    carried.lerp(hold.add(V(0, REST.wrist[0], REST.wrist[1])), rest);
+  }
+  applyArms(rig, [{ side: topSide, pos: carried, fingers: V(0, lerp(-.6 * reach, -.35, rest), 1) }], 0.5);
   rig.grip(topSide, 0.9);
-  return { batQuat: pitch(lerp(lerp(-16, -38, pace) - beat * 10 * pace, -35, reach) * D2R).multiply(roll(h * 8 * D2R)), topSide };
+  return { batQuat, topSide, gripY };
 }
 
 // ---- Catching, throwing, fielder run, dismissal -------------------------------------------------
@@ -442,6 +457,15 @@ export function poseFielderRun(rig: HumanRig, t: number) {
   rig.grip('l', 0.5); rig.grip('r', 0.5);
 }
 
+/** Under a high ball, waiting for it to come down: knees soft, eyes up, both hands together before the face with the fingers up. The arms go out
+ * to the ball only at the end. (He stood there with both arms stretched out in front of him.) */
+export function poseUnderBall(rig: HumanRig, t: number) {
+  const sway = Math.sin(t * 2.6) * .008;
+  applyBody(rig, { turn: 0, lean: -5 * D2R, drop: .07 + sway, shift: .01, footL: V(.19, FOOT_Y, .10), footR: V(-.19, FOOT_Y, -.06), footYawL: 12 * D2R, footYawR: -14 * D2R, headYaw: 0, headPitch: -.42 });
+  applyArms(rig, (['l', 'r'] as const).map(side => { const s = side === 'l' ? 1 : -1; return { side, pos: V(s * .115, 1.36 + sway, .27), fingers: V(-s * .18, 1, .18), palm: V(-s * .25, .25, 1), pole: V(s * .8, -1, .1) }; }), .4);
+  rig.grip('l', .28); rig.grip('r', .28);
+}
+
 /** Pickup then overarm throw. k in 0..1 over the whole action; release happens at THROW_RELEASE. */
 export const THROW_RELEASE = 0.6;
 export function poseThrow(rig: HumanRig, k: number) {
@@ -464,15 +488,23 @@ export function poseThrow(rig: HumanRig, k: number) {
 
 // ---- Live (tracked) batting ------------------------------------------------------------------------------------
 
-/** Bat orientation (character frame) from the blade direction: handle "up" = -blade, face toward the bowler (+z). */
+/**
+ * Bat orientation (character frame) from the blade direction. With the toe down the face looks at the bowler; from there it goes round with
+ * the bat by the shortest way, so lifted straight back it looks at the ground, as in the hands of a batter. (It was turned to the bowler
+ * whatever the bat did, and above the level that is the wrong side of it.)
+ */
 export function batQuatFromBlade(blade: THREE.Vector3): THREE.Quaternion {
-  const y = blade.clone().normalize().negate();
-  let z = V(0, 0, 1).addScaledVector(y, -y.z);
-  if (z.lengthSq() < 1e-6) z = V(1, 0, 0).addScaledVector(y, -y.x);
-  z.normalize();
-  const x = new THREE.Vector3().crossVectors(y, z).normalize();
-  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
+  const down = blade.clone().normalize();
+  if (down.y > .9999) return new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), Math.PI);
+  return new THREE.Quaternion().setFromUnitVectors(V(0, -1, 0), down);
 }
+/**
+ * In the waiting stance of the clip the whole grip, both hands and the bat, is rolled a quarter turn too far round the handle: the bat's
+ * back looked to the off side and the palm of the top hand showed. A batter waits with the face open to the off side. The strokes have it
+ * right from a fifth of the way on; until there this takes it over. `progress`: of the stroke, 0 in the stance.
+ */
+export const STANCE_ROLL = -97 * D2R;
+export const stanceRoll = (progress: number) => STANCE_ROLL * (1 - smooth(clamp(progress / .2, 0, 1)));
 
 /**
  * Retarget the tracked bat onto the batter (character frame). The body follows the hands: shoulders turn toward the
@@ -597,8 +629,8 @@ export function poseTrackingStep(rig: HumanRig, distance: number, forward: numbe
     turn: 0, lean: high ? -.06 : .13, drop: .085 + .025 * Math.abs(lift), shift: 0,
     footL: step(1), footR: step(-1), footYawL: .1, footYawR: -.1, headYaw: 0, headPitch: high ? -.29 : .04,
   });
-  applyArms(rig, [
-    { side: 'l', pos: V(.26, high ? 1.29 : 1, .31), fingers: V(0, .3, 1) },
-    { side: 'r', pos: V(-.26, high ? 1.29 : 1, .31), fingers: V(0, .3, 1) },
-  ], .3);
+  // Hands before the face for a ball in the air, else at the belt; never both arms straight out in front of him.
+  applyArms(rig, (['l', 'r'] as const).map(side => { const s = side === 'l' ? 1 : -1; return high
+    ? { side, pos: V(s * .15, 1.33, .27), fingers: V(-s * .15, 1, .25), palm: V(-s * .25, .15, 1), pole: V(s * .8, -1, .1) }
+    : { side, pos: V(s * .23, .95, .27), fingers: V(-s * .1, -.25, 1) }; }), .4);
 }

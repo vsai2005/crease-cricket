@@ -37,7 +37,7 @@ export const creaseZ = (end: 'striker' | 'bowler') => end === 'striker' ? STRIKE
 /** Where a batter stands / turns: just behind the popping crease. */
 export const restZ = (end: 'striker' | 'bowler') => end === 'striker' ? STRIKER_CREASE_Z + 0.55 : BOWLER_CREASE_Z - 0.55;
 
-export function inGround(r: Runner, end: 'striker' | 'bowler'): boolean {
+export function inGround(r: Pick<Runner, 'ground'>, end: 'striker' | 'bowler'): boolean {
   return end === 'striker' ? r.ground >= STRIKER_CREASE_Z : r.ground <= BOWLER_CREASE_Z;
 }
 

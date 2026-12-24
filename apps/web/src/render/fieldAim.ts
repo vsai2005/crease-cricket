@@ -105,3 +105,20 @@ export function ballArrival(a: GroundPoint, ball: Point, v: Point): { t: number;
   const early = Math.min(t, .4 / Math.sqrt(speed2)), at = t - early;
   return { t: at, point: { x: ball.x + v.x * at, y: Math.max(.036, ball.y + v.y * at - 4.9 * at * at), z: ball.z + v.z * at } };
 }
+
+/** A ball in the air coming down to a man's hands: in how long (s), and where. Null for one along the ground, or still rising past him. */
+export function comesDown(ball: Point, v: Point): { t: number; x: number; y: number; z: number } | null {
+  const falling = ball.y > 2.1 ? 1.7 : v.y < -4 && ball.y > .9 ? Math.min(ball.y, 1.6) : NaN;
+  if (Number.isNaN(falling)) return null;
+  const t = (v.y + Math.sqrt(Math.max(0, v.y * v.y + 2 * 9.81 * (ball.y - falling)))) / 9.81, slowed = 1 - Math.min(.3, .05 * t);
+  return { t, x: ball.x + v.x * t * slowed, y: falling, z: ball.z + v.z * t * slowed };
+}
+/** It is his: he stands where it comes down, or the match has sent him there. */
+export const under = (a: Pick<FielderView, 'x' | 'z' | 'targetX' | 'targetZ' | 'state'>, down: { t: number; x: number; z: number }): boolean => (a.state === 'intercept' || a.state === 'chase')
+  && (Math.hypot(down.x - a.targetX, down.z - a.targetZ) < 1.4 + down.t || Math.hypot(down.x - a.x, down.z - a.z) < 1.2);
+/** Faster than this nobody goes sideways or backwards (m/s): he turns and runs, and watches the ball over his shoulder, turned towards it by no more than `TWIST`. */
+export const SIDEWAYS = 3.2, TWIST = .7;
+export function runsFacing(a: Pick<FielderView, 'vx' | 'vz'>, ball: number): number {
+  const travel = Math.atan2(a.vx, a.vz), off = Math.atan2(Math.sin(ball - travel), Math.cos(ball - travel));
+  return travel + Math.max(-TWIST, Math.min(TWIST, off));
+}

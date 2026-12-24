@@ -1,7 +1,7 @@
 import { Quaternion, Vector3, MathUtils } from 'three';
 import { describe, expect, it } from 'vitest';
 import { BATTING_GRIP, TOP_PALM_Y, batFrameFromTopHand, gripFrame } from '../apps/web/src/battingGrip';
-import { poseBatter, poseBatterBody, poseBatterLive } from '../apps/web/src/poses';
+import { batQuatFromBlade, poseBatter, poseBatterBody, poseBatterLive, stanceRoll } from '../apps/web/src/poses';
 import { characterRig } from './characterRigFixture';
 
 describe('bat handle grip', () => {
@@ -75,4 +75,27 @@ describe('bat handle grip', () => {
       }));
     });
   }
+});
+
+describe('which way the bat looks', () => {
+  const face = (q: Quaternion) => new Vector3(0, 0, 1).applyQuaternion(q);
+  it('looks at the bowler with the toe down and goes round with the bat, never over to its back', () => {
+    expect(face(batQuatFromBlade(new Vector3(0, -1, 0))).z).toBeCloseTo(1, 6);
+    // Lifted back over the shoulder, the face goes under it; brought up in front, over it.
+    expect(face(batQuatFromBlade(new Vector3(0, 0, -1))).y).toBeCloseTo(-1, 6); expect(face(batQuatFromBlade(new Vector3(0, 0, 1))).y).toBeCloseTo(1, 6);
+    for (const plane of [new Vector3(0, 0, 1), new Vector3(1, 0, 0), new Vector3(.6, 0, -.8)]) {
+      let was: Quaternion | undefined;
+      for (let a = -170; a <= 170; a += 2) {
+        const r = MathUtils.degToRad(a), q = batQuatFromBlade(new Vector3(0, -Math.cos(r), 0).addScaledVector(plane, Math.sin(r)));
+        expect(new Vector3(0, -1, 0).applyQuaternion(q).angleTo(new Vector3(0, -Math.cos(r), 0).addScaledVector(plane, Math.sin(r)))).toBeLessThan(1e-3);
+        if (was) expect(MathUtils.radToDeg(q.angleTo(was))).toBeLessThan(2.1);
+        was = q;
+      }
+    }
+  });
+  it('turns the grip of the waiting stance a good quarter round, and leaves the strokes alone', () => {
+    expect(MathUtils.radToDeg(stanceRoll(0))).toBeCloseTo(-97, 6);
+    let was = stanceRoll(0); for (let p = .01; p <= .2; p += .01) { const now = stanceRoll(p); expect(now).toBeGreaterThanOrEqual(was); was = now; }
+    expect(stanceRoll(.2)).toBeCloseTo(0, 9); expect(stanceRoll(.6)).toBeCloseTo(0, 9);
+  });
 });

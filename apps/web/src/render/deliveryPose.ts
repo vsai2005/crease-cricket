@@ -32,5 +32,10 @@ export function deliveryPose(rig:HumanRig,t:number,style:BowlerStyle,medium:bool
     turn(rig,'spine_01',.16*effort*drive,(spin?.32:.15*effort)*drive,0,true);
     turn(rig,'upperarm_r',.09*drive,-.21*drive);
     turn(rig,'lowerarm_r',-.24*drive);
+    // His chest goes down over the front knee behind the ball, deepest as the arm comes past it, and up again in the first steps.
+    const dip=pulse(t,BOWL_CLIP_RELEASE,BOWL_CLIP_RELEASE+.16,BOWL_CLIP_RELEASE+.24,BOWL_CLIP_RELEASE+.66)*(spin?.4:medium?.8:1);
+    turn(rig,'spine_01',.2*dip,0,0,true);
+    turn(rig,'spine_02',.2*dip,0,0,true);
+    turn(rig,'spine_03',.12*dip,0,0,true);
   }
 }

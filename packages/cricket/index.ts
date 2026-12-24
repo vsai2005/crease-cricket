@@ -130,6 +130,8 @@ export type GameSnapshot = {
   swingProgress: number;
   /** When and where the ball passes the bat (classic control), for the feet of the batter. */
   arrival?: Arrival | null;
+  /** Where and when (world time) the ball will meet his pads if the bat does not get to it first. For drawing only: his legs go there. */
+  padsAhead?: { x: number; y: number; z: number; t: number } | null;
   /** The stroke he is playing, for the picture: when it began, when it meets the ball, and where. */
   stroke?: { input: number; impact: number; quality: ContactQuality; clip: BattingClip; meet: Meeting } | null;
   manualBatting?: {
@@ -1198,6 +1200,7 @@ export class CricketGame {
       verdict: w.verdict ? { ...w.verdict } : null,
       swingProgress: this.getSwingProgress(time),
       arrival: this.batControl === 'classic' ? w.manualArrival : null,
+      padsAhead: this.padsAhead(time),
       stroke: w.stroke?.meet ? { input: w.stroke.inputTime, impact: w.stroke.impactTime, quality: w.stroke.quality, clip: w.stroke.manual?.clip ?? w.stroke.shot, meet: w.stroke.meet } : null,
       deliverySpeed: d ? Math.hypot(d.velocity.x, d.velocity.y, d.velocity.z) : 0,
       deliveryInfo: d ? { length: d.length, variation: d.variation } : null,
@@ -1272,7 +1275,7 @@ export class CricketGame {
     w.tick += 1;
     const time = w.tick * STEP;
     if (this.phase === 'result') { this.stepJolt(time); this.stepResult(); return; }
-    if (w.review && !w.reviewed) { this.stepReview(); return; }
+    if (w.review && !w.reviewed) { this.stepJolt(time); this.runOn(); this.stepReview(); return; } // the bails come down while it is looked at
     if ((w.stage === 'runup' && time > this.releaseT - 0.1) || w.stage === 'delivery' || (w.stage === 'in-play' && !w.batTouched && time - w.passedT < this.historyWin)) this.checkpoint();
     this.stepAcross();
     if (w.stage === 'runup') {
@@ -1607,11 +1610,27 @@ export class CricketGame {
     v.x *= 0.5; v.z *= -0.25; v.y = Math.abs(v.y) * 0.3;
   }
 
+  /** Classic (keyboard) batting has an abstract contact window up to z = 9.65: its pads sit just behind it. */
+  private pads() {
+    const w = this.world, bodyZ = this.batControl === 'classic' && !this.charged ? Math.max(w.strikerBody.z, 10.05) : w.strikerBody.z;
+    return padsFor(w.strikerBody.x, bodyZ, this.hand);
+  }
+
+  private readonly padsScratch: Ball = ballAt({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });
+  /** The ball as it flies now, followed to the pads. Reads the match and changes nothing. */
+  private padsAhead(time: number): { x: number; y: number; z: number; t: number } | null {
+    const w = this.world, a = w.manualArrival;
+    if (this.batControl !== 'classic' || w.stage !== 'delivery' || !a || time < a.contact - 0.3 || w.batTouched || w.bodyTouched) return null;
+    const probe = copyBall(this.padsScratch, w.ball), pads = this.pads(), from = { ...probe.position };
+    for (let i = 0; i < 60 && probe.position.z < WICKET_Z + 0.4 && probe.velocity.z > 0; i++) {
+      copyPoint(from, probe.position); advanceBall(probe, STEP, true);
+      for (const pad of pads) { const k = padContact(pad, from, probe.position); if (k >= 0) return { ...mixPoint(from, probe.position, k), t: time + (i + k) * STEP }; }
+    }
+    return null;
+  }
+
   private padCheck(from: Point, to: Point, time: number): void {
-    const w = this.world;
-    // Classic (keyboard) batting has an abstract contact window up to z = 9.65: its pads sit just behind it.
-    const bodyZ = this.batControl === 'classic' && !this.charged ? Math.max(w.strikerBody.z, 10.05) : w.strikerBody.z;
-    const pads = padsFor(w.strikerBody.x, bodyZ, this.hand);
+    const w = this.world, pads = this.pads();
     for (const pad of pads) {
       const k = padContact(pad, from, to);
       if (k < 0) continue;
@@ -2052,10 +2071,13 @@ export class CricketGame {
       if (cur && Number.isFinite(cur.t) && (cur.feasible || !this.plans[best]?.feasible) && cur.t <= bestT + 0.25) best = w.primary;
     }
     w.primary = best;
+    // A ball nobody touched on its way into the keeper's gloves is his alone: the slips stay down where they are. (They ran behind him, or in
+    // to the stumps, at every ball that was left.) Should he miss it, the next plan sends them after it.
+    const through = !w.batTouched && !w.bodyTouched && best >= 0 && w.fielders[best].role === 'keeper' && !!this.plans[best]?.feasible;
     // Secondary: back up behind the primary's interception when the ball is quick or the primary may not get there.
     let second = -1, secondT = Infinity;
     const pp = best >= 0 ? this.plans[best] : null;
-    if (!coming) for (const p of this.plans) {
+    if (!coming && !through) for (const p of this.plans) {
       const f = w.fielders[p.fielder];
       if (p.fielder === best || f.role === 'keeper' || !Number.isFinite(p.t)) continue;
       const tt = timeToReach(f, pp ? pp.x : p.x, pp ? pp.z : p.z, 0);
@@ -2066,7 +2088,7 @@ export class CricketGame {
     // Somebody is always over each set of stumps for the throw: when the keeper or the bowler goes for the ball, the
     // nearest free man runs in.
     const busy = (f: Fielder) => f.id === best || f.id === second || f.state === 'recover' || f.state === 'dive' || f.state === 'slide' || f.state === 'throw';
-    const atStriker = coming?.end === 'striker' && !coming.relay ? null : this.coverFor('striker', busy);
+    const atStriker = through || coming?.end === 'striker' && !coming.relay ? null : this.coverFor('striker', busy);
     const atBowler = coming?.end === 'bowler' && !coming.relay ? null : this.coverFor('bowler', f => busy(f) || f === atStriker);
     for (const f of w.fielders) {
       if (f.hasBall || f.state === 'recover' || f.state === 'dive' || f.state === 'slide' || f.state === 'split' || f.state === 'long-barrier'
@@ -2913,15 +2935,20 @@ export class CricketGame {
     }
   }
 
+  /** The play is over, the ball is not: one over the rope, or that has just hit the stumps, goes on its way until it lies still. */
+  private runOn(): void {
+    const w = this.world, stumps = w.held < 0 && (w.deadReason === 'bowled' || w.deadReason === 'run-out');
+    if (!this.jolt || w.ball.stopped || !(w.boundary || stumps)) return;
+    const from = copyPoint(w.prevBall, w.ball.position);
+    advanceBall(w.ball, STEP);
+    const hit = this.jolt.castBall(from, w.ball.position, stumps, false, true);
+    if (hit) this.jolt.respond(w.ball, from, w.ball.position, hit);
+  }
+
   private stepResult(): void {
     const w = this.world;
     this.resultClock += STEP;
-    if (this.jolt && w.boundary && !w.ball.stopped) {
-      const from = copyPoint(w.prevBall, w.ball.position);
-      advanceBall(w.ball, STEP);
-      const hit = this.jolt.castBall(from, w.ball.position, false, false, true);
-      if (hit) this.jolt.respond(w.ball, from, w.ball.position, hit);
-    }
+    this.runOn();
     for (const f of w.fielders) moveFielder(f, w.fielders, STEP, 6);
     // A batter left standing at the bowler's end after running walks across to the non-striker's side (makeRunners),
     // out of the bowler's walk-back and run-up lane.
