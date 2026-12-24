@@ -34,6 +34,9 @@ export const ACROSS = .5;
 const STARTS = .42, TAKES = .34;
 /** How far the body goes to the ball in the stroke, and how far the arms (m). */
 const LEAN = { side: .28, on: .3, back: .2 }, REACH = .4;
+/** For a ball lower or higher than the stroke was recorded for the body goes down or comes up this far (m) before the arms do anything: a drive is
+ * played from a deep stride with room to rise; a pull, a cut and the back-foot defence stand upright already. */
+const STANDS: Record<Clip, readonly [down: number, up: number]> = { straight: [.05, .2], cover: [.05, .2], loft: [.05, .16], defend: [.05, .2], sweep: [.03, .14], pull: [.1, .03], cut: [.08, .03], backdefend: [.08, .03] };
 /** Beyond that he tilts the bat to the ball, this far at most (radians). */
 export const TILT = .85;
 
@@ -72,7 +75,7 @@ export function across(arrival: { contact: number; x: number } | null | undefine
   return clamp(arrival.x * hand - ARMS - stands, 0, ACROSS) * ease((time - arrival.contact + STARTS) / TAKES);
 }
 
-export interface Reach { /** The body's share: off side, down the pitch (m). */ off: number; on: number; /** The arms' share, seen from him (x to his left, y up, z ahead). */ arms: Vector3; /** How much of it now. */ weight: number; /** Where they meet, seen from him; how much of the tilt towards it, and of the last centimetres. */ ball: Vector3; tilt: number; exact: number }
+export interface Reach { /** The body's share: off side, down the pitch (m). */ off: number; on: number; /** And up (or, below 0, down). */ rise: number; /** The arms' share, seen from him (x to his left, y up, z ahead). */ arms: Vector3; /** How much of it now. */ weight: number; /** Where they meet, seen from him; how much of the tilt towards it, and of the last centimetres. */ ball: Vector3; tilt: number; exact: number }
 const at = new Vector3();
 /** What it takes from a batter standing at `root` to be on the ball. The figure is posed right-handed; a left-hander is its mirror picture. */
 export function reachFor(s: DrawnStroke, hand: 1 | -1, root: XYZ, time: number, out: Reach): Reach {
@@ -81,13 +84,14 @@ export function reachFor(s: DrawnStroke, hand: 1 | -1, root: XYZ, time: number, 
   const body = time < when ? ease((time - s.input) / Math.max(.05, when - s.input)) : 1 - ease((time - when - HOLD[s.clip]) / .45);
   const lo = clamp(off, -LEAN.side, LEAN.side), ln = clamp(on, -LEAN.back, LEAN.on);
   out.off = lo * body; out.on = ln * body;
-  out.arms.set(-(off - lo), up, on - ln).clampLength(0, REACH);
+  const [low, high] = STANDS[s.clip], rise = clamp(up * .68, -low, high);
+  out.rise = rise; out.arms.set(-(off - lo), up - rise, on - ln).clampLength(0, REACH);
   out.weight = time < when ? body : 1 - ease((time - when - .02) / .34);
   out.ball.set(-((at.x - root.x) * hand - lo), at.y, root.z - at.z - ln);
   out.tilt = ease(1.15 - Math.abs(time - when) / .08); out.exact = ease(1.3 - Math.abs(time - when) / .04);
   return out;
 }
-export const noReach = (): Reach => ({ off: 0, on: 0, arms: new Vector3(), weight: 0, ball: new Vector3(), tilt: 0, exact: 0 });
+export const noReach = (): Reach => ({ off: 0, on: 0, rise: 0, arms: new Vector3(), weight: 0, ball: new Vector3(), tilt: 0, exact: 0 });
 
 const down = new Vector3(), spot = new Vector3();
 /** The last few centimetres, where the arms do not get there: the ball is drawn to the wood. `grip`, `toe`: where the blade begins and ends. */

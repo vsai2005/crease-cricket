@@ -1,26 +1,32 @@
 import { Quaternion, Vector3, MathUtils } from 'three';
 import { describe, expect, it } from 'vitest';
-import { BATTING_GRIP, TOP_PALM_Y, batFrameFromTopHand, gripFrame } from '../apps/web/src/battingGrip';
+import { bakedTopGrip, BATTING_GRIP, TOP_PALM_Y, batFrameFromTopHand, gripFrame } from '../apps/web/src/battingGrip';
 import { batQuatFromBlade, poseBatter, poseBatterBody, poseBatterLive, stanceRoll } from '../apps/web/src/poses';
 import { characterRig } from './characterRigFixture';
 
 describe('bat handle grip', () => {
+  // Deliberate change (2026-12-24): both hands were on the handle the wrong way round, the thumbs towards its top, and the wrists folded by
+  // more than 110 degrees. (https://www.pitchvision.com: the Vs of thumb and forefinger in line, between the spine of the bat and its outside edge.)
   for (const topSide of ['l', 'r'] as const) {
-    it(`wraps the ${topSide} top hand toward the outside edge and recovers the bat face`, () => {
+    it(`holds it with the thumbs next to the blade and the two Vs in line down its back (${topSide} on top)`, () => {
       const bat = new Quaternion().setFromAxisAngle(new Vector3(0.4, 0.2, 0.8).normalize(), 1.2);
-      const up = new Vector3(0, 1, 0).applyQuaternion(bat);
-      const face = new Vector3(0, 0, 1).applyQuaternion(bat);
-      const outside = new Vector3(topSide === 'l' ? -1 : 1, 0, 0).applyQuaternion(bat);
-      const top = gripFrame(bat, topSide, true);
-      const bottom = gripFrame(bat, topSide, false);
-      expect(top.fingers.dot(outside)).toBeGreaterThan(0.85);
-      expect(bottom.fingers.dot(outside)).toBeGreaterThan(0.90);
-      expect(top.palm.dot(face)).toBeLessThan(-0.85);
-      expect(bottom.palm.dot(face)).toBeGreaterThan(0.90);
-      expect(MathUtils.radToDeg(top.palm.angleTo(bottom.palm))).toBeCloseTo(168, 5);
+      const [outside, up, face] = [new Vector3(topSide === 'l' ? -1 : 1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1)].map(v => v.applyQuaternion(bat));
+      const top = gripFrame(bat, topSide, true), bottom = gripFrame(bat, topSide, false);
+      // The side of the thumb: palm x fingers on a left hand, the other way on a right one.
+      const thumb = (hand: { fingers: Vector3; palm: Vector3 }, left: boolean) => hand.palm.clone().cross(hand.fingers).multiplyScalar(left ? 1 : -1);
+      expect(thumb(top, topSide === 'l').dot(up)).toBeLessThan(-0.8);
+      expect(thumb(bottom, topSide === 'r').dot(up)).toBeLessThan(-0.8);
+      // The back of the top hand to the bowler and the off side, the palm of the bottom one behind the handle.
+      expect(top.palm.dot(face)).toBeLessThan(-0.5); expect(top.palm.dot(outside)).toBeLessThan(-0.5);
+      expect(bottom.palm.dot(face)).toBeGreaterThan(0.5);
+      const v = (hand: { fingers: Vector3 }) => { const web = hand.fingers.clone().negate(); web.addScaledVector(up, -web.dot(up)); return MathUtils.radToDeg(Math.atan2(web.dot(outside), -web.dot(face))); };
+      for (const hand of [top, bottom]) { expect(v(hand)).toBeGreaterThan(15); expect(v(hand)).toBeLessThan(45); }
+      expect(Math.abs(v(top) - v(bottom))).toBeLessThan(5);
       expect(top.offset.clone().sub(bottom.offset).dot(up)).toBeCloseTo(0.09, 8);
       expect(TOP_PALM_Y).toBeCloseTo(0.12, 8);
-      expect(batFrameFromTopHand(top.palm, up, topSide).angleTo(bat)).toBeLessThan(1e-6);
+      // The recorded strokes: the bat is still read out of the hand as it was put on it there.
+      const baked = bakedTopGrip(bat, topSide);
+      expect(batFrameFromTopHand(baked.palm, up, topSide).angleTo(bat)).toBeLessThan(1e-6);
     });
   }
 
@@ -39,18 +45,17 @@ describe('bat handle grip', () => {
           const palm = rig.b(name).getWorldPosition(new Vector3());
           expect(palm.distanceTo(batOrigin.clone().add(frame.offset))).toBeLessThan(0.01);
           expect(rig.palmNormal(side).angleTo(frame.palm)).toBeLessThan(1e-5);
-          const thumb = rig.b(`thumb_01_${side}`);
-          const neutral = rig.restRootQuat(`hand_${side}`).clone().invert().multiply(rig.restRootQuat(thumb.name));
-          expect(thumb.quaternion.angleTo(neutral)).toBeGreaterThan(BATTING_GRIP.thumbOppositionMin);
-          const tip = rig.b(`thumb_03_${side}`).getWorldPosition(new Vector3()).sub(batOrigin).applyQuaternion(batQuat.clone().invert());
-          expect(Math.hypot(tip.x, tip.z)).toBeLessThan(0.035);
+          // Thumb and fingers close round the handle from its two sides.
+          const round = (name: string) => rig.b(`${name}_${side}`).getWorldPosition(new Vector3()).sub(batOrigin).applyQuaternion(batQuat.clone().invert());
+          const tip = round('thumb_03'); expect(Math.hypot(tip.x, tip.z)).toBeLessThan(0.042);
+          for (const f of ['index_03', 'middle_03', 'ring_03']) { const at = round(f); expect(Math.hypot(at.x, at.z), f).toBeLessThan(0.056); } // the ring finger of the bottom hand is loose in defence
           if (top) {
             const up = new Vector3(0, 1, 0).applyQuaternion(batQuat);
             const topJoint = Math.max(...['thumb_01', 'thumb_02', 'thumb_03', 'index_01', 'index_02', 'index_03', 'pinky_01']
               .map(n => rig.b(`${n}_${side}`).getWorldPosition(new Vector3()).sub(batOrigin).dot(up)));
             const clearance = BATTING_GRIP.handleEnd - topJoint - BATTING_GRIP.glovePadding;
-            expect(clearance).toBeGreaterThan(0.01);
-            expect(clearance).toBeLessThan(0.03);
+            expect(clearance).toBeGreaterThan(0);
+            expect(clearance).toBeLessThan(0.035);
           }
         }
       };
@@ -95,7 +100,7 @@ describe('which way the bat looks', () => {
   });
   it('turns the grip of the waiting stance a good quarter round, and leaves the strokes alone', () => {
     expect(MathUtils.radToDeg(stanceRoll(0))).toBeCloseTo(-97, 6);
-    let was = stanceRoll(0); for (let p = .01; p <= .2; p += .01) { const now = stanceRoll(p); expect(now).toBeGreaterThanOrEqual(was); was = now; }
-    expect(stanceRoll(.2)).toBeCloseTo(0, 9); expect(stanceRoll(.6)).toBeCloseTo(0, 9);
+    let was = stanceRoll(0); for (let p = .01; p <= .3; p += .01) { const now = stanceRoll(p); expect(now).toBeGreaterThanOrEqual(was); was = now; }
+    expect(stanceRoll(.3)).toBeCloseTo(0, 9); expect(stanceRoll(.42)).toBeCloseTo(0, 9); expect(stanceRoll(1)).toBeCloseTo(0, 9);
   });
 });

@@ -33,8 +33,8 @@ import { BAIL_X, BAIL_Y, STUMP_SPACING, type WicketEnd } from '../../../packages
 
 import { BOWL_CLIP_RELEASE, bowlerApproach, bowlingPlantTime, RELEASE_BEHIND_FOOT, type BowlerStyle } from '../../../packages/cricket/bowling';
 import { HumanRig } from './rig';
-import { BATTING_GRIP, batFrameFromTopHand, gripFrame } from './battingGrip';
-import { poseTrackingStep, poseBatter, poseBowler, poseFielder, poseCelebrate, poseBatArm, poseRun, poseCatch, poseFielderRun, poseFielderWalk, poseFielderSlide, poseLongBarrier, poseBowlerRunup, poseUmpire, poseThrow, poseUnderBall, poseBatterLive, poseBatterBody, seatBottomHand, stanceRoll, type LiveBody } from './poses';
+import { bakedTopGrip, BATTING_GRIP, batFrameFromTopHand, gripFrame } from './battingGrip';
+import { poseTrackingStep, poseBatter, poseBowler, poseFielder, poseCelebrate, poseBatArm, poseRun, poseCatch, poseFielderRun, poseFielderWalk, poseFielderSlide, poseLongBarrier, poseBowlerRunup, poseUmpire, poseThrow, poseUnderBall, poseBatterLive, poseBatterBody, riseWith, seatHands, offHandle, stanceRoll, type LiveBody } from './poses';
 import bowlingTiming from '../../../tools/cricket/bowling_timing.json';
 import { CameraBody } from './render/cameraBody';
 import type { WorldBody } from '../../../packages/body-tracking';
@@ -81,12 +81,12 @@ import { OUTFITS, SQUAD, tailor, type Outfit } from './render/squadKit';
 import { applyProportions, setKit, stripUnitScaleTracks, type KitKind } from './render/proportions';
 import { KitPaint, kitPart, marksTexture, paintKit, TEAM_COLOURS, type TeamSide } from './render/teamKit';
 import { AWAY, batterSlot, bowlerSlot, HOME } from '../../../packages/cricket/teams';
-import { BottomHandIk } from './render/gripIk';
 import { slimPads, styleBattingPads } from './render/pads';
 import { sewn, shadeHollows } from './render/padding';
 import { keepBatClear, segmentDistance, BLADE_START, BLADE_END, BLADE_HALF, SHIN_R, THIGH_R, type LegSegments } from './render/batClearance';
 import { layerPose, samplePose } from './render/samplePose';
 import { ACTION_STRIDE, cycleLength, poseRunning, poseWalking, RUN_FROM, type Strides, stridesBetween } from './render/gait';
+import { armStyle } from './render/armStyle';
 import { poseWhip, whipBails, type Whip } from './render/whipBails';
 import { ACTION_OVER, bodyRuns, footHeld, legsRun, PoseMix, runOff, runOffSeconds, STEP_THROUGH } from './render/runOff';
 import { FootLock } from './render/footLock';
@@ -462,7 +462,6 @@ export class Stadium {
   private batMixer?: THREE.AnimationMixer;
   private batActions = new Map<BatClipKey, THREE.AnimationAction>();
 
-  private bottomIk?: BottomHandIk;
   /** Players fix: the last frame's bat-to-leg clearance (m, >= 0 once clear) and how far the guard turned the bat. */
   batClear = { clearance: 0, turnedDeg: 0 };
   /** Thigh and shin (pad) capsules of an actor's legs, in its character (root-local) frame. */
@@ -485,7 +484,7 @@ export class Stadium {
     const shin = this.legSegments(this.batter!).find(l => l.name === 'shin_l')!, k = THREE.MathUtils.clamp((shin.a.y - height) / Math.max(.05, shin.a.y - shin.b.y), 0, 1);
     this.frontPad.off = -(shin.a.x + (shin.b.x - shin.a.x) * k); this.frontPad.ahead = shin.a.z + (shin.b.z - shin.a.z) * k;
   }
-  /** Players step 3: distance (m) of the bottom hand's grip socket from its handle point after the CCD solve. */
+  /** How far the bottom hand is off its place on the handle (m). */
   bottomGripError = 0;
   /** The arms take the bat to the ball: the top hand by the two bones of its arm, the bat with it, tilted to a ball that is lower or
    * wider than the stroke was made for; the bottom hand follows on the handle. */
@@ -534,26 +533,21 @@ export class Stadium {
     // to the handle in one frame, so it comes in with the blend.
     const regrip = settled < 1 && this.batHeld.get(this.batPivot)?.way !== 'both' ? rig.capturePose() : null;
     const modern = this.batActions.has('Stance');
+    if (!inStance && !leaving && !this.debug) riseWith(rig, this.toBall.rise * this.toBall.weight);
     const batQuat = this.batQuatFromSockets(this.batter, 'l', modern);
     if (!batQuat) return false;
     const palm = root.worldToLocal(rig.b('Socket_BatGrip_L').getWorldPosition(new THREE.Vector3()));
-    const origin = palm.sub(modern ? gripFrame(batQuat, 'l', true).offset
+    const origin = palm.sub(modern ? bakedTopGrip(batQuat, 'l').offset
       : new THREE.Vector3(0, BATTING_GRIP.physicsGripY, 0).applyQuaternion(batQuat));
-    const opened = modern ? stanceRoll(inStance ? 0 : progress) : 0;
-    if (opened) batQuat.multiply(this.aboutHandle.setFromAxisAngle(HANDLE, opened)); // round the handle, both hands with it
-    seatBottomHand(rig, batQuat, origin, 'l', undefined, !inStance && shot === 'defend', null, modern && !opened);
-    // Players fix (Sai): never through the legs or pads. With the legs final (seatBottomHand may move the pelvis), turn
+    const style = modern ? armStyle(key, inStance ? 0 : progress) : undefined;
+    if (style) batQuat.multiply(this.aboutHandle.setFromAxisAngle(HANDLE, stanceRoll(inStance ? 0 : progress) + style.roll));
+    seatHands(rig, batQuat, origin, 'l', undefined, !inStance && shot === 'defend', null, style);
+    // Players fix (Sai): never through the legs or pads. With the legs final (seatHands may move the pelvis), turn
     // the bat about the top-hand grip until the blade is clear; the CCD pass below then re-pins the bottom hand on it.
     this.batClear = keepBatClear(origin, batQuat, this.legSegments(this.batter));
     if (!inStance && !leaving && this.toBall.weight > 0 && !this.debug) this.reachOut(batQuat, origin);
-    // Players step 3: pin the bottom hand on the handle with CCD IK, after the mixer and the posture / reach solve.
-    if (modern) {
-      this.bottomIk ??= new BottomHandIk(root, n => rig.b(n), 'r');
-      const target = root.localToWorld(origin.clone().add(gripFrame(batQuat, 'l', false).offset));
-      this.bottomGripError = this.bottomIk.solve(target);
-      // Reaching for a ball the hands are further from the pose: a few more rounds.
-      for (let i = 0; i < 4 && this.toBall.weight > 0 && this.bottomGripError > .01; i++) this.bottomGripError = this.bottomIk.solve(target);
-    }
+    // The bat has been moved in his hands: both go with it, and the body after them as far as an arm is too short.
+    if (style) { seatHands(rig, batQuat, origin, 'l', undefined, !inStance && shot === 'defend', null, style); this.bottomGripError = offHandle(rig, batQuat, origin, 'l', style.slant[1]); }
     if (regrip) for (const { bone, position, quaternion } of regrip) {
       bone.position.lerp(position, 1 - settled);
       bone.quaternion.slerp(quaternion, 1 - settled);
@@ -1116,7 +1110,7 @@ export class Stadium {
       outfield.forEach((g,i)=>fit(OUTFITS.outfield[i])(g.scene));
     }else for(const g of outfield.slice(0,2))g.scene.getObjectByName('Hair_Beard')?.removeFromParent();
     flexKeeperPads(fielderGltf.scene);
-    fitGloves(batterGltf.scene);
+    fitGloves(batterGltf.scene,this.lightPath);
     fitGloves(fielderGltf.scene);
     fitUnderKit(batterGltf.scene);
     fitUnderKit(fielderGltf.scene);
@@ -2322,13 +2316,16 @@ export class Stadium {
     const beforeRelease = s.stage === 'runup' || s.phase === 'ready';
     const target = live ? this.ball.position : beforeRelease && this.bowler
       ? this.bowler.rig.b('Head').getWorldPosition(this.tmpA) : null;
+    // The striker follows the ball on to the bat and picks it up again behind him; as it goes past his feet he does not nod down at them.
+    if(this.batter&&target&&(!live||Math.hypot(target.x-this.batter.root.position.x,target.z-this.batter.root.position.z)>1.15))this.striking.copy(target);
+    const eyes=target&&this.striking;
     if(this.mirrorClip && this.batter){
       const root=this.batter.root;
       root.scale.x=-root.scale.x;
-      if(target)this.reflectedGaze.copy(target).x=2*root.position.x-target.x;
-      this.batter.look.update(target?this.reflectedGaze:null,dt);
+      if(eyes)this.reflectedGaze.copy(eyes).x=2*root.position.x-eyes.x;
+      this.batter.look.update(eyes?this.reflectedGaze:null,dt);
       root.scale.x=-root.scale.x;
-    }else this.batter?.look.update(this.trackedGaze||this.tv?.walk ? null : target, dt);
+    }else this.batter?.look.update(this.trackedGaze||this.tv?.walk ? null : eyes, dt);
     if(!this.lightPath)this.nonStriker?.look.update(target, dt);
     this.fielders.forEach((actor, i) => {
       if (!actor.root.visible) return;
@@ -2348,6 +2345,7 @@ export class Stadium {
   private mirrorClip=false;
   private readonly mirrorTurn=new THREE.Quaternion();
   private readonly reflectedGaze=new THREE.Vector3();
+  private readonly striking=new THREE.Vector3();
 
   // Solve in the authored frame. Reflect the whole skin and bat together after
   // contact correction, keeping local bone and socket names in the clip frame.

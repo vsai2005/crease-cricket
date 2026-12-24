@@ -132,9 +132,9 @@ export class HumanRig {
         this.curl(name, fingerAxis.clone().applyQuaternion(this.restRootQuat(name).clone().invert()), angle * amount);
       });
     }
-    // Turn the thumb down along the handle and inward from the web, then flex it around the rubber.
+    // The thumb goes from the web round the other side of the handle, a little down it, and closes the ring with the fingers.
     const up = frame.palm.clone().cross(frame.fingers).multiplyScalar(side === 'l' ? 1 : -1);
-    const [forward, axial, inward] = BATTING_GRIP.thumbDirection;
+    const [forward, axial, inward] = BATTING_GRIP.hold.thumb;
     const direction = frame.fingers.clone().multiplyScalar(forward).addScaledVector(up, axial)
       .addScaledVector(frame.palm, inward).normalize();
     const thumbName = `thumb_01_${side}`;
@@ -146,7 +146,7 @@ export class HumanRig {
     for (let i = 2; i <= 3; i++) {
       const name = `thumb_0${i}_${side}`;
       const opposed = opposition.clone().multiply(restHand.clone().invert()).multiply(this.restRootQuat(name));
-      this.curl(name, flex.clone().applyQuaternion(opposed.invert()).normalize(), BATTING_GRIP.thumbFlexion[i - 2]);
+      this.curl(name, flex.clone().applyQuaternion(opposed.invert()).normalize(), BATTING_GRIP.hold.thumbFlexion[i - 2]);
     }
   }
 
@@ -179,6 +179,25 @@ export class HumanRig {
     };
     const rest = this.handFrames.get(side)!;
     return basis(fingerDir, palmNormal).multiply(basis(rest.fingers, rest.palm).invert());
+  }
+
+  /**
+   * Upper arm and forearm turned about their own length so that the elbow bends the way an elbow does. The solver only points them, by the
+   * shortest turn from wherever they were, and an arm moved far was wrung: a crease across the elbow, a torn hem on the sleeve.
+   */
+  rollArm(side: Side) {
+    const at = (n: string) => this.b(n).getWorldPosition(new THREE.Vector3()), names = [`upperarm_${side}`, `lowerarm_${side}`, `hand_${side}`] as const, [S, E, W] = names.map(at);
+    const u = E.clone().sub(S).normalize(), f = W.sub(E).normalize(), hinge = u.clone().cross(f), bent = hinge.length();
+    const sure = THREE.MathUtils.smoothstep(bent, .06, .3); // a straight arm does not say which way its elbow points
+    if (sure <= 0) return;
+    hinge.normalize();
+    // At rest the arms lie out to the sides and bend forward.
+    const rest = new THREE.Vector3(0, side === 'l' ? -1 : 1, 0), frame = (x: THREE.Vector3, n: THREE.Vector3) => { const z = n.clone().addScaledVector(x, -n.dot(x)).normalize(); return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, z.clone().cross(x), z)); };
+    [u, f].forEach((way, i) => {
+      const bone = this.b(names[i]), was = this.restPosition(names[i + 1]).clone().normalize().applyQuaternion(this.restRootQuat(names[i]));
+      const want = frame(way, hinge).multiply(frame(was, rest).invert()).multiply(this.restRootQuat(names[i]));
+      setWorldQuaternion(bone, bone.getWorldQuaternion(new THREE.Quaternion()).slerp(want, sure));
+    });
   }
 
   /** Roll the forearm about its own long axis, then set the hand's full target frame. */
@@ -356,7 +375,7 @@ export function applyArms(rig: HumanRig, targets: ArmTarget[], elbowOut = 0.6) {
     const pole = (t.pole?.clone() ?? new THREE.Vector3(outward, -1, -0.2)).applyQuaternion(rootQ);
     rig.ik(t.side, 'arm', world, pole);
     const fingerDir = t.fingers.clone().normalize().applyQuaternion(rootQ);
-    if (t.palm) rig.orientHand(t.side, fingerDir, t.palm.clone().applyQuaternion(rootQ));
+    if (t.palm) { rig.rollArm(t.side); rig.orientHand(t.side, fingerDir, t.palm.clone().applyQuaternion(rootQ)); }
     else rig.aimAt(`hand_${t.side}`, `middle_01_${t.side}`, fingerDir);
   }
 }

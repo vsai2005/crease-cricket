@@ -20,6 +20,7 @@
   "thumbOppositionMin": 0.6108652382,
   "thumbDirection": [0.62, -0.76, 0.16],
   "thumbFlexion": [0.50, 0.40],
+  "hold": { "top": 56, "bottom": 54, "along": 32, "seat": 0.026, "thumb": [0.68, 0.10, 0.70], "thumbFlexion": [0.90, 0.40] },
   "bottomPressure": 0.85,
   "defenceRing": 0.70,
   "defencePinky": 0.65

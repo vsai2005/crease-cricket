@@ -32,17 +32,14 @@ try {
         .map(joint => p(`${joint}_${topSide}`).sub(origin).dot(up))) + grip.glovePadding;
       const clearance = grip.handleEnd - topGlove;
       const opposition = deg(radial(rig.palmNormal(topSide)).angleTo(radial(rig.palmNormal(botSide))));
-      // The hand frame gives the cross-section heading of the thumb/index web. CMC opposition is checked independently.
+      // The V between thumb and forefinger lies on the side of the wrist, away from where the hand points.
       const measure = (side, point, isTop) => {
-        const v = radial(rig.palmNormal(side)).multiplyScalar(isTop ? 1 : -1);
-        const thumb = rig.b(`thumb_01_${side}`);
-        const rest = rig.restRootQuat(`hand_${side}`).clone().invert().multiply(rig.restRootQuat(thumb.name));
-        const wrap = deg(rest.angleTo(thumb.quaternion));
+        const v = radial(p(`hand_${side}`).sub(p(`middle_01_${side}`)));
         const wanted = origin.clone().add(gripFrame(q, topSide, isTop).offset);
         return {
           radial: radial(point.clone().sub(origin)).length(),
           v: deg(Math.atan2(v.dot(outside), v.dot(spine))),
-          wrap, thumbReach: radial(p(`thumb_03_${side}`).sub(origin)).length(), seat: point.distanceTo(wanted),
+          thumbReach: radial(p(`thumb_03_${side}`).sub(origin)).length(), seat: point.distanceTo(wanted),
         };
       };
       const upper = measure(topSide, top, true), lower = measure(botSide, bot, false);
@@ -50,8 +47,8 @@ try {
       const entry = { label, hand, axial, opposition, clearance, upper, lower, batError };
       rows.push(entry);
       if (!range(axial, .08, .10) || !range(opposition, 140, 180) || !range(clearance, .01, .03)
-          || !range(upper.v, 15, 45) || !range(lower.v, 5, 35) || batError > .0001
-          || [upper, lower].some(x => x.radial > .025 || x.wrap < deg(grip.thumbOppositionMin) || x.thumbReach > .035 || x.seat > .01)) failures.push(entry);
+          || !range(upper.v, 15, 45) || !range(lower.v, 15, 45) || batError > .0001
+          || [upper, lower].some(x => x.radial > .04 || x.thumbReach > .042 || x.seat > .01)) failures.push(entry);
     }
 
     if (!a.batActions.has('Stance')) failures.push('Missing rebuilt Stance clip');

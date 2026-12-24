@@ -1,7 +1,6 @@
 // Realistic players plan step 3: both hands on the handle every frame. The top hand carries the bat (zero error by
 // construction); the bottom hand's grip socket must stay within 2 cm of its handle point through every batting clip.
 // Run: npx playwright test tests/e2e/grip.spec.ts (dev server, see playwright.config).
-import grip from '../../tools/cricket/batting_grip.json' with {type:'json'};
 import { expect, test } from '@playwright/test';
 
 test('bottom hand within 2 cm of the handle on every frame of every batting clip', async ({ page }) => {
@@ -18,16 +17,15 @@ test('bottom hand within 2 cm of the handle on every frame of every batting clip
       for (let i = 0; i <= 30; i++) {
         await page.evaluate(([s, k]) => { (window as any).__arena.debug = { pos: [3, 1.5, 7], look: [-0.6, 1, 9.5], leaveT: s === 'leave' ? Number(k)*1.1 : undefined, shot: s==='stance'?'straight':s, progress: s==='stance'?0:k }; }, [shot, i / 30] as const);
         await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
-        const sample=await page.evaluate(g => {
+        const sample=await page.evaluate(async () => {
+          const { gripFrame }=await import('/apps/web/src/battingGrip.ts' as string);
           const a=(window as any).__arena, pivot=a.batPivot, V=pivot.position.constructor;
           const socket=a.batter.rig.b('Socket_BatGrip').getWorldPosition(new V());
-          const angle=g.bottomAngle*Math.PI/180;
-          const y=g.handleEnd-g.gloveHalfWidth-g.gloveClearance-g.spacing;
-          const target=pivot.localToWorld(new V(-g.palmRadius*Math.sin(angle),y,-g.palmRadius*Math.cos(angle)));
+          const target=pivot.localToWorld(gripFrame(new pivot.quaternion.constructor(),'l',false,0).offset);
           const joints=['pelvis','spine_03','Head','foot_l','foot_r','hand_l','hand_r'].map(n=>a.batter.rig.b(n).getWorldPosition(new V()));
           joints.push(pivot.localToWorld(new V(0,-.78,0)));
           return {error:socket.distanceTo(target),pose:joints.flatMap(v=>[v.x,v.y,v.z]) as number[]};
-        },grip);
+        });
         max=Math.max(max,sample.error);
         if(shot!=='stance'&&i>0&&!(shot==='leave'&&i===30)){
           if(hand==='right')right.push(sample.pose);

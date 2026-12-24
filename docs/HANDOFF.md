@@ -21,6 +21,17 @@ their published screenshots, by numbers where possible (mean colour, spread, bri
 - **Television** (6.2): sponsor cushions along the rope (`render/ropeCushion.ts`; the file's rope is left out), a sweep into and out of replays
   (`.tv-wipe`, `WIPE_COVERS` in main.tsx: the cut falls while it covers the screen), a title card at the start of a match, girders under the roof.
 
+- **Cricket put right** (6.3): the owner saw that the batter held the bat wrongly, "and there are so many things like that". Every situation was filmed
+  moment by moment (`tools/film/play.mjs` finds one in a real match and draws its recorded frames) and looked at as a cricketer would:
+  - *The hold* (`battingGrip.ts`): both hands were on the handle the wrong way round, thumbs to its top, and the wrists folded by up to 170 degrees.
+    `bakedTopGrip` still reads the bat out of the recorded strokes; `gripFrame` then sets the hands as batters do (Vs in line). What the recording leaves
+    open (elbows, slant, roll of the bat in the finish) is solved once by `tools/arm_style.mjs` into `render/armStyle.json`. `rollArm` in `rig.ts` turns
+    solved arms the way elbows bend. `tools/film/wrists.mjs` prints the bend of both wrists: keep them under about 70 degrees.
+  - *Contact*: for a higher ball the body comes up (`riseWith`, `STANDS` in `meetBall.ts`), not only the arms.
+  - *The bowler* steps through and runs it off (`render/runOff.ts`). *Run-outs and stumpings*: hands to the bails (`render/whipBails.ts`).
+    *Catches*: `comesDown`, `under`, `runsFacing` in `render/fieldAim.ts`. *LBW*: `render/padUp.ts`. After "bowled" the ball goes on (`runOn`, packages/cricket).
+- **An evening match** (6.3): `?tod=dusk`, the third time of day (`matchTime.ts`, `SUNSET` in `stadiumLighting.ts`, sky from `tools/dusk_sky.mjs`).
+
 When the front page's look changes, run `node tools/lobby_poster.mjs` (dev server on) and put the new size and fingerprint in `assets/manifest.json`.
 
 ## People, not toys · 24 December 2026 · feature/premium-graphics
