@@ -6,39 +6,42 @@ export function fitGloves(root: THREE.Object3D, phone = false) {
   const centres: Record<string, number> = {index:-.007, middle:-.032, ring:-.058, pinky:-.082};
   root.traverse(mesh => {
     if (!(mesh instanceof THREE.SkinnedMesh) || !/^(Batter|Fielder)_(Gloves|PadStraps|Skin)$/.test(mesh.material.name)) return;
+    if (mesh.userData.crease !== 'modelled') slim(mesh, centres); // the full-detail batter's padding is authored at its final size
     if (mesh.material.name === 'Batter_Gloves') { softCuffs(mesh); if (phone) dropPiping(mesh.geometry); }
     if (mesh.material.name === 'Batter_Skin') tuckWrists(mesh);
-    if (mesh.userData.crease === 'modelled') return; // the full-detail batter's padding is authored at its final size
-    const {position:p,skinIndex} = mesh.geometry.attributes;
-    const skin = mesh.material.name.endsWith('_Skin');
-    for (let i=0; i<p.count; i++) {
-      const x = p.getX(i), reach = Math.abs(x), y = p.getY(i), z = p.getZ(i);
-      if (reach < .6 || y < 1.3) continue;
-      const bone = mesh.skeleton.bones[skinIndex.getX(i)].name.split('_')[0];
-      if (reach < .7 && bone === 'lowerarm' && !skin) {
-        p.setXYZ(i, Math.sign(x)*(.67+(reach-.65)*.79), 1.449+(y-1.449)*.84, -.047+(z+.047)*.85);
-      } else if (bone in centres) {
-        const centre = centres[bone];
-        const roll = THREE.MathUtils.smoothstep(reach,.798,.841);
-        // Compress the dome of each roll into a flatter leather end cap.
-        const end = bone === 'pinky' ? .864 : bone === 'middle' ? .895 : .884;
-        const tip = Math.max(0, reach-end);
-        p.setX(i, Math.sign(x)*(reach-.48*tip));
-        p.setXYZ(i, p.getX(i), 1.44+(y-1.44)*(.88-.12*roll), centre+(z-centre)*(1-.15*roll));
-      } else if (bone === 'hand' || bone === 'thumb') {
-        const axis = bone === 'hand' ? 1.441 : 1.415-(reach-.75)*.55;
-        p.setY(i, axis+(y-axis)*.86);
-      }
-    }
-    if (!skin) mesh.geometry.computeVertexNormals();
   });
+}
+
+function slim(mesh: THREE.SkinnedMesh<THREE.BufferGeometry, THREE.Material>, centres: Record<string, number>) {
+  const {position:p,skinIndex} = mesh.geometry.attributes;
+  const skin = mesh.material.name.endsWith('_Skin');
+  for (let i=0; i<p.count; i++) {
+    const x = p.getX(i), reach = Math.abs(x), y = p.getY(i), z = p.getZ(i);
+    if (reach < .6 || y < 1.3) continue;
+    const bone = mesh.skeleton.bones[skinIndex.getX(i)].name.split('_')[0];
+    if (reach < .7 && bone === 'lowerarm' && !skin) {
+      p.setXYZ(i, Math.sign(x)*(.67+(reach-.65)*.79), 1.449+(y-1.449)*.84, -.047+(z+.047)*.85);
+    } else if (bone in centres) {
+      const centre = centres[bone];
+      const roll = THREE.MathUtils.smoothstep(reach,.798,.841);
+      // Compress the dome of each roll into a flatter leather end cap.
+      const end = bone === 'pinky' ? .864 : bone === 'middle' ? .895 : .884;
+      const tip = Math.max(0, reach-end);
+      p.setX(i, Math.sign(x)*(reach-.48*tip));
+      p.setXYZ(i, p.getX(i), 1.44+(y-1.44)*(.88-.12*roll), centre+(z-centre)*(1-.15*roll));
+    } else if (bone === 'hand' || bone === 'thumb') {
+      const axis = bone === 'hand' ? 1.441 : 1.415-(reach-.75)*.55;
+      p.setY(i, axis+(y-axis)*.86);
+    }
+  }
+  if (!skin) mesh.geometry.computeVertexNormals();
 }
 
 /**
  * The cuff of a batting glove is soft: it goes from the hand over to the forearm along its length. Its three rings of piping were bound to
  * the forearm and the cuff they sit on to the hand, and stood off it like loops of blue wire as soon as the wrist bent.
  */
-export function softCuffs(mesh: THREE.SkinnedMesh, from = -.082, to = -.006) {
+export function softCuffs(mesh: THREE.SkinnedMesh, from = -.074, to = .03) {
   const { position, skinIndex, skinWeight } = mesh.geometry.attributes, { bones, boneInverses } = mesh.skeleton, bind = new THREE.Vector3();
   for (const side of ['l', 'r']) {
     const hand = bones.findIndex(b => b.name === `hand_${side}`), fore = bones.findIndex(b => b.name === `lowerarm_${side}`);
@@ -48,7 +51,9 @@ export function softCuffs(mesh: THREE.SkinnedMesh, from = -.082, to = -.006) {
       const x = position.getX(i), reach = Math.abs(x) - wrist;
       if ((x > 0) !== (side === 'l') || reach > to || ![hand, fore].includes(skinIndex.getX(i))) continue;
       const share = THREE.MathUtils.smoothstep(reach, from, to);
-      skinIndex.setXYZW(i, hand, fore, 0, 0); skinWeight.setXYZW(i, share, 1 - share, 0, 0);
+      // The bone that has more of it comes first, as everywhere in the file.
+      if (share >= .5) { skinIndex.setXYZW(i, hand, fore, 0, 0); skinWeight.setXYZW(i, share, 1 - share, 0, 0); }
+      else { skinIndex.setXYZW(i, fore, hand, 0, 0); skinWeight.setXYZW(i, 1 - share, share, 0, 0); }
     }
   }
   skinIndex.needsUpdate = skinWeight.needsUpdate = true;
@@ -67,7 +72,7 @@ export function dropPiping(geometry: THREE.BufferGeometry) {
   });
   for (let i = 0; i < index.count; i++) if (i % 3) { const a = find(id[index.getX(i - 1)]), b = find(id[index.getX(i)]); if (a !== b) { parent[a] = b; lo[b] = Math.min(lo[a], lo[b]); hi[b] = Math.max(hi[a], hi[b]); } }
   const kept: number[] = [];
-  for (let i = 0; i < index.count; i += 3) { const p = find(id[index.getX(i)]); if (hi[p] - lo[p] > .009) kept.push(index.getX(i), index.getX(i + 1), index.getX(i + 2)); }
+  for (let i = 0; i < index.count; i += 3) { const p = find(id[index.getX(i)]), wrist = Math.min(Math.abs(lo[p]), Math.abs(hi[p])) > .5; if (!wrist || hi[p] - lo[p] > .009) kept.push(index.getX(i), index.getX(i + 1), index.getX(i + 2)); }
   if (kept.length && kept.length < index.count) geometry.setIndex(kept);
 }
 

@@ -78,3 +78,28 @@ it.each(['batter','fielder'])('slims the %s rolls and cuffs without shifting fin
   });
   expect(bone.position.equals(anchor)).toBe(true);
 });
+
+it('bends the cuff of a batting glove as one piece, and leaves its hair-thin piping out on phones', async () => {
+  const {scene} = await load('batter_premium'), triangles = (all: number[]) => scene.traverse(m => { if (m instanceof SkinnedMesh && m.material.name === 'Batter_Gloves') all.push(m.geometry.index!.count / 3); });
+  const before: number[] = [], after: number[] = []; triangles(before);
+  fitGloves(scene, true); triangles(after);
+  expect(before.length).toBeGreaterThan(0);
+  // Three rings on each of the two cuffs, 160 triangles each; the pads keep every piece they have.
+  expect(before.reduce((a, b) => a + b, 0) - after.reduce((a, b) => a + b, 0)).toBe(960);
+  const share = new Map<number, number[]>();
+  scene.traverse(m => {
+    if (!(m instanceof SkinnedMesh) || m.material.name !== 'Batter_Gloves') return;
+    const {position,skinIndex,skinWeight} = m.geometry.attributes, index = m.geometry.index!;
+    for (let k = 0; k < index.count; k++) {
+      const i = index.getX(k), x = position.getX(i), first = m.skeleton.bones[skinIndex.getX(i)].name, second = m.skeleton.bones[skinIndex.getY(i)].name;
+      if (x < .5 || x > .70 || !/^(hand|lowerarm)_l$/.test(first) || !/^(hand|lowerarm)_l$/.test(second)) continue;
+      const at = Math.round(x * 200); share.set(at, [...share.get(at) ?? [], first === 'hand_l' ? skinWeight.getX(i) : skinWeight.getY(i)]);
+      expect(skinWeight.getX(i)).toBeGreaterThanOrEqual(skinWeight.getY(i) - .01); // the bone with more of it comes first
+    }
+  });
+  const rows = [...share].sort((a, b) => a[0] - b[0]);
+  expect(rows.length).toBeGreaterThan(3);
+  // Whatever is at one place along it goes with the hand by the same share, and that share grows towards the hand.
+  let was = -1; for (const [, all] of rows) { expect(Math.max(...all) - Math.min(...all)).toBeLessThan(.16); const mean = all.reduce((a, b) => a + b, 0) / all.length; expect(mean).toBeGreaterThan(was - .02); was = mean; }
+  expect(was).toBeGreaterThan(.4);
+});
